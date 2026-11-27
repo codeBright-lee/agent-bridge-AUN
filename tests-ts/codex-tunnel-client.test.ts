@@ -113,6 +113,26 @@ test("队列消息按 clientId 关联原线程，忽略无关 turn 并读取最�
   assert.equal(methods.includes("turn/start"), false);
 });
 
+test("同批原生通知保留工具前后正文顺序，开始卡片不能越过进度说明", async t => {
+  const seen: string[] = [];
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["ordered"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "ordered", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    const emit = (method: string, item: any) => send({ method, params: { threadId: "ordered", turnId: "turn-ordered", item } });
+    emit("item/started", { type: "userMessage", clientId: m.params.clientUserMessageId });
+    emit("item/completed", { type: "agentMessage", id: "progress", text: "先核对代码" });
+    emit("item/started", { type: "commandExecution", id: "tool", command: "git status", cwd: "/work" });
+    emit("item/completed", { type: "commandExecution", id: "tool", status: "completed", exitCode: 0 });
+    emit("item/completed", { type: "agentMessage", id: "final", text: "核对完成" });
+    send({ method: "turn/completed", params: { threadId: "ordered", turn: { id: "turn-ordered", status: "completed" } } });
+    send({ id: m.id, result: { queuedSubmission: { id: "ordered-queue" } } });
+  });
+  const reply = await client.startTurn("ordered", "继续", undefined, async (text, options) => { seen.push(options?.toolCall ? options.toolCall.status : text); });
+  assert.deepEqual(seen, ["先核对代码", "running", "completed", "\n\n核对完成"]);
+  assert.equal(reply.text, "先核对代码\n\n核对完成");
+});
+
 test("断线立即报告发送状态未知，不重复发送队列消息", async t => {
   let sends = 0;
   const client = await server(t, (m, send, socket) => {

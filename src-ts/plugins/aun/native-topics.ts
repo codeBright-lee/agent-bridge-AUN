@@ -360,7 +360,7 @@ export class AunNativeTopics {
     } catch (error) {
       signal.throwIfAborted();
       const code = record(error) && typeof error.code === "string" ? error.code : undefined;
-      throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`), code ? { code } : {});
+      throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`, { cause: error }), code ? { code } : {});
     }
     signal.throwIfAborted();
     if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");

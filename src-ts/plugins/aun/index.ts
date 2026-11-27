@@ -82,7 +82,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.81-test.20261127.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.81-test.20261127.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2923,11 +2923,11 @@ export class AunPlugin implements Plugin {
         this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "completed");
         return true;
       }
-      const text = `原生话题执行失败（阶段：${stage}）：${error instanceof AunThreadError ? `${error.code}：` : ""}${safeError(errorDetails(error))}`;
+      const text = taskFailureText(stage, error, "原生话题执行失败");
       context.logger.warn("AUN 新话题原生任务失败", { aid, peer: message.peerId, threadId: topic.threadId, stage, error: safeError(errorDetails(error)) });
       try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
       catch (replyError) { context.logger.warn("AUN 新话题失败回执未送达", { aid, stage, error: safeError(errorDetails(replyError)) }); }
-      this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "error");
+      this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "error", text, error);
     }
     return true;
   }
@@ -2950,6 +2950,7 @@ export class AunPlugin implements Plugin {
       onMessage: async (text: string, options?: Parameters<NonNullable<AgentRequest["onMessage"]>>[1]) => {
         signal.throwIfAborted();
         if (options?.toolCall) {
+          await flushPendingDelta();
           sendTool(options.toolCall);
           return;
         }
@@ -3065,6 +3066,7 @@ export class AunPlugin implements Plugin {
     const context = this.context, nativeTopics = this.nativeTopics;
     const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin!, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation! };
     let failed = false, deliveryFailed = false;
+    let stage = "等待同话题前序消息", failureText: string | undefined, failureCause: unknown;
     const guard = async () => {
       executionSignal.throwIfAborted();
       if (!context || this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
@@ -3086,6 +3088,7 @@ export class AunPlugin implements Plugin {
       executionSignal.throwIfAborted();
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       await guard();
+      stage = "下载并校验附件";
       const attachments = await this.nativeInputAttachments(message, aid, agentPlugin, executionSignal);
       await guard();
       const taskText = attachments.length && !message.text.trim() ? "请处理这些附件。" : message.text;
@@ -3095,7 +3098,9 @@ export class AunPlugin implements Plugin {
       const progressTimer = this.startNativeTaskStatus(aid, message, statusTaskId);
       try {
         const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
+        stage = "恢复及执行原生任务";
         const result = output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
+        stage = "AUN 回复投递";
         await guard();
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
         this.notifyTaskStatus(aid, message, statusTaskId, "completed");
@@ -3114,12 +3119,13 @@ export class AunPlugin implements Plugin {
         return;
       }
       failed = true;
+      failureCause = error;
       this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
-      const text = `原生话题执行失败：${safeError(errorDetails(error))}`;
+      const text = failureText = taskFailureText(stage, error, "原生话题执行失败");
       try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
       catch (replyError) { deliveryFailed = true; this.context?.logger.warn("AUN 原生话题错误回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
     } finally {
-      if (failed || deliveryFailed) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "error");
+      if (failed || deliveryFailed) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "error", failureText, failureCause);
       lease.finish();
       if (this.pendingMessages.get(sourceKey) === current) {
         this.pendingMessages.delete(sourceKey);
@@ -3519,7 +3525,7 @@ export class AunPlugin implements Plugin {
         await guard();
         const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
         for (const event of page.events) {
-          if (event.type === "tool" && event.toolCall) { sendTool(event.toolCall); continue; }
+          if (event.type === "tool" && event.toolCall) { await flush(); sendTool(event.toolCall); continue; }
           // 后台事件跨轮询累计，在轮次结束或交互边界发送完整正文。
           if (event.type === "status") { await flush(); this.notifyTaskStatus(aid, message, taskId, "progress", event.text); continue; }
           if (event.type === "text") body += event.text;
@@ -3538,9 +3544,9 @@ export class AunPlugin implements Plugin {
       }
     } catch (error) {
       if (signal.aborted || !this.acceptingMessages) return;
-      const text = `Codex 目标回传失败（阶段：${sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件"}）：${safeError(errorDetails(error))}。原生目标未被停止；可用 /hs 查看正文、/goal 重新订阅。`;
+      const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, "Codex 目标回传失败")}。原生目标未被停止；可用 /hs 查看正文、/goal 重新订阅。`;
       this.context?.logger.warn("Codex 目标回传失败", { aid, peer: message.peerId, threadId: topic.threadId, error: text });
-      this.notifyTaskStatus(aid, message, taskId, "error", text);
+      this.notifyTaskStatus(aid, message, taskId, "error", text, error);
       if (!sending) try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); } catch { /* 原授权失效或发送失败时只保留日志与在线状态。 */ }
     }
   }
@@ -3902,6 +3908,7 @@ export class AunPlugin implements Plugin {
     if (signal?.aborted) return;
     let deliveryFailed = false;
     let failureText: string | undefined;
+    let failureCause: unknown;
     const trace = { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client;
@@ -4038,7 +4045,7 @@ export class AunPlugin implements Plugin {
     const taskId = message.messageId || inboundId;
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string) => {
       if (messageSignal?.aborted && topic) return;
-      this.notifyTaskStatus(aid, message, taskId, status, text);
+      this.notifyTaskStatus(aid, message, taskId, status, text, failureCause);
     };
     notifyStatus("started");
     const progressTimer = setInterval(() => notifyStatus("progress"), 15_000);
@@ -4052,11 +4059,12 @@ export class AunPlugin implements Plugin {
       this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
     }
     catch (error) {
-      if (signal?.aborted) { failed = true; failureText = "个人助理请求已停止"; return; }
+      failureCause = error;
+      if (signal?.aborted) { failed = true; failureText = taskFailureText("取消 Agent 任务", error, "请求已停止"); return; }
       failed = true;
       this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
       const action = deliveryFailed ? "回复回传失败" : message.attachments?.length ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
-      failureText ??= `${action}：${safeError(errorDetails(error))}`;
+      failureText ??= taskFailureText(deliveryFailed ? "回传回复" : "执行 Agent 任务", error, action);
       if (!deliveryFailed) {
         try { await sendReply(pendingCodexText ? `${pendingCodexText}\n\n${failureText}` : failureText, signal); }
         catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { ...trace, stage: "发送最终错误消息", error: safeError(errorDetails(replyError)) }); }
@@ -4067,13 +4075,15 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private notifyTaskStatus(aid: string, message: NormalizedAunMessage, taskId: string, status: "queued" | "started" | "progress" | "completed" | "error", text?: string): void {
+  private notifyTaskStatus(aid: string, message: NormalizedAunMessage, taskId: string, status: "queued" | "started" | "progress" | "completed" | "error", text?: string, error?: unknown): void {
     const client = this.clients.get(aid)?.client;
     if (!client?.notify) return;
     const params = {
       type: "task.status", status, task_id: taskId, session_id: taskId,
       severity: status === "error" ? "error" : "info", initiator: message.peerId,
       ...(text ? { text } : {}),
+      ...(status === "error" ? { error_code: taskErrorCode(error), error_message: safeError(errorDetails(error ?? text ?? "未收到具体错误原因")),
+        text: text || taskFailureText("执行 Agent 任务", error ?? "未收到具体错误原因") } : {}),
       ...(message.threadId ? { thread_id: message.threadId } : {}),
       ...(message.messageId ? { ref_message_id: message.messageId } : {}),
     };
@@ -4149,6 +4159,21 @@ export default AunPlugin;
 
 function safeError(error: unknown): string {
   return redact(error instanceof Error ? error.message : String(error));
+}
+
+function taskErrorCode(error: unknown): string {
+  const seen = new Set<unknown>();
+  for (let current = error; current && !seen.has(current) && seen.size < 5;) {
+    seen.add(current);
+    const value = current as { code?: unknown; cause?: unknown };
+    if (typeof value.code === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value.code)) return value.code;
+    current = value.cause;
+  }
+  return "AUN_TASK_FAILED";
+}
+
+function taskFailureText(stage: string, error: unknown, label = "任务执行失败"): string {
+  return `${label}（阶段：${stage}，错误码：${taskErrorCode(error)}）：${safeError(errorDetails(error))}`;
 }
 
 function isLoopback(address: string | undefined): boolean {

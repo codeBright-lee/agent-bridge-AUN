@@ -34,6 +34,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
 async function fixture(options: { pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
+  const notified: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
   const ingressCalls: string[] = [];
   const ingressAttachments: Array<unknown> = [];
@@ -65,6 +66,7 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
     }
     async connect() {}
     async close() {}
+    async notify(method: string, params: Record<string, unknown>, options: Record<string, unknown>) { notified.push({ method, params, options }); }
     async call(_method: string, params: Record<string, any>) {
       if (params.payload?.type === "text") await options.beforeSend?.(params.payload.text);
       if (["tool_call", "tool_result"].includes(params.payload?.type)) {
@@ -145,7 +147,7 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
     return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
   };
   return {
-    root, sent, abilityCalls, ingressCalls, ingressAttachments, warnings, plugin, raw, request,
+    root, sent, notified, abilityCalls, ingressCalls, ingressAttachments, warnings, plugin, raw, request,
     token: async () => (await request({ type: "menu.token.request" })).data.menu_token as string,
     options: (token: string) => request({ type: "menu.options", name: "topic", menu_token: token, args: { metadataOnly: true } }),
     query: (token: string, target: string) => request({ type: "menu.query", name: "topic", menu_token: token, args: { target } }),
@@ -1246,11 +1248,12 @@ test("Claude 独立话题首轮保留启动终端所需的认证路由", async (
 });
 
 
-for (const status of ["completed", "failed"] as const) test(`原生工具${status}即时回传配对卡片且不拆散正文`, async () => {
+for (const status of ["completed", "failed"] as const) test(`原生工具${status}前发送完整进度，任务结束只发送剩余正文`, async () => {
   const entered = deferred(), release = deferred();
   const tool = { callId: "turn:tool-1", name: "shell", status: "running", summary: "执行命令", arguments: '{"command":"git status"}' };
   const f = await fixture({ pluginId: "codex-tunnel", runText: "完整正文", runStream: async onMessage => {
-    await onMessage!("完整", { delta: true });
+    await onMessage!("完", { delta: true });
+    await onMessage!("整", { delta: true });
     await onMessage!("工具调用中", { toolCall: tool } as any);
     await onMessage!("重复工具调用中", { toolCall: tool } as any);
     await onMessage!("工具结束", { toolCall: { ...tool, status } } as any);
@@ -1268,9 +1271,10 @@ for (const status of ["completed", "failed"] as const) test(`原生工具${statu
     assert.ok(cards.every(item => item.encrypt && item.to === owner && item.payload.thread_id === topic && item.payload.call_id === tool.callId && item.payload.terminal === false));
     assert.ok(cards.every(item => item.payload.arguments === tool.arguments));
     assert.equal(cards[1].payload.ok, status === "completed");
-    assert.equal(f.sent.filter(item => item.payload?.type === "text").length, 0);
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整"]);
+    assert.ok(f.sent.findIndex(item => item.payload?.text === "完整") < f.sent.findIndex(item => item.payload?.type === "tool_call"));
     release.resolve(); await running;
-    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整正文"]);
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整", "正文"]);
   } finally { release.resolve(); await running; await f.close(); }
 });
 
@@ -1286,7 +1290,7 @@ test("工具卡片发送失败仍返回最终正文", async () => {
   } finally { await f.close(); }
 });
 
-test("Goal 工具事件回传配对卡片，正文继续聚合且不改变任务状态", async () => {
+test("Goal 在工具卡片前发送聚合进度，余文和完成状态不丢失", async () => {
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => ({ sessionId: params.sessionId,
     cursor: params.cursor ? "fixture:1" : "fixture:0", goalStatus: params.cursor ? "complete" : "active", running: !params.cursor,
     events: params.cursor ? [
@@ -1303,8 +1307,40 @@ test("Goal 工具事件回传配对卡片，正文继续聚合且不改变任务
     const cards = f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type));
     assert.deepEqual(cards.map(item => item.payload.type), ["tool_call", "tool_result"]);
     assert.ok(cards.every(item => item.encrypt && item.payload.thread_id === topic && item.payload.call_id === "g:1"));
-    assert.ok(f.sent.some(item => item.payload?.text === "完整正文"));
+    assert.deepEqual(f.sent.filter(item => ["完整", "正文"].includes(item.payload?.text)).map(item => item.payload.text), ["完整", "正文"]);
+    assert.ok(f.sent.findIndex(item => item.payload?.text === "完整") < f.sent.findIndex(item => item.payload?.type === "tool_call"));
     assert.ok(f.sent.some(item => item.payload?.text === "Codex 目标已完成。"));
+  } finally { await f.close(); }
+});
+
+for (const nativeProjection of [true, false]) test(`${nativeProjection ? "目录原生" : "新建映射"}话题失败状态包含阶段、原始错误码及原因`, async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"], beforeRun: async () => {
+    throw Object.assign(new Error("连续 1200000 毫秒无进展；原任务可能仍在执行，任务状态未知"), { code: "CODEX_TURN_TIMEOUT" });
+  } });
+  try {
+    const topic = nativeProjection ? (await f.options(await f.token())).data[0].value : `thread-${randomUUID()}`;
+    await f.raw({ type: "text", text: "继续", thread_id: topic });
+    const failure = f.notified.find(item => item.params.status === "error");
+    assert.ok(failure, "失败不能只保存在本地日志");
+    assert.equal(failure.params.error_code, "CODEX_TURN_TIMEOUT");
+    assert.match(failure.params.text, /阶段：.+错误码：CODEX_TURN_TIMEOUT/);
+    assert.match(failure.params.text, /原任务可能仍在执行，任务状态未知/);
+    assert.equal(failure.params.thread_id, topic);
+    assert.equal(failure.params.text, f.sent.filter(item => item.payload?.type === "text").at(-1)?.payload.text);
+    assert.match(failure.params.error_message, /1200000/);
+  } finally { await f.close(); }
+});
+
+test("原生能力包装保留底层错误码与具体连接原因", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async () => {
+    throw new Error("连接 Codex 失败", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:12345"), { code: "ECONNREFUSED" }) });
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "继续", thread_id: topic });
+    const failure = f.notified.find(item => item.params.status === "error");
+    assert.equal(failure?.params.error_code, "ECONNREFUSED");
+    assert.match(failure?.params.text ?? "", /127\.0\.0\.1:12345/);
   } finally { await f.close(); }
 });
 

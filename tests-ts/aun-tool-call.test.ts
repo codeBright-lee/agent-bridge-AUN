@@ -19,6 +19,8 @@ test("工具卡片携带调用参数，隐藏凭证且不发送原始结果", ()
   assert.equal(payload.ok, false);
   assert.equal(payload.exit_code, 2);
   assert.equal(payload.error_code, "EXECUTION_FAILED");
+  assert.match(String(payload.text), /错误码：EXECUTION_FAILED，退出码：2/);
+  assert.match(String(payload.error), /shell，执行命令/);
   assert.match(String(payload.arguments), /git status|用户目录/);
   assert.doesNotMatch(JSON.stringify(payload), /不应回传|private-token/);
   assert.ok(isToolCall(event));

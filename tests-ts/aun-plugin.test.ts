@@ -76,7 +76,8 @@ test("AUN 新建会话的错误状态携带具体原因及原话题", async () =
     await receive({ from: "peer.agentid.cn", message_id: "new-status-error", payload: { text: "/new", thread_id: "new-topic" } });
     const failure = notified.at(-1).params;
     assert.equal(failure.status, "error");
-    assert.equal(failure.text, "新建会话失败：DSH 正在生成回复，不能新建会话");
+    assert.equal(failure.text, "新建会话失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：DSH 正在生成回复，不能新建会话");
+    assert.equal(failure.error_code, "AUN_TASK_FAILED");
     assert.equal(failure.text, sent.at(-1).payload.text);
     assert.equal(failure.thread_id, "new-topic");
     assert.equal(failure.ref_message_id, "new-status-error");
@@ -227,10 +228,10 @@ test("AUN 新建会话失败向原对端和话题回信", async () => {
   try {
     await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     await receive({ from: "peer.agentid.cn", message_id: "new-1", payload: { text: "/new", thread_id: "topic-1" } });
-    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "新建会话失败：桌面任务忙", thread_id: "topic-1", format: "markdown" }, encrypt: true }]);
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "新建会话失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：桌面任务忙", thread_id: "topic-1", format: "markdown" }, encrypt: true }]);
     await receive({ from: "peer.agentid.cn", message_id: "new-3", payload: { text: "/new \n正文" } });
     assert.equal(sent.length, 2);
-    assert.equal((sent[1].payload as any).text, "消息处理失败：桌面任务忙");
+    assert.equal((sent[1].payload as any).text, "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：桌面任务忙");
     await receive({ from: "other.agentid.cn", message_id: "new-2", payload: { text: "/new" } });
     assert.equal(sent.length, 2);
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
@@ -486,7 +487,7 @@ test("AUN 错误附件不能丢弃后继续执行正文，错误回原话题", a
 test("AUN 普通文本任务读取产物失败回原话题，已发送进度仍反馈最终失败", async () => {
   await withAunAttachmentPlugin(async (receive, sent) => {
     await receive({ from: "peer.agentid.cn", message_id: "artifact-error", payload: { text: "生成文件", thread_id: "topic-artifact" } });
-    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "消息处理失败：产物文件已消失", thread_id: "topic-artifact", format: "markdown" }, encrypt: true }]);
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：产物文件已消失", thread_id: "topic-artifact", format: "markdown" }, encrypt: true }]);
     await receive({ from: "peer.agentid.cn", message_id: "after-reply", payload: { text: "已回复", thread_id: "topic-artifact" } });
     assert.equal(sent.length, 3);
     assert.equal(sent[1].payload.text, "已反馈");
