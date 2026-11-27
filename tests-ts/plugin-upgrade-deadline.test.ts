@@ -7,6 +7,8 @@ import test, { type TestContext } from "node:test";
 import { abortable, type AgentRequest } from "../src-ts/agent";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { VersionManager } from "../src-ts/version-manager";
+import { AunNativeTopics } from "../src-ts/plugins/aun/native-topics";
+import { AunPlugin } from "../src-ts/plugins/aun/index";
 
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -45,6 +47,11 @@ async function fixture(t: TestContext, run: (f: {
   await mkdir(join(stateDir, "npm"), { recursive: true });
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir,
     versions: new VersionManager({ stateDir, npm: async () => '"1.0.1"' }), publisherResolver: async () => "m2lihui" });
+  const log = manager.log.bind(manager);
+  manager.log = (level, message, fields, source) => {
+    if (message.startsWith("插件升级等待旧任务结束：")) state.waiting = true;
+    log(level, message, fields, source);
+  };
   const pending: Promise<unknown>[] = [];
   const add = async (id: string, type = "agent") => {
     for (const [dir, version] of [[join(root, "plugins", id), "1.0.0"], [join(stateDir, "downloads", `agent-bridge-${id}`, "1.0.1", "node_modules", `agent-bridge-${id}`), "1.0.1"]]) {
@@ -56,7 +63,7 @@ const state=globalThis[${JSON.stringify(key)}];
 module.exports=class {
   constructor(){this.pending=new Set();this.modelProvider={complete:r=>this.handle({task:r.prompt,...r})}}
   get sessionOperations(){return ['new']}
-  async controlSession(r){return {...await this.handle({task:'/new'}),sessionId:r.sessionId}}
+  async controlSession(r){return {...await this.handle({...r,task:'/new'}),sessionId:r.sessionId}}
   async activate(c){this.context=c;state.contexts[${JSON.stringify(id)}]=${JSON.stringify(type)}==='channel'?{...c,ingress:{publish:async m=>{const task=c.ingress.publish(m);this.pending.add(task);try{return await task}finally{this.pending.delete(task)}}}}:c;this.dispose=c.http.register('GET','/${id}/deadline',(_q,r)=>r.end('${version}'));if('${version}'==='1.0.1'&&state.fail)throw Error('新版启动失败')}
   async deactivate(reason,options){state.stopping.push('${id}@${version}');state.cleanupOptions.push(options);await Promise.allSettled([...this.pending]);if('${version}'==='1.0.0'&&state.failCleanup){state.failCleanup=false;throw Error('旧插件清理失败')}if('${version}'==='1.0.0'&&state.holdCleanup)await state.cleanup;this.dispose();this.context.http.unregister()}
   async health(){return {status:'ready'}}
@@ -67,6 +74,7 @@ module.exports=class {
   };
   state.cleanup = cleanup.promise;
   const upgrade = (id = "demo") => {
+    state.waiting = false;
     const promise = manager.upgradePackage(id, `agent-bridge-${id}`, "1.0.1");
     pending.push(promise); void promise.catch(() => undefined);
     return promise;
@@ -86,26 +94,213 @@ module.exports=class {
   }
 }
 
-test("插件升级等待满两小时才取消旧任务并继续安装", async t => {
-  await fixture(t, async ({ manager, state, upgrade }) => {
+test("插件升级等待满两小时暂缓升级，当前任务与实例继续运行", async t => {
+  await fixture(t, async ({ manager, state, gate, upgrade }) => {
     const task = manager.handle("demo", { task: "长任务" });
-    const failure = cancelled(task, /PLUGIN_UPGRADE_WAIT_TIMEOUT.*两小时/);
     await until(() => state.signals.length === 1);
+    const instance = manager.get("demo")!.instance;
     const updated = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
+    const timeout = cancelled(updated, /PLUGIN_UPGRADE_WAIT_TIMEOUT.*当前任务继续执行/);
+    await until(() => state.waiting);
     t.mock.timers.tick(TWO_HOURS - 1); await flush();
-    assert.equal(Boolean(state.signals[0]?.aborted), false);
-    assert.equal(manager.get("demo")!.record.version, "1.0.0");
-    assert.deepEqual(state.stopping, [], "两小时内不能提前调用可能取消任务的 deactivate");
+    assert.equal(state.signals[0].aborted, false);
     t.mock.timers.tick(1); await flush();
-    assert.equal(state.signals[0]?.aborted, true);
-    await failure; await updated;
-    assert.deepEqual(state.cleanupOptions, [{ preserveDesktop: true }]);
-    assert.equal((await manager.handle("demo", { task: "新任务" })).text, "新版完成");
+    await timeout;
+    assert.equal(state.signals[0].aborted, false);
+    assert.equal(manager.get("demo")!.instance, instance);
+    assert.equal(manager.get("demo")!.record.status, "ready");
+    assert.equal(manager.get("demo")!.record.version, "1.0.0");
+    assert.deepEqual(state.stopping, []);
+    gate.resolve();
+    assert.equal((await task).text, "旧任务完成");
     await manager.logs.flush();
-    const logs = (await manager.logs.page()).logs;
-    assert.ok(logs.some(log => log.fields?.waitMs === TWO_HOURS && typeof log.fields?.deadline === "string"));
-    assert.ok(logs.some(log => log.fields?.code === "PLUGIN_UPGRADE_WAIT_TIMEOUT"));
+    assert.ok((await manager.logs.page()).logs.some(log => log.fields?.code === "PLUGIN_UPGRADE_WAIT_TIMEOUT"));
+  });
+});
+
+
+for (const finish of ["自然完成", "超过两小时"] as const) test(`Ability 升级等待${finish}前保留原调用和实时输出`, async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    await add("aun", "channel");
+    await manager.saveConfig("aun", { bindings: { "codex-test.agentid.cn": "demo" } });
+    const cleanupCount = state.cleanupOptions.length;
+    const instance = manager.get("demo")!.instance!;
+    (instance as any).abilities = [{
+      definition: { path: "agent/session/run", name: "执行原会话", summary: "等待原会话执行完成", params_schema: { type: "object" }, result_schema: { type: "object" },
+        effects: ["system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 86400 },
+      handler: async (_params: unknown, invocation: any) => {
+        state.invocation = invocation;
+        await abortable(gate.promise, invocation.signal);
+        return { text: "原会话执行完成" };
+      },
+    }];
+    const messages: unknown[] = [];
+    const task = state.contexts.aun.callPluginAbility("demo", "agent/session/run", {}, {
+      providerAid: "codex-test.agentid.cn", callerAid: "devproj.agentid.cn",
+      onMessage: async (text: string, options: unknown) => { messages.push({ text, options }); },
+    });
+    void task.catch(() => undefined);
+    await until(() => !!state.invocation);
+    const updated = upgrade();
+    const timeout = finish === "超过两小时" ? cancelled(updated, /当前任务继续执行/) : undefined;
+    await until(() => state.waiting);
+    await flush();
+    assert.equal(state.invocation.signal.aborted, false, "不能在等待开始时撤销原生任务");
+    const tool = { callId: "shell-1", name: "shell", status: "running", summary: "执行命令", arguments: '{"command":"node --version"}' };
+    await state.invocation.onMessage("执行命令", { toolCall: tool });
+    assert.deepEqual(messages, [{ text: "执行命令", options: { toolCall: tool } }]);
+    t.mock.timers.tick(TWO_HOURS - 1); await flush();
+    assert.equal(state.invocation.signal.aborted, false);
+    assert.equal(manager.get("demo")!.instance, instance);
+    if (finish === "自然完成") {
+      gate.resolve();
+      assert.deepEqual(await task, { text: "原会话执行完成" });
+    } else {
+      t.mock.timers.tick(1); await flush();
+      await timeout;
+      assert.equal(state.invocation.signal.aborted, false);
+      await state.invocation.onMessage("升级暂缓后仍能回传", {});
+      gate.resolve();
+      assert.deepEqual(await task, { text: "原会话执行完成" });
+    }
+    if (!timeout) await updated;
+    assert.equal(manager.get("demo")!.record.version, timeout ? "1.0.0" : "1.0.1");
+    assert.deepEqual(state.cleanupOptions.slice(cleanupCount), timeout ? [] : [{ preserveDesktop: true }]);
+  });
+});
+
+test("升级等待真实 AUN 原生任务的异步核验及最终回包", async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    await add("codex-tunnel"); await add("aun", "channel");
+    const provider = "codex-test.agentid.cn";
+    await manager.saveConfig("aun", { bindings: { [provider]: "codex-tunnel" } });
+    const tracker = new AunPlugin();
+    (tracker as any).bindings = { [provider]: "codex-tunnel" };
+    manager.get("aun")!.instance!.waitForPendingMessages = tracker.waitForPendingMessages.bind(tracker);
+    (manager.get("codex-tunnel")!.instance as any).abilities = [{
+      definition: { path: "agent/session/run", name: "执行原会话", summary: "等待原会话执行完成", params_schema: { type: "object" }, result_schema: { type: "object" },
+        effects: ["system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 86400 },
+      handler: async () => { state.nativeStarted = true; await gate.promise; return { sessionId: "native-session", text: "完整最终答案" }; },
+    }];
+    const topics = new AunNativeTopics(state.contexts.aun);
+    const guard = async () => { await flush(); assert.equal(manager.get("codex-tunnel")!.record.status, "ready"); };
+    const delivered = deferred();
+    const task = (async () => {
+      const result = await topics.run({ agentPlugin: "codex-tunnel", providerAid: provider, callerAid: "devproj.agentid.cn", association: "test" },
+        "native-session", "继续原任务", new AbortController().signal, guard);
+      state.delivering = true;
+      await delivered.promise;
+      await guard();
+      state.finalAnswer = result.text;
+    })();
+    const key = JSON.stringify([provider, "devproj.agentid.cn", "test-thread"]);
+    (tracker as any).pendingMessages.set(key, task);
+    void task.finally(() => (tracker as any).pendingMessages.delete(key)).catch(() => undefined);
+    try {
+      await until(() => !!state.nativeStarted);
+      const updated = upgrade("codex-tunnel");
+      await until(() => state.waiting);
+      gate.resolve(); await until(() => state.delivering);
+      assert.equal(manager.get("codex-tunnel")!.record.version, "1.0.0");
+      delivered.resolve(); await task; await updated;
+      assert.equal(state.finalAnswer, "完整最终答案");
+      assert.equal(manager.get("codex-tunnel")!.record.version, "1.0.1");
+    } finally { delivered.resolve(); }
+  });
+});
+
+for (const finish of ["自然完成", "超时暂缓"] as const) test(`AUN 回包等待${finish}不影响其它 Agent`, async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    await add("aun", "channel");
+    const tracker = new AunPlugin();
+    manager.get("aun")!.instance!.waitForPendingMessages = tracker.waitForPendingMessages.bind(tracker);
+    (tracker as any).bindings = { "codex-test.agentid.cn": "demo", "other-test.agentid.cn": "other" };
+    const pending = new Map<string, Promise<void>>();
+    (tracker as any).pendingMessages = pending;
+    const key = JSON.stringify(["codex-test.agentid.cn", "devproj.agentid.cn", "test-thread"]);
+    const unrelated = JSON.stringify(["other-test.agentid.cn", "devproj.agentid.cn", "other-thread"]);
+    pending.set(key, gate.promise);
+    pending.set(unrelated, new Promise<void>(() => undefined));
+    void gate.promise.then(() => pending.delete(key));
+    const updated = upgrade();
+    const timeout = finish === "超时暂缓" ? cancelled(updated) : undefined;
+    await until(() => state.waiting); await flush();
+    assert.equal(manager.get("demo")!.record.status, "ready");
+    if (timeout) {
+      t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+      assert.equal(manager.get("demo")!.record.version, "1.0.0");
+      assert.equal(manager.get("demo")!.record.status, "ready");
+    } else { gate.resolve(); await updated; assert.equal(manager.get("demo")!.record.version, "1.0.1"); }
+    assert.equal(pending.get(unrelated) instanceof Promise, true);
+  });
+});
+
+for (const target of ["aun", "demo"] as const) test(`升级 ${target} 时保留活动 Goal 及待回传工具`, async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    await add("aun", "channel");
+    const tracker = new AunPlugin();
+    (tracker as any).bindings = { "codex-test.agentid.cn": "demo" };
+    manager.get("aun")!.instance!.waitForPendingMessages = tracker.waitForPendingMessages.bind(tracker);
+    const key = JSON.stringify(["codex-test.agentid.cn", "devproj.agentid.cn", "goal-thread"]);
+    (tracker as any).codexGoalWatches.set(key, { done: gate.promise });
+    const tool = deferred();
+    (tracker as any).toolDeliveries.add(tool.promise);
+    void gate.promise.then(() => (tracker as any).codexGoalWatches.delete(key));
+    void tool.promise.then(() => (tracker as any).toolDeliveries.delete(tool.promise));
+    try {
+      const updated = upgrade(target);
+      await until(() => state.waiting); await flush();
+      assert.equal(manager.get(target)!.record.status, "ready");
+      gate.resolve(); await flush();
+      assert.equal(manager.get(target)!.record.version, "1.0.0");
+      tool.resolve(); await updated;
+      assert.equal(manager.get(target)!.record.version, "1.0.1");
+    } finally { tool.resolve(); }
+  });
+});
+
+test("升级等 AUN 回包期间手动停止仍立即生效", async t => {
+  await fixture(t, async ({ manager, state, add, upgrade }) => {
+    await add("aun", "channel");
+    const tracker = new AunPlugin();
+    (tracker as any).bindings = { "codex-test.agentid.cn": "demo" };
+    (tracker as any).pendingMessages.set(JSON.stringify(["codex-test.agentid.cn", "devproj.agentid.cn", "pending"]), new Promise<void>(() => undefined));
+    manager.get("aun")!.instance!.waitForPendingMessages = tracker.waitForPendingMessages.bind(tracker);
+    const updated = upgrade();
+    await until(() => state.waiting); await flush();
+    const stopped = manager.stop("demo");
+    await stopped; await updated;
+    assert.equal(manager.get("demo")!.record.status, "disabled");
+    assert.equal(manager.get("demo")!.record.version, "1.0.1");
+  });
+});
+
+test("升级等待期间新到任务也能完整结束", async t => {
+  await fixture(t, async ({ manager, state, gate, upgrade }) => {
+    const next = deferred();
+    const run = state.run;
+    state.run = async (request: AgentRequest) => {
+      if (request.task !== "后到任务") return run(request);
+      state.nextSignal = request.signal;
+      await abortable(next.promise, request.signal);
+      return { text: "后到任务完成" };
+    };
+    try {
+      const first = manager.handle("demo", { task: "先到任务" });
+      await until(() => state.signals.length === 1);
+      const updated = upgrade();
+      await until(() => state.waiting);
+      const second = manager.handle("demo", { task: "后到任务" });
+      await until(() => !!state.nextSignal);
+      gate.resolve(); await first; await flush();
+      assert.equal(state.nextSignal.aborted, false);
+      assert.equal(manager.get("demo")!.record.status, "ready");
+      assert.equal(manager.get("demo")!.record.version, "1.0.0");
+      next.resolve();
+      assert.equal((await second).text, "后到任务完成");
+      await updated;
+      assert.equal(manager.get("demo")!.record.version, "1.0.1");
+    } finally { next.resolve(); }
   });
 });
 
@@ -114,7 +309,7 @@ test("旧任务及时完成则正常升级且清除强制取消定时器", async
     const task = manager.handle("demo", { task: "短任务" });
     await until(() => state.signals.length === 1);
     const updated = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
+    await until(() => state.waiting);
     gate.resolve();
     assert.equal((await task).text, "旧任务完成");
     await updated;
@@ -132,7 +327,7 @@ test("桌面升级等待期间手动停止立即取消任务且新版保持停�
     const failure = cancelled(task, /插件已停止/);
     await until(() => state.signals.length === 1);
     const updated = upgrade("doubao");
-    await until(() => manager.get("doubao")!.record.status === "stopping");
+    await until(() => state.waiting);
     const stopping = manager.stop("doubao");
     await failure;
     await Promise.all([updated, stopping]);
@@ -143,110 +338,91 @@ test("桌面升级等待期间手动停止立即取消任务且新版保持停�
   });
 });
 
-test("不响应取消的旧任务不能继续阻塞升级、发送迟到回复或注销新版路由", async t => {
-  await fixture(t, async ({ manager, state, cleanup, gate, upgrade, add }) => {
-    await add("other");
-    state.ignoreSignal = true; state.holdCleanup = true;
+test("不响应取消的旧任务只暂缓升级，保留旧路由和后续回传", async t => {
+  await fixture(t, async ({ manager, state, gate, upgrade }) => {
+    state.ignoreSignal = true;
     const replies: string[] = [];
     const task = manager.handle("demo", { task: "挂起任务", onMessage: async text => { replies.push(text); } });
-    const failure = cancelled(task);
     await until(() => state.signals.length === 1);
-    const oldContext = state.contexts.demo;
-    const updated = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    assert.equal(state.signals[0]?.aborted, true);
-    t.mock.timers.tick(5_000); await flush();
-    await failure; await updated;
+    const updated = upgrade(); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
     let reply = "";
-    const readRoute = () => manager.dispatchHttp({ method: "GET", url: "/demo/deadline" } as any, { end: (text: string) => { reply = text; } } as any);
-    assert.equal(await readRoute(), true);
-    assert.equal(reply, "1.0.1");
-    gate.resolve(); cleanup.resolve(); await flush(); await flush();
-    assert.deepEqual(replies, []);
-    assert.equal(await readRoute(), true);
-    assert.equal(reply, "1.0.1");
-    assert.throws(() => oldContext.http.register("GET", "/stale", () => undefined), /停止|取消|结束/);
-    await assert.rejects(oldContext.callPlugin("other", { task: "过期调用" }), /停止|取消|结束|PLUGIN_UPGRADE_WAIT_TIMEOUT/);
+    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/demo/deadline" } as any, { end: (text: string) => { reply = text; } } as any), true);
+    assert.equal(reply, "1.0.0");
+    gate.resolve(); await task;
+    assert.deepEqual(replies, ["旧任务的迟到回复"]);
   });
 });
 
-test("模型来源任务也在插件升级等待两小时后取消", async t => {
-  await fixture(t, async ({ manager, state, upgrade }) => {
+
+test("模型来源升级超时不取消正在运行的模型请求", async t => {
+  await fixture(t, async ({ manager, state, gate, upgrade }) => {
     const task = manager.completeModelProvider("demo", { prompt: "模型任务", sessionId: "model-session", timeoutMs: 120_000, signal: new AbortController().signal });
-    const failure = cancelled(task);
     await until(() => state.signals.length === 1);
-    const updated = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    assert.equal(state.signals[0]?.aborted, true);
-    await failure; await updated;
+    const updated = upgrade(); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    assert.equal(state.signals[0].aborted, false);
+    gate.resolve(); assert.equal((await task).text, "旧任务完成");
   });
 });
 
-test("通道升级期限取消来源任务并传递到目标 Agent，保留原会话记录", async t => {
-  await fixture(t, async ({ manager, state, add, upgrade }) => {
+
+test("通道升级超时保留来源与目标任务及原会话记录", async t => {
+  await fixture(t, async ({ manager, state, add, gate, upgrade }) => {
     await add("aun", "channel");
-    const source = state.contexts.aun;
-    const task = source.ingress.publish({ channel: "aun", peerId: "peer.agentid.cn", agentPlugin: "demo", text: "长任务", reply: async () => undefined });
-    const failure = cancelled(task);
+    const replies: string[] = [];
+    const task = state.contexts.aun.ingress.publish({ channel: "aun", peerId: "peer.agentid.cn", agentPlugin: "demo", text: "长任务", reply: async (text: string) => { replies.push(text); } });
     await until(() => state.signals.length === 1);
-    const updated = upgrade("aun");
-    await until(() => manager.get("aun")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    assert.equal(state.signals[0]?.aborted, true);
-    await failure; await updated;
+    const updated = upgrade("aun"); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    assert.equal(state.signals[0].aborted, false);
     assert.equal(manager.get("demo")!.record.status, "ready");
+    gate.resolve(); await task;
+    assert.ok(replies.includes("旧任务完成"));
     assert.equal(manager.sessions.isBusy('["aun","","","peer.agentid.cn",""]'), false);
   });
 });
 
-test("插件间调用随来源插件的升级期限取消，不取消无关插件实例", async t => {
-  await fixture(t, async ({ manager, state, add, upgrade }) => {
+
+test("插件间调用在来源升级超时后仍能继续，不影响其它实例", async t => {
+  await fixture(t, async ({ manager, state, add, gate, upgrade }) => {
     await add("parent");
     const original = state.run;
     state.run = (request: AgentRequest) => request.task === "父任务"
-      ? state.contexts.parent.callPlugin("demo", { task: "子任务" })
-      : original(request);
+      ? state.contexts.parent.callPlugin("demo", { task: "子任务" }) : original(request);
     const task = manager.handle("parent", { task: "父任务" });
-    const failure = cancelled(task);
     await until(() => state.signals.length === 1);
-    const updated = upgrade("parent");
-    await until(() => manager.get("parent")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    assert.equal(state.signals[0]?.aborted, true);
-    await failure; await updated;
+    const updated = upgrade("parent"); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    assert.equal(state.signals[0].aborted, false);
+    gate.resolve(); assert.equal((await task).text, "旧任务完成");
     assert.equal(manager.get("demo")!.record.status, "ready");
   });
 });
 
-test("强制取消后新版启动失败能回滚，下一次升级重新等待两小时", async t => {
-  await fixture(t, async ({ manager, state, add, upgrade }) => {
+
+test("新版启动失败能回滚，重试升级超时仍保留任务", async t => {
+  await fixture(t, async ({ manager, state, add, gate, upgrade }) => {
     state.fail = true;
-    const first = cancelled(manager.handle("demo", { task: "第一项任务" }));
-    await until(() => state.signals.length === 1);
-    const updated = upgrade();
-    const rollback = assert.rejects(updated, /新版启动失败/);
-    await until(() => manager.get("demo")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    await first; await rollback;
+    await assert.rejects(upgrade(), /新版启动失败/);
     assert.equal(manager.get("demo")!.record.version, "1.0.0");
     assert.equal(manager.get("demo")!.record.status, "ready");
     assert.deepEqual(state.cleanupOptions, [{ preserveDesktop: true }, { preserveDesktop: true }]);
-    state.fail = false;
-    await add("demo");
-    const second = cancelled(manager.handle("demo", { task: "第二项任务" }));
-    await until(() => state.signals.length === 2);
-    assert.equal(state.signals[1].aborted, false);
-    const retried = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS - 1); await flush();
-    assert.equal(state.signals[1].aborted, false);
-    t.mock.timers.tick(1); await flush();
-    await second; await retried;
-    assert.equal(manager.get("demo")!.record.version, "1.0.1");
+    state.fail = false; await add("demo");
+    const task = manager.handle("demo", { task: "回滚后任务" });
+    await until(() => state.signals.length === 1);
+    const retried = upgrade(); const timeout = cancelled(retried);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    assert.equal(state.signals[0].aborted, false);
+    gate.resolve(); await task;
   });
 });
+
 
 test("旧插件清理失败时恢复旧版本并清除升级期限", async t => {
   await fixture(t, async ({ manager, state, upgrade }) => {
@@ -274,64 +450,52 @@ test("普通停止不套用升级的两小时强制取消期限", async t => {
   });
 });
 
-test("个人助理升级期限传递到管理能力启动的子 Agent 任务", async t => {
-  await fixture(t, async ({ manager, state, add, upgrade }) => {
+test("个人助理升级超时不取消管理能力启动的子 Agent", async t => {
+  await fixture(t, async ({ manager, state, add, gate, upgrade }) => {
     await add("personal-assistant"); await add("aun", "channel");
     await manager.saveConfig("personal-assistant", { allowedPeers: ["*"], allowedAgents: ["demo"] });
     const original = state.run;
-    state.run = (request: AgentRequest) => request.task === "助理任务"
-      ? request.management!.callAgent("demo", "子任务")
-      : original(request);
-    const failure = cancelled(state.contexts.aun.ingress.publish({ channel: "aun", peerId: "peer.agentid.cn", agentPlugin: "personal-assistant", text: "助理任务", reply: async () => undefined }));
+    state.run = (request: AgentRequest) => request.task === "助理任务" ? request.management!.callAgent("demo", "子任务") : original(request);
+    const task = state.contexts.aun.ingress.publish({ channel: "aun", peerId: "peer.agentid.cn", agentPlugin: "personal-assistant", text: "助理任务", reply: async () => undefined });
     await until(() => state.signals.length === 1);
-    const updated = upgrade("personal-assistant");
-    await until(() => manager.get("personal-assistant")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    assert.equal(state.signals[0]?.aborted, true, "助理取消不能留下仍在执行的桥接子任务");
-    await failure; await updated;
-    assert.equal(manager.get("demo")!.record.status, "ready");
+    const updated = upgrade("personal-assistant"); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    assert.equal(state.signals[0].aborted, false);
+    gate.resolve(); await task;
   });
 });
 
-test("挂起的新建会话操作同样受插件升级期限约束", async t => {
-  await fixture(t, async ({ manager, state, upgrade }) => {
-    let rejected = false;
-    const task = manager.controlSession("demo", { operation: "new", sessionId: "new-session" }).catch(error => { rejected = true; throw error; });
-    const failure = cancelled(task);
+
+test("升级暂缓不取消正在新建的会话，也不重复创建", async t => {
+  await fixture(t, async ({ manager, state, gate, upgrade }) => {
+    const task = manager.controlSession("demo", { operation: "new", sessionId: "new-session" });
     await until(() => state.signals.length === 1);
-    const updated = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    assert.equal(rejected, true);
-    t.mock.timers.tick(5_000); await flush();
-    await failure; await updated;
-    assert.equal(manager.get("demo")!.record.version, "1.0.1");
+    const updated = upgrade(); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    assert.equal(state.signals[0].aborted, false);
+    gate.resolve(); assert.equal((await task).sessionId, "new-session");
+    assert.equal(state.signals.length, 1);
   });
 });
 
-for (const delivery of ["文本", "附件"] as const) test(`升级取消挂起的${delivery}回传后释放来源忙碌状态并记录具体错误`, async t => {
+
+for (const delivery of ["文本", "附件"] as const) test(`升级超时保留挂起的${delivery}回传，完成后归档`, async t => {
   await fixture(t, async ({ manager, state, add, gate, upgrade }) => {
     await add("aun", "channel");
     await manager.sessionManagement.saveConfig({ enabled: true, grants: [] });
     state.run = async () => ({ text: "回传结果", ...(delivery === "附件" ? { attachments: [{ kind: "file", data: new Uint8Array([42]), filename: "结果.txt", contentType: "text/plain" }] } : {}) });
     let delivering = false;
     const deliver = async () => { delivering = true; await gate.promise; };
-    const message = { channel: "aun", peerId: "peer.agentid.cn", agentPlugin: "demo", text: "生成文件", reply: deliver, replyAttachments: deliver };
-    const failure = cancelled(state.contexts.aun.ingress.publish(message));
+    const task = state.contexts.aun.ingress.publish({ channel: "aun", peerId: "peer.agentid.cn", agentPlugin: "demo", text: "生成文件", reply: deliver, replyAttachments: deliver });
     await until(() => delivering);
-    const binding = await manager.sessions.current(message, "demo");
-    const updated = upgrade("aun");
-    await until(() => manager.get("aun")!.record.status === "stopping");
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    t.mock.timers.tick(5_000); await flush();
-    await failure; await updated;
-    const sessions = await manager.sessionManagement.command("/sessions list", { source: binding.source, sessionId: "另一个管理会话" });
-    assert.match(sessions!, new RegExp(binding.logicalSessionId));
-    assert.doesNotMatch(sessions!, /正在运行/);
-    assert.ok(manager.recentMessages().some(item => item.direction === "error" && item.text.includes("PLUGIN_UPGRADE_WAIT_TIMEOUT")));
-    gate.resolve(); await flush();
-    assert.ok(!manager.recentMessages().some(item => item.direction === "reply"));
-    assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, 0);
+    const updated = upgrade("aun"); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    gate.resolve(); await task;
+    assert.ok(manager.recentMessages().some(item => item.direction === "reply"));
+    assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, 1);
   });
 });
 
@@ -340,7 +504,7 @@ test("升级等待旧任务时的外部启动共享升级结果，不重新激�
     const task = manager.handle("demo", { task: "旧任务" });
     await until(() => state.signals.length === 1);
     const updated = upgrade();
-    await until(() => manager.get("demo")!.record.status === "stopping");
+    await until(() => state.waiting);
     const started = manager.start("demo");
     const results = Promise.allSettled([task, updated, started]);
     gate.resolve();
@@ -376,8 +540,8 @@ test("旧版正在启动但失败时仍可切换到可用新版", async t => {
   });
 });
 
-test("旧版激活挂起超过升级期限时拒绝换包，迟到激活不能恢复已取消实例", async t => {
-  await fixture(t, async ({ manager, upgrade }) => {
+test("旧版激活超过升级期限时暂缓换包，原激活仍可完成", async t => {
+  await fixture(t, async ({ manager, state, upgrade }) => {
     await manager.stop("demo");
     const load = (manager as any).load.bind(manager);
     const activation = deferred(); let entered = false; let activations = 0;
@@ -386,18 +550,14 @@ test("旧版激活挂起超过升级期限时拒绝换包，迟到激活不能�
       plugin.activate = async (context: any) => { activations++; entered = true; await activation.promise; await activate(context); };
       return plugin;
     };
-    const started = manager.start("demo"); const startFailed = assert.rejects(started, /PLUGIN_UPGRADE_WAIT_TIMEOUT|取消|停止/);
+    const started = manager.start("demo");
     await until(() => entered);
-    let waiting = false; const log = manager.log.bind(manager);
-    manager.log = (level, message, fields, source) => { if (message.includes("插件升级等待旧任务结束")) waiting = true; log(level, message, fields, source); };
-    const updated = upgrade(); const failure = cancelled(updated);
-    await until(() => waiting);
-    t.mock.timers.tick(TWO_HOURS); await flush();
-    activation.resolve();
-    await failure; await startFailed;
+    const updated = upgrade(); const timeout = cancelled(updated);
+    await until(() => state.waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush(); await timeout;
+    activation.resolve(); await started;
     assert.equal(manager.get("demo")!.record.version, "1.0.0");
-    assert.equal(manager.get("demo")!.instance, undefined);
+    assert.equal(manager.get("demo")!.record.status, "ready");
     assert.equal(activations, 1);
-    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/demo/deadline" } as any, {} as any), false);
   });
 });

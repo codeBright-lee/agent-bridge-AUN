@@ -138,6 +138,8 @@ export interface PluginDeactivateOptions {
   preserveDesktop?: boolean;
 }
 export interface Plugin {
+  /** 升级等待指定 Agent 的入站消息及回包；不取消仍在运行的会话。 */
+  waitForPendingMessages?(agentPlugin: string, signal: AbortSignal): Promise<void>;
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
   readonly aunManagement?: AunManagement;

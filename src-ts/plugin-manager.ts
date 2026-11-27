@@ -205,12 +205,10 @@ export class PluginManager {
       const entry = resolve(candidate, manifest.entry);
       createRequire(entry)(entry);
       const deadline = new AbortController();
-      const cancellation = loaded.cancellation;
-      const error = new AgentOperationError("PLUGIN_UPGRADE_WAIT_TIMEOUT", "等待旧插件任务结束", new Error("升级已等待两小时，强制结束桥接任务并继续升级"));
+      const error = new AgentOperationError("PLUGIN_UPGRADE_WAIT_TIMEOUT", "等待旧插件任务结束", new Error("升级已等待两小时，本次升级暂缓，当前任务继续执行"));
       this.log("info", `插件升级等待旧任务结束：${id}`, { waitMs: PLUGIN_UPGRADE_WAIT_MS, deadline: new Date(Date.now() + PLUGIN_UPGRADE_WAIT_MS).toISOString() }, "插件升级");
       const timer = setTimeout(() => {
-        this.log("warn", `插件升级等待超时，强制结束桥接任务：${id}`, { code: error.code, waitMs: PLUGIN_UPGRADE_WAIT_MS }, "插件升级");
-        cancellation?.abort(error);
+        this.log("warn", `插件升级等待超时，保留当前任务并暂缓升级：${id}`, { code: error.code, waitMs: PLUGIN_UPGRADE_WAIT_MS }, "插件升级");
         deadline.abort(error);
       }, PLUGIN_UPGRADE_WAIT_MS);
       try {
@@ -685,6 +683,19 @@ export class PluginManager {
       try { await starting.task; } catch (error) {
         if (loaded.record.status === "failed" && loaded.record.error) throw new AgentError(loaded.record.error, { cause: error });
       }
+    }
+    // 原生执行结束后，AUN 仍需核验身份并发送最终回包，必须一起等完。
+    if (deadline) {
+      const cancellation = loaded.cancellation?.signal;
+      const drainSignal = cancellation && !cancellation.aborted ? AbortSignal.any([deadline, cancellation]) : deadline;
+      try {
+        do {
+          await abortable(Promise.allSettled([...(loaded.tasks ?? [])]), drainSignal);
+          const aun = this.plugins.get("aun")?.instance;
+          if (aun?.waitForPendingMessages) await abortable(aun.waitForPendingMessages(id, drainSignal), drainSignal);
+          drainSignal.throwIfAborted();
+        } while (loaded.tasks?.size);
+      } catch (error) { if (!this.manuallyStopped.has(id)) throw error; }
     }
     loaded.abilityContext?.abort(new AgentError(`插件已${reason === "reload" ? "重载" : reason === "uninstall" ? "卸载" : "停止"}，Ability 上下文已撤销`));
     if (reason !== "reload" && isDesktopAgent(id)) loaded.cancellation?.abort(new AgentError("插件已停止，当前调用已取消"));

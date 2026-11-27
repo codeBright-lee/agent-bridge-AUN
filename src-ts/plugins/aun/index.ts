@@ -82,7 +82,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.80", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.81-test.20261127.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -1096,6 +1096,18 @@ export class AunPlugin implements Plugin {
       this.healthMessage = safeError(error);
       this.context?.logger.warn("AUN 通道连接失败", { aid, error: this.healthMessage });
       return this.healthMessage;
+    }
+  }
+
+  async waitForPendingMessages(agentPlugin: string, signal: AbortSignal): Promise<void> {
+    while (true) {
+      signal.throwIfAborted();
+      const messages = agentPlugin === "aun" ? [...this.inboundMessages] : [...this.pendingMessages]
+        .filter(([key]) => this.bindings[JSON.parse(key)[0]] === agentPlugin).map(([, task]) => task);
+      const goals = [...this.codexGoalWatches].filter(([key]) => agentPlugin === "aun" || this.bindings[JSON.parse(key)[0]] === agentPlugin).map(([, watch]) => watch.done);
+      const pending = [...messages, ...goals, ...this.toolDeliveries];
+      if (!pending.length) return;
+      await abortable(Promise.allSettled(pending), signal);
     }
   }
 
