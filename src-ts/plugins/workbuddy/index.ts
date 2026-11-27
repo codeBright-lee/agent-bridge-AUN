@@ -18,7 +18,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.49", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.50-inspection.20261127", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
@@ -549,8 +549,12 @@ export class WorkbuddyPlugin {
       const binding = this.sessionBindings.get(sessionId);
       const conversationId = binding?.conversationId ?? (this.recoverableSessionId === sessionId ? this.recoverableConversationId : undefined);
       if (!conversationId) {
-        this.dailyPointsLogger?.warn("WorkBuddy 会话缺少桌面绑定，已保留记录且未创建新任务", { sessionId });
-        throw new Error("WorkBuddy 会话缺少桌面任务标识，无法安全恢复上下文；请确认后使用 /new 创建新会话");
+        const availability = await this.client.historyAvailability?.();
+        if (availability?.generating || availability?.waiting) throw new Error("WorkBuddy 当前任务仍在生成或等待确认，暂不创建新会话，请等待原任务完成");
+        this.dailyPointsLogger?.warn("WorkBuddy 旧会话缺少桌面绑定，已为本次新消息创建独立任务；旧任务未重发", { sessionId });
+        await this.createSession(sessionId, undefined, request);
+        await request?.onMessage?.("WorkBuddy 原会话未能确认任务标识，已重新打开新任务处理本次消息；旧任务保留。");
+        return;
       }
       if (!this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
       // 普通聊天和模型请求都不能抢占桌面上正在生成或等待确认的任务。

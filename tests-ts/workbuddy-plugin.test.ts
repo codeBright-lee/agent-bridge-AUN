@@ -114,6 +114,37 @@ test("WorkBuddy 旧版输入组件没有会话属性时仍能恢复侧栏任务"
   await client.activateConversation("saved");
 });
 
+test("WorkBuddy 按 React 当前树确认会话，不被输入框残留的旧 Fiber 误导", async () => {
+  for (const [selected, current, expected, state] of [
+    ['new', 'new', 'new', 'match'], ['new', 'old', 'new', 'unknown'], ['other', 'other', 'new', 'mismatch'],
+  ]) {
+    const editor: any = {};
+    const root: any = { stateNode: {} };
+    const stale = { memoizedProps: { viewConversationId: null }, return: root };
+    editor.__reactFiberTest = { return: stale };
+    root.stateNode.current = { child: { memoizedProps: { viewConversationId: current }, child: { stateNode: editor } } };
+    const client = new WorkbuddyCdpClient() as any;
+    client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+      querySelector: () => editor,
+      querySelectorAll: () => [{ className: '_selected_', getAttribute: () => selected }],
+    } });
+    assert.equal(await client.conversationState(expected), state);
+  }
+});
+
+test("WorkBuddy 缺少绑定时遇到生成中或待确认任务不抢占桌面", async () => {
+  for (const state of [{ generating: true, waiting: false }, { generating: false, waiting: true }]) {
+    let creates = 0;
+    const client = { connect: async () => undefined, close() {}, connected: () => true,
+      createTask: async () => { creates++; }, direct: async () => '首轮完成', historyAvailability: async () => state };
+    const plugin = new WorkbuddyPlugin({ client });
+    await plugin.activate({ config: { transport: 'cdp', dailyPoints: false }, logger: { info() {}, warn() {}, error() {} } });
+    (plugin as any).knownSessions.add('missing');
+    await assert.rejects(plugin.handle({ task: '本次新消息', sessionId: 'missing' }), /仍在生成或等待确认/);
+    assert.equal(creates, 0);
+  }
+});
+
 test("WorkBuddy 历史消息视口加载不误判生成，真实停止按钮仍视为忙碌", async () => {
   for (const mode of ["历史视口", "停止按钮", "其他忙碌组件"]) {
     const client = new WorkbuddyCdpClient() as any;
@@ -751,18 +782,21 @@ test("WorkBuddy 缺少新任务标识时不能把首次选中的旧会话当成�
   await assert.rejects(client.waitForReply(new Set(), 1200, undefined, undefined, "logical", undefined, undefined, null), (error: any) => error.code === "WORKBUDDY_CONVERSATION_CHANGED");
 });
 
-for (const [mode, label] of [["created", "等待侧栏及输入组件同步后绑定新 ID"], ["navigation", "提交后立即点击旧任务时拒绝绑定"], ["timeout", "分配 ID 超时后清理监听"], ["changed", "输入组件就绪前再切换时拒绝绑定"]]) {
+for (const [mode, label] of [["created", "等待侧栏及输入组件同步后绑定新 ID"], ["delayed", "分配 ID 超过单条 CDP 时限仍只提交一次"], ["navigation", "提交后立即点击旧任务时拒绝绑定"], ["timeout", "分配 ID 超时后清理监听"], ["changed", "输入组件就绪前再切换时拒绝绑定"]]) {
   test(`WorkBuddy 首页${label}`, async () => {
     const client = new WorkbuddyCdpClient({ timeoutMs: 150 }) as any;
     let selected: string | null = null;
     let input: string | null = null;
     const listeners = new Map<string, () => void>();
     const bound: unknown[] = [];
+    let clicks = 0;
     const editor = { innerText: "", focus() {}, __reactFiberTest: { memoizedProps: { get viewConversationId() { return input; } } } };
     const button = { disabled: false, click() {
+      clicks++;
       listeners.get("click")?.();
       if (mode === "created" || mode === "changed") selected = "created";
       if (mode === "created") setTimeout(() => { input = "created"; }, 0);
+      if (mode === "delayed") setTimeout(() => { selected = input = "created"; }, 300);
       if (mode === "navigation") setTimeout(() => { listeners.get("click")?.(); selected = input = "other"; }, 0);
       if (mode === "changed") setTimeout(() => { selected = input = "other"; }, 75);
     } };
@@ -775,14 +809,15 @@ for (const [mode, label] of [["created", "等待侧栏及输入组件同步后�
     } });
     client.cdp = async (method: string, params: any) => { if (method === "Input.insertText") editor.innerText = params.text; };
     client.waitForReply = async (...args: unknown[]) => { bound.push(args[7]); return { text: "已完成" }; };
-    const response = client.complete({ task: "在线不？", sessionId: "logical" }, undefined, false, null);
-    if (mode === "created") {
+    const response = client.complete({ task: "在线不？", sessionId: "logical", timeoutMs: 600 }, undefined, false, null);
+    if (mode === "created" || mode === "delayed") {
       assert.deepEqual(await response, { text: "已完成" });
       assert.deepEqual(bound, ["created"]);
     } else {
       await assert.rejects(response, /会话|任务标识/);
       assert.deepEqual(bound, []);
     }
+    assert.equal(clicks, 1);
     assert.equal(listeners.size, 0);
   });
 }
@@ -1260,7 +1295,7 @@ test("workbuddy 执行中拒绝会话控制", async () => {
   await running;
 });
 
-test("workbuddy 控制失败后缺少桌面绑定的旧会话不得静默新建", async () => {
+test("workbuddy 缺少桌面绑定时只为本次新消息重开任务，新建失败不提交", async () => {
   let creates = 0;
   let fail = false;
   const plugin = new WorkbuddyPlugin({ client: {
@@ -1274,8 +1309,8 @@ test("workbuddy 控制失败后缺少桌面绑定的旧会话不得静默新建"
   assert.equal(creates, 1);
   fail = true;
   await assert.rejects(() => plugin.controlSession({ operation: "new", sessionId: "failed-session" }), /校验失败/);
-  await assert.rejects(() => plugin.handle({ task: "续聊", sessionId: "new-session" }), /无法安全恢复.*\/new/);
-  assert.equal(creates, 2);
+  await assert.rejects(() => plugin.handle({ task: "续聊", sessionId: "new-session" }), /校验失败/);
+  assert.equal(creates, 3);
 });
 
 test("workbuddy auto 选择 CLI 时不会创建无关桌面任务", async () => {
@@ -1642,7 +1677,7 @@ test("workbuddy 绑定带 ID 会话后拒绝无 ID 普通请求和专家请求",
   assert.equal(calls, 1);
 });
 
-test("workbuddy 跨插件重启保留无桌面绑定的会话且明确拒绝丢失上下文", async () => {
+test("workbuddy 重载后缺少桌面绑定时新建任务并说明上下文变化", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-sessions-"));
   let creates = 0;
   const client = {
@@ -1657,8 +1692,10 @@ test("workbuddy 跨插件重启保留无桌面绑定的会话且明确拒绝丢�
     await first.deactivate("reload");
     const second = new WorkbuddyPlugin({ client });
     await second.activate(context);
-    await assert.rejects(() => second.handle({ task: "恢复旧会话", sessionId: "session-a" }), /无法安全恢复.*\/new/);
-    assert.equal(creates, 1);
+    const notices: string[] = [];
+    assert.equal((await second.handle({ task: "恢复旧会话", sessionId: "session-a", onMessage: async text => { notices.push(text); } })).text, "恢复旧会话");
+    assert.equal(creates, 2);
+    assert.match(notices.join(''), /新任务.*旧任务保留/);
     const saved = JSON.parse(await readFile(join(dataDir, "known-sessions.json"), "utf8"));
     assert.ok(saved.sessionIds.includes("session-a"));
     await second.deactivate("stop");

@@ -60,6 +60,26 @@ const conversationStateFunction = `(id => {
     const editor = document.querySelector(${JSON.stringify(editorSelector)});
     if (!editor) return 'unknown';
     const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
+    // DOM 上保留的 Fiber 可能属于上次渲染；沿当前树核验输入框，避免把旧首页属性当成新任务。
+    let root = editor[key];
+    while (root?.return) root = root.return;
+    if (root?.stateNode?.current) {
+      const stack = [{ fiber: root.stateNode.current, viewId: undefined }];
+      let checked = 0;
+      while (stack.length && checked++ < 50000) {
+        const { fiber, viewId: parentViewId } = stack.pop();
+        const props = fiber.memoizedProps;
+        const viewId = props && typeof props === 'object' && 'viewConversationId' in props ? props.viewConversationId || null : parentViewId;
+        if (fiber.stateNode === editor) {
+          if (viewId === undefined) return selected ? selected === id ? 'match' : 'mismatch' : id === null ? 'match' : 'unknown';
+          if (viewId !== selected) return 'unknown';
+          return viewId === id ? 'match' : 'mismatch';
+        }
+        if (fiber.sibling) stack.push({ fiber: fiber.sibling, viewId: parentViewId });
+        if (fiber.child) stack.push({ fiber: fiber.child, viewId });
+      }
+      return 'unknown';
+    }
     for (let fiber = editor[key]; fiber; fiber = fiber.return) {
       if (fiber.memoizedProps && 'viewConversationId' in fiber.memoizedProps) {
         const viewId = fiber.memoizedProps.viewConversationId || null;
@@ -394,6 +414,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       request.signal?.throwIfAborted();
       let submissionError: WorkbuddyCdpTransportError | undefined;
       if (expectedConversationId === null) {
+        // 新任务标识可能晚于发送回执；只延长原次点击的观察，不再次提交。
+        const assignmentTimeoutMs = Math.max(1, Math.min(timeoutMs, 120_000));
         const assignedId = await this.evaluate(`(async () => {
           if (!(${conversationMatches})) return false;
           ${nativeInput ? `if (${editorTextFunction}(document.querySelector(${JSON.stringify(editorSelector)})) !== ${JSON.stringify(text.trim())}) return false;` : ""}
@@ -415,11 +437,12 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
               if (${conversationMatchesFunction}(id)) finish(id);
             };
             timer = setInterval(check, 50);
-            timeout = setTimeout(() => finish(null), ${Math.max(1, Math.min(timeoutMs, this.timeoutMs * 0.9))});
+            timeout = setTimeout(() => finish({ unconfirmed: true }), ${assignmentTimeoutMs});
             check();
           });
-        })()`);
+        })()`, undefined, false, assignmentTimeoutMs + 2000);
         if (assignedId === false) throw new Error("WorkBuddy 发送按钮不可用、正文已变化或桌面会话已切换，未发送消息");
+        if ((assignedId as { unconfirmed?: boolean } | null)?.unconfirmed) throw new AgentOperationError("WORKBUDDY_CONVERSATION_UNCONFIRMED", "确认 WorkBuddy 新任务标识", new Error(`已等待 ${Math.round(assignmentTimeoutMs / 1000)} 秒，侧栏与输入组件未确认同一新任务；任务已提交，未重发`));
         if (typeof assignedId !== "string" || !assignedId) throw conversationChangedError();
         expectedConversationId = assignedId;
         conversationMatches = conversationMatchesScript(assignedId);
@@ -928,19 +951,19 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw) as { id?: number }; } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
   private commandTimeout(): number { return Math.max(1, Math.min(this.timeoutMs, (this.replyDeadline ?? Infinity) - Date.now())); }
-  private async cdp(method: string, params: Record<string, unknown> = {}): Promise<any> {
+  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.commandTimeout()): Promise<any> {
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) throw new WorkbuddyCdpTransportError(`WorkBuddy CDP 尚未连接（端口 ${this.port}，方法 ${method}）`);
     const id = ++this.sequence;
     return await new Promise((resolve, reject) => {
       const cleanup = () => { clearTimeout(timer); this.pending.delete(id); };
-      const timer = setTimeout(() => { cleanup(); reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP ${method} 超时（端口 ${this.port}）`)); }, this.commandTimeout());
+      const timer = setTimeout(() => { cleanup(); reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP ${method} 超时（端口 ${this.port}）`)); }, timeoutMs);
       this.pending.set(id, { resolve: value => { cleanup(); resolve(value); }, reject: error => { cleanup(); reject(error); } });
       try { socket.send(JSON.stringify({ id, method, params })); }
       catch (error) { cleanup(); reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP ${method} 发送失败（端口 ${this.port}）：${errorDetails(error)}`, { cause: error })); }
     });
   }
-  private async evaluate(expression: string, recovery?: PreparationRecovery, replaySafe = true): Promise<unknown> {
+  private async evaluate(expression: string, recovery?: PreparationRecovery, replaySafe = true, timeoutMs?: number): Promise<unknown> {
     const slot = `__agentBridgeEvaluation_${randomUUID().replaceAll("-", "")}`;
     let failure: unknown;
     try {
@@ -951,7 +974,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       for (;;) {
         recovery?.request?.signal?.throwIfAborted();
         try {
-          response = await this.cdp("Runtime.evaluate", { expression: pendingExpression, returnByValue: true, awaitPromise: true });
+          response = await this.cdp("Runtime.evaluate", { expression: pendingExpression, returnByValue: true, awaitPromise: true }, timeoutMs);
           break;
         } catch (error) {
           if (!recovery || !(error instanceof WorkbuddyCdpTransportError)) throw error;
