@@ -13,7 +13,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.4", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.5-test.20261127.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -254,7 +254,7 @@ export class CodexTunnelPlugin implements Plugin {
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
         await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome") });
       }
-      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options?.toolCall ? options : { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
+      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options ?? { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
       return { text: reply.text, sessionId: binding.sessionId };
     } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
   }

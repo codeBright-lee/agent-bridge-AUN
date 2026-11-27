@@ -15,7 +15,7 @@ export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number;
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
 interface Pending { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
-interface ActiveTurn { threadId: string; clientId: string; turnId?: string; queueId?: string; items: Map<string, string>; toolEvents: AgentToolCall[]; toolStates: Map<string, AgentToolCall>; status?: string; failure?: Error; wake?: () => void; inputs: Map<string | number, CodexInteraction>; waiting?: boolean; returned?: number; progressAt: number }
+interface ActiveTurn { threadId: string; clientId: string; turnId?: string; queueId?: string; items: Map<string, string>; toolEvents: AgentToolCall[]; toolStates: Map<string, AgentToolCall>; precedingClients: Set<string>; precedingTurns: Map<string, Map<string, string>>; precedingReplies: string[]; status?: string; failure?: Error; wake?: () => void; inputs: Map<string | number, CodexInteraction>; waiting?: boolean; returned?: number; progressAt: number }
 export interface CodexThreadEvent { type: "text" | "input" | "status" | "error" | "tool"; text: string; toolCall?: AgentToolCall }
 interface ThreadEvents { epoch: string; next: number; events: CodexThreadEvent[]; items: Map<string, string>; inputs: Map<string | number, CodexInteraction>; resolvedInput?: boolean; ended?: boolean }
 export class CodexAppServerError extends Error {
@@ -88,7 +88,10 @@ export class CodexAppServerClient {
     }
     if (message.method === "turn/started" && p.turn?.id === state.turnId) state.wake?.();
     if (message.method === "item/started" && p.item?.type === "userMessage" && p.item.clientId === state.clientId && !state.turnId) state.turnId = p.turnId;
-    if (!state.turnId || state.turnId !== (p.turnId ?? p.turn?.id)) return;
+    const turnId = p.turnId ?? p.turn?.id;
+    if (message.method === "item/started" && p.item?.type === "userMessage" && state.precedingClients.delete(p.item.clientId)) state.precedingTurns.set(turnId, new Map());
+    const preceding = state.precedingTurns.get(turnId);
+    if ((!state.turnId || state.turnId !== turnId) && !preceding) return;
     state.progressAt = Date.now();
     const call = codexToolEvent(message.method, p);
     if (call) {
@@ -99,11 +102,18 @@ export class CodexAppServerClient {
     if (typeof message.method === "string" && (typeof message.id === "string" || typeof message.id === "number")) {
       state.inputs.set(message.id, { id: message.id, method: message.method, params: p }); state.wake?.(); return;
     }
-    if (message.method === "item/agentMessage/delta" && typeof p.itemId === "string" && typeof p.delta === "string") state.items.set(p.itemId, (state.items.get(p.itemId) ?? "") + p.delta);
-    if (message.method === "item/completed" && p.item?.type === "agentMessage" && typeof p.item.text === "string") state.items.set(p.item.id, p.item.text);
+    const items = preceding ?? state.items;
+    if (message.method === "item/agentMessage/delta" && typeof p.itemId === "string" && typeof p.delta === "string") items.set(p.itemId, (items.get(p.itemId) ?? "") + p.delta);
+    if (message.method === "item/completed" && p.item?.type === "agentMessage" && typeof p.item.text === "string") items.set(p.item.id, p.item.text);
     if (message.method === "turn/completed") {
-      state.status = p.turn.status;
-      if (p.turn.error) state.failure = new CodexAppServerError("CODEX_TURN_FAILED", p.turn.error.message ?? JSON.stringify(p.turn.error));
+      if (preceding) {
+        const text = [...preceding.values()].join("\n\n").trim();
+        state.precedingReplies.push(`原会话此前排队任务的结果：\n\n${text || p.turn.error?.message || `任务状态：${p.turn.status}`}`);
+        state.precedingTurns.delete(turnId);
+      } else {
+        state.status = p.turn.status;
+        if (p.turn.error) state.failure = new CodexAppServerError("CODEX_TURN_FAILED", p.turn.error.message ?? JSON.stringify(p.turn.error));
+      }
     }
     state.wake?.();
   }
@@ -132,7 +142,7 @@ export class CodexAppServerClient {
     if (!log) return;
     if (message.method === "serverRequest/resolved" && log.inputs.delete(p.requestId)) log.resolvedInput = true;
     const active = this.active.get(threadId), turnId = p.turnId ?? p.turn?.id;
-    if (active?.turnId && active.turnId === turnId) return;
+    if (active?.turnId && active.turnId === turnId || active?.precedingTurns.has(turnId)) return;
     const append = (type: CodexThreadEvent["type"], text: string, toolCall?: AgentToolCall) => {
       log.events.push({ type, text, ...(toolCall ? { toolCall } : {}) }); log.next++;
       if (log.events.length > 500) log.events.shift();
@@ -273,7 +283,7 @@ export class CodexAppServerClient {
       return { threadId, turnId: "", status: "submitted", text: "原问题已在 Codex 处理，本条未作为新任务发送；如有新指令，请重新发送。" };
     }
     if (previous && !previous.waiting) throw new CodexAppServerError("CODEX_BUSY", `Codex 线程 ${threadId} 正在处理另一条消息`);
-    const state: ActiveTurn = previous ?? { threadId, clientId: randomUUID(), items: new Map(), toolEvents: [], toolStates: new Map(), inputs: new Map(), progressAt: Date.now() };
+    const state: ActiveTurn = previous ?? { threadId, clientId: randomUUID(), items: new Map(), toolEvents: [], toolStates: new Map(), precedingClients: new Set(), precedingTurns: new Map(), precedingReplies: [], inputs: new Map(), progressAt: Date.now() };
     this.active.set(threadId, state); state.waiting = false;
     state.progressAt = Date.now(); let delivered = [...state.items.values()].join("\n\n").slice(0, state.returned ?? 0);
     let resumeQueue = false;
@@ -288,7 +298,7 @@ export class CodexAppServerClient {
           try { answer = interactionAnswer(input, text); }
           catch (error) {
             state.waiting = true;
-            return { threadId, turnId: state.turnId!, status: "waitingForInput", text: `${errorOf(error).message}\n\n${interactionPrompt(input)}` };
+            return { threadId, turnId: input.params.turnId, status: "waitingForInput", text: `${errorOf(error).message}\n\n${interactionPrompt(input)}` };
           }
           // 回复原生请求，不把用户选择作为新任务再次投递。
           state.inputs.delete(input.id);
@@ -308,6 +318,7 @@ export class CodexAppServerClient {
           const resumed = await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
           // 只有原生明确报告空闲时才手动恢复队首；状态未知时不冒险抢占活动任务。
           resumeQueue = resumed.thread?.status?.type === "idle";
+          await this.observePrecedingTurns(state, resumed.thread?.status?.type === "active");
         }
         if (state.failure) throw state.failure;
         const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }], clientUserMessageId: state.clientId });
@@ -318,6 +329,7 @@ export class CodexAppServerClient {
       }
       while (true) {
         while (state.toolEvents.length) { const tool = state.toolEvents.shift()!; await onMessage?.(tool.summary, { toolCall: tool }); }
+        while (state.precedingReplies.length) await onMessage?.(state.precedingReplies.shift()!, { delta: false });
         if (state.failure) throw state.failure;
         const full = [...state.items.values()].join("\n\n");
         if (!full.startsWith(delivered)) throw new CodexAppServerError("CODEX_REPLY_CHANGED", "Codex 改写了已经发送的正文，停止重复转发");
@@ -332,14 +344,14 @@ export class CodexAppServerClient {
           state.waiting = true;
           const text = [full.slice(state.returned ?? 0).trim(), interactionPrompt(input)].filter(Boolean).join("\n\n");
           state.returned = full.length;
-          return { threadId, turnId: state.turnId!, text, status: "waitingForInput" };
+          return { threadId, turnId: input.params.turnId, text, status: "waitingForInput" };
         }
         const remaining = state.progressAt + timeoutMs - Date.now();
         if (remaining <= 0) throw new CodexAppServerError("CODEX_TURN_TIMEOUT", `等待原 Codex 新事件超时（连续 ${timeoutMs} 毫秒无进展），原任务可能仍在执行，任务状态未知`);
         await new Promise<void>(resolve => {
           const wake = () => { clearTimeout(timer); state.wake = undefined; resolve(); };
           const timer = setTimeout(wake, remaining); state.wake = wake;
-          if (state.failure || state.status || state.inputs.size || state.toolEvents.length) wake();
+          if (state.failure || state.status || state.inputs.size || state.toolEvents.length || state.precedingReplies.length) wake();
         });
       }
     } catch (error) {
@@ -350,6 +362,30 @@ export class CodexAppServerClient {
       }
       throw error;
     } finally { signal?.removeEventListener("abort", abort); if (!state.waiting && this.active.get(threadId) === state) this.active.delete(threadId); }
+  }
+  private async observePrecedingTurns(state: ActiveTurn, busy: boolean): Promise<void> {
+    const threadId = state.threadId;
+    // 只观察本线程已确认的队列和活动轮次，旧结果单独回传，不冒充本次答案。
+    try {
+      let cursor: string | undefined;
+      do {
+        const page = await this.request("thread/queue/list", { threadId, ...(cursor ? { cursor } : {}) });
+        for (const item of page?.data ?? []) if (typeof item?.clientUserMessageId === "string") state.precedingClients.add(item.clientUserMessageId);
+        cursor = typeof page?.nextCursor === "string" && page.nextCursor ? page.nextCursor : undefined;
+      } while (cursor);
+    } catch (error) {
+      if (!(error instanceof CodexAppServerError) || error.code !== "CODEX_RPC_-32601") throw error;
+    }
+    if (!busy) return;
+    try {
+      const result = await this.request("thread/read", { threadId, includeTurns: true });
+      for (const turn of result?.thread?.turns ?? []) {
+        if (turn?.status !== "inProgress" || typeof turn.id !== "string") continue;
+        state.precedingTurns.set(turn.id, new Map((turn.items ?? []).filter((item: any) => item.type === "agentMessage" && typeof item.text === "string").map((item: any) => [item.id, item.text])));
+      }
+    } catch (error) {
+      if (!(error instanceof CodexAppServerError) || error.code !== "CODEX_RPC_-32601") throw error;
+    }
   }
   private async startQueuedIfIdle(threadId: string): Promise<void> {
     try {

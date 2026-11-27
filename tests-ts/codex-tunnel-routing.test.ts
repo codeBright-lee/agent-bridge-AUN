@@ -462,6 +462,7 @@ test("Codex 插件保留工具元数据与正文 delta 的区别", async t => {
     loadedThreads: async () => [{ id: "tools", status: { type: "idle" } }], close: () => {},
     startTurn: async (_id: string, _text: string, _signal: AbortSignal, onMessage: any) => {
       await onMessage("执行命令", { toolCall: { callId: "t:1", name: "shell", status: "running", summary: "执行命令" } });
+      await onMessage("原会话此前任务结果", { delta: false });
       await onMessage("完整正文");
       return { threadId: "tools", turnId: "t", text: "完整正文", status: "completed" };
     },
@@ -473,5 +474,6 @@ test("Codex 插件保留工具元数据与正文 delta 的区别", async t => {
   assert.equal((await plugin.handle({ task: "检查", onMessage: async (text, options) => { seen.push({ text, options }); } })).text, "完整正文");
   assert.equal(seen[0].options.toolCall.callId, "t:1");
   assert.equal(seen[0].options.delta, undefined);
-  assert.deepEqual(seen[1], { text: "完整正文", options: { delta: true } });
+  assert.deepEqual(seen[1], { text: "原会话此前任务结果", options: { delta: false } });
+  assert.deepEqual(seen[2], { text: "完整正文", options: { delta: true } });
 });

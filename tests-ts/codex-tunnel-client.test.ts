@@ -79,6 +79,7 @@ async function server(t: any, handler: (message: any, send: (data: unknown) => v
       if (message.method === "initialize") send({ id: message.id, result: { userAgent: "test/0.170.0" } });
       else handler(message, send, socket);
       if (message.method === "thread/queue/start" && !responded) send({ id: message.id, error: { code: -32600, message: "thread already has an active or pending turn" } });
+      if (message.method === "thread/queue/list" && !responded) send({ id: message.id, result: { data: [], nextCursor: null } });
       if (message.method === "thread/goal/get" && !responded) send({ id: message.id, error: { code: -32601, message: "Method not found" } });
     });
   });
@@ -153,6 +154,74 @@ test("中断后的旧线程恢复队首，按 clientId 等待本次任务而不�
   assert.equal(calls.some(m => ["turn/start", "turn/interrupt", "thread/start", "thread/queue/delete"].includes(m.method)), false);
 });
 
+test("恢复旧队列时即时回传工具和独立结果，真实进展延长等待且不串入本次答案", async t => {
+  const seen: Array<{ text: string; options: any }> = [];
+  let ownClient = "", finish!: () => void;
+  const client = await server(t, (m, send) => {
+    const notify = (method: string, turnId: string, item: any) => send({ method, params: { threadId: "queued", turnId, item } });
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["queued"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "queued", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/list") send({ id: m.id, result: { data: [{ clientUserMessageId: m.params.cursor ? "old-two" : "old-one" }], nextCursor: m.params.cursor ? null : "page-two" } });
+    if (m.method === "thread/queue/add") { ownClient = m.params.clientUserMessageId; send({ id: m.id, result: { queuedSubmission: { id: "own" } } }); }
+    if (m.method !== "thread/queue/start") return;
+    send({ id: m.id, result: {} });
+    notify("item/started", "foreign", { type: "userMessage", clientId: "not-in-queue" });
+    notify("item/started", "foreign", { type: "commandExecution", id: "foreign-tool", command: "不可回传" });
+    notify("item/completed", "foreign", { type: "agentMessage", id: "foreign-reply", text: "不可回传" });
+    notify("item/started", "old-turn", { type: "userMessage", clientId: "old-one" });
+    const tool = { type: "commandExecution", id: "shell", command: "git status", cwd: "/work" };
+    notify("item/started", "old-turn", tool);
+    notify("item/started", "old-turn", tool);
+    setTimeout(() => notify("item/completed", "old-turn", { ...tool, status: "completed", exitCode: 0 }), 100);
+    setTimeout(() => {
+      notify("item/completed", "old-turn", { type: "agentMessage", id: "reply", text: "此前排队的审查结果" });
+      send({ method: "turn/completed", params: { threadId: "queued", turn: { id: "old-turn", status: "completed" } } });
+      notify("item/started", "old-turn-two", { type: "userMessage", clientId: "old-two" });
+    }, 200);
+    setTimeout(() => {
+      notify("item/completed", "old-turn-two", { type: "agentMessage", id: "reply-two", text: "第二条旧任务结果" });
+      send({ method: "turn/completed", params: { threadId: "queued", turn: { id: "old-turn-two", status: "completed" } } });
+      finish = () => {
+        notify("item/started", "own-turn", { type: "userMessage", clientId: ownClient });
+        notify("item/completed", "own-turn", { type: "agentMessage", id: "own-reply", text: "本次新答案" });
+        send({ method: "turn/completed", params: { threadId: "queued", turn: { id: "own-turn", status: "completed" } } });
+      };
+    }, 300);
+  });
+  const reply = await client.startTurn("queued", "继续", undefined, async (text, options) => {
+    seen.push({ text, options });
+    if (text.includes("第二条旧任务结果")) finish();
+  }, 180);
+  assert.equal(reply.text, "本次新答案");
+  assert.equal(reply.turnId, "own-turn");
+  assert.deepEqual(seen.filter(e => e.options?.toolCall).map(e => e.options.toolCall.status), ["running", "completed"]);
+  assert.equal(JSON.parse(seen[0].options.toolCall.arguments).command, "git status");
+  assert.deepEqual(seen.filter(e => e.options?.delta === false).map(e => e.text), ["原会话此前排队任务的结果：\n\n此前排队的审查结果", "原会话此前排队任务的结果：\n\n第二条旧任务结果"]);
+  assert.ok(!JSON.stringify(seen).includes("不可回传"));
+});
+
+test("重连时已运行的原线程任务也回传工具，但取消只删除本次排队消息", async t => {
+  const calls: any[] = [], seen: any[] = [];
+  const controller = new AbortController();
+  const client = await server(t, (m, send) => {
+    calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["busy"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "busy", status: { type: "active" },
+      ...(m.params.includeTurns ? { turns: [{ id: "running-old", status: "inProgress", items: [] }] } : {}) } } });
+    if (m.method === "thread/queue/delete") send({ id: m.id, result: {} });
+    if (m.method === "thread/queue/add") {
+      send({ id: m.id, result: { queuedSubmission: { id: "new-only" } } });
+      send({ method: "item/started", params: { threadId: "busy", turnId: "running-old", item: { id: "shell", type: "commandExecution", command: "node -v", cwd: "/work" } } });
+    }
+  });
+  await assert.rejects(client.startTurn("busy", "新任务", controller.signal, async (_text, options) => {
+    if (options?.toolCall) { seen.push(options.toolCall); controller.abort(new Error("取消新消息")); }
+  }, 120), /取消新消息/);
+  assert.equal(seen.length, 1);
+  assert.equal(calls.some(m => m.method === "turn/interrupt"), false);
+  assert.deepEqual(calls.find(m => m.method === "thread/queue/delete")?.params, { threadId: "busy", queuedSubmissionId: "new-only" });
+});
+
 test("队列自动启动与显式恢复竞争时，继续等待本次消息且不重复投递", async t => {
   let queued = 0, started = 0, clientId = "";
   const client = await server(t, (m, send) => {
@@ -169,6 +238,39 @@ test("队列自动启动与显式恢复竞争时，继续等待本次消息且�
   });
   assert.equal((await client.startTurn("racing", "继续")).text, "已自动开始");
   assert.equal(queued, 1); assert.equal(started, 1);
+});
+
+test("旧队列任务的提问返回原话题，回答只回复原请求并继续等待本次任务", async t => {
+  let ownClient = "", queued = 0;
+  const client = await server(t, (m, send) => {
+    const complete = (id: string, text: string) => {
+      send({ method: "item/completed", params: { threadId: "ask-old", turnId: id, item: { type: "agentMessage", id: `reply-${id}`, text } } });
+      send({ method: "turn/completed", params: { threadId: "ask-old", turn: { id, status: "completed" } } });
+    };
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["ask-old"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "ask-old", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/list") send({ id: m.id, result: { data: [{ clientUserMessageId: "old" }] } });
+    if (m.method === "thread/queue/add") { queued++; ownClient = m.params.clientUserMessageId; send({ id: m.id, result: { queuedSubmission: { id: "own" } } }); }
+    if (m.method === "thread/queue/start") {
+      send({ id: m.id, result: {} });
+      send({ method: "item/started", params: { threadId: "ask-old", turnId: "old-turn", item: { type: "userMessage", clientId: "old" } } });
+      send({ id: "old-question", method: "item/tool/requestUserInput", params: { threadId: "ask-old", turnId: "old-turn", questions: [{ id: "scope", question: "请选择范围", options: [{ label: "当前目录" }] }] } });
+    }
+    if (m.id === "old-question") {
+      assert.ok(m.result.answers.scope.answers.includes("当前目录"));
+      complete("old-turn", "旧任务确认完成");
+      send({ method: "item/started", params: { threadId: "ask-old", turnId: "own-turn", item: { type: "userMessage", clientId: ownClient } } });
+      complete("own-turn", "新任务完成");
+    }
+  });
+  const question = await client.startTurn("ask-old", "继续");
+  assert.equal(question.status, "waitingForInput");
+  assert.equal(question.turnId, "old-turn");
+  assert.match(question.text, /请选择范围/);
+  const replies: string[] = [];
+  assert.equal((await client.startTurn("ask-old", "1", undefined, async text => { replies.push(text); })).text, "新任务完成");
+  assert.equal(queued, 1);
+  assert.ok(replies.some(text => text.includes("旧任务确认完成")));
 });
 
 test("线程仍运行时只入队等待，不启动或中断其它原生任务", async t => {
