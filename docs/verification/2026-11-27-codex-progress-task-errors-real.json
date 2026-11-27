@@ -23,6 +23,20 @@
   "native_status": "idle",
   "test_terminal_retained": true,
   "online_backend_restarted": false,
+  "239_deployment": {
+    "ok": true,
+    "host": "192.168.31.239",
+    "source_commit": "78f5838",
+    "daemon_version": "1.0.103",
+    "aun": "1.0.81-test.20261127.2",
+    "codex_tunnel": "1.0.6-test.20261127.3",
+    "old_pid": 234428,
+    "new_pid": 315369,
+    "native_processes_preserved": true,
+    "mapping_preserved": true,
+    "configs_preserved": true,
+    "code_hashes_matched": true
+  },
   "local_tests": {
     "total": 2666,
     "passed": 2640,
