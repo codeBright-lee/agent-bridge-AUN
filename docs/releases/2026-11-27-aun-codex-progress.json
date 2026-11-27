@@ -1,0 +1,498 @@
+{
+  "date": "2026-11-27",
+  "status": "已发布并完成 registry 复核",
+  "source_commit": "ba7161c24bdf7f4c8375195cb8e615ae0404d4aa",
+  "packages": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.81",
+      "filename": "agent-bridge-aun-1.0.81.tgz",
+      "integrity": "sha512-0iOYm5vCtGaPW1JqOJ3Ylj3USjQf1REC0k1mZHcJnGZxesgqjnFCbt/UBHIDylRRR2jsljZedgf5dx3NakoX7A==",
+      "files": [
+        {
+          "path": "README.md",
+          "sha256": "11c377927b01222ea80ce7ce5ff2a862af663b4f4ce3cf6306d52535e4aef878"
+        },
+        {
+          "path": "config.schema.json",
+          "sha256": "ec17d5419af4eaa813e6023b80972f549af87eb3fdb894c0fc9f7e3e9980517b"
+        },
+        {
+          "path": "dist/src-ts/agent.js",
+          "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+        },
+        {
+          "path": "dist/src-ts/aid-pattern.js",
+          "sha256": "6a648fd9edc2dad48cbeef1db8b160e9da6ea66d4da60c622dd4563805ef26ea"
+        },
+        {
+          "path": "dist/src-ts/attachments.js",
+          "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+        },
+        {
+          "path": "dist/src-ts/desktop-layouts/profile.js",
+          "sha256": "2e898826df029edf1d5761ab08ca662d61c6b5c99495c339ac8301045a42445e"
+        },
+        {
+          "path": "dist/src-ts/plugin.js",
+          "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ability-approval-menu.js",
+          "sha256": "6ca210d452881e22ef40a96787c1d7713e8387ee5747a27429c1fcf6e36e932d"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ability-control.js",
+          "sha256": "b403d5725eee24e05a9d9002d502b6cc0a897eade18ce04f7e70a270394dd6e8"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ability-operation-store.js",
+          "sha256": "84344aba1568c7368a994d412d4dbe16987dd5311875496007b565525ef97c03"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ability-operations.js",
+          "sha256": "62d1255d1b31d25abf7f95414fe735847b5a950593f5910e060237300be30a8c"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ability-owner.js",
+          "sha256": "a3babdada6c48ee431187bd75705ac561b294056a26a81b6fdb95413f7cef059"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ability-publication.js",
+          "sha256": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/agentmd-command.js",
+          "sha256": "ee11bf758cfe1ebb4418293e6b84a07576093c1efdf12761acf2c62376eb4ebc"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/agentmd-menu.js",
+          "sha256": "a7e5718c8df9d24798a166dacaef43a9abba100ac4a3913e937b739e57580243"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/agentmd-natural.js",
+          "sha256": "f3835aa3706b59da406b5fac79329ead6f8c96923d2ce845979cba27f68ba8c6"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/agentmd-remote.js",
+          "sha256": "1770e5cc095a5bdd0baf5e8531e5437b622d350ffd0712a618f71cd697d5838c"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/attachments.js",
+          "sha256": "6618b55995273840536b8f0ab3220e8cd81c9da794094b7769888a5327b178e0"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/bridge-agentmd.js",
+          "sha256": "2aa76097fe99b715c16e2cdb635d61561b234a2dc63a46ac4ce0895b54c41aa6"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/bridge-binding.js",
+          "sha256": "5e5a16937ebd8ef2ca9c8c2d132742c36232f58711181c02cbdd616911f236af"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/bridge-discovery.js",
+          "sha256": "c76b813012e87d074baed76edf917b32a470c660a85cf676bde512e18390c71e"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/cc-tunnel-mirror.js",
+          "sha256": "912c4152e7e11066b3c3482108559e7c1ae8b56bc52b80869acb541455e052dc"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/certs/root.crt",
+          "sha256": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/desktop-layouts.js",
+          "sha256": "09c2abbf6040e1fa1d12c09c14d0e55d392d689e01df5468e7e87bb2dd0521ec"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/directory.js",
+          "sha256": "a47f04f8ba71b966bcb0160eb28e4dd3f35094e67b71b69ec4d8afa0d4d2a7ea"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/evolcore.js",
+          "sha256": "211b5020cfdb2312d79fe00e61f65cdbc338466105285ba62280aa7d2cae21e8"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/fs-commands.js",
+          "sha256": "35374ed62bd3aa1390a901f9e556eb4ac388cc69c39e14644c8c39b482e24518"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/fs-transfer.js",
+          "sha256": "c57559cd1834170baa69bf7b622953d902e6abc483a698e0ec3b021e5320e545"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/fs.js",
+          "sha256": "28a89a7030e29e56e64edb502394ee970ae057dce1b63037e9d936a204dd5092"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/index.js",
+          "sha256": "509054e913cbdd3b1320bb7e7b9aec39c4fc92ec03f91b5a13f155786c1a7c4f"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/menu.js",
+          "sha256": "6ae7d4328ef103ed3160dd8f427f339f17167982ff861071f1c01256b9d71269"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/message-cli.js",
+          "sha256": "491a278acd1f53dc2bcfca6f9a07e950575b5cb3d0d82f6cbd5f10c4b53701eb"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/messages.js",
+          "sha256": "d03362e36153f2ffba0f4e9dacee4219e76c3167ec28cad09ad27ede3f2f799c"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/native-topics.js",
+          "sha256": "2dcd01a67cad6b6e8ee0a7866aea21bdf55da1ffe282a0dbf5d6d28d0018d4ce"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/owned-profiles.js",
+          "sha256": "19f2ec3f31de5d370f80b56591efc2f175602e2060d2e3ad2dc21edc9cd14981"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/owner-directory.js",
+          "sha256": "926096f3e75024954d4f029943436db352707ce01d9032bb23a9b1cb7cb2819a"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/ownership.js",
+          "sha256": "3442c863b64559dc85f9982a45873320d8ac013b0a56602e800df69ca6471a99"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/peer-messaging.js",
+          "sha256": "de826d105c12550c03c1d202d0015bb678d4dcc2fe16c95d0b0c26ae9557039a"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/public/app.js",
+          "sha256": "d9372e32a7cc022d57e3302a291a70739da2a8bf26b1317178fe836aaea89f8b"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/public/index.html",
+          "sha256": "bce9323f07a2d6c3853022662acb1640ae844e4e05f0d37c1a9c9b67a97f596d"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/public/style.css",
+          "sha256": "aad3d273b1d899696fe27eb36c998e983dfa7c438667036eddb5ca80a02c8b0c"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/remote-ability-cli.js",
+          "sha256": "14b6ad417857afcc3eab65addc9c98ba7312d37a2ba7017bc33aa5c657d616b0"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/runtime-menu.js",
+          "sha256": "cf076c30bf4453bc0cb65395c7c89beac114a374748b99e2e964136c73c46ee5"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/sdk-loader.js",
+          "sha256": "8f88bf1ba368c5623b7b6f849d1744c226fe79f92b8eea497a8874df017781d3"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/thread-commands.js",
+          "sha256": "fc018377b30eed5ca474f8e3ae3842b98d2742feb4712bac78f406512ccf95c7"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/thread-menu.js",
+          "sha256": "0bbb0baf15c637f9ab64c135695bd581f4659abc461d4238d0e515366396049c"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/thread-runtime.js",
+          "sha256": "b622d484d078dfe65c4b525520501d79eef143a50801d8750c587a8d78522bc8"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/thread-service.js",
+          "sha256": "44c5c433b425549af6344d642d1ee85818ca8ddc34ab56516713f3b9756f8ba1"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/thread-store.js",
+          "sha256": "62a61dc0610989f21e61c231a4802ca6af8e346976312864d259290d5eb4f941"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/thread-types.js",
+          "sha256": "46c9ac0bf2bc49cf9cf98e50e3e36b9717ab26d4c04a8ea557b1eb0f64029a53"
+        },
+        {
+          "path": "dist/src-ts/plugins/aun/tool-call.js",
+          "sha256": "3dd6ec6d6e75b81e0f1867812add2a89d818afbbd552bf569c6aeed75283b09e"
+        },
+        {
+          "path": "package.json",
+          "sha256": "5de1fe8bf7c7e19189829ecc141026c011f0b66e09f325a589b7a9089edddc8b"
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "fad7179efaed440708835c5c7279137e2c1b825fa699aeefe319c4d56d100b26"
+        }
+      ],
+      "changedFromRegistry": [
+        "dist/src-ts/plugins/aun/index.js",
+        "dist/src-ts/plugins/aun/native-topics.js",
+        "dist/src-ts/plugins/aun/tool-call.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "identicalToTestExceptVersion": true,
+      "isolatedInstallLoaded": true,
+      "previousVersion": "1.0.80",
+      "tag": "agent-bridge-aun@1.0.81",
+      "tagPushed": true,
+      "registry": {
+        "name": "agent-bridge-aun",
+        "version": "1.0.81",
+        "latest": "1.0.81",
+        "integrity": "sha512-0iOYm5vCtGaPW1JqOJ3Ylj3USjQf1REC0k1mZHcJnGZxesgqjnFCbt/UBHIDylRRR2jsljZedgf5dx3NakoX7A==",
+        "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.81.tgz",
+        "files": 53
+      }
+    },
+    {
+      "id": "codex-tunnel",
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.6",
+      "filename": "agent-bridge-codex-tunnel-1.0.6.tgz",
+      "integrity": "sha512-Bhh44IH210vzNNtpWovIM1+vThPDTquw8JxtaKGMhbyjO02xu3fF0DXsiJ2YMpI/hv+9WA6sX78e31CTnVuNTQ==",
+      "files": [
+        {
+          "path": "README.md",
+          "sha256": "378e1da54218c976dc75e00819a3bc20b79a875fc2bfee2eb5bdef4ba6a5a39e"
+        },
+        {
+          "path": "config.schema.json",
+          "sha256": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06"
+        },
+        {
+          "path": "dist/src-ts/agent.js",
+          "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+        },
+        {
+          "path": "dist/src-ts/attachments.js",
+          "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+        },
+        {
+          "path": "dist/src-ts/plugin.js",
+          "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+        },
+        {
+          "path": "dist/src-ts/plugins/agent-task-abilities.js",
+          "sha256": "e6f7b94895837504ba7d1287b4d4631ee260eb58d0c0c652e7f1c1fed6877473"
+        },
+        {
+          "path": "dist/src-ts/plugins/agent-task-ability.js",
+          "sha256": "1556fca2dcb8dc6bbbfcd94f44357c81266b417716c484de0771d0f9259ea1fb"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+          "sha256": "325d822df40f3bd4d47b17ecf89e5b74757d8cf210f49761bb6ac2fe59999396"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/index.js",
+          "sha256": "9a8b04d41d8217f5789505efab1f3fc030f573f2cb883511c8c10cf16cb01b71"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/interaction.js",
+          "sha256": "51367b2fd988f49b6d7a6e1f0ec929f2d9760313305ee00d8705a6636f1bb91d"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/terminal-entry.js",
+          "sha256": "b703dbc92ad172f6c0021d261f6348f029e2c7ba4a8a7518b08de593d6f5be8d"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/terminal-process.js",
+          "sha256": "51ce2a1b543903d10bdc54065c6b54806e8782338aac8deb7378706229ee355d"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/terminal.js",
+          "sha256": "f10af4e9b28fdf4e0837103e24d72b1dd558ce60f88040370b793a96ec4f154d"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/thread-router.js",
+          "sha256": "581adcbe7c8ffe9776b16ff3c8afd5d5110e32adaaeed46d541b53915268245f"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/tool-events.js",
+          "sha256": "ad47e0cd65effb97121485485c233065f48bee0884b705fefdbc35d6e4179794"
+        },
+        {
+          "path": "dist/src-ts/plugins/codex-tunnel/windows-socket.js",
+          "sha256": "2cb8f982760c0b7c6af5a544b3ff1083d501c9a443ee97796d8f683785cbfa23"
+        },
+        {
+          "path": "package.json",
+          "sha256": "18510df885a86903b138cdc6cdcdc1eac92e7148964474b0e575c180a7465e33"
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "275a3b1d393f2b7fa4fd5a9eecedb047b0aa7dc1eb400062c52237d5e0bb5b7d"
+        }
+      ],
+      "changedFromRegistry": [
+        "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+        "dist/src-ts/plugins/codex-tunnel/index.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "identicalToTestExceptVersion": true,
+      "isolatedInstallLoaded": true,
+      "previousVersion": "1.0.5",
+      "tag": "agent-bridge-codex-tunnel@1.0.6",
+      "tagPushed": true,
+      "registry": {
+        "name": "agent-bridge-codex-tunnel",
+        "version": "1.0.6",
+        "latest": "1.0.6",
+        "integrity": "sha512-Bhh44IH210vzNNtpWovIM1+vThPDTquw8JxtaKGMhbyjO02xu3fF0DXsiJ2YMpI/hv+9WA6sX78e31CTnVuNTQ==",
+        "tarball": "https://registry.npmjs.org/agent-bridge-codex-tunnel/-/agent-bridge-codex-tunnel-1.0.6.tgz",
+        "files": 18
+      }
+    }
+  ],
+  "versionChecks": {
+    "registry": {
+      "aun": "1.0.80",
+      "codexTunnel": "1.0.5"
+    },
+    "mainBeforeRelease": {
+      "aun": "1.0.81-test.20261127.2",
+      "codexTunnel": "1.0.6-test.20261127.3"
+    },
+    "hosts": {
+      "141": {
+        "aun": "1.0.58",
+        "codexTunnel": null
+      },
+      "225": {
+        "aun": "1.0.80",
+        "codexTunnel": "1.0.5"
+      },
+      "239": {
+        "aun": "1.0.81-test.20261127.2",
+        "codexTunnel": "1.0.6-test.20261127.3"
+      },
+      "246": {
+        "aun": "1.0.80",
+        "codexTunnel": "1.0.5-test.20261127.3"
+      }
+    }
+  },
+  "validation": {
+    "special": {
+      "total": 195,
+      "pass": 195,
+      "fail": 0,
+      "skipped": 0
+    },
+    "full": {
+      "command": "env TMPDIR=/tmp npm test",
+      "total": 2666,
+      "pass": 2640,
+      "fail": 0,
+      "skipped": 26,
+      "skipReason": "Linux 主机无法执行的既有 Windows 进程、安装器和驱动测试"
+    },
+    "buildPackages": true,
+    "packagePreflights": true,
+    "packDryRun": true,
+    "isolatedInstallLoaded": true,
+    "diffCheck": true,
+    "registryInstalledLoaded": true,
+    "allRegistryFilesMatchVerifiedArtifact": true
+  },
+  "real246": {
+    "ok": true,
+    "sourceCommit": "ba7161c24bdf7f4c8375195cb8e615ae0404d4aa",
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "topic": "thread-145e7996-b1d5-4ab5-b152-4ae2c28a0c54",
+    "nativeThread": "01a21ce5-c562-7d40-9589-21932214a82f",
+    "versions": [
+      {
+        "id": "aun",
+        "version": "1.0.81",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.6",
+        "status": "ready"
+      }
+    ],
+    "order": [
+      "先核对代码。\n",
+      "工具调用中：shell",
+      "工具调用完成：shell",
+      "\n\n已完成 PROGRESS_TOOL_d3ca203d"
+    ],
+    "timingMs": {
+      "requestToTool": 16569,
+      "toolCallToResult": 20103,
+      "toolResultToFinal": 5422
+    },
+    "errorTransportVerified": true,
+    "errorInjection": "仅在隔离验收实例的原生调用入口注入 CODEX_DISCONNECTED，未断开用户连接",
+    "errorReply": {
+      "at": "2026-11-27T12:06:40.849Z",
+      "text": "原生话题执行失败（阶段：恢复原生任务，错误码：CODEX_DISCONNECTED）：隔离诊断：原生连接不可用，任务状态未知，不自动重发（CODEX_DISCONNECTED）",
+      "thread_id": "thread-145e7996-b1d5-4ab5-b152-4ae2c28a0c54",
+      "type": "text"
+    },
+    "errorNotification": {
+      "_notify": {
+        "connection_id": "conn-CwLf4DfU90M",
+        "device_id": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+        "from_aid": "sdk31-246-100932.agentid.cn",
+        "sent_at": 1795781200829,
+        "slot_id": "progress-thread-145e7996-b1d5-4ab5-b152-4ae2c28a0c54",
+        "ttl_ms": 60000
+      },
+      "error_code": "CODEX_DISCONNECTED",
+      "error_message": "隔离诊断：原生连接不可用，任务状态未知，不自动重发（CODEX_DISCONNECTED）",
+      "initiator": "devproj.agentid.cn",
+      "ref_message_id": "m-047b087cdcb2403fb5e0458abb1e85a6",
+      "session_id": "m-047b087cdcb2403fb5e0458abb1e85a6",
+      "severity": "error",
+      "status": "error",
+      "task_id": "m-047b087cdcb2403fb5e0458abb1e85a6",
+      "text": "原生话题执行失败（阶段：恢复原生任务，错误码：CODEX_DISCONNECTED）：隔离诊断：原生连接不可用，任务状态未知，不自动重发（CODEX_DISCONNECTED）",
+      "thread_id": "thread-145e7996-b1d5-4ab5-b152-4ae2c28a0c54",
+      "type": "task.status"
+    },
+    "nativeStatus": {
+      "type": "idle"
+    },
+    "onlineBackendRestarted": false,
+    "testTerminalRetained": true,
+    "startedAt": "2026-11-27T12:05:32.717Z",
+    "finishedAt": "2026-11-27T12:06:42.338Z"
+  },
+  "registry": {
+    "ok": true,
+    "at": "2026-11-27T12:10:47.976Z",
+    "sourceCommit": "ba7161c24bdf7f4c8375195cb8e615ae0404d4aa",
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.81",
+        "latest": "1.0.81",
+        "integrity": "sha512-0iOYm5vCtGaPW1JqOJ3Ylj3USjQf1REC0k1mZHcJnGZxesgqjnFCbt/UBHIDylRRR2jsljZedgf5dx3NakoX7A==",
+        "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.81.tgz",
+        "files": 53
+      },
+      {
+        "name": "agent-bridge-codex-tunnel",
+        "version": "1.0.6",
+        "latest": "1.0.6",
+        "integrity": "sha512-Bhh44IH210vzNNtpWovIM1+vThPDTquw8JxtaKGMhbyjO02xu3fF0DXsiJ2YMpI/hv+9WA6sX78e31CTnVuNTQ==",
+        "tarball": "https://registry.npmjs.org/agent-bridge-codex-tunnel/-/agent-bridge-codex-tunnel-1.0.6.tgz",
+        "files": 18
+      }
+    ],
+    "registryInstalledLoaded": true,
+    "allFilesMatchVerifiedArtifact": true
+  },
+  "limitations": [
+    "未验证 ACP-APP 界面，真实 SDK 已核对收到的正文、卡片参数和错误通知。",
+    "首次诊断验收脚本钩子未命中且有额外自动回复；修正隔离条件和钩子后完整重跑通过，插件源码未因此改动。",
+    "registry 首次复核返回 404，等待发布同步后重新下载、安装和核验通过，没有重发同一版本。",
+    "本轮没有发布宿主；旧宿主是否等待活动任务结束取决于宿主版本，宿主 1.0.103 已有独立验收记录。",
+    "没有主动重启或强制升级 239；由现有更新器按其空闲门槛处理。"
+  ]
+}
