@@ -18,7 +18,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.50-inspection.20261127", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.50", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
