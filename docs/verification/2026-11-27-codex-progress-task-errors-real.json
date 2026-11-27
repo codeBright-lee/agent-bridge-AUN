@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-27",
+  "source_commit": "78f5838",
+  "host": "192.168.31.246",
+  "provider": "sdk31-246-100932.agentid.cn",
+  "peer": "devproj.agentid.cn",
+  "versions": {
+    "aun": "1.0.81-test.20261127.2",
+    "codex_tunnel": "1.0.6-test.20261127.3"
+  },
+  "ok": true,
+  "order": [
+    "先核对代码",
+    "工具调用中：shell",
+    "工具调用完成：shell",
+    "已完成 PROGRESS_TOOL_2ad22fcd"
+  ],
+  "timing_ms": {
+    "request_to_tool": 43043,
+    "tool_call_to_result": 20209,
+    "tool_result_to_final": 12859
+  },
+  "native_status": "idle",
+  "test_terminal_retained": true,
+  "online_backend_restarted": false,
+  "local_tests": {
+    "total": 2666,
+    "passed": 2640,
+    "failed": 0,
+    "skipped": 26
+  }
+}
