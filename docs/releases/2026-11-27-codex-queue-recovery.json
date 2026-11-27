@@ -1,0 +1,240 @@
+{
+  "package": "agent-bridge-codex-tunnel",
+  "previous_version": "1.0.4",
+  "version": "1.0.5",
+  "source_commit": "3e9df784f763397d4421a419459321078d8e0a69",
+  "tag": "agent-bridge-codex-tunnel@1.0.5",
+  "integrity": "sha512-mScNv1C4/DVByjbPDqWgf5pXY3NaK7t/8uH51odbn4hbrdkyr73vuh3uulKagRLuZRqOXUrVHhBaxG+BS7116A==",
+  "files": 18,
+  "files_sha256": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
+  "changes": [
+    "恢复中断队列时显式启动原队首，保留 FIFO。",
+    "观察同线程已确认旧请求，回传工具开始、参数、完成及独立旧结果；真实进展刷新等待时间。",
+    "Windows 窗口状态未知时继续向已验证原线程投递，不重复新建窗口。"
+  ],
+  "local_tests": {
+    "command": "env TMPDIR=/tmp npm test",
+    "tests": 2643,
+    "passed": 2617,
+    "failed": 0,
+    "skipped": 26
+  },
+  "build_packages": true,
+  "preflight": true,
+  "pack_dry_run": true,
+  "isolated_install_load": true,
+  "diff_check": true,
+  "candidate": "1.0.5-test.20261127.3",
+  "candidate_code_identical_except_versions": true,
+  "real_246": {
+    "ok": true,
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+    "native_thread": "01a21bcc-3906-7201-a057-6859c7049d2c",
+    "source_commit": "2c6243a856e17b3c496dd4a49445decbe9dd6a4c",
+    "routing": "隔离上下文直调真实插件 handler",
+    "version": "1.0.5-test.20261127.3",
+    "aun_version": "1.0.80",
+    "started_at": "2026-11-27T06:58:06.999Z",
+    "finished_at": "2026-11-27T06:59:16.238Z",
+    "events": [
+      {
+        "at": "2026-11-27T06:58:27.010Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21bcc-3906-7201-a057-6859c7049d2c（C:\\Users\\molian）\n\nPREP_NEW_REPLY_e70aea7d",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T06:58:43.195Z",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 12; Write-Output OLD_TOOL_b341afbf'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "call_id": "01a21bcc-86f9-7412-a42c-707989ee4d96:exec-f4431c24-0ea7-4390-8862-cd7f3d587783",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "task_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T06:58:55.443Z",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 12; Write-Output OLD_TOOL_b341afbf'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "call_id": "01a21bcc-86f9-7412-a42c-707989ee4d96:exec-f4431c24-0ea7-4390-8862-cd7f3d587783",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "result": "工具调用完成：shell",
+        "task_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T06:58:58.885Z",
+        "format": "markdown",
+        "text": "原会话此前排队任务的结果：\n\n我会执行一次指定的 shell 命令，完成后回复验收标记。\n\n\nOLD_TOOL_b341afbf",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T06:59:04.444Z",
+        "format": "markdown",
+        "text": "NEW_REPLY_e70aea7d",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "text"
+      }
+    ],
+    "fifo": true,
+    "no_duplicate": true,
+    "timing_ms": {
+      "tool_duration_native": 12252,
+      "tool_start_to_end_peer": 12248,
+      "request_to_final": 36628
+    },
+    "timing_limit": "两台主机时钟存在偏差，不用跨主机墙钟差计算单向延时。",
+    "cleanup": {
+      "sdk_and_isolated_data": true,
+      "test_terminal": "原生线程已空闲；Windows 窗口查询超时，保留测试终端，没有关闭任何既有用户终端。"
+    },
+    "online_daemon_restarted": false
+  },
+  "real_239": {
+    "ok": true,
+    "version": "1.0.5-test.20261127.3",
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "topic": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+    "nativeId": "01a21bd0-3fff-77a1-b123-33b32d5c2131",
+    "startedAt": "2026-11-27T07:02:41.125Z",
+    "finishedAt": "2026-11-27T07:04:04.244Z",
+    "toolCount": 2,
+    "timingMs": {
+      "nativeStartToAun": 45,
+      "nativeEndToAun": 40,
+      "toolDuration": 11900,
+      "requestToFinal": 74396
+    },
+    "fifo": true,
+    "noDuplicate": true,
+    "cleanup": true,
+    "events": [
+      {
+        "at": "2026-11-27T07:02:49.206Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21bd0-3fff-77a1-b123-33b32d5c2131（/home/lihui/dev-lih/agent_bridge）\n\nPREP_NEW239_3b4daf0c",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T07:03:39.498Z",
+        "arguments": "{\"command\":\"/bin/bash -lc 'git --version'\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-df64b855-89e5-4346-b1e5-cff6acfc8f30",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T07:03:39.548Z",
+        "arguments": "{\"command\":\"/bin/bash -lc 'git --version'\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-df64b855-89e5-4346-b1e5-cff6acfc8f30",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "result": "工具调用完成：shell",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T07:03:43.872Z",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"node -e \\\\\\\"setTimeout(()=>console.log('OLD239_7321faf4'),12000)\\\\\\\"\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-a4592711-2900-48ba-81f0-c791cb47fded",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T07:03:55.767Z",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"node -e \\\\\\\"setTimeout(()=>console.log('OLD239_7321faf4'),12000)\\\\\\\"\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-a4592711-2900-48ba-81f0-c791cb47fded",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "result": "工具调用完成：shell",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T07:03:59.683Z",
+        "format": "markdown",
+        "text": "原会话此前排队任务的结果：\n\n将按要求依次执行两次 shell 命令。\n\nOLD239_7321faf4",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T07:04:03.803Z",
+        "format": "markdown",
+        "text": "NEW239_3b4daf0c",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "text"
+      }
+    ]
+  },
+  "registry": {
+    "ok": true,
+    "at": "2026-11-27T07:17:26.092Z",
+    "version": "1.0.5",
+    "latest": "1.0.5",
+    "integrity": "sha512-mScNv1C4/DVByjbPDqWgf5pXY3NaK7t/8uH51odbn4hbrdkyr73vuh3uulKagRLuZRqOXUrVHhBaxG+BS7116A==",
+    "tarball": "https://registry.npmjs.org/agent-bridge-codex-tunnel/-/agent-bridge-codex-tunnel-1.0.5.tgz",
+    "files": 18,
+    "digest": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
+    "registryInstalledAndLoaded": true
+  },
+  "deployment_239": {
+    "ok": true,
+    "autoUpdated": true,
+    "at": "2026-11-27T07:18:46.099Z",
+    "version": "1.0.5",
+    "daemonPid": "2705996",
+    "desktopProcessesPreserved": true,
+    "configPreserved": true,
+    "health": "ok",
+    "pluginStatus": "ready",
+    "aunConnected": true,
+    "files": 18,
+    "digest": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
+    "registryMatches": true
+  },
+  "limitations": [
+    ".246 在线后台健康接口仍不响应；没有重启，隔离测试不代表原后台已恢复。",
+    ".246 隔离测试没有经过在线 PluginManager；.239 的在线复测经过真实后台和 AUN 插件。",
+    ".246 本轮独立测试线程已空闲，窗口清理查询超时而保留；.239 独立测试终端已清理。",
+    "未验收 ACP-APP 手机或 Windows 客户端界面；使用真实 SDK 验证了对端收到的消息和参数。"
+  ]
+}

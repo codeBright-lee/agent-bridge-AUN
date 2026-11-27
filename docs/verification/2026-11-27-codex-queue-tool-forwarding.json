@@ -1,6 +1,6 @@
 {
   "date": "2026-11-27",
-  "status": "已通过 .246 隔离真实闭环及 .239 在线真实闭环；.239 已加载测试包，正式发布检查中",
+  "status": "正式 1.0.5 已发布并完成 registry 复核，.239 已自动升级并就绪",
   "source_commit": "2c6243a856e17b3c496dd4a49445decbe9dd6a4c",
   "candidate": {
     "package": "agent-bridge-codex-tunnel",
@@ -129,7 +129,7 @@
     ".246 在线后台健康接口仍不响应；没有重启，隔离测试不代表原后台已恢复。",
     ".246 隔离测试没有经过在线 PluginManager；.239 的在线复测经过真实后台和 AUN 插件。",
     ".246 本轮独立测试线程已空闲，窗口清理查询超时而保留；.239 独立测试终端已清理。",
-    "正式版本尚未发布，正在顺序执行完整发布验证。"
+    "未验收 ACP-APP 手机或 Windows 客户端界面；使用真实 SDK 验证了对端收到的消息和参数。"
   ],
   "isolated_aun_246": {
     "ok": true,
@@ -317,5 +317,28 @@
     "digest": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
     "isolatedLoad": true,
     "codeIdenticalToTestedCandidate": true
+  },
+  "release": {
+    "package": "agent-bridge-codex-tunnel",
+    "version": "1.0.5",
+    "source_commit": "3e9df784f763397d4421a419459321078d8e0a69",
+    "integrity": "sha512-mScNv1C4/DVByjbPDqWgf5pXY3NaK7t/8uH51odbn4hbrdkyr73vuh3uulKagRLuZRqOXUrVHhBaxG+BS7116A==",
+    "registry_verified": true,
+    "registry_isolated_load": true,
+    "host_239": {
+      "ok": true,
+      "autoUpdated": true,
+      "at": "2026-11-27T07:18:46.099Z",
+      "version": "1.0.5",
+      "daemonPid": "2705996",
+      "desktopProcessesPreserved": true,
+      "configPreserved": true,
+      "health": "ok",
+      "pluginStatus": "ready",
+      "aunConnected": true,
+      "files": 18,
+      "digest": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
+      "registryMatches": true
+    }
   }
 }
