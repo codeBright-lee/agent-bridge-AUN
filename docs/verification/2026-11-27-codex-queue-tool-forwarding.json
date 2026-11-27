@@ -1,6 +1,6 @@
 {
   "date": "2026-11-27",
-  "status": "未通过在线闭环，暂停发布和其它主机升级",
+  "status": "已通过 .246 隔离真实 AUN 闭环；待 .239 在线重测，尚未发布",
   "source_commit": "2c6243a856e17b3c496dd4a49445decbe9dd6a4c",
   "candidate": {
     "package": "agent-bridge-codex-tunnel",
@@ -125,8 +125,87 @@
     "deployed_this_round": false
   },
   "limitations": [
-    "AUN 在线工具卡片、旧结果及新结果的回传尚未验收通过。",
-    "尚不能将 .246 后台忙循环归因为 Codex 插件、AUN 插件或宿主中的某一段代码。",
-    "没有发布 npm，没有升级 .239 或重启其后台。"
-  ]
+    ".246 在线后台健康接口仍不响应，隔离测试不证明后台已恢复；未重启后台。",
+    "真实链路使用 .246 独立 AUN 实例、正式 SDK 和真实 Codex；插件 handler 由隔离上下文调用，没有经过在线 PluginManager。",
+    ".239 尚未部署本候选；尚未发布 npm。",
+    "Windows 窗口清理查询超时，本轮测试终端已空闲但保留。"
+  ],
+  "isolated_aun_246": {
+    "ok": true,
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+    "native_thread": "01a21bcc-3906-7201-a057-6859c7049d2c",
+    "source_commit": "2c6243a856e17b3c496dd4a49445decbe9dd6a4c",
+    "routing": "隔离上下文直调真实插件 handler",
+    "version": "1.0.5-test.20261127.3",
+    "aun_version": "1.0.80",
+    "started_at": "2026-11-27T06:58:06.999Z",
+    "finished_at": "2026-11-27T06:59:16.238Z",
+    "events": [
+      {
+        "at": "2026-11-27T06:58:27.010Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21bcc-3906-7201-a057-6859c7049d2c（C:\\Users\\molian）\n\nPREP_NEW_REPLY_e70aea7d",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T06:58:43.195Z",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 12; Write-Output OLD_TOOL_b341afbf'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "call_id": "01a21bcc-86f9-7412-a42c-707989ee4d96:exec-f4431c24-0ea7-4390-8862-cd7f3d587783",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "task_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T06:58:55.443Z",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 12; Write-Output OLD_TOOL_b341afbf'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "call_id": "01a21bcc-86f9-7412-a42c-707989ee4d96:exec-f4431c24-0ea7-4390-8862-cd7f3d587783",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "result": "工具调用完成：shell",
+        "task_id": "m-9638b269c1cf4d75b2370721038f4440",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T06:58:58.885Z",
+        "format": "markdown",
+        "text": "原会话此前排队任务的结果：\n\n我会执行一次指定的 shell 命令，完成后回复验收标记。\n\n\nOLD_TOOL_b341afbf",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T06:59:04.444Z",
+        "format": "markdown",
+        "text": "NEW_REPLY_e70aea7d",
+        "thread_id": "thread-7bdba8f2-7988-49fb-ae5a-e5cb299cdecb",
+        "type": "text"
+      }
+    ],
+    "fifo": true,
+    "no_duplicate": true,
+    "timing_ms": {
+      "tool_duration_native": 12252,
+      "tool_start_to_end_peer": 12248,
+      "request_to_final": 36628
+    },
+    "timing_limit": "两台主机时钟存在偏差，不用跨主机墙钟差计算单向延时。",
+    "cleanup": {
+      "sdk_and_isolated_data": true,
+      "test_terminal": "原生线程已空闲；Windows 窗口查询超时，保留测试终端，没有关闭任何既有用户终端。"
+    },
+    "online_daemon_restarted": false
+  }
 }
