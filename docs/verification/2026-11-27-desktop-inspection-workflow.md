@@ -24,4 +24,22 @@ git diff --check
 
 使用本机今天真实 AUN 日志回放收集器，结果为 `passed=3, failed=2, unknown=0`，五个原始回包 ID 与前一份对账文档一致。回放没有向五个桌面发包。本轮只交付运维脚本及 Trigger 配置，不修改或部署桌面插件、EvolCore 或 ACP-APP，不发布 npm。
 
-上线后的 Trigger ID、revision、下次执行时刻和正式反馈验证另附于本文件。
+## 已上线配置与正式反馈验证
+
+脚本源码提交为 `2a5ba0a`，提交后通过受控 Trigger CLI 上传；未修改宿主源码或重启服务。
+
+| 职责 | Trigger ID | 下次执行（北京） | 权限 / 错误策略 |
+| --- | --- | --- | --- |
+| 单次发包委托 | `trig_1795676796696_50101b7d` | 2026-11-28 10:00 | readonly / fail |
+| 原始日志收集 | `trig_1795746826268_2aaa6eab` | 2026-11-28 10:04 | fullaccess / fail |
+
+最终回读两项均 `enabled=true`。发包 revision 为 `sha256:5a06316e09078717c71e88c75f3dfc5e06018cbc5899248c1a6e05bca87a936e`；收集 revision 为 `sha256:05502e6b51389df0a8fad92a8a01bff0d39b7800d5a970c1542d0abbafc3d61f`。收集任务的 `authorizedBy=lihui7.agentid.cn`，反馈目标为 Owner 的 `thread-1795664690270-6574-9762`；发包反馈目标继续为 devproj 主话题。
+
+- 收集器真实运行：`run_1795746856646_2b0461`，10:34:16，`completed`；脚本 112 毫秒，退出码 0，输出 `passed=3, failed=2, unknown=0`。
+- 正式反馈：`handoff.enqueue` 成功，`handoffId=h-199b2d6f`；当前话题历史确认 10:34:16 发出结果 `m-11dae6724ce746a08d9df3d08a60a5fd`，from 为 abcode、to 为 Owner。验证涵盖实际持久化脚本启动、宿主日志读取、结果生成及正式反馈。
+- 发包器只做 `--dry-run`：`run_1795746876788_cc6d6e`，`dry-run`，脚本 68 毫秒，五条命令及 `--check-every none` 正确，`effects=[]`。没有真实运行新一轮桌面巡检。
+- 复查当日宿主日志，五个目标的带日期验收请求各只有一次，未因本轮验证增加请求。devproj 无遗留的桌面复查 Trigger。
+
+两份已上传源码 SHA256：发包 `370cb170a5563df9e1ffcc2cd6b6866886c1a3d15bf004b4550de4acb4355cd9`；收集 `09aeaedbaae705f54210fb5b70b8083c712da610d665d9c3b106967eeacd3875`。
+
+本轮修复巡检的结果收集和报告流程。DSH 的额度用尽、WorkBuddy 的正文采集错误仍是真实目标侧问题，未因此改记成功。下一次日历自动触发尚未发生。
