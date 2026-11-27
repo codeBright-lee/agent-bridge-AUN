@@ -1,6 +1,6 @@
 {
   "date": "2026-11-27",
-  "status": "已通过 .246 隔离真实 AUN 闭环；待 .239 在线重测，尚未发布",
+  "status": "已通过 .246 隔离真实闭环及 .239 在线真实闭环；.239 已加载测试包，正式发布检查中",
   "source_commit": "2c6243a856e17b3c496dd4a49445decbe9dd6a4c",
   "candidate": {
     "package": "agent-bridge-codex-tunnel",
@@ -17,7 +17,11 @@
     "build_packages": true,
     "publish_preflight": true,
     "isolated_install_load": true,
-    "diff_check": true
+    "diff_check": true,
+    "test_environment": {
+      "TMPDIR": "/tmp"
+    },
+    "final_full_test_passed": true
   },
   "native_246": {
     "status": "通过；仅证明原生客户端回调，不能代替 AUN 验收",
@@ -111,24 +115,21 @@
     "recovery": "等待用户确认仅恢复 .246 后台；不关闭桌面进程，不修改 .239。"
   },
   "host_239": {
-    "checked_at": "2026-11-27T06:24:23.883Z",
-    "installed_version": "1.0.5-test.20261127.1",
-    "safe_to_reload": true,
-    "target_thread": {
-      "threadId": "01a2170e-4c1f-7493-a519-82e8b35c1047",
-      "status": {
-        "type": "idle"
-      },
-      "queue": 0,
-      "goal": "none"
-    },
-    "deployed_this_round": false
+    "deployed_this_round": true,
+    "version": "1.0.5-test.20261127.3",
+    "before_version": "1.0.5-test.20261127.1",
+    "daemon_pid": "2705996",
+    "daemon_preserved": true,
+    "config_preserved": true,
+    "aun_ready": true,
+    "original_processes_retained": true,
+    "safe_to_reload_before_deploy": true
   },
   "limitations": [
-    ".246 在线后台健康接口仍不响应，隔离测试不证明后台已恢复；未重启后台。",
-    "真实链路使用 .246 独立 AUN 实例、正式 SDK 和真实 Codex；插件 handler 由隔离上下文调用，没有经过在线 PluginManager。",
-    ".239 尚未部署本候选；尚未发布 npm。",
-    "Windows 窗口清理查询超时，本轮测试终端已空闲但保留。"
+    ".246 在线后台健康接口仍不响应；没有重启，隔离测试不代表原后台已恢复。",
+    ".246 隔离测试没有经过在线 PluginManager；.239 的在线复测经过真实后台和 AUN 插件。",
+    ".246 本轮独立测试线程已空闲，窗口清理查询超时而保留；.239 独立测试终端已清理。",
+    "正式版本尚未发布，正在顺序执行完整发布验证。"
   ],
   "isolated_aun_246": {
     "ok": true,
@@ -207,5 +208,114 @@
       "test_terminal": "原生线程已空闲；Windows 窗口查询超时，保留测试终端，没有关闭任何既有用户终端。"
     },
     "online_daemon_restarted": false
+  },
+  "aun_239": {
+    "ok": true,
+    "version": "1.0.5-test.20261127.3",
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "topic": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+    "nativeId": "01a21bd0-3fff-77a1-b123-33b32d5c2131",
+    "startedAt": "2026-11-27T07:02:41.125Z",
+    "finishedAt": "2026-11-27T07:04:04.244Z",
+    "toolCount": 2,
+    "timingMs": {
+      "nativeStartToAun": 45,
+      "nativeEndToAun": 40,
+      "toolDuration": 11900,
+      "requestToFinal": 74396
+    },
+    "fifo": true,
+    "noDuplicate": true,
+    "cleanup": true,
+    "events": [
+      {
+        "at": "2026-11-27T07:02:49.206Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21bd0-3fff-77a1-b123-33b32d5c2131（/home/lihui/dev-lih/agent_bridge）\n\nPREP_NEW239_3b4daf0c",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T07:03:39.498Z",
+        "arguments": "{\"command\":\"/bin/bash -lc 'git --version'\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-df64b855-89e5-4346-b1e5-cff6acfc8f30",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T07:03:39.548Z",
+        "arguments": "{\"command\":\"/bin/bash -lc 'git --version'\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-df64b855-89e5-4346-b1e5-cff6acfc8f30",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "result": "工具调用完成：shell",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T07:03:43.872Z",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"node -e \\\\\\\"setTimeout(()=>console.log('OLD239_7321faf4'),12000)\\\\\\\"\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-a4592711-2900-48ba-81f0-c791cb47fded",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T07:03:55.767Z",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"node -e \\\\\\\"setTimeout(()=>console.log('OLD239_7321faf4'),12000)\\\\\\\"\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21bd0-5ce4-7b82-bafc-c52dd2570eb7:exec-a4592711-2900-48ba-81f0-c791cb47fded",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "result": "工具调用完成：shell",
+        "task_id": "m-4bd53cc26ecb4ffaab0595e3af2388bd",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T07:03:59.683Z",
+        "format": "markdown",
+        "text": "原会话此前排队任务的结果：\n\n将按要求依次执行两次 shell 命令。\n\nOLD239_7321faf4",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T07:04:03.803Z",
+        "format": "markdown",
+        "text": "NEW239_3b4daf0c",
+        "thread_id": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+        "type": "text"
+      }
+    ]
+  },
+  "release_candidate": {
+    "version": "1.0.5",
+    "integrity": "sha512-mScNv1C4/DVByjbPDqWgf5pXY3NaK7t/8uH51odbn4hbrdkyr73vuh3uulKagRLuZRqOXUrVHhBaxG+BS7116A==",
+    "files": 18,
+    "digest": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
+    "isolatedLoad": true,
+    "codeIdenticalToTestedCandidate": true
   }
 }
