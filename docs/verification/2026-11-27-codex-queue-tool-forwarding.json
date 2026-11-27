@@ -1,0 +1,132 @@
+{
+  "date": "2026-11-27",
+  "status": "未通过在线闭环，暂停发布和其它主机升级",
+  "source_commit": "2c6243a856e17b3c496dd4a49445decbe9dd6a4c",
+  "candidate": {
+    "package": "agent-bridge-codex-tunnel",
+    "version": "1.0.5-test.20261127.3",
+    "integrity": "sha512-i156SRtpKahubwVt8CZjQiHvPnTwDuvZ2nF+85yGK6HnPbZ8spXOBPywM8ciWaAvqQYAoToJc+GNQ8li4jI/TQ==",
+    "file_count": 18,
+    "files_digest": "18ab4442d8049f785abcdc35f8bdefaddc34adbe0cb277d187c1bf78aac35ae3"
+  },
+  "local_checks": {
+    "tests": 2643,
+    "passed": 2617,
+    "failed": 0,
+    "skipped": 26,
+    "build_packages": true,
+    "publish_preflight": true,
+    "isolated_install_load": true,
+    "diff_check": true
+  },
+  "native_246": {
+    "status": "通过；仅证明原生客户端回调，不能代替 AUN 验收",
+    "thread_id": "01a21ba4-82aa-74f3-bc61-3e32770dfb68",
+    "finished_at": "2026-11-27T06:15:11.468Z",
+    "outputs": [
+      {
+        "at": 1795760100577,
+        "text": "执行命令",
+        "options": {
+          "toolCall": {
+            "callId": "01a21ba4-839e-7d42-af22-970dbce32d45:exec-0ca7c92a-5b92-4ae1-83ff-3a78f11dbe79",
+            "name": "shell",
+            "status": "running",
+            "summary": "执行命令",
+            "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 5; Write-Output OLD_DIAG_OK'\",\"cwd\":\"C:\\\\Users\\\\molian\\\\.codex\\\\app-server-daemon\\\\workdir\"}"
+          }
+        }
+      },
+      {
+        "at": 1795760105811,
+        "text": "执行命令",
+        "options": {
+          "toolCall": {
+            "callId": "01a21ba4-839e-7d42-af22-970dbce32d45:exec-0ca7c92a-5b92-4ae1-83ff-3a78f11dbe79",
+            "name": "shell",
+            "status": "completed",
+            "summary": "执行命令",
+            "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 5; Write-Output OLD_DIAG_OK'\",\"cwd\":\"C:\\\\Users\\\\molian\\\\.codex\\\\app-server-daemon\\\\workdir\"}",
+            "exitCode": 0
+          }
+        }
+      },
+      {
+        "at": 1795760108766,
+        "text": "原会话此前排队任务的结果：\n\n我会调用一次 shell，等待 5 秒后输出指定内容。\n\n\nOLD_DIAG_OK",
+        "options": {
+          "delta": false
+        }
+      },
+      {
+        "at": 1795760111355,
+        "text": "NEW_DIAG_OK"
+      }
+    ],
+    "reply": {
+      "threadId": "01a21ba4-82aa-74f3-bc61-3e32770dfb68",
+      "turnId": "01a21ba4-b4d6-7012-a7cb-502474d4b92a",
+      "text": "NEW_DIAG_OK",
+      "status": "completed"
+    },
+    "timing_ms": {
+      "start_to_callback": 2,
+      "end_to_callback": 63,
+      "tool_duration": 5173
+    }
+  },
+  "aun_246": {
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-f4aa807b-6b26-41af-ae96-d1a424f3a828",
+    "oldMarker": "OLD_TOOL_1fdf0929",
+    "newMarker": "NEW_REPLY_6bdb138d",
+    "startedAt": "2026-11-27T06:04:38.432Z",
+    "events": [
+      {
+        "at": "2026-11-27T06:04:49.040Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21b9b-1d3e-74f2-a5f6-7605b47db9c9（C:\\Users\\molian\\.codex\\app-server-daemon\\workdir）\n\nPREP_NEW_REPLY_6bdb138d\n这是自动验收回执，devproj 不要回复、不需要确认。",
+        "thread_id": "thread-f4aa807b-6b26-41af-ae96-d1a424f3a828",
+        "type": "text"
+      }
+    ],
+    "ok": false,
+    "preparation": {
+      "at": "2026-11-27T06:04:39.382Z",
+      "status": "delivered"
+    },
+    "request": {
+      "at": "2026-11-27T06:04:55.895Z",
+      "status": "delivered"
+    },
+    "error": "AssertionError [ERR_ASSERTION]: 等待超时：当前请求结果\n    at waitFor (/tmp/codex-queue-tools-peer.cjs:9:125)\n    at async /tmp/codex-queue-tools-peer.cjs:22:2",
+    "finishedAt": "2026-11-27T06:09:56.114Z"
+  },
+  "online_host_246": {
+    "pid": 7916,
+    "package_version": "1.0.101",
+    "observation": "原生任务已完成，后台 HTTP 健康请求 5 秒未收到任何字节；CPU 采样两次为 3406.9375、3457.390625 秒，主线程处于 Running。忙循环调用栈尚未取得。",
+    "inspector_attach": "未能连接；process._debugProcess 返回系统找不到指定文件，未重启进程。",
+    "recovery": "等待用户确认仅恢复 .246 后台；不关闭桌面进程，不修改 .239。"
+  },
+  "host_239": {
+    "checked_at": "2026-11-27T06:24:23.883Z",
+    "installed_version": "1.0.5-test.20261127.1",
+    "safe_to_reload": true,
+    "target_thread": {
+      "threadId": "01a2170e-4c1f-7493-a519-82e8b35c1047",
+      "status": {
+        "type": "idle"
+      },
+      "queue": 0,
+      "goal": "none"
+    },
+    "deployed_this_round": false
+  },
+  "limitations": [
+    "AUN 在线工具卡片、旧结果及新结果的回传尚未验收通过。",
+    "尚不能将 .246 后台忙循环归因为 Codex 插件、AUN 插件或宿主中的某一段代码。",
+    "没有发布 npm，没有升级 .239 或重启其后台。"
+  ]
+}
