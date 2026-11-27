@@ -691,6 +691,11 @@ export class PluginManager {
       try {
         do {
           await abortable(Promise.allSettled([...(loaded.tasks ?? [])]), drainSignal);
+          for (const target of id === "aun" ? this.plugins.values() : [loaded]) {
+            if (target.record.type === "agent" && target.instance?.waitForPendingMessages) {
+              await abortable(target.instance.waitForPendingMessages(target.record.id, drainSignal), drainSignal);
+            }
+          }
           const aun = this.plugins.get("aun")?.instance;
           if (aun?.waitForPendingMessages) await abortable(aun.waitForPendingMessages(id, drainSignal), drainSignal);
           drainSignal.throwIfAborted();

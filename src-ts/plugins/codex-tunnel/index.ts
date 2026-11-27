@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { AgentRequest, AgentResponse } from "../../agent";
+import { setTimeout as delay } from "node:timers/promises";
+import { abortable, type AgentRequest, type AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { createTaskAbility } from "../agent-task-ability";
@@ -13,7 +14,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.5", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.6-test.20261127.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -197,6 +198,27 @@ export class CodexTunnelPlugin implements Plugin {
     this.client = new CodexAppServerClient(options);
     try { await this.client.connect(); }
     catch (error) { this.failure = error instanceof Error ? error.message : String(error); context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); this.client.close(); throw error; }
+  }
+  async waitForPendingMessages(_agentPlugin: string, signal: AbortSignal): Promise<void> {
+    const client = this.client;
+    if (!client?.connected()) throw new Error("Codex 连接不可用，原生任务状态未确认，暂缓升级");
+    for (;;) {
+      signal.throwIfAborted();
+      let busy = false;
+      for (const threadId of new Set(this.bindings.map(binding => binding.threadId))) {
+        const read = await abortable(client.request("thread/read", { threadId, includeTurns: false }), signal);
+        const status = read?.thread?.status?.type;
+        const goal = await abortable(client.goalStatus(threadId), signal);
+        const queue = await abortable(client.request("thread/queue/list", { threadId }), signal);
+        if (read?.thread?.id !== threadId || !["idle", "notLoaded", "active"].includes(status) || goal === "unknown" || !Array.isArray(queue?.data)) {
+          throw new Error(`Codex 线程 ${threadId} 的原生状态未确认，暂缓升级`);
+        }
+        busy ||= status === "active" || goal === "active" || queue.data.length > 0 || Boolean(queue.nextCursor);
+      }
+      if (!client.connected() || this.client !== client) throw new Error("Codex 连接已变化，原生任务状态未确认，暂缓升级");
+      if (!busy) return;
+      await delay(1500, undefined, { signal });
+    }
   }
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
     this.taskAbilities.reset(); this.client?.close(); this.client = undefined; this.context = undefined;

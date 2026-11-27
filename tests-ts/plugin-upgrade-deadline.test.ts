@@ -13,7 +13,8 @@ import { AunPlugin } from "../src-ts/plugins/aun/index";
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 async function until(check: () => boolean): Promise<void> {
-  for (let i = 0; i < 2_000; i++) { if (check()) return; await flush(); }
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) { if (check()) return; await flush(); }
   assert.ok(check(), "等待预期状态超时");
 }
 function deferred() {
@@ -272,6 +273,22 @@ test("升级等 AUN 回包期间手动停止仍立即生效", async t => {
     await stopped; await updated;
     assert.equal(manager.get("demo")!.record.status, "disabled");
     assert.equal(manager.get("demo")!.record.version, "1.0.1");
+  });
+});
+
+for (const target of ["demo", "aun"] as const) test(`升级 ${target} 必须等待 Agent 原生空闲检查完成`, async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    if (target === "aun") await add("aun", "channel");
+    manager.get("demo")!.instance!.waitForPendingMessages = async (id, signal) => {
+      assert.equal(id, "demo"); state.nativeChecked = true;
+      await abortable(gate.promise, signal);
+    };
+    const updated = upgrade(target);
+    await until(() => state.nativeChecked);
+    assert.equal(manager.get(target)!.record.status, "ready");
+    assert.equal(manager.get(target)!.record.version, "1.0.0");
+    gate.resolve(); await updated;
+    assert.equal(manager.get(target)!.record.version, "1.0.1");
   });
 });
 
