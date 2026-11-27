@@ -13,7 +13,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.5-test.20261127.2", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.5-test.20261127.3", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -249,7 +249,12 @@ export class CodexTunnelPlugin implements Plugin {
       if (task === "/cd" || task.startsWith("/cd ") || task.startsWith("/cd\t")) {
         return { text: await this.changeDirectory(thread.id, task.slice(3).trim()), sessionId: binding.sessionId };
       }
-      if (!firstBinding && !(await codexTerminalProcesses(path)).some(item => item.threadId === thread.id)) {
+      let terminals: CodexTerminalProcess[] | undefined;
+      if (!firstBinding) {
+        try { terminals = await codexTerminalProcesses(path); }
+        catch (error) { context.logger.warn("Codex 窗口状态未知，保留现有窗口并继续已验证的原线程", { threadId: thread.id, error: error instanceof Error ? error.message : String(error) }); }
+      }
+      if (terminals && !terminals.some(item => item.threadId === thread.id)) {
         const result = await client.request("thread/read", { threadId: thread.id, includeTurns: false });
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
         await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome") });

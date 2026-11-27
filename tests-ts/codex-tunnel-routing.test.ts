@@ -477,3 +477,24 @@ test("Codex 插件保留工具元数据与正文 delta 的区别", async t => {
   assert.deepEqual(seen[1], { text: "原会话此前任务结果", options: { delta: false } });
   assert.deepEqual(seen[2], { text: "完整正文", options: { delta: true } });
 });
+
+test("窗口进程查询失败时仍投递已验证原线程，不把未知状态当成窗口已关闭", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-window-unknown-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let submitted = 0, opened = 0;
+  const warnings: string[] = [];
+  for (const [name, handler] of Object.entries({ connect: async () => {}, connected: () => true, getIdentity: () => "socket", close: () => {},
+    loadedThreads: async () => [{ id: "exact", status: { type: "idle" } }],
+    startTurn: async (id: string) => { assert.equal(id, "exact"); submitted++; return { threadId: id, turnId: "turn", text: "已收到", status: "completed" }; },
+  })) t.mock.method(CodexAppServerClient.prototype as any, name, handler);
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => { throw new Error("Windows 进程查询超时"); });
+  t.mock.method(terminal, "openCodexTerminal", async () => { opened++; });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {}, warn(text: string) { warnings.push(text); } } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const first = await plugin.handle({ task: "创建绑定" });
+  assert.equal((await plugin.handle({ task: "继续原任务", sessionId: first.sessionId })).text, "已收到");
+  assert.equal(submitted, 2);
+  assert.equal(opened, 0);
+  assert.equal(warnings.length, 1);
+});
