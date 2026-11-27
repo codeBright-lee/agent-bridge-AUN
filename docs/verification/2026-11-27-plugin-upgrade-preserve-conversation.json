@@ -1,0 +1,785 @@
+{
+  "date": "2026-11-27",
+  "source_commit": "1728e31a1e379c4db355708e4205609491fbeef4",
+  "status": "246 隔离真机验收及 239 部署后在线真实通信通过，待用户继续原话题",
+  "npm_published": false,
+  "packages": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.103",
+      "filename": "mu-agent-daemon-1.0.103.tgz",
+      "integrity": "sha512-uLwcHc6ikS8fcaCWv3MZh8beEhPhAw5sHDSte7tyvetiYVeRboyk1/yYf5bxdaYAwU4PqV1l4odANa0ZyGKXlQ==",
+      "files": 674,
+      "integrityVerified": true
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.81-test.20261127.1",
+      "filename": "agent-bridge-aun-1.0.81-test.20261127.1.tgz",
+      "integrity": "sha512-lif/yjWUXoaKK2STLlS3LDB76qQkceMTPP3FVnkGu0eD7LgzW1/TX3RtBwjDgdrtlKzxkF/J7DtYLsWoP8Rkjw==",
+      "files": 53,
+      "integrityVerified": true
+    },
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.6-test.20261127.2",
+      "filename": "agent-bridge-codex-tunnel-1.0.6-test.20261127.2.tgz",
+      "integrity": "sha512-zryBlFThURyu1CL+eB2O2XLKTa0lw03ABqnlPF1pHLp54hZmX4LAJOoap/YNGQKmQvgzmFZi1vVgrw169wHT0g==",
+      "files": 18,
+      "integrityVerified": true
+    }
+  ],
+  "local_checks": {
+    "command": "env TMPDIR=/tmp npm test",
+    "tests": 2662,
+    "pass": 2636,
+    "fail": 0,
+    "skipped": 26,
+    "skip_reason": "既有平台或运行环境限制用例；未以跳过项替代真机验收",
+    "build_packages": true,
+    "package_preflights": true,
+    "pack_dry_run": true,
+    "isolated_install_load": true
+  },
+  "real_246": {
+    "isolated": true,
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "topic": "thread-32af1f15-e352-4638-93b6-ac3d3254f525",
+    "source_commit": "1728e31a1e379c4db355708e4205609491fbeef4",
+    "native_thread": "01a21c16-4f07-7aa2-ab9d-b65f68ffa1c4",
+    "ok": true,
+    "checks": [
+      "真实 PluginManager 升级流程",
+      "真实 devproj 加密通信",
+      "工具开始、命令参数、完成回传",
+      "原生任务完成且未中断",
+      "后到消息 FIFO且均仅执行一次",
+      "AUN 最终回包后才停旧实例",
+      "保留在线后台及用户会话"
+    ],
+    "timing_ms": {
+      "toolCallToResult": 20207,
+      "requestToFirst": 107433,
+      "requestToSecond": 120315
+    },
+    "retained_during_upgrade": true,
+    "stopped_after_final": true,
+    "native_turns_completed": true,
+    "events": [
+      {
+        "at": "2026-11-27T08:19:29.554Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21c16-4f07-7aa2-ab9d-b65f68ffa1c4（C:\\Users\\molian）\n\nPREP_UPGRADE_FIRST_406765ad",
+        "thread_id": "thread-32af1f15-e352-4638-93b6-ac3d3254f525",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T08:20:53.889Z",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 20; Write-Output UPGRADE_FIRST_406765ad'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "call_id": "01a21c16-b7ec-7e20-8d6e-c01473c56a8a:exec-a53773a1-e61f-4179-a069-9365e6d5ab83",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-49c2838cb456446993acc964d355be52",
+        "task_id": "m-49c2838cb456446993acc964d355be52",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-32af1f15-e352-4638-93b6-ac3d3254f525",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T08:21:14.096Z",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 20; Write-Output UPGRADE_FIRST_406765ad'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "call_id": "01a21c16-b7ec-7e20-8d6e-c01473c56a8a:exec-a53773a1-e61f-4179-a069-9365e6d5ab83",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-49c2838cb456446993acc964d355be52",
+        "result": "工具调用完成：shell",
+        "task_id": "m-49c2838cb456446993acc964d355be52",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-32af1f15-e352-4638-93b6-ac3d3254f525",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T08:21:17.461Z",
+        "format": "markdown",
+        "text": "\n\nUPGRADE_FIRST_406765ad",
+        "thread_id": "thread-32af1f15-e352-4638-93b6-ac3d3254f525",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-27T08:21:30.343Z",
+        "format": "markdown",
+        "text": "UPGRADE_SECOND_8a38f051",
+        "thread_id": "thread-32af1f15-e352-4638-93b6-ac3d3254f525",
+        "type": "text"
+      }
+    ],
+    "native_tool_events": [
+      {
+        "at": "2026-11-27T08:20:54.248Z",
+        "callId": "01a21c16-b7ec-7e20-8d6e-c01473c56a8a:exec-a53773a1-e61f-4179-a069-9365e6d5ab83",
+        "name": "shell",
+        "status": "running",
+        "summary": "执行命令",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 20; Write-Output UPGRADE_FIRST_406765ad'\",\"cwd\":\"C:\\\\Users\\\\molian\"}"
+      },
+      {
+        "at": "2026-11-27T08:21:14.475Z",
+        "callId": "01a21c16-b7ec-7e20-8d6e-c01473c56a8a:exec-a53773a1-e61f-4179-a069-9365e6d5ab83",
+        "name": "shell",
+        "status": "completed",
+        "summary": "执行命令",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 20; Write-Output UPGRADE_FIRST_406765ad'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "exitCode": 0
+      }
+    ],
+    "test_terminal_retained": true,
+    "cleanup_warning": "关闭本轮空闲测试终端时 Windows 窗口枚举超时，保留终端；未关闭用户窗口",
+    "started_at": "2026-11-27T08:18:57.581Z",
+    "finished_at": "2026-11-27T08:21:42.315Z"
+  },
+  "core_lifecycle_246": {
+    "sourceCommit": "1728e31a1e379c4db355708e4205609491fbeef4",
+    "startedAt": "2026-11-27T08:28:20.835Z",
+    "isolated": true,
+    "root": "C:\\Users\\molian\\AppData\\Local\\Temp\\codex-core-upgrade-20261127\\runtime-test",
+    "candidate": "C:\\Users\\molian\\AppData\\Local\\Temp\\codex-upgrade-drain-native-20261127\\package",
+    "integrity": "sha512-uLwcHc6ikS8fcaCWv3MZh8beEhPhAw5sHDSte7tyvetiYVeRboyk1/yYf5bxdaYAwU4PqV1l4odANa0ZyGKXlQ==",
+    "events": [
+      {
+        "kind": "start",
+        "pid": 33072,
+        "port": 58106,
+        "version": "1.0.101",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.101",
+          "latestVersion": "1.0.103"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 33072,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 26552,
+        "port": 59145,
+        "version": "1.0.103",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "health",
+        "actualHealthy": true,
+        "injectedFailure": true
+      },
+      {
+        "kind": "stop",
+        "pid": 26552,
+        "exited": true
+      },
+      {
+        "kind": "updater",
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.101"
+        }
+      },
+      {
+        "kind": "start",
+        "pid": 27960,
+        "port": 59160,
+        "version": "1.0.101",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "health",
+        "actualHealthy": true,
+        "injectedFailure": false
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.101",
+          "latestVersion": "1.0.103"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 27960,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 26608,
+        "port": 57111,
+        "version": "1.0.103",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.103"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 26608,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 12324,
+        "port": 57117,
+        "version": "1.0.103",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "stop",
+        "pid": 12324,
+        "exited": true
+      }
+    ],
+    "ok": true,
+    "previousVersion": "1.0.101",
+    "candidateVersion": "1.0.103",
+    "rollbackVerified": true,
+    "upgradeVerified": true,
+    "restartVerified": true,
+    "installedKeyFilesMatched": true,
+    "isolatedProcessStopped": true,
+    "onlineBackgroundNotRestarted": true,
+    "finishedAt": "2026-11-27T08:32:08.503Z"
+  },
+  "deployment_239": {
+    "sourceCommit": "1728e31a1e379c4db355708e4205609491fbeef4",
+    "startedAt": "2026-11-27T08:34:33.983Z",
+    "installed": [
+      "core",
+      "aun",
+      "codex-tunnel"
+    ],
+    "ok": true,
+    "before": {
+      "at": "2026-11-27T08:34:34.027Z",
+      "version": "1.0.5",
+      "threads": [
+        {
+          "threadId": "01a207a1-52a4-78c1-81d8-f2661f292635",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a207a1-be56-7271-9ebb-e3bbbca5523b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a20b70-f070-7651-a6ba-9549ef0cef28",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a20b77-99e1-7081-9b53-74b081fd0b61",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a20cdb-864a-7763-bf79-022abfc446de",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a211b1-ea29-7892-ac62-aaedabf70704",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21213-019b-7402-b52d-e5723d35fd8b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21268-c24c-7262-9932-c327c64b95fa",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a215e5-acc0-7cd2-baae-8f868d625035",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a216c4-04cb-7900-9eca-e9af57317736",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21706-2127-7670-ac41-14d67ceaba5b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2170b-59ef-7813-9ec9-fb55713204e2",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2170e-4c1f-7493-a519-82e8b35c1047",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2172e-d5f6-7f80-8ae0-d23055756bde",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2174f-031b-7263-ac79-76baab2c656b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21757-9078-7001-966a-31fbdf3ba7bf",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2175a-ab62-71a0-975d-906ab7ea527d",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2175d-aed1-7923-9b6c-d7b4e135f021",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21762-f8f2-7780-9202-a21e5d278922",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21764-fb2e-7f60-a4d1-7b46a2f120eb",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21782-cbda-7393-925c-c74baaa73a81",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21bd0-3fff-77a1-b123-33b32d5c2131",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        }
+      ],
+      "safeToReload": true
+    },
+    "mappingBefore": {
+      "threadId": "thread-1795676756376-2571-fa78",
+      "sessionId": "a1532466-ae88-4848-af08-33acba080298",
+      "nativeSessionId": "01a2170e-4c1f-7493-a519-82e8b35c1047"
+    },
+    "processesBefore": [
+      11264,
+      1208363,
+      1208570,
+      121133,
+      1236045,
+      1238943,
+      1352993,
+      1372759,
+      1400796,
+      1481378,
+      1490718,
+      1493289,
+      173868,
+      1953920,
+      2685660,
+      3976763,
+      4111101,
+      569521,
+      7671,
+      80486,
+      846681,
+      886613,
+      970054,
+      977447
+    ],
+    "configBefore": {
+      "aun/config.json": "d4d0079c7a4e0adf9b14dfdceaeae5d573f1b5b0ceca823d36e8de2f4a4256ec",
+      "codex-tunnel/config.json": "875e95fa426a6eb9d84a75733993f08c28230473db08ea19aee8fe82b1275c71",
+      "codex-tunnel/bindings.json": "e7c08e541b10412e82b106a3bad26e853578291aebd604a5374a592579c04c02"
+    },
+    "oldPid": 2705996,
+    "restarted": true,
+    "plugins": [
+      {
+        "id": "aun",
+        "status": "ready",
+        "version": "1.0.81-test.20261127.1"
+      },
+      {
+        "id": "codex-tunnel",
+        "status": "ready",
+        "version": "1.0.6-test.20261127.2"
+      }
+    ],
+    "newPid": 234428,
+    "mappingAfter": {
+      "threadId": "thread-1795676756376-2571-fa78",
+      "sessionId": "a1532466-ae88-4848-af08-33acba080298",
+      "nativeSessionId": "01a2170e-4c1f-7493-a519-82e8b35c1047"
+    },
+    "configAfter": {
+      "aun/config.json": "d4d0079c7a4e0adf9b14dfdceaeae5d573f1b5b0ceca823d36e8de2f4a4256ec",
+      "codex-tunnel/config.json": "875e95fa426a6eb9d84a75733993f08c28230473db08ea19aee8fe82b1275c71",
+      "codex-tunnel/bindings.json": "e7c08e541b10412e82b106a3bad26e853578291aebd604a5374a592579c04c02"
+    },
+    "nativeProcessesPreserved": true,
+    "codeHashesMatched": true,
+    "after": {
+      "at": "2026-11-27T08:35:59.192Z",
+      "version": "1.0.6-test.20261127.2",
+      "threads": [
+        {
+          "threadId": "01a207a1-52a4-78c1-81d8-f2661f292635",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a207a1-be56-7271-9ebb-e3bbbca5523b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a20b70-f070-7651-a6ba-9549ef0cef28",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a20b77-99e1-7081-9b53-74b081fd0b61",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a20cdb-864a-7763-bf79-022abfc446de",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a211b1-ea29-7892-ac62-aaedabf70704",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21213-019b-7402-b52d-e5723d35fd8b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21268-c24c-7262-9932-c327c64b95fa",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a215e5-acc0-7cd2-baae-8f868d625035",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a216c4-04cb-7900-9eca-e9af57317736",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21706-2127-7670-ac41-14d67ceaba5b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2170b-59ef-7813-9ec9-fb55713204e2",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2170e-4c1f-7493-a519-82e8b35c1047",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2172e-d5f6-7f80-8ae0-d23055756bde",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2174f-031b-7263-ac79-76baab2c656b",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21757-9078-7001-966a-31fbdf3ba7bf",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2175a-ab62-71a0-975d-906ab7ea527d",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a2175d-aed1-7923-9b6c-d7b4e135f021",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21762-f8f2-7780-9202-a21e5d278922",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21764-fb2e-7f60-a4d1-7b46a2f120eb",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21782-cbda-7393-925c-c74baaa73a81",
+          "status": {
+            "type": "notLoaded"
+          },
+          "queue": 0,
+          "goal": "none"
+        },
+        {
+          "threadId": "01a21bd0-3fff-77a1-b123-33b32d5c2131",
+          "status": {
+            "type": "idle"
+          },
+          "queue": 0,
+          "goal": "none"
+        }
+      ],
+      "safeToReload": true
+    },
+    "finishedAt": "2026-11-27T08:35:59.285Z"
+  },
+  "smoke_239": {
+    "host": "192.168.31.239",
+    "sourceCommit": "1728e31a1e379c4db355708e4205609491fbeef4",
+    "version": "1.0.6-test.20261127.2",
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "topic": "thread-65be9d27-4e32-48d7-9959-5bf16751ca79",
+    "marker": "UPGRADE239_4fa17cc5",
+    "startedAt": "2026-11-27T08:38:36.705Z",
+    "events": [
+      {
+        "at": "2026-11-27T08:39:17.059Z",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"node -e \\\\\\\"setTimeout(()=>console.log('UPGRADE239_4fa17cc5'),3000)\\\\\\\"\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21c28-1335-7320-99f4-c8c5bd2d8dbc:exec-81f0181e-36b2-43bf-885b-80ffed211c78",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-5ed099d6d52c42f09e508a83e7c8cb45",
+        "task_id": "m-5ed099d6d52c42f09e508a83e7c8cb45",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-65be9d27-4e32-48d7-9959-5bf16751ca79",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-27T08:39:19.832Z",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"node -e \\\\\\\"setTimeout(()=>console.log('UPGRADE239_4fa17cc5'),3000)\\\\\\\"\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "call_id": "01a21c28-1335-7320-99f4-c8c5bd2d8dbc:exec-81f0181e-36b2-43bf-885b-80ffed211c78",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-5ed099d6d52c42f09e508a83e7c8cb45",
+        "result": "工具调用完成：shell",
+        "task_id": "m-5ed099d6d52c42f09e508a83e7c8cb45",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-65be9d27-4e32-48d7-9959-5bf16751ca79",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-27T08:39:40.057Z",
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a21c28-12dd-7fe1-82c5-99b7b6a94e6d（/home/lihui/dev-lih/agent_bridge）\n\nUPGRADE239_4fa17cc5",
+        "thread_id": "thread-65be9d27-4e32-48d7-9959-5bf16751ca79",
+        "type": "text"
+      }
+    ],
+    "ok": true,
+    "requestAt": "2026-11-27T08:38:37.629Z",
+    "sentStatus": "delivered",
+    "nativeId": "01a21c28-12dd-7fe1-82c5-99b7b6a94e6d",
+    "timingMs": {
+      "requestToToolStart": 39430,
+      "toolStartToResult": 2773,
+      "requestToFinal": 62428
+    },
+    "toolCount": 1,
+    "nativeCompleted": true,
+    "noDuplicate": true,
+    "cleanup": true,
+    "finishedAt": "2026-11-27T08:39:40.484Z"
+  },
+  "limitations": [
+    "未正式发布 npm，使用经过完整性核验的本地 tgz 安装",
+    "246 使用独立真机 PluginManager、AUN、Codex 实例验收；在线后台原有无响应问题未处理，未重启在线后台",
+    "246 两轮空闲测试终端因窗口枚举超时保留",
+    "未检查 ACP-APP 界面显示；真实 SDK 已收到工具开始、参数、完成及最终正文",
+    "未代替 lihui7 重投用户原任务，原话题续聊留给用户验收"
+  ],
+  "recorded_at": "2026-11-27T08:40:48.062Z"
+}

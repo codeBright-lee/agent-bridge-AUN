@@ -340,5 +340,13 @@
       "digest": "221aaee4f160a7e75d64889e30b2b8a54b9a3bcf96a27a2b4e92aac85b43c58c",
       "registryMatches": true
     }
+  },
+  "postReleaseIncident": {
+    "at": "2026-11-27T07:15:35.282Z",
+    "cause": "宿主自动升级提前撤销 Ability 上下文，导致当时的活动任务被中断；进程保留不能证明任务未中断",
+    "verification": "../verification/2026-11-27-plugin-upgrade-preserve-conversation.md",
+    "source_commit": "1728e31a1e379c4db355708e4205609491fbeef4",
+    "deployment_239": "宿主 1.0.103、AUN 1.0.81-test.20261127.1、Codex Tunnel 1.0.6-test.20261127.2 已本地安装并通过真实通信",
+    "npm_published": false
   }
 }
