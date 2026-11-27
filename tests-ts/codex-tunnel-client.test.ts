@@ -78,6 +78,7 @@ async function server(t: any, handler: (message: any, send: (data: unknown) => v
       const send = (value: any) => { if (value.id === message.id) responded = true; socket.send(JSON.stringify(value)); };
       if (message.method === "initialize") send({ id: message.id, result: { userAgent: "test/0.170.0" } });
       else handler(message, send, socket);
+      if (message.method === "thread/queue/start" && !responded) send({ id: message.id, error: { code: -32600, message: "thread already has an active or pending turn" } });
       if (message.method === "thread/goal/get" && !responded) send({ id: message.id, error: { code: -32601, message: "Method not found" } });
     });
   });
@@ -120,6 +121,73 @@ test("断线立即报告发送状态未知，不重复发送队列消息", async
   });
   await assert.rejects(client.startTurn("thread-1", "测试"), /断开|关闭|未知/);
   assert.equal(sends, 1);
+});
+
+test("中断后的旧线程恢复队首，按 clientId 等待本次任务而不串入旧回复", async t => {
+  const calls: any[] = [];
+  let clientId = "";
+  const client = await server(t, (m, send) => {
+    calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["interrupted"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "interrupted", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/add") {
+      clientId = m.params.clientUserMessageId;
+      send({ id: m.id, result: { queuedSubmission: { id: "new-queue" } } });
+    }
+    if (m.method === "thread/queue/start") {
+      assert.deepEqual(m.params, { threadId: "interrupted" }, "恢复队首，不能越过已有请求");
+      send({ method: "item/started", params: { threadId: "interrupted", turnId: "old-turn", item: { type: "userMessage", clientId: "old-client" } } });
+      send({ method: "item/completed", params: { threadId: "interrupted", turnId: "old-turn", item: { type: "agentMessage", id: "old", text: "旧请求的回复" } } });
+      send({ method: "turn/completed", params: { threadId: "interrupted", turn: { id: "old-turn", status: "completed" } } });
+      send({ id: m.id, result: { turn: { id: "old-turn", status: "inProgress" } } });
+      send({ method: "item/started", params: { threadId: "interrupted", turnId: "new-turn", item: { type: "userMessage", clientId } } });
+      send({ method: "item/completed", params: { threadId: "interrupted", turnId: "new-turn", item: { type: "agentMessage", id: "new", text: "原会话的新任务已完成" } } });
+      send({ method: "turn/completed", params: { threadId: "interrupted", turn: { id: "new-turn", status: "completed" } } });
+    }
+  });
+  const reply = await client.startTurn("interrupted", "继续新的任务");
+  assert.equal(reply.turnId, "new-turn");
+  assert.equal(reply.text, "原会话的新任务已完成");
+  assert.equal(calls.filter(m => m.method === "thread/queue/add").length, 1);
+  assert.equal(calls.filter(m => m.method === "thread/queue/start").length, 1);
+  assert.equal(calls.some(m => ["turn/start", "turn/interrupt", "thread/start", "thread/queue/delete"].includes(m.method)), false);
+});
+
+test("队列自动启动与显式恢复竞争时，继续等待本次消息且不重复投递", async t => {
+  let queued = 0, started = 0, clientId = "";
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["racing"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "racing", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/add") { queued++; clientId = m.params.clientUserMessageId; send({ id: m.id, result: { queuedSubmission: { id: "own" } } }); }
+    if (m.method === "thread/queue/start") {
+      started++;
+      send({ id: m.id, error: { code: -32600, message: "thread already has an active or pending turn" } });
+      send({ method: "item/started", params: { threadId: "racing", turnId: "own", item: { type: "userMessage", clientId } } });
+      send({ method: "item/completed", params: { threadId: "racing", turnId: "own", item: { type: "agentMessage", id: "reply", text: "已自动开始" } } });
+      send({ method: "turn/completed", params: { threadId: "racing", turn: { id: "own", status: "completed" } } });
+    }
+  });
+  assert.equal((await client.startTurn("racing", "继续")).text, "已自动开始");
+  assert.equal(queued, 1); assert.equal(started, 1);
+});
+
+test("线程仍运行时只入队等待，不启动或中断其它原生任务", async t => {
+  const calls: string[] = [];
+  const client = await server(t, (m, send) => {
+    calls.push(m.method);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["busy"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "busy", status: { type: "active" } } } });
+    if (m.method === "thread/queue/add") {
+      send({ id: m.id, result: { queuedSubmission: { id: "own" } } });
+      setTimeout(() => {
+        send({ method: "item/started", params: { threadId: "busy", turnId: "own", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+        send({ method: "item/completed", params: { threadId: "busy", turnId: "own", item: { type: "agentMessage", id: "reply", text: "顺序处理完成" } } });
+        send({ method: "turn/completed", params: { threadId: "busy", turn: { id: "own", status: "completed" } } });
+      }, 20);
+    }
+  });
+  assert.equal((await client.startTurn("busy", "继续")).text, "顺序处理完成");
+  assert.equal(calls.some(method => ["thread/queue/start", "turn/start", "turn/interrupt"].includes(method)), false);
 });
 
 test("没有目标已加载线程时不得恢复或发送", async t => {

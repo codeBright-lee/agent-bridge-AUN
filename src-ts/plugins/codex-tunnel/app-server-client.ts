@@ -276,6 +276,7 @@ export class CodexAppServerClient {
     const state: ActiveTurn = previous ?? { threadId, clientId: randomUUID(), items: new Map(), toolEvents: [], toolStates: new Map(), inputs: new Map(), progressAt: Date.now() };
     this.active.set(threadId, state); state.waiting = false;
     state.progressAt = Date.now(); let delivered = [...state.items.values()].join("\n\n").slice(0, state.returned ?? 0);
+    let resumeQueue = false;
     const abort = () => { state.failure = errorOf(signal?.reason); state.wake?.(); };
     signal?.addEventListener("abort", abort, { once: true });
     try {
@@ -304,11 +305,15 @@ export class CodexAppServerClient {
             const read = await this.request("thread/read", { threadId, includeTurns: false });
             if (read.thread?.id !== threadId || read.thread.status?.type !== "idle") throw new CodexAppServerError("CODEX_GOAL_BUSY", "当前原生轮次尚未确认结束；暂停目标不代表中断当前轮，请等本轮完成或回答其问题后再发新任务");
           }
-          await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
+          const resumed = await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
+          // 只有原生明确报告空闲时才手动恢复队首；状态未知时不冒险抢占活动任务。
+          resumeQueue = resumed.thread?.status?.type === "idle";
         }
         if (state.failure) throw state.failure;
         const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }], clientUserMessageId: state.clientId });
         state.queueId = queued.queuedSubmission.id;
+        // 中断会让 Codex 保留队列但停止自动派发；显式启动队首恢复旧消息，仍按 FIFO 等待本条 clientId。
+        if (resumeQueue) await this.startQueuedIfIdle(threadId);
         this.freshThreads.delete(threadId);
       }
       while (true) {
@@ -345,6 +350,15 @@ export class CodexAppServerClient {
       }
       throw error;
     } finally { signal?.removeEventListener("abort", abort); if (!state.waiting && this.active.get(threadId) === state) this.active.delete(threadId); }
+  }
+  private async startQueuedIfIdle(threadId: string): Promise<void> {
+    try {
+      await this.request("thread/queue/start", { threadId });
+    } catch (error) {
+      const code = error instanceof CodexAppServerError ? error.code : "";
+      // 自动派发已抢先启动、线程仍有活动，或队列已被消费都表示无需重复启动。
+      if (!["CODEX_RPC_-32600", "CODEX_RPC_-32000"].includes(code)) throw error;
+    }
   }
   close(): void { this.fail(new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已关闭，原 CMD 保留")); this.socket?.terminate(); this.socket = undefined; }
   private fail(error: Error): void {
