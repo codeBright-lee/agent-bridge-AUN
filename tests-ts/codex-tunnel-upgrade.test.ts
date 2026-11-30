@@ -47,3 +47,23 @@ for (const reason of ["断线", "未知线程状态", "未知目标状态", "查
   await assert.rejects((plugin as any).waitForPendingMessages("codex-tunnel", new AbortController().signal));
   assert.ok((plugin as any).client, "失败不能关闭原连接");
 });
+
+for (const reason of ["已结束", "仍运行", "无轮次", "未知轮次", "身份变化"] as const) test(`升级核验系统错误线程：${reason}`, async () => {
+  const plugin = new CodexTunnelPlugin();
+  const reads: boolean[] = [];
+  (plugin as any).bindings = [{ threadId: "failed-thread" }];
+  (plugin as any).client = {
+    connected: () => true,
+    request: async (method: string, params: any) => {
+      if (method === "thread/queue/list") return { data: [] };
+      assert.equal(method, "thread/read"); reads.push(params.includeTurns);
+      return { thread: { id: params.includeTurns && reason === "身份变化" ? "another-thread" : "failed-thread", status: { type: "systemError" },
+        ...(params.includeTurns ? { turns: reason === "无轮次" ? [] : [{ id: "old", status: "completed" }, { id: "last", status: reason === "仍运行" ? "inProgress" : reason === "未知轮次" ? "unknown" : "failed" }] } : {}) } };
+    },
+    goalStatus: async () => "none",
+  };
+  const waiting = plugin.waitForPendingMessages("codex-tunnel", new AbortController().signal);
+  if (reason === "已结束") { await waiting; assert.ok(reads.includes(true), "系统错误不能仅凭线程状态放行"); }
+  else await assert.rejects(waiting, /未确认|暂缓升级/);
+  assert.ok((plugin as any).client, "不得关闭原生连接或重发任务");
+});

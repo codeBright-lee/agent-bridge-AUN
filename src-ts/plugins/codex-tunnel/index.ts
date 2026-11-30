@@ -15,7 +15,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.7-test.20261130.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.7-test.20261130.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -210,9 +210,17 @@ export class CodexTunnelPlugin implements Plugin {
       for (const threadId of new Set(this.bindings.map(binding => binding.threadId))) {
         const read = await abortable(client.request("thread/read", { threadId, includeTurns: false }), signal);
         const status = read?.thread?.status?.type;
+        if (status === "systemError") {
+          const history = await abortable(client.request("thread/read", { threadId, includeTurns: true }), signal);
+          const turns = history?.thread?.turns;
+          if (history?.thread?.id !== threadId || history.thread.status?.type !== "systemError" || !Array.isArray(turns) || !turns.length
+            || !turns.every(turn => ["completed", "failed", "interrupted"].includes(turn?.status))) {
+            throw new Error(`Codex 线程 ${threadId} 的错误轮次尚未确认结束，暂缓升级`);
+          }
+        }
         const goal = await abortable(client.goalStatus(threadId), signal);
         const queue = await abortable(client.request("thread/queue/list", { threadId }), signal);
-        if (read?.thread?.id !== threadId || !["idle", "notLoaded", "active"].includes(status) || goal === "unknown" || !Array.isArray(queue?.data)) {
+        if (read?.thread?.id !== threadId || !["idle", "notLoaded", "active", "systemError"].includes(status) || goal === "unknown" || !Array.isArray(queue?.data)) {
           throw new Error(`Codex 线程 ${threadId} 的原生状态未确认，暂缓升级`);
         }
         busy ||= status === "active" || goal === "active" || queue.data.length > 0 || Boolean(queue.nextCursor);
