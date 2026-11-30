@@ -70,11 +70,12 @@ export class AunNativeTopics {
     return { create: abilities.has("agent/task/new"), recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
   }
 
-  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = []): Promise<NativeTaskResult> {
+  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = [], onSelected?: (sessionId: string) => void): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
     if (snapshot.agentPlugin === "codex-tunnel" && (await this.list(snapshot, ctx, signal)).has("agent/session/run")) {
       const selected = await this.createSession(ctx, signal, guard, startGuard);
+      onSelected?.(selected.sessionId);
       return { ...await this.run(ctx, selected.sessionId, text, signal, guard, startGuard, onMessage, attachments), title: selected.title };
     }
     return this.serial(snapshot, signal, async () => {
@@ -84,6 +85,7 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard);
       if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
       this.selection(selected, String(selected.sessionId));
+      onSelected?.(String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
       const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
@@ -198,6 +200,18 @@ export class AunNativeTopics {
       await this.guarded(ctx, snapshot, signal, guard);
       return result;
     });
+  }
+
+  /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */
+  async codexFiles(ctx: NativeTopicsContext, sessionId: string, text: string, signal: AbortSignal, guard: NativeTopicsGuard): Promise<NativeTaskResult> {
+    const snapshot = this.snapshot(ctx);
+    if (snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512) || !validText(text, 60_000)) throw new Error("Codex 文件交付上下文无效");
+    await this.guarded(ctx, snapshot, signal, guard);
+    const abilities = await this.require(snapshot, ctx, signal, ["agent/session/files"]);
+    // 正文回调仍在原任务内，文件交付不能排到原任务结束之后。
+    const result = await this.invoke(ctx, snapshot, signal, "agent/session/files", { sessionId, text }, abilities);
+    await this.guarded(ctx, snapshot, signal, guard);
+    return this.taskResult(result, sessionId);
   }
 
   /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */

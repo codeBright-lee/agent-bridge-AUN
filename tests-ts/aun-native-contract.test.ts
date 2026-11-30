@@ -13,6 +13,72 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
 
+const deliveredFile = { owner_aid: self, object_key: "shared/report/report.md", filename: "报告.md", content_type: "text/markdown", size_bytes: 12, sha256: "a".repeat(64) };
+const localReport = "[报告](/workspace/docs/report.md)", remoteReport = `[报告](https://${self}/shared/report/report.md)`;
+
+for (const intermediate of [false, true]) test(`Codex ${intermediate ? "工具边界正文" : "最终正文"}先交付文件再发送替换链接`, async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", runText: `${localReport}\n最终回答`,
+    ...(intermediate ? { runStream: async onMessage => { await onMessage?.(`${localReport}\n`, { delta: true }); await onMessage?.("工具调用", { toolCall: { callId: "turn:tool", name: "shell", status: "running", summary: "执行命令" } }); } } : {}),
+    fileDelivery: async params => ({ sessionId: params.sessionId, text: String(params.text).replace(localReport, remoteReport), ...(String(params.text).includes(localReport) ? { attachments: [deliveredFile] } : {}) }) });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "生成报告", thread_id: topic });
+    assert.equal(f.sent.filter(item => item.payload.type === "file").length, 1);
+    assert.ok(f.sent.some(item => item.payload.text?.includes(remoteReport)));
+    assert.ok(!f.sent.some(item => item.payload.text?.includes(localReport)));
+    const fileCall = f.abilityCalls.find(call => call.path === "agent/session/files");
+    assert.equal(fileCall?.params.sessionId, "native-a");
+    const file = f.sent.findIndex(item => item.payload.type === "file"), body = f.sent.findIndex(item => item.payload.text?.includes(remoteReport));
+    assert.ok(file >= 0 && body > file);
+    if (intermediate) assert.ok(f.sent.findIndex(item => item.payload.type === "tool_call") > body);
+  } finally { await f.close(); }
+});
+
+test("后台同步只交付助理正文中的文件，不处理终端用户输入", async () => {
+  let terminal = false, emitted = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    const events = params.cursor && terminal && !emitted ? [{ type: "user", text: localReport }, { type: "text", text: localReport }] : [];
+    if (events.length) emitted = true;
+    return { sessionId: params.sessionId, cursor: `fixture:${emitted ? 1 : 0}`, goalStatus: "none", running: false, events };
+  }, fileDelivery: async params => ({ sessionId: params.sessionId, text: remoteReport, attachments: [deliveredFile] }) });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    terminal = true;
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload.text === remoteReport); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/files").length, 1);
+    assert.ok(f.sent.some(item => item.payload.text === `终端输入：\n${localReport}`));
+    assert.ok(f.sent.some(item => item.payload.type === "file"));
+    assert.ok(f.sent.some(item => item.payload.text === remoteReport));
+  } finally { await f.close(); }
+});
+
+test("旧 Codex 没有文件能力时保留正常回答并提示配套升级", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: abilityPaths.filter(path => path !== "agent/session/files"), runText: `任务已完成。${localReport}` });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "生成报告", thread_id: topic });
+    const text = f.sent.map(item => item.payload.text ?? "").join("\n");
+    assert.match(text, /任务已完成/);
+    assert.match(text, /CODEX_FILE_DELIVERY_FAILED.*agent\/session\/files/);
+    assert.match(text, /配套更新/);
+    assert.doesNotMatch(text, /\[报告\]\(/);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
+test("新建 Codex 的首轮中间正文使用刚分配的原生线程交付文件", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new", "agent/session/run"], runText: `${localReport}\n完成`,
+    runStream: async onMessage => { await onMessage?.(`${localReport}\n`, { delta: true }); await onMessage?.("工具", { toolCall: { callId: "first:tool", name: "shell", status: "running", summary: "执行命令" } }); },
+    fileDelivery: async params => ({ sessionId: params.sessionId, text: String(params.text).replace(localReport, remoteReport), attachments: [deliveredFile] }) });
+  try {
+    await f.raw({ type: "text", text: "新建并生成报告", thread_id: `thread-${randomUUID()}` });
+    assert.equal(f.abilityCalls.find(call => call.path === "agent/session/files")?.params.sessionId, "native-new-1");
+    assert.ok(f.sent.some(item => item.payload.type === "file"));
+    assert.ok(f.sent.some(item => item.payload.text?.includes(remoteReport)));
+  } finally { await f.close(); }
+});
+
 test("电脑后台同步保持回复标记且不沿用首次请求编号，历史查询仍精确关联", async () => {
   let terminal = false, emitted = false;
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
@@ -35,7 +101,7 @@ test("电脑后台同步保持回复标记且不沿用首次请求编号，历�
   } finally { await f.close(); }
 });
 const testImage = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit", "agent/session/goal", "agent/session/events"];
+const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit", "agent/session/goal", "agent/session/events", "agent/session/files"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
   auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"],
@@ -53,7 +119,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -118,6 +184,7 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
     abilityCalls.push({ path, params, callerAid: invocation.callerAid });
     await options.beforeAbilityStart?.(path);
     invocation.beforeStart?.();
+    if (path === "agent/session/files") return options.fileDelivery ? options.fileDelivery(params) : { sessionId: params.sessionId, text: params.text };
     if (path === "agent/session/events") return options.goalEvents ? options.goalEvents(params) : { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "complete", running: false, events: [] };
     if (path === "agent/session/status" || path === "agent/session/exit" || path === "agent/session/goal") return { sessionId: params.sessionId,
       text: path.endsWith("goal") ? `目标操作：${params.action}` : path.endsWith("exit") ? "已退出当前话题，历史保留" : "任务运行中；有终端" };
