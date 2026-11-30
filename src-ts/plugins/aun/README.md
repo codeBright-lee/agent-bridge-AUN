@@ -217,3 +217,7 @@ Owner 也可通过受保护的 `ability` Menu 查询待办、按操作键读取�
 Provider 的能力发布和远程调用审批由配置的 `ability_owners[providerAid]` 对应 Owner 在 AUN 加密私聊中管理。发送 `/ability help` 查看命令；`/ability list` 查看能力，`/ability publish <路径...>` 发布，`/ability revoke` 撤销，`/ability pending` 查看待审批清单。逐项处理使用通知中的 `/ability approve <操作键> <确认指纹>` 或 `/ability reject <操作键> <确认指纹>`。只有一项已送达申请时可直接回复“确认”或“拒绝”；多项需先发送 `/ability pending`，再回复编号（例如 `1,2,4`）只批准选中项，也可用“确认”或“拒绝”处理整张固定清单。新申请不会加入已展示清单，插件重载后需重新发送 `/ability pending`。Owner 首次发送有效管理命令时，AUN 验证其已配置 AID 并持久保存验证记录；远端消息不能设置或认领 Owner。
 
 能力的网页发布、Owner 验证和待审批区域已从 ABWeb 移除；已认证的本机管理 API 保留用于兼容旧管理客户端。
+
+## 忙碌身份解除关联
+
+在 ABWeb 的 Channel 设置中解除 AID 关联时，若该身份仍有在途消息，会先显示提示。确认后立即解除关联，停止该 AID 后续消息转发、排队执行及回复回传；桌面原任务继续运行，历史和本地密钥保留。取消则保留关联。解绑后重新绑定不会恢复旧队列或回传旧任务结果；其它 AID 不受影响。

@@ -358,6 +358,23 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 
+test("AUN 附件上传期间确认解绑并重绑，不回传旧附件或失败下载链接", async () => {
+  const item = { kind: "file" as const, data: new Uint8Array([42]), filename: "结果.txt", contentType: "text/plain" };
+  await withAunAttachmentPlugin(async (receive, sent, storage, _logs, plugin, notified) => {
+    const write = storage.writeBytes.bind(storage);
+    storage.writeBytes = async (...args: unknown[]) => {
+      const result = await write(...args);
+      await (plugin as any).unbindIdentity("qwenwork", "local.agentid.cn", true);
+      await plugin.identity.bind("qwenwork", "local.agentid.cn", 0);
+      return result;
+    };
+    await receive({ from: "peer.agentid.cn", message_id: "unbind-file", payload: { text: "生成文件" } });
+    assert.equal(storage.writes.length, 1);
+    assert.deepEqual(sent, [], "解绑后附件、失败回执和下载链接都不得通过新连接发送");
+    assert.deepEqual(notified.map(item => item.params.status), ["started"], "旧任务完成或失败状态不得通知新连接");
+  }, async message => { await message.replyAttachments!([item], "迟到文件"); });
+});
+
 test("AUN 升级取消发生在 FS 上传结束时不再发送迟到附件或下载链接", async () => {
   const controller = new AbortController();
   const item = { kind: "file" as const, data: new Uint8Array([42]), filename: "结果.txt", contentType: "text/plain" };

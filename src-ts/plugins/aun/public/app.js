@@ -56,7 +56,7 @@
       if (response.status === 401 || response.status === 403) {
         throw new Error(`${result.error || result.message || "管理会话不可用"}。请前往管理登录完成配对后重试。`);
       }
-      if (!response.ok) throw new Error(result.error || result.message || `请求失败：${response.status}`);
+      if (!response.ok) throw Object.assign(new Error(result.error || result.message || `请求失败：${response.status}`), { code: result.code });
       return result;
     }
     function show(message, failed = false) { status.textContent = message; status.className = failed ? "error" : ""; }
@@ -119,7 +119,12 @@
     }
     async function unbind(aid) {
       try {
-        await request("/api/plugins/aun/unbind", "POST", { aid });
+        try { await request("/api/plugins/aun/unbind", "POST", { aid }); }
+        catch (error) {
+          if (error.code !== "AUN_AID_BUSY") throw error;
+          if (!window.confirm(`${aid} 正在处理消息。解除关联后将停止后续转发和回传，桌面原任务继续运行。是否仍要解除关联？`)) { await load(); return; }
+          await request("/api/plugins/aun/unbind", "POST", { aid, force: true });
+        }
         await load(); notify("解除关联成功", `${aid} 已解除关联`);
       } catch (error) { notify("解除关联失败", errorMessage(error), true); }
     }

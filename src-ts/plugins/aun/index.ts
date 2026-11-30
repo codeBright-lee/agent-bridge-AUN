@@ -82,7 +82,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.82", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.83", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -202,6 +202,8 @@ export class AunPlugin implements Plugin {
   private status: PluginHealth["status"] = "degraded";
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
+  private readonly bindingAids = new Set<string>();
+  private readonly unbindingAids = new Set<string>();
   private readonly pendingMessages = new Map<string, Promise<void>>();
   private readonly pendingThreadSessions = new Map<string, string>();
   private readonly queueCancellations = new Map<string, AbortController>();
@@ -443,55 +445,67 @@ export class AunPlugin implements Plugin {
     },
     bind: async (pluginId, aid) => {
       if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
-      if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
-      if (!this.isBridgeAid(aid)) throw new Error("EvolCore 来源身份不能关联 Agent，请使用本工程创建的 AID");
-      if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
-      if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
-      if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
-      if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
-      const previous = this.bindings;
-      const previousTimes = this.bindingTimes;
-      const connection = this.clients.get(aid);
-      const hadIdentity = this.identities.has(aid);
-      const hadSubscription = Boolean(connection?.subscription);
+      if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) throw new AunCommandError("该 AID 正在解除关联，请稍后重试", 409);
+      this.bindingAids.add(aid);
       try {
-        const loaded = this.store!.load(aid);
-        if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
-        this.identities.add(aid);
-        if (!connection) await this.connectAid(aid);
-        if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-        this.bindings = { ...previous, [aid]: pluginId };
-        this.bindingTimes = { ...previousTimes, [aid]: new Date().toISOString() };
-        this.subscribeAid(aid);
-        await this.persist();
-      } catch (error) {
-        this.bindings = previous; this.bindingTimes = previousTimes;
-        this.config.bindings = previous; this.config.binding_times = previousTimes;
-        if (!hadIdentity) this.identities.delete(aid);
-        this.config.identities = [...this.identities].sort();
-        if (!hadSubscription) {
-          this.clients.get(aid)?.subscription?.unsubscribe();
-          if (connection) connection.subscription = undefined;
-        }
-        if (!connection) {
-          this.clients.get(aid)?.ownedSubscription?.unsubscribe();
-          try { await this.clients.get(aid)?.client.close(); }
-          catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
-          finally {
-            this.clients.delete(aid);
-            if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
+        if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
+        if (!this.isBridgeAid(aid)) throw new Error("EvolCore 来源身份不能关联 Agent，请使用本工程创建的 AID");
+        if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
+        if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
+        if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
+        if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
+        const previous = this.bindings;
+        const previousTimes = this.bindingTimes;
+        const connection = this.clients.get(aid);
+        const hadIdentity = this.identities.has(aid);
+        const hadSubscription = Boolean(connection?.subscription);
+        try {
+          const loaded = this.store!.load(aid);
+          if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
+          this.identities.add(aid);
+          if (!connection) await this.connectAid(aid);
+          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
+          this.bindings = { ...this.bindings, [aid]: pluginId };
+          this.bindingTimes = { ...this.bindingTimes, [aid]: new Date().toISOString() };
+          this.subscribeAid(aid);
+          await this.persist();
+        } catch (error) {
+          this.bindings = { ...this.bindings }; this.bindingTimes = { ...this.bindingTimes };
+          if (previous[aid] === undefined) delete this.bindings[aid]; else this.bindings[aid] = previous[aid];
+          if (previousTimes[aid] === undefined) delete this.bindingTimes[aid]; else this.bindingTimes[aid] = previousTimes[aid];
+          this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
+          if (!hadIdentity) this.identities.delete(aid);
+          this.config.identities = [...this.identities].sort();
+          if (!hadSubscription) {
+            this.clients.get(aid)?.subscription?.unsubscribe();
+            if (connection) connection.subscription = undefined;
           }
+          if (!connection) {
+            this.clients.get(aid)?.ownedSubscription?.unsubscribe();
+            try { await this.clients.get(aid)?.client.close(); }
+            catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
+            finally {
+              this.clients.delete(aid);
+              if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
+            }
+          }
+          this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
+          throw error;
         }
-        this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
-        throw error;
-      }
-      this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
-      if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
+        this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+        if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
+      } finally { this.bindingAids.delete(aid); }
     },
-    unbind: async (pluginId, aid) => {
-      if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
-      if (this.bindings[aid] !== pluginId) throw new Error("指定 AID 当前未关联到该 Agent");
-      if ([...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new Error("该 AID 正在处理消息，请等待任务完成后再解绑");
+    unbind: async (pluginId, aid) => this.unbindIdentity(pluginId, aid),
+  };
+
+  private async unbindIdentity(pluginId: string, aid: string, force = false): Promise<void> {
+    if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
+    if (this.bindings[aid] !== pluginId) throw new Error("指定 AID 当前未关联到该 Agent");
+    if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) throw new AunCommandError("该 AID 正在更新关联，请稍后重试", 409);
+    if (!force && [...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new AunCommandError("该 AID 正在处理消息，请等待任务完成后再解绑；也可在 ABWeb 确认立即解绑", 409, { code: "AUN_AID_BUSY" });
+    this.unbindingAids.add(aid);
+    try {
       if (pluginId === "manager") await this.retireBridgeAgentMd(aid);
       await this.revokePublishedAbilities(aid);
       const previous = this.bindings;
@@ -501,7 +515,20 @@ export class AunPlugin implements Plugin {
       delete this.bindings[aid];
       delete this.bindingTimes[aid];
       try { await this.persist(); }
-      catch (error) { this.bindings = previous; this.bindingTimes = previousTimes; this.config.bindings = previous; this.config.binding_times = previousTimes; throw error; }
+      catch (error) {
+        this.bindings = { ...this.bindings, [aid]: previous[aid] };
+        this.bindingTimes = { ...this.bindingTimes };
+        if (previousTimes[aid] === undefined) delete this.bindingTimes[aid]; else this.bindingTimes[aid] = previousTimes[aid];
+        this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
+        throw error;
+      }
+      // 只移除通道队列，不取消已交给桌面执行的任务。
+      for (const key of this.pendingMessages.keys()) if (JSON.parse(key)[0] === aid) {
+        this.pendingMessages.delete(key);
+        this.pendingThreadSessions.delete(key);
+        this.queueCancellations.delete(key);
+      }
+      for (const [key, watch] of this.codexGoalWatches) if (JSON.parse(key)[0] === aid) watch.controller.abort();
       const connection = this.clients.get(aid);
       connection?.subscription?.unsubscribe();
       connection?.ownedSubscription?.unsubscribe();
@@ -512,8 +539,8 @@ export class AunPlugin implements Plugin {
         if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
       }
       this.context?.logger.info("AUN 单个身份关联已解除", { aid, pluginId });
-    },
-  };
+    } finally { this.unbindingAids.delete(aid); }
+  }
 
   /**
    * 禁用 AID：从关联、已连接身份和禁用名单角度彻底断开，但**保留本地密钥**。
@@ -526,7 +553,7 @@ export class AunPlugin implements Plugin {
     const pluginId = this.bindings[aid];
     if (pluginId) {
       if ([...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new AunCommandError("该 AID 正在处理消息，请等待任务完成后再禁用");
-      if (pluginId === "manager") await this.retireBridgeAgentMd(aid);
+        if (pluginId === "manager") await this.retireBridgeAgentMd(aid);
       await this.revokePublishedAbilities(aid);
       const previous = this.bindings;
       const previousTimes = this.bindingTimes;
@@ -1782,9 +1809,10 @@ export class AunPlugin implements Plugin {
       if (!aidPattern.test(aid)) return this.json(response, 400, { error: "AID 格式无效" });
       const pluginId = this.bindings[aid];
       if (!pluginId) return this.json(response, 404, { error: "指定 AID 当前未关联 Agent" });
-      await this.identity.unbind(pluginId, aid, Number(this.context?.runtime?.ports?.aun ?? 0));
+      if (body.force !== undefined && typeof body.force !== "boolean") return this.json(response, 400, { error: "force 必须是布尔值" });
+      await this.unbindIdentity(pluginId, aid, body.force === true);
       this.json(response, 200, { ok: true, aid, pluginId });
-    } catch (error) { this.json(response, 400, { error: safeError(error) }); }
+    } catch (error) { this.json(response, error instanceof AunCommandError ? error.statusCode : 400, { error: safeError(error), ...(error instanceof AunCommandError && error.data ? error.data as object : {}) }); }
   };
 
   private listCommands: PluginHttpHandler = async (_request, response) => {
@@ -2471,7 +2499,7 @@ export class AunPlugin implements Plugin {
   private async runtimeMenuSnapshot(aid: string): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
     const pluginId = this.bindings[aid];
     if (!pluginId) throw new Error("当前身份未关联 Agent");
-    const keys = [...this.activeRuntimeSources].map(key => JSON.parse(key) as string[]).filter(key => key[0] === aid);
+    const keys = [...this.activeRuntimeSources].map(key => JSON.parse(key) as string[]).filter(key => key[0] === aid && (key[3] === undefined || key[3] === (this.bindingTimes[aid] ?? "")));
     let config: Record<string, unknown> = {};
     try { config = await this.controlPayload(`/api/plugins/${encodeURIComponent(pluginId)}/config`); }
     catch { /* 无法读取配置时明确展示客户端管理，不猜测模型。 */ }
@@ -2554,8 +2582,9 @@ export class AunPlugin implements Plugin {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
     const inboundId = typeof raw?.message_id === "string" ? raw.message_id : randomUUID();
     this.context?.logger.info("AUN 入站回调", { traceId: inboundId, aid, messageId: typeof raw?.message_id === "string" ? raw.message_id : "", stage: "SDK收到" });
-    const agentPlugin = this.bindings[aid];
-    if (!this.acceptingMessages) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
+    const agentPlugin = this.bindings[aid], connection = this.clients.get(aid), association = this.bindingTimes[aid];
+    const currentBinding = () => Boolean(connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
+    if (!this.acceptingMessages || this.unbindingAids.has(aid)) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
     if (await this.peerMessages?.accept(aid, payload)) return;
     const control = raw?.payload && typeof raw.payload === "object" ? raw.payload as Record<string, unknown> : undefined;
     // 同话题已展示 Ability 清单时，“拒绝”归该清单；聊天申请仍可用完整 /access 指令处理。
@@ -2647,6 +2676,7 @@ export class AunPlugin implements Plugin {
       direct: Boolean(raw && this.directThreadMessage(raw, aid, message.peerId)), version: manifest.version,
     });
     if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
+    if (!currentBinding()) return;
     if (await this.onBridgeControl(raw!, message, aid)) return;
     if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId, raw)) return;
     if (agentPlugin === "manager" && /^\/abaid[ \t]+(?:create|bind)(?:\s|$)/.test(message.text.trim())
@@ -2660,6 +2690,7 @@ export class AunPlugin implements Plugin {
       await this.menu.requestChatAccess(aid, raw!);
       return;
     }
+    if (!currentBinding()) return;
     if (raw && await this.onThreadText(raw, message, aid)) return;
     if (raw && await this.onTunnelCommand(raw, message, aid, agentPlugin)) return;
     // Codex Owner 关闭聊天加密时仍按话题精确路由；控制命令保留原有加密要求。
@@ -2668,6 +2699,7 @@ export class AunPlugin implements Plugin {
     const directTopicMessage = Boolean(raw && (ownerPlainTopic || this.directThreadMessage(raw, aid, message.peerId)));
     if (this.threads && message.threadId && directTopicMessage) {
       const nativeTopic = await this.nativeThread(aid, message.peerId, message.threadId);
+      if (!currentBinding()) return;
       if (nativeTopic !== undefined) {
         if (nativeTopic) await this.processNativeThreadMessage(raw!, message, aid, agentPlugin, inboundId, nativeTopic);
         else await this.sendText(aid, message.peerId, "原生话题已删除或绑定已变化，请刷新话题目录。", message.threadId, true);
@@ -2716,6 +2748,7 @@ export class AunPlugin implements Plugin {
       }
     }
     if (personal && !message.attachments?.length && !message.attachmentError && /^\/(?:stop|cancel|list|switch|name|rename|current|status|history|delete|help|new)(?:[ \t]+[^\r\n]*)?$/.test(message.text.trim())) {
+      if (!currentBinding()) return;
       await this.processMessage(message, aid, agentPlugin, inboundId, undefined, cancelPending, topic);
       return;
     }
@@ -2725,11 +2758,13 @@ export class AunPlugin implements Plugin {
     const executionSignal = lease ? AbortSignal.any([lease.signal, ...(cancellation ? [cancellation.signal] : [])]) : cancellation?.signal;
     const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal).then(async () => {
       executionSignal?.throwIfAborted();
+      if (!currentBinding()) return;
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId, raw)) return;
       executionSignal?.throwIfAborted();
+      if (!currentBinding()) return;
       const isPrivate = !raw?.group_id && !raw?.group_aid && raw?.chat_type !== "group" && !envelope?.group_id && !envelope?.group_aid && envelope?.chat_type !== "group" && aidPattern.test(message.peerId);
-      const activeSourceKey = topic ? JSON.stringify([aid, message.peerId, topic.sessionId]) : sourceKey;
+      const activeSourceKey = JSON.stringify([aid, message.peerId, topic?.sessionId ?? message.threadId ?? "", topicAssociation]);
       if (isPrivate) this.activeRuntimeSources.add(activeSourceKey);
       try {
         if (topic && executionSignal && await this.processCreatedThreadMessage(raw!, message, aid, agentPlugin, topicAssociation, topic, executionSignal, ownerPlainTopic)) return;
@@ -2879,10 +2914,14 @@ export class AunPlugin implements Plugin {
     if (!current.nativeTask && !codexMain && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
     if (!current.nativeTask && (!context.listPluginAbilities || !context.callPluginAbility)) return false;
     const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+    const connection = this.clients.get(aid);
+    const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string, error?: unknown) => {
+      if (connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && (this.bindingTimes[aid] ?? "") === association && !this.unbindingAids.has(aid)) this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, status, text, error);
+    };
     const startGuard = () => {
       signal.throwIfAborted();
       if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
-        || !this.clients.has(aid) || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association
+        || !connection || this.clients.get(aid) !== connection || this.unbindingAids.has(aid) || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association
         || context.pluginStatus(agentPlugin) !== "ready") throw new AunThreadError("NOT_ALLOWED", "新话题原生任务的身份关联或 Agent 状态已变化");
     };
     const guard = async () => {
@@ -2906,8 +2945,7 @@ export class AunPlugin implements Plugin {
       const taskText = attachments.length && !message.text.trim() ? "请处理这些附件。" : message.text;
       if (taskText.length > 20_000) throw new AunThreadError("INVALID_ARGS", "原生话题正文不能超过 20,000 个字符");
       if (current.nativeTask && (current.nativeTask.agentPlugin !== agentPlugin || current.nativeTask.association !== association)) throw new AunThreadError("INVALID_STATE", "话题原生任务的身份关联已变化，请新建话题");
-      const statusTaskId = message.messageId || topic.sessionId;
-      const progressTimer = this.startNativeTaskStatus(aid, message, statusTaskId);
+      const progressTimer = this.startNativeTaskStatus(notifyStatus);
       try {
         const output = this.nativeTaskOutput(aid, message, topic, signal, guard);
         let result: NativeTaskResult;
@@ -2927,21 +2965,21 @@ export class AunPlugin implements Plugin {
         }
         stage = "AUN 回复投递";
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, signal, guard);
-        this.notifyTaskStatus(aid, message, statusTaskId, "completed");
+        notifyStatus("completed");
       } finally { clearInterval(progressTimer); }
     } catch (error) {
       if (signal.aborted) return true;
       if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
         await guard();
         await this.onTunnelCommand(raw, message, aid, agentPlugin, true);
-        this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "completed");
+        notifyStatus("completed");
         return true;
       }
       const text = taskFailureText(stage, error, "原生话题执行失败");
       context.logger.warn("AUN 新话题原生任务失败", { aid, peer: message.peerId, threadId: topic.threadId, stage, error: safeError(errorDetails(error)) });
-      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
+      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard); }
       catch (replyError) { context.logger.warn("AUN 新话题失败回执未送达", { aid, stage, error: safeError(errorDetails(replyError)) }); }
-      this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "error", text, error);
+      notifyStatus("error", text, error);
     }
     return true;
   }
@@ -3040,11 +3078,11 @@ export class AunPlugin implements Plugin {
       await guard(); signal.throwIfAborted();
       const receipt = await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: {
         type, attachments, ...(threadId ? { thread_id: threadId } : {}), ...(message.messageId ? { ref_message_id: message.messageId } : {}),
-      } });
+      } }, guard);
       await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
     }
     await guard(); signal.throwIfAborted();
-    if (result.text.trim()) await this.sendText(aid, message.peerId, result.text, topic.threadId, true, "markdown", topic);
+    if (result.text.trim()) await this.sendText(aid, message.peerId, result.text, topic.threadId, true, "markdown", topic, guard);
     else if (!result.attachments?.length) throw new Error("桌面 Agent 未返回文字或附件");
   }
 
@@ -3054,7 +3092,7 @@ export class AunPlugin implements Plugin {
     const record = records.find(item => item.self === aid && item.peer === peer && item.threadId === threadId && item.nativeProjection);
     if (!record) return;
     const owner = await this.threadOwner(aid);
-    if (record.deleted || record.agentPlugin === "codex-tunnel" && !record.messages.length || owner !== peer || !this.acceptingMessages || !this.clients.has(aid)
+    if (this.unbindingAids.has(aid) || record.deleted || record.agentPlugin === "codex-tunnel" && !record.messages.length || owner !== peer || !this.acceptingMessages || !this.clients.has(aid)
       || !record.agentPlugin || this.bindings[aid] !== record.agentPlugin
       || (this.bindingTimes[aid] ?? "") !== record.nativeAssociation || !record.agentSessionId) return null;
     return record;
@@ -3081,10 +3119,14 @@ export class AunPlugin implements Plugin {
     const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin!, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation! };
     let failed = false, deliveryFailed = false;
     let stage = "等待同话题前序消息", failureText: string | undefined, failureCause: unknown;
+    const connection = this.clients.get(aid);
+    const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string, error?: unknown) => {
+      if (connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && (this.bindingTimes[aid] ?? "") === topic.nativeAssociation && !this.unbindingAids.has(aid)) this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, status, text, error);
+    };
     const guard = async () => {
       executionSignal.throwIfAborted();
       if (!context || this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
-        || this.bindings[aid] !== topic.agentPlugin || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || !connection || this.clients.get(aid) !== connection || this.unbindingAids.has(aid) || this.bindings[aid] !== topic.agentPlugin || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
         || this.context.pluginStatus(topic.agentPlugin!) !== "ready") throw new AunThreadError("NOT_ALLOWED", "原生话题执行期间身份关联或 Agent 状态已变化");
       const current = await this.nativeThread(aid, message.peerId, topic.threadId);
       if (!current || current.sessionId !== topic.sessionId || current.agentSessionId !== topic.agentSessionId
@@ -3094,7 +3136,7 @@ export class AunPlugin implements Plugin {
     const startGuard = () => {
       executionSignal.throwIfAborted();
       if (!context || this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
-        || this.bindings[aid] !== topic.agentPlugin || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || !connection || this.clients.get(aid) !== connection || this.unbindingAids.has(aid) || this.bindings[aid] !== topic.agentPlugin || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
         || this.context.pluginStatus(topic.agentPlugin!) !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "原生话题启动前身份关联已变化"), { code: "provider_invalidated" });
       executionSignal.throwIfAborted();
     };
@@ -3108,8 +3150,7 @@ export class AunPlugin implements Plugin {
       const taskText = attachments.length && !message.text.trim() ? "请处理这些附件。" : message.text;
       await this.threads!.append(topic, { msgId: message.messageId || inboundId, dir: "in", from: message.peerId, to: aid,
         timestamp: Date.now(), time: new Date().toISOString(), msgType: attachments.length ? "attachment" : "text", content: message.text });
-      const statusTaskId = message.messageId || inboundId;
-      const progressTimer = this.startNativeTaskStatus(aid, message, statusTaskId);
+      const progressTimer = this.startNativeTaskStatus(notifyStatus);
       try {
         const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
         stage = "恢复及执行原生任务";
@@ -3118,7 +3159,7 @@ export class AunPlugin implements Plugin {
         stage = "AUN 回复投递";
         await guard();
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
-        this.notifyTaskStatus(aid, message, statusTaskId, "completed");
+        notifyStatus("completed");
       } finally { clearInterval(progressTimer); }
     });
     this.pendingMessages.set(sourceKey, current);
@@ -3130,17 +3171,17 @@ export class AunPlugin implements Plugin {
       if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
         await guard();
         await this.onTunnelCommand(raw, message, aid, agentPlugin, true);
-        this.notifyTaskStatus(aid, message, message.messageId || inboundId, "completed");
+        notifyStatus("completed");
         return;
       }
       failed = true;
       failureCause = error;
       this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
       const text = failureText = taskFailureText(stage, error, "原生话题执行失败");
-      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
+      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard); }
       catch (replyError) { deliveryFailed = true; this.context?.logger.warn("AUN 原生话题错误回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
     } finally {
-      if (failed || deliveryFailed) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "error", failureText, failureCause);
+      if (failed || deliveryFailed) notifyStatus("error", failureText, failureCause);
       lease.finish();
       if (this.pendingMessages.get(sourceKey) === current) {
         this.pendingMessages.delete(sourceKey);
@@ -3166,14 +3207,14 @@ export class AunPlugin implements Plugin {
     const startGuard = () => {
       controller.signal.throwIfAborted();
       if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
-        || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.unbindingAids.has(aid) || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
         || this.context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话启动前身份关联或通道状态已变化");
       controller.signal.throwIfAborted();
     };
     const guard = async () => {
       controller.signal.throwIfAborted();
       if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
-        || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.unbindingAids.has(aid) || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
         || this.context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话查看期间身份关联或通道状态已变化");
       const current = await this.nativeThread(aid, message.peerId, topic.threadId);
       if (!current || current.sessionId !== topic.sessionId || current.agentSessionId !== topic.agentSessionId) throw new AunThreadError("INVALID_STATE", "Claude 会话话题已删除或绑定已变化");
@@ -3187,7 +3228,7 @@ export class AunPlugin implements Plugin {
           `话题：${topic.name}`,
           "模式：双向会话",
           "提示：发送普通文字可继续当前电脑上的 Claude Code 会话。",
-        ].join("\n"), topic.threadId, true, "markdown", topic);
+        ].join("\n"), topic.threadId, true, "markdown", topic, guard);
         return;
       }
       if (mirror) {
@@ -3201,11 +3242,11 @@ export class AunPlugin implements Plugin {
         await this.sendNativeHistory(aid, message.peerId, topic, result, "Claude", guard);
         return;
       }
-      await this.sendText(aid, message.peerId, "未知 Claude 通道命令。可使用 /cc status、/cc history 或 /cc mirror。", message.threadId, true, "markdown", topic);
+      await this.sendText(aid, message.peerId, "未知 Claude 通道命令。可使用 /cc status、/cc history 或 /cc mirror。", message.threadId, true, "markdown", topic, guard);
     } catch (error) {
       if (controller.signal.aborted) return;
       this.context?.logger.warn("cc-tunnel 只读查询失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
-      try { await this.sendText(aid, message.peerId, `Claude 会话查看失败：${safeError(errorDetails(error))}`, message.threadId, true, "markdown", topic); }
+      try { await this.sendText(aid, message.peerId, `Claude 会话查看失败：${safeError(errorDetails(error))}`, message.threadId, true, "markdown", topic, guard); }
       catch (replyError) { this.context?.logger.warn("cc-tunnel 错误回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
     }
   }
@@ -3221,7 +3262,7 @@ export class AunPlugin implements Plugin {
         : current?.pauseReason === "authorization_changed" ? "暂停：Owner 或身份关联已变化"
           : current?.unknownSourceId || current?.inFlightSourceId ? "暂停：发送回执未知"
           : current?.enabled ? "已开启" : "未开启";
-      await this.sendText(aid, peer, `Claude 会话镜像：${state}\n已记录源消息分片：${current?.seen.length ?? 0}\n使用 /cc mirror on|off 控制，异常恢复使用 /cc mirror reset。`, topic.threadId, true, "markdown", topic);
+      await this.sendText(aid, peer, `Claude 会话镜像：${state}\n已记录源消息分片：${current?.seen.length ?? 0}\n使用 /cc mirror on|off 控制，异常恢复使用 /cc mirror reset。`, topic.threadId, true, "markdown", topic, guard);
       return;
     }
     if (action === "reset") {
@@ -3231,11 +3272,11 @@ export class AunPlugin implements Plugin {
         key, aid, peer, threadId: topic.threadId, sessionId: topic.agentSessionId!, association: topic.nativeAssociation!,
         enabled: false, cursor: baseline.cursor, seen: current?.seen ?? [], resetRequired: false, updatedAt: Date.now(),
       });
-      await this.sendText(aid, peer, "Claude 会话镜像已重建并暂停。游标已移至当前末尾，未确认及当前未同步内容不会补发；核对后可用 /cc mirror on 重新开启。", topic.threadId, true, "markdown", topic);
+      await this.sendText(aid, peer, "Claude 会话镜像已重建并暂停。游标已移至当前末尾，未确认及当前未同步内容不会补发；核对后可用 /cc mirror on 重新开启。", topic.threadId, true, "markdown", topic, guard);
       return;
     }
     if (action === "on" && (current?.unknownSourceId || current?.inFlightSourceId || current?.resetRequired || current?.pauseReason === "authorization_changed")) {
-      await this.sendText(aid, peer, "Claude 会话镜像仍处于暂停状态；不会自动重发或越过异常。确认后使用 /cc mirror reset 重建游标，再用 /cc mirror on 开启。", topic.threadId, true, "markdown", topic);
+      await this.sendText(aid, peer, "Claude 会话镜像仍处于暂停状态；不会自动重发或越过异常。确认后使用 /cc mirror reset 重建游标，再用 /cc mirror on 开启。", topic.threadId, true, "markdown", topic, guard);
       return;
     }
     if (action === "on") {
@@ -3250,7 +3291,7 @@ export class AunPlugin implements Plugin {
       ...(current?.resetRequired ? { resetRequired: true, pauseReason: current.pauseReason } : {}),
     };
     await store.put(entry);
-    await this.sendText(aid, peer, action === "on" ? "Claude 会话镜像已开启；后续已落盘文字会同步到当前话题。" : "Claude 会话镜像已关闭；历史仍可用 /cc history 主动读取。", topic.threadId, true, "markdown", topic);
+    await this.sendText(aid, peer, action === "on" ? "Claude 会话镜像已开启；后续已落盘文字会同步到当前话题。" : "Claude 会话镜像已关闭；历史仍可用 /cc history 主动读取。", topic.threadId, true, "markdown", topic, guard);
     if (action === "on") await this.pollCcMirrors();
   }
 
@@ -3404,7 +3445,7 @@ export class AunPlugin implements Plugin {
         const body = section === "all" ? Object.values(sections).join("\n\n") : Object.hasOwn(sections, section) ? sections[section] : root;
         const association = this.bindingTimes[aid];
         const helpGuard = async () => {
-          if (this.context !== context || !this.acceptingMessages || this.bindings[aid] !== agentPlugin || this.bindingTimes[aid] !== association
+          if (this.context !== context || !this.acceptingMessages || this.unbindingAids.has(aid) || this.bindings[aid] !== agentPlugin || this.bindingTimes[aid] !== association
             || await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "命令帮助期间通道关联或 Owner 已变化");
         };
         await helpGuard();
@@ -3438,7 +3479,7 @@ export class AunPlugin implements Plugin {
       const startGuard = () => {
         signal.throwIfAborted();
         if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
-          || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association || context.pluginStatus(agentPlugin) !== "ready") {
+          || this.unbindingAids.has(aid) || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association || context.pluginStatus(agentPlugin) !== "ready") {
           throw new AunThreadError("NOT_ALLOWED", `${agent} 命令执行期间通道状态或关联已变化`);
         }
       };
@@ -3515,7 +3556,7 @@ export class AunPlugin implements Plugin {
       if (lease?.signal.aborted || this.context !== context || !this.acceptingMessages) return true;
       const reason = `${error instanceof AunThreadError ? `${error.code}：` : ""}${safeError(errorDetails(error))}`;
       context.logger.warn(`${agent} ${label}失败`, { aid, peer: message.peerId, threadId: message.threadId, stage, error: reason });
-      try { await guard?.(); await this.sendText(aid, message.peerId, `${agent} ${label}失败（阶段：${stage}）：${reason}`, message.threadId, true); }
+      try { await guard?.(); await this.sendText(aid, message.peerId, `${agent} ${label}失败（阶段：${stage}）：${reason}`, message.threadId, true, undefined, undefined, guard); }
       catch (replyError) { context.logger.warn(`${agent} ${label}错误回执失败`, { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
     } finally { finishGoalControl?.(); lease?.finish(); }
     return true;
@@ -3544,7 +3585,7 @@ export class AunPlugin implements Plugin {
       : projection && topic.agentPlugin === "codex-tunnel" ? topic.agentSessionId : undefined;
     const association = task ? task.association : topic.nativeAssociation;
     if (!context || !threads || !nativeTopics || !this.acceptingMessages || topic.deleted || !topic.messages.length || !sessionId
-      || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
+      || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
       || context.pluginStatus("codex-tunnel") !== "ready") return;
     const key = JSON.stringify([topic.self, topic.peer, topic.threadId]);
     const source = JSON.stringify([JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentPlugin, topic.agentSessionId, topic.nativeAssociation]), topic.sessionId, topic.generation]);
@@ -3561,7 +3602,7 @@ export class AunPlugin implements Plugin {
     const guard = async () => {
       signal.throwIfAborted();
       if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
-        || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
+        || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
         || context.pluginStatus("codex-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
       if (projection ? await this.threadOwner(topic.self) !== topic.peer : !await this.menu?.allowsChat(topic.self, topic.peer)) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间话题访问权限已变化");
       const current = (await threads.store.read()).records.find(r => r.self === topic.self && r.peer === topic.peer && r.threadId === topic.threadId);
@@ -3997,14 +4038,17 @@ export class AunPlugin implements Plugin {
     let failureCause: unknown;
     const trace = { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
-    const client = this.clients.get(aid)?.client;
+    const client = this.clients.get(aid)?.client, association = this.bindingTimes[aid];
+    const currentBinding = () => Boolean(client && this.clients.get(aid)?.client === client && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
+    const guard = async () => { if (!currentBinding()) throw new AunCommandError("AUN 身份关联已变化，旧消息不再转发或回传", 409); };
+    if (!currentBinding()) return;
     let attachments = [] as import("../../agent").AgentAttachment[];
     let modelText = agentPlugin === "cc-tunnel" && message.attachments?.length && !message.text.trim() ? "请处理这些附件。" : message.text;
     let uploadedItems: readonly import("../../agent").AgentAttachment[] | undefined;
     let uploadedRefs: Array<Record<string, unknown>> | undefined;
     if (this.context?.pluginStatus(agentPlugin) !== "ready") {
       this.context?.logger.warn("AUN 关联 Agent 尚未就绪，消息未转发", { aid, agentPlugin, status: this.context?.pluginStatus(agentPlugin) });
-      try { await this.sendText(aid, message.peerId, `绑定的 Agent 插件 ${agentPlugin} 尚未就绪，消息未转发；AID 关联保持不变。`, message.threadId); }
+      try { await this.sendText(aid, message.peerId, `绑定的 Agent 插件 ${agentPlugin} 尚未就绪，消息未转发；AID 关联保持不变。`, message.threadId, false, undefined, topic, guard); }
       catch (error) { this.context?.logger.warn("AUN Agent 未就绪提示发送失败", { aid, agentPlugin, error: safeError(error) }); }
       return;
     }
@@ -4023,7 +4067,7 @@ export class AunPlugin implements Plugin {
     } catch (error) {
       if (signal?.aborted) return;
       this.context?.logger.warn("AUN 附件接收失败", { ...trace, stage: "下载并保存入站附件", error: safeError(errorDetails(error)), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
-      try { await this.sendText(aid, message.peerId, `附件接收失败：下载或保存入站附件失败：${safeError(errorDetails(error))}`, message.threadId); } catch { /* 尽力反馈 */ }
+      try { await this.sendText(aid, message.peerId, `附件接收失败：下载或保存入站附件失败：${safeError(errorDetails(error))}`, message.threadId, false, undefined, topic, guard); } catch { /* 尽力反馈 */ }
       return;
     }
     const messageSignal = signal;
@@ -4037,11 +4081,12 @@ export class AunPlugin implements Plugin {
       && (attachments.length > 0 || !newSessionCommand.test(message.text.trim()));
     let pendingCodexText = "";
     const sendReply = async (text: string, signal?: AbortSignal) => {
+      await guard();
       messageSignal?.throwIfAborted();
       signal?.throwIfAborted();
       if (!text.trim()) return;
       try {
-        await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic);
+        await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard);
         this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
       } catch (error) {
         deliveryFailed = true;
@@ -4056,12 +4101,14 @@ export class AunPlugin implements Plugin {
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {
+        await guard();
         messageSignal?.throwIfAborted();
         signal?.throwIfAborted();
         if (agentPlugin === "codex-tunnel") { pendingCodexText += text; return; }
         await sendReply(text, signal);
       },
       replyAttachments: async (items, text, signal) => {
+        await guard();
         messageSignal?.throwIfAborted();
         signal = messageSignal ? AbortSignal.any([messageSignal, ...(signal ? [signal] : [])]) : signal;
         signal?.throwIfAborted();
@@ -4097,7 +4144,7 @@ export class AunPlugin implements Plugin {
             if (message.messageId) payload.ref_message_id = message.messageId;
             sending = true;
             // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
-            const sendResult = await this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true }) as { status?: unknown } | undefined;
+            const sendResult = await this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true }, guard) as { status?: unknown } | undefined;
             if (typeof sendResult?.status !== "string" || !successfulSendStatuses.has(sendResult.status)) throw new Error(`AUN 附件发送状态未确认：${sendResult?.status === undefined ? "未返回状态" : String(sendResult.status)}`);
             if (topic) await this.recordThreadSend(topic, sendResult, kind, items.filter(item => item.kind === kind).map(item => item.filename).join("、"));
             this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
@@ -4107,7 +4154,7 @@ export class AunPlugin implements Plugin {
               try {
                 signal?.throwIfAborted();
                 const { attachments: _attachments, ...caption } = payload;
-                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText, format: "markdown" }, encrypt: true }) as { status?: unknown } | undefined;
+                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText, format: "markdown" }, encrypt: true }, guard) as { status?: unknown } | undefined;
                 if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 附件正文发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
                 if (topic) await this.recordThreadSend(topic, result, "text", payloadText);
                 this.context?.logger.info("AUN 附件正文已发送", { ...trace, stage: "发送附件正文" });
@@ -4123,14 +4170,14 @@ export class AunPlugin implements Plugin {
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
           failureText = `附件回传失败${progress}：${safeError(errorDetails(failure))}`;
           const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown"); } catch { /* 尽力反馈 */ }
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown", topic, guard); } catch { /* 尽力反馈 */ }
           throw failure;
         }
       },
     };
     const taskId = message.messageId || inboundId;
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string) => {
-      if (messageSignal?.aborted && topic) return;
+      if (!currentBinding() || messageSignal?.aborted && topic) return;
       this.notifyTaskStatus(aid, message, taskId, status, text, failureCause);
     };
     notifyStatus("started");
@@ -4140,12 +4187,14 @@ export class AunPlugin implements Plugin {
     try {
       this.context?.logger.info("AUN 开始调用 Agent", { ...trace, stage: "调用 Agent" });
       if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId)) return;
+      await guard();
       await abortable(this.ingress!.publish(channelMessage), signal);
       if (pendingCodexText) await sendReply(pendingCodexText, signal);
       this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
     }
     catch (error) {
       failureCause = error;
+      if (!currentBinding()) return;
       if (signal?.aborted) { failed = true; failureText = taskFailureText("取消 Agent 任务", error, "请求已停止"); return; }
       failed = true;
       this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
@@ -4180,9 +4229,9 @@ export class AunPlugin implements Plugin {
   }
 
   /** 原生话题没有普通 ingress 的 onMessage，只提供在线状态，避免用多条正文伪造流式输出。 */
-  private startNativeTaskStatus(aid: string, message: NormalizedAunMessage, taskId: string): NodeJS.Timeout {
-    this.notifyTaskStatus(aid, message, taskId, "started");
-    const timer = setInterval(() => this.notifyTaskStatus(aid, message, taskId, "progress"), 15_000);
+  private startNativeTaskStatus(notify: (status: "started" | "progress") => void): NodeJS.Timeout {
+    notify("started");
+    const timer = setInterval(() => notify("progress"), 15_000);
     timer.unref();
     return timer;
   }

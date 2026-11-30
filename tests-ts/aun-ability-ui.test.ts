@@ -32,7 +32,7 @@ const unboundAid = "unbound.agentid.cn";
 const ownerAid = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }, externalAids: string[] = [], bridgeRows = false) {
+async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }, externalAids: string[] = [], bridgeRows = false, busyUnbind?: { confirm: boolean }) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const name of ["aid", "ownerAid"]) elements.get("#create-form")!.elements[name] = new Element("input");
@@ -43,7 +43,8 @@ async function ui(created = { status: "已创建", connection: "ready", director
   const timers: (() => unknown)[] = [];
   const storage = new Map([["mab-login-token", "paired-token"]]);
   const document = { hidden: false, querySelector: (selector: string) => elements.get(selector), createElement: (tag: string) => new Element(tag) };
-  const window = { parent: { postMessage: (message: unknown) => notices.push(message) }, location: { origin: "http://localhost" } };
+  const confirmations: string[] = [];
+  const window = { parent: { postMessage: (message: unknown) => notices.push(message) }, location: { origin: "http://localhost" }, confirm: (text: string) => { confirmations.push(text); return busyUnbind?.confirm; } };
   runInNewContext(await readFile("src-ts/plugins/aun/public/app.js", "utf8"), {
     document, window, Date, Error,
     Option: function (text: string, value: string) { const option = new Element("option"); option.textContent = text; option.value = value; return option; },
@@ -56,7 +57,10 @@ async function ui(created = { status: "已创建", connection: "ready", director
         const agent = path.split("/")[3];
         if (requestBody?.aid) bindings[requestBody.aid] = agent;
       }
-      if (path.endsWith("/unbind")) delete bindings[requestBody.aid];
+      if (path.endsWith("/unbind")) {
+        if (busyUnbind && requestBody.force !== true) return { ok: false, status: 409, json: async () => ({ code: "AUN_AID_BUSY", error: "该 AID 正在处理消息，是否仍要解除关联？" }) };
+        delete bindings[requestBody.aid];
+      }
       const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid, ...(bridgeRows ? ["bridge.agentid.cn", "offline.agentid.cn"] : []), ...Object.keys(bindings).filter(aid => aid !== providerAid && aid !== unboundAid)], evolcore: externalAids }, bindings }
         : path.endsWith("/commands") ? { ok: true, data: { details: { aids: [providerAid, "bridge.agentid.cn", "external.agentid.cn"] } } }
         : path === "/api/plugins" ? { plugins: [{ id: "cc-tunnel", displayName: "Claude Code 通道", type: "agent", status: "ready" }, { id: "dsh", displayName: "桌面助手", type: "agent", status: "ready" }, { id: "aun", type: "channel", status: "ready" }, ...(bridgeRows ? [{ id: "manager", displayName: "桌面 Agent 管理员", type: "agent", status: "ready" }] : [])] }
@@ -67,8 +71,22 @@ async function ui(created = { status: "已创建", connection: "ready", director
     },
   });
   await tick();
-  return { html, elements, requests, notices, storage, document, poll: async () => { timers[0](); await tick(); } };
+  return { html, elements, requests, notices, confirmations, storage, document, poll: async () => { timers[0](); await tick(); } };
 }
+
+for (const confirm of [true, false]) test(`AUN 忙碌解绑提示后${confirm ? "确认立即解绑" : "取消保留原关联"}`, async () => {
+  const app = await ui(undefined, [], false, { confirm });
+  const select = app.elements.get("#identities")!.querySelectorAll("select").find(node => node.attributes["aria-label"] === `${providerAid} 关联 Agent`)!;
+  select.value = "";
+  select.onchange?.();
+  await tick();
+  assert.equal(app.confirmations.length, 1);
+  assert.match(app.confirmations[0], /桌面.*继续/);
+  assert.deepEqual(app.requests.filter(item => item.path.endsWith("/unbind")).map(item => item.body), [{ aid: providerAid }, ...(confirm ? [{ aid: providerAid, force: true }] : [])]);
+  const current = app.elements.get("#identities")!.querySelectorAll("select").find(node => node.attributes["aria-label"] === `${providerAid} 关联 Agent`)!;
+  assert.equal(current.value, confirm ? "" : "dsh");
+  if (confirm) assert.equal(app.notices.at(-1).title, "解除关联成功");
+});
 
 test("AUN 创建等待 Owner 确认时显示普通提醒", async () => {
   const app = await ui({ status: "等待 Owner 确认", connection: "ready", directorySync: { status: "not_synced" } });

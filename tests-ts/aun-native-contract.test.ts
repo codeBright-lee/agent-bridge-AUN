@@ -159,6 +159,27 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
   };
 }
 
+for (const projected of [true, false]) test(`Codex ${projected ? "原生投影" : "新建主话题"}运行时确认解绑，不取消桌面信号且不通过重绑连接回传`, async () => {
+  const started = deferred(), gate = deferred();
+  let signal: AbortSignal | undefined;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new", "agent/session/run"], beforeRun: async () => { started.resolve(); await gate.promise; } });
+  const task = f.raw({ type: "text", text: "运行长任务", thread_id: projected ? "thread-1794473502500-6332-0e1d" : mainTopicId(self, owner) });
+  try {
+    await started.promise;
+    signal = [...(f.plugin as any).threads.runtime.active.values()].flatMap((controllers: any) => [...controllers])[0]?.signal;
+    assert.ok(signal instanceof AbortSignal, "必须验证原生任务收到的真实执行信号");
+    await (f.plugin as any).unbindIdentity("codex-tunnel", self, true);
+    assert.equal(signal.aborted, false);
+    await f.plugin.identity.bind("codex-tunnel", self, 0);
+    const sent = f.sent.length, notified = f.notified.length;
+    gate.resolve();
+    await task;
+    assert.equal(signal.aborted, false);
+    assert.equal(f.sent.length, sent, "旧任务正文、工具卡片和错误回执不得通过新连接发送");
+    assert.equal(f.notified.length, notified, "旧任务完成或失败不得通知新连接");
+  } finally { gate.resolve(); await task; await f.close(); }
+});
+
 test("Codex 话题目录将工作路径独立传至列表和详情，目录名前置且权限不放宽", async () => {
   const cwd = "C:\\Users\\molian\\项目\\agent_bridge";
   const f = await fixture({ pluginId: "codex-tunnel", nativeCwd: cwd });
