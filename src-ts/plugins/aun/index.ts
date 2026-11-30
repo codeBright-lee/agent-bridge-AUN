@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.84", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261130.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2964,7 +2964,7 @@ export class AunPlugin implements Plugin {
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
-          result = output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments));
+          result = output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } });
@@ -2992,6 +2992,7 @@ export class AunPlugin implements Plugin {
   }
 
   private nativeTaskOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, signal: AbortSignal, guard: () => Promise<void>) {
+    let sessionId = topic.nativeTask?.sessionId ?? topic.agentSessionId;
     let streamedText = "";
     let pendingDelta = "";
     const forwarded = new Set<string>();
@@ -3000,12 +3001,10 @@ export class AunPlugin implements Plugin {
       if (!pendingDelta) return;
       const text = pendingDelta;
       pendingDelta = "";
-      for (const part of splitUtf8(text, 8_800)) {
-        await guard(); signal.throwIfAborted();
-        await this.sendText(aid, message.peerId, part, topic.threadId, true, "markdown", topic, guard);
-      }
+      await this.sendNativeThreadResult(aid, message, topic, { sessionId: sessionId ?? "", text }, signal, guard);
     };
     return {
+      selected: (id: string) => { sessionId = id; },
       onMessage: async (text: string, options?: Parameters<NonNullable<AgentRequest["onMessage"]>>[1]) => {
         signal.throwIfAborted();
         if (options?.toolCall) {
@@ -3074,6 +3073,18 @@ export class AunPlugin implements Plugin {
 
   private async sendNativeThreadResult(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, result: NativeTaskResult,
     signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
+    if (this.bindings[aid] === "codex-tunnel" && /\]\([ \t]*<?(?!https?:|mailto:|#)/i.test(result.text)) {
+      await guard(); signal.throwIfAborted();
+      try {
+        const files = await this.nativeTopics!.codexFiles({ agentPlugin: "codex-tunnel", providerAid: aid, callerAid: message.peerId,
+          association: this.bindingTimes[aid] ?? "" }, result.sessionId, result.text, signal, guard);
+        result = { ...result, text: files.text, attachments: [...(result.attachments ?? []), ...(files.attachments ?? [])] };
+      } catch (error) {
+        await guard(); signal.throwIfAborted();
+        const text = result.text.replace(/!?\[([^\]\n]+)\]\([ \t]*<?(?!https?:|mailto:|#)[^\n]*?\)/gi, "$1（文件未交付）");
+        result = { ...result, text: `${text}\n\n文件交付失败（CODEX_FILE_DELIVERY_FAILED）：${safeError(errorDetails(error))}。请核对文件范围及 AUN、Codex Tunnel 是否已配套更新。` };
+      }
+    }
     const groups = new Map<string, Array<Record<string, unknown>>>();
     for (const attachment of result.attachments ?? []) {
       const type = typeof attachment.content_type === "string" && attachment.content_type.startsWith("image/") ? "image"
@@ -3089,7 +3100,10 @@ export class AunPlugin implements Plugin {
       await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
     }
     await guard(); signal.throwIfAborted();
-    if (result.text.trim()) await this.sendText(aid, message.peerId, result.text, topic.threadId, true, "markdown", topic, guard);
+    if (result.text.trim()) for (const text of splitUtf8(result.text, 8_800)) {
+      await guard(); signal.throwIfAborted();
+      await this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard);
+    }
     else if (!result.attachments?.length) throw new Error("桌面 Agent 未返回文字或附件");
   }
 
@@ -3641,11 +3655,9 @@ export class AunPlugin implements Plugin {
     let body = "";
     const flush = async () => {
       if (!body.trim()) { body = ""; return; }
-      for (const part of splitUtf8(body, 8_800)) {
-        await guard(); sending = true;
-        await this.sendText(aid, message.peerId, part, topic.threadId, true, "markdown", topic, guard);
-        sending = false;
-      }
+      await guard(); sending = true;
+      await this.sendNativeThreadResult(aid, message, topic, { sessionId, text: body }, signal, guard);
+      sending = false;
       body = "";
     };
     try {
@@ -3672,7 +3684,11 @@ export class AunPlugin implements Plugin {
           // 后台事件跨轮询累计，在轮次结束或交互边界发送完整正文。
           if (event.type === "status") { await flush(); this.notifyTaskStatus(aid, message, taskId, "progress", event.text); continue; }
           if (event.type === "text") body += event.text;
-          else { await flush(); body = event.type === "user" ? `终端输入：\n${event.text}` : event.text; await flush(); }
+          else {
+            await flush(); await guard(); sending = true;
+            await this.sendText(aid, message.peerId, event.type === "user" ? `终端输入：\n${event.text}` : event.text, topic.threadId, true, "markdown", topic, guard);
+            sending = false;
+          }
         }
         watch.cursor = page.cursor;
         if (!page.running) await flush();

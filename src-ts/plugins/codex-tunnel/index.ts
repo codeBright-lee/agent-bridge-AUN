@@ -10,12 +10,13 @@ import { createTaskAbility } from "../agent-task-ability";
 import { validateAttachments } from "../../attachments";
 import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type GoalStatus, type LoadedThread } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
+import { publishLocalFileLinks } from "./local-file-links";
 import { openCodexTerminal } from "./terminal";
 import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess } from "./terminal-process";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.7", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.8-test.20261130.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -121,6 +122,28 @@ export class CodexTunnelPlugin implements Plugin {
       },
     }];
     const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
+    this.abilities = [...this.abilities, {
+      definition: { ...template, path: "agent/session/files", name: "交付 Codex 回答中的本地文件", summary: "读取精确线程工作目录内的 Markdown 文件链接，经认证上传为公开 AUN FS 附件并替换正文地址；不执行或恢复线程。",
+        params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, text: { type: "string", minLength: 1, maxLength: 60_000 } }, required: ["sessionId", "text"], additionalProperties: false },
+        result_schema: { ...task.definition.result_schema, required: ["sessionId", "text"], properties: { ...(task.definition.result_schema.properties as object), sessionId: { type: "string" } } }, effects: ["state.read", "data.egress"] },
+      handler: async (value, invocation) => {
+        const params = value as { sessionId: string; text: string };
+        if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["sessionId", "text"].includes(key))
+          || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512 || /[\u0000-\u001f\u007f]/.test(params.sessionId)
+          || typeof params.text !== "string" || !params.text.length || params.text.length > 60_000) throw new Error("CODEX_FILE_PARAMS_INVALID：文件交付参数无效");
+        if (!invocation.callerAid) throw new Error("CODEX_FILE_CALLER_REQUIRED：文件交付需要认证调用者");
+        const client = this.client, context = this.context, identity = client?.getIdentity();
+        const check = () => {
+          invocation.signal.throwIfAborted();
+          if (!context || this.context !== context || !client?.connected() || this.client !== client || client.getIdentity() !== identity) throw new Error("CODEX_FILE_CONNECTION_CHANGED：原 Codex 进程或连接已变化，停止文件交付");
+        };
+        check();
+        const read = await client!.request("thread/read", { threadId: params.sessionId, includeTurns: false });
+        check();
+        if (read.thread?.id !== params.sessionId || typeof read.thread.cwd !== "string" || !isAbsolute(read.thread.cwd)) throw new Error("CODEX_FILE_THREAD_INVALID：原生线程或工作目录未确认");
+        return { sessionId: params.sessionId, ...await publishLocalFileLinks(params.text, read.thread.cwd, invocation, check) };
+      },
+    }];
     this.abilities = [...this.abilities, ...(["status", "exit"] as const).map(action => ({
       definition: { ...template, path: `agent/session/${action}`, name: action === "exit" ? "退出 Codex 会话终端" : "读取 Codex 会话状态",
         summary: action === "exit" ? "仅退出精确线程的终端并解除本插件订阅，保留历史；运行中需要 force。" : "分别读取任务状态、对应终端进程及内存，不启动或恢复线程。",

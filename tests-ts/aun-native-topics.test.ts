@@ -7,6 +7,20 @@ const context = { agentPlugin: "chatgpt", providerAid: "bridge.agentid.cn", call
 const paths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"];
 const definitions = (available: string[] = paths) => available.map(path => ({ path }) as PluginAbilityDefinition);
 
+test("Codex 文件交付复用精确线程并在返回后核验话题权限", async () => {
+  let allowed = true;
+  const f = fixture({ available: ["agent/session/files"], handle: async (_path, raw) => {
+    const params = raw as any;
+    allowed = false;
+    return { sessionId: params.sessionId, text: params.text };
+  } });
+  const ctx = { ...context, agentPlugin: "codex-tunnel" };
+  await assert.rejects(f.topics.codexFiles(ctx, "exact", "[报告](./report.md)", new AbortController().signal, () => {
+    if (!allowed) throw new Error("话题权限已变化");
+  }), /话题权限已变化/);
+  assert.deepEqual(f.calls, [{ path: "agent/session/files", params: { sessionId: "exact", text: "[报告](./report.md)" } }]);
+});
+
 test("Codex 精确会话能力使不同话题独立执行且不用共享选择", async () => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
