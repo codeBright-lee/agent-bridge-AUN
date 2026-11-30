@@ -1,0 +1,49 @@
+{
+  "fixCommit": "ea13fba",
+  "verificationCommit": "2b89534",
+  "branch": "fix/codex-sync-reload",
+  "diagnosis": {
+    "cause": "Codex 插件自动升级时，AUN 将插件非就绪状态误判为身份关联变化",
+    "reloadStoppedAt": "2026-11-30T12:01:00.762Z",
+    "reloadStartedAt": "2026-11-30T12:01:02.783Z",
+    "errorCount": 30,
+    "association": "2026-11-23T08:58:53.149Z"
+  },
+  "local": {
+    "testCount": 2698,
+    "passed": 2671,
+    "failed": 0,
+    "skipped": 27,
+    "packagesBuilt": true,
+    "diffCheckPassed": true
+  },
+  "host246": {
+    "host": "DESKTOP-HANKUMD",
+    "startedAt": "2026-11-30T12:52:13.336Z",
+    "finishedAt": "2026-11-30T12:53:55.912Z",
+    "ok": true,
+    "exitCode": 0,
+    "nativeConnection": "真实 Codex app-server",
+    "aunTransport": "内存夹具，未连接 AUN 网关",
+    "nativeThreads": [
+      "01a22c83-6c05-7e43-ad41-0ca9febcbd10",
+      "01a22c83-6c97-7441-a5fe-6a6e7b2b8ae4"
+    ],
+    "topicIds": [
+      "thread-5709ffb2-c39b-43f4-9bd8-315466e7e454",
+      "thread-d60145e1-1d29-4c82-aa1e-9ab007952d34"
+    ],
+    "forwardedMarkers": 6,
+    "errorNotifications": 0,
+    "completedTurnsPerThread": 4,
+    "recoveryCodes": ["CODEX_SYNC_PAUSED", "CODEX_SYNC_PAUSED", "CODEX_EVENTS_RESET", "CODEX_EVENTS_RESET"],
+    "resultSha256": "c86b21271993a14fed6fcfbd0f438e77f53fdde482ebdcf7e5e059848348190b",
+    "fileSha256": {
+      "aun/index.js": "5a8920c42e8ffb19a5fe98ea8f476a70a387088c55ac83171683f983e6c0031e",
+      "codex-tunnel/app-server-client.js": "8d1226ab478e5a319ab30067acc009368dfcae885ce95db609a3950628fb823d",
+      "verify-codex-sync-reload.cjs": "efcb4b4d7313b2cc915b18572e74d236ce933fa20509907c92e044854d972943"
+    }
+  },
+  "npmPublished": false,
+  "onlinePluginsUpdated": false
+}
