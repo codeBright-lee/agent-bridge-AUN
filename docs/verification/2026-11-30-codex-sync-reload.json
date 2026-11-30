@@ -2,6 +2,28 @@
   "fixCommit": "ea13fba",
   "verificationCommit": "2b89534",
   "branch": "fix/codex-sync-reload",
+  "mainIntegration": {
+    "commit": "7c1d8d9",
+    "testCount": 2714,
+    "passed": 2686,
+    "failed": 0,
+    "skipped": 28,
+    "host246": {
+      "startedAt": "2026-11-30T13:07:39.187Z",
+      "finishedAt": "2026-11-30T13:09:10.835Z",
+      "ok": true,
+      "exitCode": 0,
+      "aunVersion": "1.0.85-test.20261130.1",
+      "codexVersion": "1.0.8-test.20261130.1",
+      "nativeThreads": ["01a22c91-8252-7933-abb7-9e7abab819c8", "01a22c91-83df-73e2-be6e-6e83bed139d9"],
+      "forwardedMarkers": 6,
+      "errorNotifications": 0,
+      "completedTurnsPerThread": 4,
+      "matchedFiles": 71,
+      "resultSha256": "27b831e74a0804095c64ef7cf470ee5bd1e4c7a067631ffe33ca58474360c98e",
+      "fileManifestSha256": "6120636b2f2380b16e14ee9bfd35ef53f4729e7e35b6eae81dcdb486b2d0c472"
+    }
+  },
   "diagnosis": {
     "cause": "Codex 插件自动升级时，AUN 将插件非就绪状态误判为身份关联变化",
     "reloadStoppedAt": "2026-11-30T12:01:00.762Z",
