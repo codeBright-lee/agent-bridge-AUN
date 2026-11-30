@@ -309,7 +309,8 @@
     ],
     "forceReload": false,
     "resultFile": "/tmp/codex-file-links-20261130/239-deployment.json",
-    "processId": 3388243
+    "processId": 3390199,
+    "connectionNote": "最初 HTTP 客户端在五分钟后连接超时，后台升级任务继续等待；已使用原生 HTTP 重新接入同一版本任务，未取消或强制重载。"
   },
   "npmPublished": false
 }
