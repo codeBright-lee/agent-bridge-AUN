@@ -1,0 +1,263 @@
+{
+  "sourceCommit": "2364dbe878b1ad5831b585352e0705928264a1bd",
+  "packages": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.82-test.20261130.1",
+      "integrity": "sha512-h2S70YOH+P6SKUCNn6JwEUuyU6Vxc/f3HKE9k+Yyf0p6vvgvSk7NIBwnlnh8kKjfDAL16k48aWK/EOKhjxMFeg==",
+      "files": 53,
+      "installedLoaded": true
+    },
+    {
+      "id": "codex-tunnel",
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.7-test.20261130.2",
+      "integrity": "sha512-gXSPB9o9ZCPGrFYdUt/Q/xkLKVCpldmU04o713E/VPoDQBtfVIYHRuxaSnyLOy0jbMtHzZmirJUq1DTKhuyXFA==",
+      "files": 18,
+      "installedLoaded": true
+    }
+  ],
+  "local": {
+    "specific": 78,
+    "full": {
+      "total": 2678,
+      "passed": 2652,
+      "failed": 0,
+      "skipped": 26,
+      "skipReason": "Linux 无 Windows 专用进程与终端条件；.246 Windows 实际通信另行验收"
+    },
+    "buildPackages": true,
+    "preflight": true,
+    "packDryRun": true,
+    "isolatedInstallLoaded": true,
+    "diffCheck": true
+  },
+  "real246": {
+    "host": "192.168.31.246",
+    "peer": "devproj.agentid.cn",
+    "provider": "sdk31-246-100932.agentid.cn",
+    "sourceCommit": "2364dbe878b1ad5831b585352e0705928264a1bd",
+    "upgrade": {
+      "from": "1.0.7-test.20261130.1",
+      "to": "1.0.7-test.20261130.2",
+      "status": "ready"
+    },
+    "rounds": [
+      {
+        "round": 1,
+        "expected": "IMG5178760B",
+        "reply": "已新建 Codex 会话：01a22a81-1114-7220-ab4c-5458a1fdc4cf（C:\\Users\\molian）\n\n图中文字：IMG5178760B；图形：红色正方形、蓝色圆形、绿色三角形。",
+        "attachmentHash": "5ee39abd2b1a98ab8b0165dd08239ab063672e0586f87dd5207c81e67c85d8ef",
+        "timeMs": 11894
+      },
+      {
+        "round": 2,
+        "expected": "IMGD961AD04",
+        "reply": "图中文字：IMGD961AD04；图形：红色正方形、蓝色圆形、绿色三角形。",
+        "attachmentHash": "ccfa8ef1d0d5c51c957cb5febb73d22dd075c8cfcf60bbf4c5874b899e6bd640",
+        "timeMs": 18019
+      }
+    ],
+    "nativeThread": "01a22a81-1114-7220-ab4c-5458a1fdc4cf",
+    "nativeStatus": {
+      "type": "idle"
+    },
+    "passed": true
+  },
+  "deployment239": {
+    "userApprovedImmediateReload": true,
+    "startedAt": "2026-11-30T03:35:07.529Z",
+    "finishedAt": "2026-11-30T03:35:16.826Z",
+    "steps": [
+      {
+        "at": "2026-11-30T03:35:08.463Z",
+        "action": "停止插件连接",
+        "id": "codex-tunnel"
+      },
+      {
+        "at": "2026-11-30T03:35:08.520Z",
+        "action": "停止插件连接",
+        "id": "aun"
+      },
+      {
+        "at": "2026-11-30T03:35:12.221Z",
+        "action": "安装已验收包",
+        "id": "aun",
+        "version": "1.0.82-test.20261130.1"
+      },
+      {
+        "at": "2026-11-30T03:35:13.526Z",
+        "action": "安装已验收包",
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.2"
+      },
+      {
+        "at": "2026-11-30T03:35:14.511Z",
+        "action": "恢复插件连接",
+        "id": "codex-tunnel"
+      },
+      {
+        "at": "2026-11-30T03:35:15.958Z",
+        "action": "恢复插件连接",
+        "id": "aun"
+      }
+    ],
+    "beforeVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.81-test.20261127.2",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.6-test.20261127.3",
+        "status": "ready"
+      }
+    ],
+    "afterVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.82-test.20261130.1",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.2",
+        "status": "ready"
+      }
+    ],
+    "daemonPidBefore": "315369",
+    "daemonPidAfter": "315369",
+    "codexPidsBefore": [
+      "11264",
+      "121133",
+      "1238943",
+      "1352993",
+      "1372759",
+      "1400796",
+      "1481378",
+      "1490718",
+      "1493289",
+      "1953920",
+      "237336",
+      "2685660",
+      "3070522",
+      "3099617",
+      "319227",
+      "322717",
+      "330985",
+      "376832",
+      "4111101",
+      "569521",
+      "7671",
+      "80486",
+      "821066",
+      "823273",
+      "826765",
+      "832357",
+      "833134",
+      "842809",
+      "846681",
+      "886613",
+      "970054",
+      "977447"
+    ],
+    "codexPidsAfter": [
+      "11264",
+      "121133",
+      "1238943",
+      "1352993",
+      "1372759",
+      "1400796",
+      "1481378",
+      "1490718",
+      "1493289",
+      "1953920",
+      "237336",
+      "2685660",
+      "3070522",
+      "3099617",
+      "319227",
+      "322717",
+      "330985",
+      "376832",
+      "4111101",
+      "569521",
+      "7671",
+      "80486",
+      "821066",
+      "823273",
+      "826765",
+      "832357",
+      "833134",
+      "842809",
+      "846681",
+      "886613",
+      "970054",
+      "977447"
+    ],
+    "configUnchanged": true,
+    "nativeActiveBefore": [
+      {
+        "id": "01a227dd-099b-7590-9c71-3b53ad66fe62",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        },
+        "turns": [
+          {
+            "id": "01a22a66-bbf7-7870-af9b-209a7008f2f9",
+            "status": "completed"
+          },
+          {
+            "id": "01a22a6f-943a-78e1-ac20-9aee123b38f6",
+            "status": "inProgress"
+          }
+        ]
+      }
+    ],
+    "nativeActiveAfter": [
+      {
+        "id": "01a227dd-099b-7590-9c71-3b53ad66fe62",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        },
+        "turns": [
+          {
+            "id": "01a22a66-bbf7-7870-af9b-209a7008f2f9",
+            "status": "completed"
+          },
+          {
+            "id": "01a22a6f-943a-78e1-ac20-9aee123b38f6",
+            "status": "inProgress"
+          }
+        ]
+      }
+    ],
+    "aunHealth": {
+      "status": "ready",
+      "connected": true,
+      "aids": [
+        "codex-tunnel239.agentid.cn",
+        "cc-tunnel239.agentid.cn"
+      ]
+    },
+    "codexHealth": {
+      "status": "ready",
+      "details": {
+        "transport": "codex-app-server",
+        "mode": "existing-process"
+      }
+    },
+    "allPackageFilesVerified": true,
+    "rollbackPrepared": true,
+    "passed": true
+  },
+  "npmPublished": false,
+  "limits": [
+    ".239 原 Owner 话题没有代发图片；实际图片闭环在 .246 完成。",
+    "即时重载插件连接经用户明确同意，在途回包可能受影响；原有 Codex 终端及原生任务保留。"
+  ]
+}
