@@ -1,0 +1,364 @@
+{
+  "sourceCommit": "4c1103e70056422b0f963c2780c2b668fbe649c6",
+  "package": {
+    "name": "agent-bridge-codex-tunnel",
+    "version": "1.0.8-test.20261130.2",
+    "filename": "agent-bridge-codex-tunnel-1.0.8-test.20261130.2.tgz",
+    "integrity": "sha512-wZ3+RmfGzRjntMGgWLA5PnvGTvNOK4e2DHLUSRemeqpJWnMaEZmF5VBuF6IhKOxes5qmmTQcZ/TuCxHjIl2V+Q=="
+  },
+  "tarballSha256": "189f8d2079cf2daf5da69f3fd14c927e25ea79fbc0002527a8305fe3341d3322",
+  "verifiedFileCount": 19,
+  "localTests": {
+    "total": 2718,
+    "pass": 2691,
+    "fail": 0,
+    "skipped": 27,
+    "skipReason": "27 项均要求 Windows 运行条件",
+    "specialTotal": 110,
+    "specialPass": 108,
+    "specialFail": 0,
+    "specialSkipped": 2
+  },
+  "realAun246": {
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-bb8ef76e-e078-4a60-add2-319b426575c1",
+    "sourceCommit": "4c1103e70056422b0f963c2780c2b668fbe649c6",
+    "markers": [
+      "RACE_INIT_666e43fc",
+      "RACE_CONTINUE_666e43fc"
+    ],
+    "events": [
+      {
+        "at": "2026-11-30T14:05:09.916Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "已新建 Codex 会话：01a22cc5-f96e-7691-83a8-c0a357d65e64（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-list-race-20261130-r3）\n\nRACE_INIT_666e43fc",
+        "thread_id": "thread-bb8ef76e-e078-4a60-add2-319b426575c1",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T14:05:33.712Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "RACE_CONTINUE_666e43fc RACE_INIT_666e43fc",
+        "thread_id": "thread-bb8ef76e-e078-4a60-add2-319b426575c1",
+        "type": "text"
+      }
+    ],
+    "steps": [
+      {
+        "sentAt": "2026-11-30T14:04:59.980Z",
+        "receivedAt": "2026-11-30T14:05:10.609Z",
+        "text": "已新建 Codex 会话：01a22cc5-f96e-7691-83a8-c0a357d65e64（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-list-race-20261130-r3）\n\nRACE_INIT_666e43fc"
+      },
+      {
+        "sentAt": "2026-11-30T14:05:13.220Z",
+        "receivedAt": "2026-11-30T14:05:34.258Z",
+        "text": "RACE_CONTINUE_666e43fc RACE_INIT_666e43fc"
+      }
+    ],
+    "startedAt": "2026-11-30T14:04:40.554Z",
+    "ok": true,
+    "prompts": [
+      "这是隔离验收。记住校验码 RACE_INIT_666e43fc，不要调用工具，只回复此校验码。",
+      "继续原话题。不要调用工具，只回复 RACE_CONTINUE_666e43fc 和上次要求记住的校验码。"
+    ],
+    "providerResult": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "4c1103e70056422b0f963c2780c2b668fbe649c6",
+      "startedAt": "2026-11-30T14:04:55.973Z",
+      "ok": true,
+      "versions": [
+        {
+          "id": "aun",
+          "version": "1.0.85-test.20261130.1",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.8-test.20261130.2",
+          "status": "ready"
+        }
+      ],
+      "nativeId": "01a22cc5-f96e-7691-83a8-c0a357d65e64",
+      "turns": [
+        {
+          "id": "01a22cc6-0800-73c0-9624-eb8800aa2dab",
+          "status": "completed"
+        },
+        {
+          "id": "01a22cc6-5192-72f2-8de2-6da64633e1f5",
+          "status": "completed"
+        }
+      ],
+      "validation": "真实双轮 AUN 同话题续聊；未强制重现卸载竞态",
+      "testTerminalPreserved": true,
+      "finishedAt": "2026-11-30T14:05:35.755Z"
+    },
+    "finishedAt": "2026-11-30T14:05:35.751Z"
+  },
+  "reload239": {
+    "targetVersion": "1.0.8-test.20261130.2",
+    "requestedAt": "2026-11-30T14:12:10.313Z",
+    "status": "waiting",
+    "ok": false,
+    "error": null
+  },
+  "reload239WorkerPid": 3435510,
+  "reload239Report": "/tmp/codex-list-race-20261130-r3/upgrade-239.json",
+  "native239BeforeReload": {
+    "at": "2026-11-30T14:05:32.722Z",
+    "version": "1.0.8-test.20261130.1",
+    "threads": [
+      {
+        "threadId": "01a207a1-52a4-78c1-81d8-f2661f292635",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a207a1-be56-7271-9ebb-e3bbbca5523b",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a20b70-f070-7651-a6ba-9549ef0cef28",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a20b77-99e1-7081-9b53-74b081fd0b61",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a20cdb-864a-7763-bf79-022abfc446de",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a211b1-ea29-7892-ac62-aaedabf70704",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21213-019b-7402-b52d-e5723d35fd8b",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21268-c24c-7262-9932-c327c64b95fa",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a215e5-acc0-7cd2-baae-8f868d625035",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a216c4-04cb-7900-9eca-e9af57317736",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21706-2127-7670-ac41-14d67ceaba5b",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a2170b-59ef-7813-9ec9-fb55713204e2",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a2170e-4c1f-7493-a519-82e8b35c1047",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a2172e-d5f6-7f80-8ae0-d23055756bde",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a2174f-031b-7263-ac79-76baab2c656b",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21757-9078-7001-966a-31fbdf3ba7bf",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a2175a-ab62-71a0-975d-906ab7ea527d",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a2175d-aed1-7923-9b6c-d7b4e135f021",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21762-f8f2-7780-9202-a21e5d278922",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21764-fb2e-7f60-a4d1-7b46a2f120eb",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21782-cbda-7393-925c-c74baaa73a81",
+        "status": {
+          "type": "notLoaded"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21bd0-3fff-77a1-b123-33b32d5c2131",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21c28-12dd-7fe1-82c5-99b7b6a94e6d",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a21c70-4c3d-7890-874b-595f5c8da7b9",
+        "status": {
+          "type": "systemError"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a227dd-099b-7590-9c71-3b53ad66fe62",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a22838-e6b6-7422-900a-de457822d7a7",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a22a79-3144-7190-9ef1-2c54579aaed5",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a22b1f-62e7-7591-853f-edb456e19ade",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a11449-2dab-79a1-90bf-b68ebac12a08",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        },
+        "queue": 0,
+        "goal": "none"
+      },
+      {
+        "threadId": "01a22b99-b46e-7b61-babc-de3dad236c33",
+        "status": {
+          "type": "idle"
+        },
+        "queue": 0,
+        "goal": "none"
+      }
+    ],
+    "safeToReload": false
+  },
+  "limits": [
+    "真实续聊闭环通过；未稳定强制复现 thread/loaded/list 与 thread/read 之间卸载的竞态，该分支由精确回归测试覆盖",
+    "本轮未发布 npm；.239 的升级由标准接口等待原生任务完成后执行，文档记录时尚未切换"
+  ]
+}
