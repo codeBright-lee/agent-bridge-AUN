@@ -1,0 +1,315 @@
+{
+  "sourceCommit": "46da8f5367938e53e1ffc829d366450c308502ae",
+  "packages": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.85-test.20261130.1",
+      "integrity": "sha512-zbIAIeHlrmg9j1LKhz3nQcnw72bvDQnduofyFhNlXQ1n/xuROf04en4yXELXrV/getDFE78KaMChrgbdFJjhJw==",
+      "filename": "agent-bridge-aun-1.0.85-test.20261130.1.tgz",
+      "files": 53,
+      "sha256": "16560f47a3ede30d64e54a1e2093ca90a98dac5c3f24a59e5c2f7c192437ae56"
+    },
+    {
+      "id": "codex-tunnel",
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.8-test.20261130.1",
+      "integrity": "sha512-mSRmTWQl7a+Bg98xzy0/IXybrS+hqtf8vQHHiW0e+thSxPOj0zTsumb4cu17bvLOD1IXqiXhb2DE3ZEOxaVsOQ==",
+      "filename": "agent-bridge-codex-tunnel-1.0.8-test.20261130.1.tgz",
+      "files": 38,
+      "sha256": "545f1bdd04a210263bacd80b5d4496ee86dca12b8fb6e31216bfc7a5e160fd40"
+    }
+  ],
+  "verification": {
+    "full": {
+      "tests": 2710,
+      "passed": 2683,
+      "failed": 0,
+      "skipped": 27
+    },
+    "targeted": {
+      "tests": 136,
+      "passed": 135,
+      "failed": 0,
+      "skipped": 1
+    },
+    "skipReason": "Linux 缺少 Windows 专用条件；新增 Windows 路径用例在 .246 实测通过。",
+    "firstFullRun": "既有 WorkBuddy 每日积分用例断言 2 !== 1，遗留定时器阻止进程退出；该文件单独 127 项及完整测试重跑均通过，未修改无关插件。",
+    "buildPackages": true,
+    "packPrecheck": true,
+    "isolatedInstallAndLoad": true,
+    "windowsTests": {
+      "tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "real246": {
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+    "sourceCommit": "46da8f5367938e53e1ffc829d366450c308502ae",
+    "filename": "安装及实测 (中文)-92c97f60.md",
+    "terminalFilename": "终端续写 (中文)-92c97f60.md",
+    "marker": "FS_AUN_92c97f60",
+    "terminalMarker": "FS_TERMINAL_92c97f60",
+    "startedAt": "2026-11-30T12:41:31.701Z",
+    "events": [
+      {
+        "at": "2026-11-30T12:42:02.133Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "我会在当前工作目录创建指定文件，并核对 UTF-8 内容。\n",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T12:42:02.155Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command '$target = Join-Path (Get-Location).Path '\\\"'安装及实测 (中文)-92c97f60.md'\\n\\\"'$content = \\\"# 文件交付验收`nFS_AUN_92c97f60`n\\\"\\n[System.IO.File]::WriteAllText($target, $content, [System.Text.UTF8Encoding]::new($false))\\nif ([System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8) -cne $content) { throw '\\\"'文件内容校验失败' }\\n(Get-Item -LiteralPath \\\"'$target).FullName'\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-file-links-20261130-r2\"}",
+        "call_id": "01a22c79-e94d-7c13-b81e-62699aaaeea8:exec-fd8dc42a-546b-4f8d-aedb-e1a5ee9598df",
+        "description": "执行命令",
+        "name": "shell",
+        "ref_message_id": "m-218a3a5097504862b26fc3a068d994b9",
+        "task_id": "m-218a3a5097504862b26fc3a068d994b9",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-30T12:42:02.926Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command '$target = Join-Path (Get-Location).Path '\\\"'安装及实测 (中文)-92c97f60.md'\\n\\\"'$content = \\\"# 文件交付验收`nFS_AUN_92c97f60`n\\\"\\n[System.IO.File]::WriteAllText($target, $content, [System.Text.UTF8Encoding]::new($false))\\nif ([System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8) -cne $content) { throw '\\\"'文件内容校验失败' }\\n(Get-Item -LiteralPath \\\"'$target).FullName'\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-file-links-20261130-r2\"}",
+        "call_id": "01a22c79-e94d-7c13-b81e-62699aaaeea8:exec-fd8dc42a-546b-4f8d-aedb-e1a5ee9598df",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "ref_message_id": "m-218a3a5097504862b26fc3a068d994b9",
+        "result": "工具调用完成：shell",
+        "task_id": "m-218a3a5097504862b26fc3a068d994b9",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-30T12:42:09.278Z",
+        "encrypted": true,
+        "attachments": [
+          {
+            "content_type": "text/markdown",
+            "filename": "安装及实测 (中文)-92c97f60.md",
+            "object_key": "shared/c619ca39-edaa-402a-af61-989b3ef53471/__________-92c97f60.md",
+            "owner_aid": "sdk31-246-100932.agentid.cn",
+            "sha256": "9fa4116cdd429cfe4defc7e40aaad78736703554f6c1cd0ae4b9146e43c6dd12",
+            "size_bytes": 37
+          }
+        ],
+        "ref_message_id": "m-218a3a5097504862b26fc3a068d994b9",
+        "role": "reply",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "file"
+      },
+      {
+        "at": "2026-11-30T12:42:09.327Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "已新建 Codex 会话：01a22c79-db18-7da1-98e1-0bdfb733a8f5（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-file-links-20261130-r2）\n\n\n\n[安装及实测记录](https://sdk31-246-100932.agentid.cn/shared/c619ca39-edaa-402a-af61-989b3ef53471/__________-92c97f60.md)\n\nhttps://192.168.31.239:8045/audio_duplex?lang=zh",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T12:42:15.367Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "终端输入：\n这条消息由原生终端侧发起。在当前工作目录创建 UTF-8 文件“终端续写 (中文)-92c97f60.md”，内容为“# 终端续写验收\nFS_TERMINAL_92c97f60\n”。最终只返回 Markdown 文件链接 [终端记录](<实际绝对路径>)，不要放在代码块中。",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T12:42:43.316Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "我会在当前工作目录创建指定的 UTF-8 文件并核对内容。\n",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T12:42:43.349Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command '$target = Join-Path (Get-Location).Path '\\\"'终端续写 (中文)-92c97f60.md'\\n\\\"'$content = \\\"# 终端续写验收`nFS_TERMINAL_92c97f60`n\\\"\\n[System.IO.File]::WriteAllText($target, $content, [System.Text.UTF8Encoding]::new($false))\\nif ([System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8) -cne $content) { throw '\\\"'文件内容校验失败' }\\n(Get-Item -LiteralPath \\\"'$target).FullName'\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-file-links-20261130-r2\"}",
+        "call_id": "01a22c7a-32c9-7c50-bdc0-7eaf3933db9c:exec-1d463fc9-51f5-4517-bd04-8ece02b1d7c0",
+        "description": "执行命令",
+        "name": "shell",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-30T12:42:43.372Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command '$target = Join-Path (Get-Location).Path '\\\"'终端续写 (中文)-92c97f60.md'\\n\\\"'$content = \\\"# 终端续写验收`nFS_TERMINAL_92c97f60`n\\\"\\n[System.IO.File]::WriteAllText($target, $content, [System.Text.UTF8Encoding]::new($false))\\nif ([System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8) -cne $content) { throw '\\\"'文件内容校验失败' }\\n(Get-Item -LiteralPath \\\"'$target).FullName'\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-file-links-20261130-r2\"}",
+        "call_id": "01a22c7a-32c9-7c50-bdc0-7eaf3933db9c:exec-1d463fc9-51f5-4517-bd04-8ece02b1d7c0",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "result": "工具调用完成：shell",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-30T12:43:00.252Z",
+        "encrypted": true,
+        "attachments": [
+          {
+            "content_type": "text/markdown",
+            "filename": "终端续写 (中文)-92c97f60.md",
+            "object_key": "shared/a3a8e365-9bf9-498c-8c67-b54d7e20d38e/_________-92c97f60.md",
+            "owner_aid": "sdk31-246-100932.agentid.cn",
+            "sha256": "46b4116276701a523563a3da5908eb4876b2afc377fdc4e0abba0acf6fa6da62",
+            "size_bytes": 42
+          }
+        ],
+        "role": "reply",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "file"
+      },
+      {
+        "at": "2026-11-30T12:43:00.371Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "\n\n[终端记录](https://sdk31-246-100932.agentid.cn/shared/a3a8e365-9bf9-498c-8c67-b54d7e20d38e/_________-92c97f60.md)",
+        "thread_id": "thread-d4f283b1-1c2f-44c0-a14e-c37e700999dd",
+        "type": "text"
+      }
+    ],
+    "downloads": [
+      {
+        "filename": "安装及实测 (中文)-92c97f60.md",
+        "url": "https://sdk31-246-100932.agentid.cn/shared/c619ca39-edaa-402a-af61-989b3ef53471/__________-92c97f60.md",
+        "status": 200,
+        "bytes": 37,
+        "sha256": "9fa4116cdd429cfe4defc7e40aaad78736703554f6c1cd0ae4b9146e43c6dd12",
+        "public": true
+      },
+      {
+        "filename": "终端续写 (中文)-92c97f60.md",
+        "url": "https://sdk31-246-100932.agentid.cn/shared/a3a8e365-9bf9-498c-8c67-b54d7e20d38e/_________-92c97f60.md",
+        "status": 200,
+        "bytes": 42,
+        "sha256": "46b4116276701a523563a3da5908eb4876b2afc377fdc4e0abba0acf6fa6da62",
+        "public": true
+      }
+    ],
+    "ok": true,
+    "prompt": "请仅在当前工作目录创建文件“安装及实测 (中文)-92c97f60.md”，UTF-8 内容为“# 文件交付验收\nFS_AUN_92c97f60\n”。完成后最终回答只给出 [安装及实测记录](<文件的实际绝对路径>) 和 https://192.168.31.239:8045/audio_duplex?lang=zh 这条原始网页链接，不要放在代码块中。",
+    "terminalPrompt": "这条消息由原生终端侧发起。在当前工作目录创建 UTF-8 文件“终端续写 (中文)-92c97f60.md”，内容为“# 终端续写验收\nFS_TERMINAL_92c97f60\n”。最终只返回 Markdown 文件链接 [终端记录](<实际绝对路径>)，不要放在代码块中。",
+    "providerResult": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "46da8f5367938e53e1ffc829d366450c308502ae",
+      "startedAt": "2026-11-30T12:41:44.797Z",
+      "ok": true,
+      "packageDigests": {
+        "aun": {
+          "files": 53,
+          "sha256": "16560f47a3ede30d64e54a1e2093ca90a98dac5c3f24a59e5c2f7c192437ae56"
+        },
+        "codex-tunnel": {
+          "files": 38,
+          "sha256": "545f1bdd04a210263bacd80b5d4496ee86dca12b8fb6e31216bfc7a5e160fd40"
+        }
+      },
+      "windowsRegression": "✔ 本地报告上传一次并替换重复链接，网页与文件行号保留 (19.4388ms)\n✔ 图片与相对路径支持括号和空格，代码示例不上传 (7.5394ms)\n✔ 缺失文件不再保留坏链接，正常正文与其它文件仍交付 (6.489ms)\n✔ 单文件超限和目录仅返回交付原因，不读取或上传 (480.3546ms)\n✔ 普通无害文件也不能越出工作目录，隐藏目录不自动交付 (6.5505ms)\n✔ 上传失败保留回答，错误包含阶段，后续文件仍可交付 (5.2591ms)\n✔ 精确线程和认证调用者必须匹配，取消或连接变化停止交付 (6.4049ms)\n✔ 普通网页与代码示例不触发上传，百分号文件名正常交付 (5.7381ms)\n✔ Windows 原生路径和 file URL 引用同一文件 (5.5456ms)\n✔ 单段超过八个文件时只上传前八个并保留具体提示 (22.3743ms)\nℹ tests 10\nℹ suites 0\nℹ pass 10\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 720.47\n",
+      "versions": [
+        {
+          "id": "aun",
+          "version": "1.0.85-test.20261130.1",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.8-test.20261130.1",
+          "status": "ready"
+        }
+      ],
+      "nativeId": "01a22c79-db18-7da1-98e1-0bdfb733a8f5",
+      "terminalQueueId": "01a22c7a-32c8-78c2-86de-e15dbfd77148",
+      "queueAutoStarted": true,
+      "generatedFiles": [
+        {
+          "filename": "安装及实测 (中文)-92c97f60.md",
+          "size": 37,
+          "sha256": "9fa4116cdd429cfe4defc7e40aaad78736703554f6c1cd0ae4b9146e43c6dd12"
+        },
+        {
+          "filename": "终端续写 (中文)-92c97f60.md",
+          "size": 42,
+          "sha256": "46b4116276701a523563a3da5908eb4876b2afc377fdc4e0abba0acf6fa6da62"
+        }
+      ],
+      "turns": [
+        {
+          "id": "01a22c79-e94d-7c13-b81e-62699aaaeea8",
+          "status": "completed"
+        },
+        {
+          "id": "01a22c7a-32c9-7c50-bdc0-7eaf3933db9c",
+          "status": "completed"
+        }
+      ],
+      "finishedAt": "2026-11-30T12:43:02.758Z"
+    },
+    "finishedAt": "2026-11-30T12:43:04.387Z"
+  },
+  "real239": {
+    "state": "waiting-for-native-drain",
+    "startedAt": "2026-11-30T12:44:53.028Z",
+    "steps": [
+      {
+        "at": "2026-11-30T12:44:54.801Z",
+        "step": "cache-verified",
+        "id": "aun",
+        "version": "1.0.85-test.20261130.1"
+      },
+      {
+        "at": "2026-11-30T12:44:55.171Z",
+        "step": "cache-verified",
+        "id": "codex-tunnel",
+        "version": "1.0.8-test.20261130.1"
+      },
+      {
+        "at": "2026-11-30T12:44:55.172Z",
+        "step": "waiting-for-native-drain",
+        "id": "codex-tunnel"
+      }
+    ],
+    "beforeVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7",
+        "status": "ready"
+      }
+    ],
+    "forceReload": false,
+    "resultFile": "/tmp/codex-file-links-20261130/239-deployment.json",
+    "processId": 3388243
+  },
+  "npmPublished": false
+}
