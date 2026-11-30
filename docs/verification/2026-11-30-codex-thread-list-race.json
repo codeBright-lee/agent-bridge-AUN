@@ -102,12 +102,12 @@
   },
   "reload239": {
     "targetVersion": "1.0.8-test.20261130.2",
-    "requestedAt": "2026-11-30T14:12:10.313Z",
+    "requestedAt": "2026-11-30T14:21:12.750Z",
     "status": "waiting",
     "ok": false,
     "error": null
   },
-  "reload239WorkerPid": 3435510,
+  "reload239WorkerPid": 3436500,
   "reload239Report": "/tmp/codex-list-race-20261130-r3/upgrade-239.json",
   "native239BeforeReload": {
     "at": "2026-11-30T14:05:32.722Z",
@@ -360,5 +360,98 @@
   "limits": [
     "真实续聊闭环通过；未稳定强制复现 thread/loaded/list 与 thread/read 之间卸载的竞态，该分支由精确回归测试覆盖",
     "本轮未发布 npm；.239 的升级由标准接口等待原生任务完成后执行，文档记录时尚未切换"
-  ]
+  ],
+  "real246FilesAndTerminalCleanup": {
+    "at": "2026-11-30T14:19:33.923Z",
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "822fa803c987da4d2dba345ed7aa282e881b000287c22f23871ff1fc01c0fcd8"
+      },
+      {
+        "path": "config.schema.json",
+        "sha256": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06"
+      },
+      {
+        "path": "dist/src-ts/agent.js",
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "path": "dist/src-ts/attachments.js",
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "path": "dist/src-ts/plugin.js",
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "path": "dist/src-ts/plugins/agent-task-abilities.js",
+        "sha256": "b95807123a79de245d1fe278a8954cde794cfb44a6d38ca704fceaaa7b70afee"
+      },
+      {
+        "path": "dist/src-ts/plugins/agent-task-ability.js",
+        "sha256": "55bfbf2322e54fc73bf6861a89284ca1643d8bc606b3883f773b96e4527a1756"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+        "sha256": "5d27eba919565c850349c1762419b9eb23c8925dde5d842dd201d65b66c6f584"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/index.js",
+        "sha256": "57d4d785e3596bd7934a1d2e5be79023ee9d6dfc271405c6fd67904a739f0c25"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/interaction.js",
+        "sha256": "51367b2fd988f49b6d7a6e1f0ec929f2d9760313305ee00d8705a6636f1bb91d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/local-file-links.js",
+        "sha256": "2caa2dc945a528e9a00e790ad672d91e210f7ee9e96a019e38df97f99bc97293"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-entry.js",
+        "sha256": "b703dbc92ad172f6c0021d261f6348f029e2c7ba4a8a7518b08de593d6f5be8d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-process.js",
+        "sha256": "51ce2a1b543903d10bdc54065c6b54806e8782338aac8deb7378706229ee355d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal.js",
+        "sha256": "f10af4e9b28fdf4e0837103e24d72b1dd558ce60f88040370b793a96ec4f154d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/thread-router.js",
+        "sha256": "581adcbe7c8ffe9776b16ff3c8afd5d5110e32adaaeed46d541b53915268245f"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/tool-events.js",
+        "sha256": "ad47e0cd65effb97121485485c233065f48bee0884b705fefdbc35d6e4179794"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/windows-socket.js",
+        "sha256": "2cb8f982760c0b7c6af5a544b3ff1083d501c9a443ee97796d8f683785cbfa23"
+      },
+      {
+        "path": "package.json",
+        "sha256": "60ac5dcb79c676b4ce7be84e86d2a0a7db6759fa6715144dde0eb451b2cfbeca"
+      },
+      {
+        "path": "plugin.json",
+        "sha256": "8dda5d436827deb301117ab489551b172d219024ac1ed975a9102157344f12e1"
+      }
+    ],
+    "remainingTestTerminals": []
+  },
+  "real246TaskCleanup": [
+    {
+      "state": "removed",
+      "name": "mab-codex-list-race-20261130-r3"
+    },
+    {
+      "state": "removed",
+      "name": "mab-codex-list-race-audit-20261130-r4"
+    }
+  ],
+  "reload239TransportNote": "第一次管理请求等待 5 分钟后客户端 fetch 断连；服务端升级仍在等待。改用长连接 HTTP 重取同一升级请求，未重复停止或重启插件。"
 }
