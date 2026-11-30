@@ -82,7 +82,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.82-test.20261130.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.82-test.20261130.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -144,11 +144,18 @@ class AunCommandError extends Error {
   constructor(message: string, readonly statusCode = 400, readonly data?: unknown) { super(message); }
 }
 
+interface CodexSyncWatch {
+  controller: AbortController; done: Promise<void>; ready?: Promise<void>; cursor: string; source: string;
+  controls: number; revision: number; persistent?: boolean; goalNotice?: boolean; deliveryUnknown?: boolean;
+}
+
 export class AunPlugin implements Plugin {
   readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts();
   private threads?: AunThreadService;
   private nativeTopics?: AunNativeTopics;
-  private readonly codexGoalWatches = new Map<string, { controller: AbortController; done: Promise<void>; cursor: string; source: string; controls: number; revision: number }>();
+  private readonly codexGoalWatches = new Map<string, CodexSyncWatch>();
+  private codexSyncTimer?: ReturnType<typeof setInterval>;
+  private codexSyncRecovery?: Promise<void>;
   readonly manifest = manifest;
   private context?: PluginContext;
   private sdk?: AunSdk;
@@ -919,6 +926,8 @@ export class AunPlugin implements Plugin {
     });
     await this.menu.load();
     this.acceptingMessages = true;
+    this.codexSyncTimer = setInterval(() => { void this.restoreCodexSyncs(); }, 2_000);
+    this.codexSyncTimer.unref?.();
     // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
     for (const aid of Object.keys(this.bindings)) {
       const target = this.bindings[aid];
@@ -1104,7 +1113,7 @@ export class AunPlugin implements Plugin {
       signal.throwIfAborted();
       const messages = agentPlugin === "aun" ? [...this.inboundMessages] : [...this.pendingMessages]
         .filter(([key]) => this.bindings[JSON.parse(key)[0]] === agentPlugin).map(([, task]) => task);
-      const goals = [...this.codexGoalWatches].filter(([key]) => agentPlugin === "aun" || this.bindings[JSON.parse(key)[0]] === agentPlugin).map(([, watch]) => watch.done);
+      const goals = [...this.codexGoalWatches].filter(([key, watch]) => !watch.persistent && (agentPlugin === "aun" || this.bindings[JSON.parse(key)[0]] === agentPlugin)).map(([, watch]) => watch.done);
       const pending = [...messages, ...goals, ...this.toolDeliveries];
       if (!pending.length) return;
       await abortable(Promise.allSettled(pending), signal);
@@ -1114,6 +1123,8 @@ export class AunPlugin implements Plugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
     this.acceptingMessages = false;
+    if (this.codexSyncTimer) clearInterval(this.codexSyncTimer);
+    this.codexSyncTimer = undefined;
     for (const watch of this.codexGoalWatches.values()) watch.controller.abort();
     this.agentMdMenu.clear();
     if (this.ownedProfileTimer) clearInterval(this.ownedProfileTimer);
@@ -1125,6 +1136,7 @@ export class AunPlugin implements Plugin {
     this.abilityApprovalViews.clear();
     for (const { subscription, ownedSubscription } of this.clients.values()) { subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); }
     for (const { subscription } of this.ownerClients.values()) subscription.unsubscribe();
+    if (this.codexSyncRecovery) await this.codexSyncRecovery;
     await Promise.allSettled([...this.codexGoalWatches.values()].map(watch => watch.done));
     this.codexGoalWatches.clear();
     await Promise.allSettled(this.bridgeAgentMdTasks.values());
@@ -2902,6 +2914,7 @@ export class AunPlugin implements Plugin {
         if (current.nativeTask && current.nativeTask.state !== "unstarted") {
           stage = "恢复原生任务";
           if (current.nativeTask.state !== "ready" || !current.nativeTask.sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题创建或首轮执行状态未知，未重复创建或发送；请在桌面核对后新建话题");
+          if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(current);
           result = output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, signal, guard, startGuard, output.onMessage, attachments));
         } else {
           stage = "新建原生任务及首轮执行";
@@ -2909,6 +2922,7 @@ export class AunPlugin implements Plugin {
           result = output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments));
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
+          if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } });
           if (agentPlugin === "codex-tunnel" && result.title) result.text = `已新建 Codex 会话：${result.title}\n\n${result.text}`;
         }
         stage = "AUN 回复投递";
@@ -3099,6 +3113,7 @@ export class AunPlugin implements Plugin {
       try {
         const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
         stage = "恢复及执行原生任务";
+        if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(topic);
         const result = output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
         stage = "AUN 回复投递";
         await guard();
@@ -3459,6 +3474,7 @@ export class AunPlugin implements Plugin {
         }
         stage = isGoal ? `${agent} 原生目标接口` : `${agent} 会话状态及退出`;
         const watchGoal = isGoal && ["get", "set", "edit", "resume"].includes(goalAction);
+        if (!claude) await this.ensureCodexSync(topic);
         const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]), watchSource = JSON.stringify([source, topic.sessionId, topic.generation]);
         let previousWatch = this.codexGoalWatches.get(watchKey);
         if (previousWatch?.source !== watchSource) { previousWatch?.controller.abort(); previousWatch = undefined; }
@@ -3474,6 +3490,7 @@ export class AunPlugin implements Plugin {
         const notice = recoverGoal ? "原目标仍在运行，正在恢复本话题的正文回传；本条未作为新任务提交。\n\n" : createdTitle ? `已新建 Codex 终端：${createdTitle}\n\n` : "";
         await this.sendText(aid, message.peerId, `${notice}${result}`, topic.threadId, true, "markdown", topic, guard);
         const currentWatch = this.codexGoalWatches.get(watchKey);
+        if (watchGoal && currentWatch) currentWatch.goalNotice = true;
         if (baseline && (!currentWatch || currentWatch.source !== watchSource || currentWatch.controller.signal.aborted)) {
           currentWatch?.controller.abort();
           const controller = new AbortController(), heldLease = lease;
@@ -3504,8 +3521,71 @@ export class AunPlugin implements Plugin {
     return true;
   }
 
+  private restoreCodexSyncs(): Promise<void> {
+    if (this.codexSyncRecovery) return this.codexSyncRecovery;
+    const threads = this.threads;
+    const recovery = (async () => {
+      if (!threads || !this.acceptingMessages) return;
+      for (const topic of (await threads.store.read()).records) {
+        if (!this.acceptingMessages || this.threads !== threads) return;
+        try { await this.ensureCodexSync(topic); }
+        catch (error) { this.context?.logger.warn("恢复 Codex 话题同步失败", { threadId: topic.threadId, error: safeError(errorDetails(error)) }); }
+      }
+    })().catch(error => { this.context?.logger.warn("读取 Codex 同步话题失败", { error: safeError(errorDetails(error)) }); });
+    this.codexSyncRecovery = recovery;
+    void recovery.finally(() => { if (this.codexSyncRecovery === recovery) this.codexSyncRecovery = undefined; });
+    return recovery;
+  }
+
+  private async ensureCodexSync(topic: ThreadRecord): Promise<void> {
+    const context = this.context, threads = this.threads, nativeTopics = this.nativeTopics;
+    const task = topic.nativeTask, projection = topic.nativeProjection;
+    const sessionId = task?.agentPlugin === "codex-tunnel" && task.state === "ready" ? task.sessionId
+      : projection && topic.agentPlugin === "codex-tunnel" ? topic.agentSessionId : undefined;
+    const association = task ? task.association : topic.nativeAssociation;
+    if (!context || !threads || !nativeTopics || !this.acceptingMessages || topic.deleted || !topic.messages.length || !sessionId
+      || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
+      || context.pluginStatus("codex-tunnel") !== "ready") return;
+    const key = JSON.stringify([topic.self, topic.peer, topic.threadId]);
+    const source = JSON.stringify([JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentPlugin, topic.agentSessionId, topic.nativeAssociation]), topic.sessionId, topic.generation]);
+    const existing = this.codexGoalWatches.get(key);
+    if (existing?.source === source) return existing.ready;
+    if (!(await context.listPluginAbilities?.("codex-tunnel", topic.self))?.some(ability => ability.path === "agent/session/events")) return;
+    const concurrent = this.codexGoalWatches.get(key);
+    if (concurrent?.source === source) return concurrent.ready;
+    existing?.controller.abort();
+    const controller = new AbortController(), signal = controller.signal;
+    // 先占位，普通消息与启动恢复并发时也只建立一个消费者。
+    const watch: CodexSyncWatch = { controller, done: Promise.resolve(), cursor: "", source, controls: 0, revision: 0, persistent: true };
+    this.codexGoalWatches.set(key, watch);
+    const guard = async () => {
+      signal.throwIfAborted();
+      if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+        || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
+        || context.pluginStatus("codex-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
+      if (projection ? await this.threadOwner(topic.self) !== topic.peer : !await this.menu?.allowsChat(topic.self, topic.peer)) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间话题访问权限已变化");
+      const current = (await threads.store.read()).records.find(r => r.self === topic.self && r.peer === topic.peer && r.threadId === topic.threadId);
+      if (!current || current.deleted || current.sessionId !== topic.sessionId || current.generation !== topic.generation
+        || JSON.stringify([current.nativeTask, current.nativeProjection, current.agentSessionId, current.nativeAssociation]) !== JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentSessionId, topic.nativeAssociation])) throw new AunThreadError("INVALID_STATE", "Codex 同步话题或原生映射已变化");
+      signal.throwIfAborted();
+    };
+    const nativeContext = { agentPlugin: "codex-tunnel", providerAid: topic.self, callerAid: topic.peer, association: association! };
+    watch.ready = (async () => {
+      const baseline = await nativeTopics.codexEvents(nativeContext, sessionId, undefined, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+      await guard();
+      watch.cursor = baseline.cursor;
+    })();
+    const message = { peerId: topic.peer, threadId: topic.threadId, text: "" } as NormalizedAunMessage;
+    watch.done = watch.ready.then(() => this.watchCodexGoal(topic.self, message, topic, nativeContext, sessionId, watch, signal, guard))
+      .catch(error => { context.logger.warn("建立 Codex 同步失败", { threadId: topic.threadId, error: safeError(errorDetails(error)) }); }).finally(() => {
+        // 发送结果未知时保留停止记录，防止轮询自动重发。
+        if (!watch.deliveryUnknown && this.codexGoalWatches.get(key) === watch) this.codexGoalWatches.delete(key);
+      });
+    await watch.ready;
+  }
+
   private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
-    sessionId: string, watch: { cursor: string; controls: number; revision: number }, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
+    sessionId: string, watch: Pick<CodexSyncWatch, "cursor" | "controls" | "revision" | "persistent" | "goalNotice" | "deliveryUnknown">, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
     const taskId = `codex-goal-${sessionId}`;
     const sendTool = this.toolCallOutput(aid, message, topic, guard);
     let sending = false;
@@ -3524,28 +3604,34 @@ export class AunPlugin implements Plugin {
         const revision = watch.revision;
         await guard();
         const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
-        for (const event of page.events) {
+        for (const event of page.cursor === watch.cursor ? [] : page.events) {
           if (event.type === "tool" && event.toolCall) { await flush(); sendTool(event.toolCall); continue; }
           // 后台事件跨轮询累计，在轮次结束或交互边界发送完整正文。
           if (event.type === "status") { await flush(); this.notifyTaskStatus(aid, message, taskId, "progress", event.text); continue; }
           if (event.type === "text") body += event.text;
-          else { await flush(); body = event.text; await flush(); }
+          else { await flush(); body = event.type === "user" ? `终端输入：\n${event.text}` : event.text; await flush(); }
         }
         watch.cursor = page.cursor;
         if (!page.running) await flush();
-        if (page.goalStatus !== "active" && !page.running && !watch.controls && watch.revision === revision) {
+        if ((!watch.persistent || watch.goalNotice) && !["active", "unknown"].includes(page.goalStatus) && !page.running && !watch.controls && watch.revision === revision) {
           const status = ({ none: "已清除", paused: "已暂停", blocked: "受阻", usageLimited: "达到用量限制", budgetLimited: "达到预算限制", complete: "已完成" } as Record<string, string>)[page.goalStatus];
           await guard();
           await this.sendText(aid, message.peerId, `Codex 目标${status}。`, topic.threadId, true, "markdown", topic, guard);
-          if (!watch.controls && watch.revision === revision) { this.notifyTaskStatus(aid, message, taskId, "completed"); return; }
+          if (!watch.controls && watch.revision === revision) {
+            watch.goalNotice = false;
+            this.notifyTaskStatus(aid, message, taskId, "completed");
+            if (!watch.persistent) return;
+          }
         }
-        this.notifyTaskStatus(aid, message, taskId, "progress");
+        if (page.running || page.goalStatus === "active") this.notifyTaskStatus(aid, message, taskId, "progress");
         await delay(1500, undefined, { signal });
       }
     } catch (error) {
+      watch.deliveryUnknown = sending;
       if (signal.aborted || !this.acceptingMessages) return;
-      const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, "Codex 目标回传失败")}。原生目标未被停止；可用 /hs 查看正文、/goal 重新订阅。`;
-      this.context?.logger.warn("Codex 目标回传失败", { aid, peer: message.peerId, threadId: topic.threadId, error: text });
+      const label = watch.persistent ? "Codex 会话同步失败" : "Codex 目标回传失败";
+      const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, label)}。原生任务未被停止；可用 /hs 查看正文。`;
+      this.context?.logger.warn(label, { aid, peer: message.peerId, threadId: topic.threadId, error: text });
       this.notifyTaskStatus(aid, message, taskId, "error", text, error);
       if (!sending) try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); } catch { /* 原授权失效或发送失败时只保留日志与在线状态。 */ }
     }

@@ -261,7 +261,7 @@ test("Codex 明文新话题创建独立线程，续聊和已投影话题均不�
   try {
     const topic = "thread-1795451643303-8375-e25b";
     await f.raw({ type: "text", text: "新话题首条", thread_id: topic }, { encrypted: false });
-    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/task/new", "agent/task/run"]);
+    assert.deepEqual(f.abilityCalls.filter(call => call.path !== "agent/session/events").map(call => call.path), ["agent/task/new", "agent/task/run"]);
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload.text?.includes("C:/工作目录/项目") && item.encrypt === true));
     await f.raw({ type: "text", text: "原话题续聊", thread_id: topic }, { encrypted: false });
@@ -347,9 +347,10 @@ for (const pluginId of ["cc-tunnel", "codex-tunnel"]) test(`${pluginId} 新建�
     await f.raw({ type: "image", text: "", thread_id: topic, attachments: [{
       owner_aid: owner, object_key: "sample.png", filename: "新话题.png", content_type: "image/png", size_bytes: testImage.byteLength,
     }] }, { encrypted: false });
-    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/task/new", "agent/task/run"]);
-    assert.equal(f.abilityCalls.at(-1)?.params.task, "请处理这些附件。");
-    assert.deepEqual(f.abilityCalls.at(-1)?.params.attachments, [{
+    assert.deepEqual(f.abilityCalls.filter(call => call.path !== "agent/session/events").map(call => call.path), ["agent/task/new", "agent/task/run"]);
+    const run = f.abilityCalls.find(call => call.path === "agent/task/run")!;
+    assert.equal(run.params.task, "请处理这些附件。");
+    assert.deepEqual(run.params.attachments, [{
       kind: "image", filename: "新话题.png", contentType: "image/png", data: Buffer.from(testImage).toString("base64"),
     }]);
     assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text?.endsWith("原生回复：请处理这些附件。") && item.encrypt));
@@ -616,7 +617,7 @@ for (const nativeProjection of [true, false]) test(`Codex ${nativeProjection ? "
       topic = record.threadId;
     }
     await f.raw({ type: "text", text: "重试继续", thread_id: topic }, { encrypted: false });
-    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(f.sent.some(item => item.payload?.text === "旧 Goal 继续执行的真实正文"), JSON.stringify(f.sent.map(item => item.payload)));
     assert.ok(f.sent.some(item => item.payload?.text?.includes("本条未作为新任务提交")));
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/run").length, 1);
@@ -696,7 +697,7 @@ test("Goal 后台正文和提问加密返回原话题，完成状态不能丢失
   try {
     const topic = (await f.options(await f.token())).data[0].value;
     await f.raw({ type: "text", text: "/goal 完成只读检查", thread_id: topic });
-    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     const texts = f.sent.filter(item => item.payload?.type === "text" && item.payload?.thread_id === topic);
     for (const text of ["后台目标的实际正文", "请选择：1. 当前目录", "目标最终结果", "Codex 目标已完成。"]) assert.ok(texts.some(item => item.encrypt && item.payload.text === text), text);
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/goal").length, 1);
@@ -718,7 +719,7 @@ test("重复查询 Goal 保留旧监听，不能跳过尚未投递的正文", as
     await entered.promise;
     await f.raw({ type: "text", text: "/goal", thread_id: topic });
     release.resolve();
-    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/events" && !call.params.cursor).length, 1);
     assert.equal(f.sent.filter(item => item.payload?.text === "尚未投递的重要正文").length, 1);
   } finally { release.resolve(); await f.close(); }
@@ -727,7 +728,7 @@ test("重复查询 Goal 保留旧监听，不能跳过尚未投递的正文", as
 test("同时到达的 Goal 命令也只能建立一个话题监听", async () => {
   const release = deferred(); let baselines = 0;
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
-    if (!params.cursor) { if (++baselines === 2) release.resolve(); await release.promise; }
+    if (!params.cursor) { baselines++; await new Promise(resolve => setImmediate(resolve)); }
     return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "active", running: true, events: [] };
   } });
   try {
@@ -735,6 +736,7 @@ test("同时到达的 Goal 命令也只能建立一个话题监听", async () =>
     await Promise.all([f.raw({ type: "text", text: "/goal 检查", thread_id: topic }), f.raw({ type: "text", text: "/goal", thread_id: topic })]);
     await new Promise(resolve => setTimeout(resolve, 25));
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/events" && call.params.cursor).length, 1);
+    assert.equal(baselines, 1);
   } finally { release.resolve(); await f.close(); }
 });
 
@@ -777,7 +779,7 @@ test("Goal 回传遇到失效游标时明确报错，绑定变化后不向旧话
     const topic = (await failure.options(await failure.token())).data[0].value;
     await failure.raw({ type: "text", text: "/goal 检查", thread_id: topic });
     for (let i = 0; i < 100 && !failure.sent.some(item => item.payload?.text?.includes("CODEX_EVENTS_RESET")); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(failure.sent.some(item => item.payload?.text?.includes("目标回传失败") && item.payload.text.includes("CODEX_EVENTS_RESET")));
+    assert.ok(failure.sent.some(item => item.payload?.text?.includes("会话同步失败") && item.payload.text.includes("CODEX_EVENTS_RESET")));
   } finally { await failure.close(); }
 });
 
@@ -789,7 +791,7 @@ test("Codex 目标调用前绑定变化时不执行，失败返回具体阶段�
     const topic = (await f.options(await f.token())).data[0].value;
     f.abilityCalls.length = 0;
     await f.raw({ type: "text", text: "/goal pause", thread_id: topic });
-    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/session/goal"]);
+    assert.deepEqual(f.abilityCalls.filter(call => call.path !== "agent/session/events").map(call => call.path), ["agent/session/goal"]);
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(!f.sent.some(item => item.payload?.text?.includes("目标操作")));
   } finally { await f.close(); }
@@ -1319,7 +1321,7 @@ test("Goal 在工具卡片前发送聚合进度，余文和完成状态不丢失
   try {
     const topic = (await f.options(await f.token())).data[0].value;
     await f.raw({ type: "text", text: "/goal 检查工具进度", thread_id: topic });
-    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.type === "tool_result"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     const cards = f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type));
     assert.deepEqual(cards.map(item => item.payload.type), ["tool_call", "tool_result"]);
@@ -1381,4 +1383,59 @@ for (const goal of [false, true]) test(`${goal ? "Goal" : "普通任务"}的卡�
     for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.type === "tool_result"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.deepEqual(f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type)).map(item => item.payload.type), ["tool_call", "tool_result"]);
   } finally { release.resolve(); await running; await f.close(); }
+});
+
+test("普通 Codex 对话结束后仍把终端新轮次正文和工具回传同一话题", async () => {
+  let terminal = false, emitted = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    const events = params.cursor && terminal && !emitted ? [
+      { type: "text", text: "终端发起后的完整回答" },
+      { type: "tool", text: "运行命令", toolCall: { callId: "terminal:tool", name: "exec_command", status: "running", summary: "运行命令", arguments: '{"cmd":"pwd"}' } },
+      { type: "status", text: "Codex 本轮完成" },
+    ] : [];
+    if (events.length) emitted = true;
+    return { sessionId: params.sessionId, cursor: `fixture:${emitted ? 3 : 0}`, goalStatus: "none", running: false, events };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "普通任务", thread_id: topic });
+    terminal = true;
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload?.text === "终端发起后的完整回答"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.sent.filter(item => item.payload?.text === "终端发起后的完整回答" && item.payload.thread_id === topic && item.encrypt).length, 1);
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.type === "tool_call"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.sent.some(item => item.payload?.type === "tool_call" && item.payload.thread_id === topic));
+    await f.plugin.waitForPendingMessages("aun", AbortSignal.timeout(500));
+  } finally { await f.close(); }
+});
+
+test("Codex 重载恢复已使用话题订阅，未使用的目录投影不自动同步", async () => {
+  let terminal = false, emitted = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    const events = params.cursor && terminal && !emitted ? [{ type: "text", text: "重载后终端新回答" }] : [];
+    if (events.length) emitted = true;
+    return { sessionId: params.sessionId, cursor: `fixture:${emitted ? 1 : 0}`, goalStatus: "none", running: false, events };
+  } });
+  try {
+    const threads = (f.plugin as any).threads;
+    await threads.store.transaction((file: any) => { file.records[1].messages = []; });
+    await f.restart();
+    for (let i = 0; i < 350 && !f.abilityCalls.some(call => call.path === "agent/session/events"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    terminal = true;
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload?.text === "重载后终端新回答"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.sent.filter(item => item.payload?.text === "重载后终端新回答").length, 1);
+    assert.ok(f.abilityCalls.filter(call => call.path === "agent/session/events").every(call => call.params.sessionId === "native-a"));
+  } finally { await f.close(); }
+});
+
+test("普通 Codex 同步在权限及映射失效后不发送旧线程内容", async () => {
+  let changed = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => ({ sessionId: params.sessionId, cursor: params.cursor ? "fixture:1" : "fixture:0", goalStatus: "none", running: false,
+    events: params.cursor && changed ? [{ type: "text", text: "不能送到旧话题" }] : [] }) });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立普通同步", thread_id: topic });
+    (f.plugin as any).bindingTimes[self] = "changed"; changed = true;
+    await new Promise(resolve => setTimeout(resolve, 1650));
+    assert.ok(!f.sent.some(item => item.payload?.text === "不能送到旧话题"));
+  } finally { await f.close(); }
 });

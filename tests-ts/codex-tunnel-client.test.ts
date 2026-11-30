@@ -886,3 +886,31 @@ test("其它线程和同线程其它轮次的流事件不能延长本轮空闲�
   assert.equal(methods.filter(method => method === "thread/queue/add").length, 1);
   assert.equal(methods.some(method => ["turn/interrupt", "thread/queue/delete"].includes(method)), false);
 });
+
+test("普通线程持续订阅排除 AUN 本轮，保留终端输入、工具和后续回答", async t => {
+  let emit!: (event: unknown) => void;
+  const client = await server(t, (m, send) => {
+    emit = send;
+    if (m.method === "thread/goal/get") send({ id: m.id, result: { goal: null } });
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["synced"] } });
+    if (m.method === "thread/resume" || m.method === "thread/read") send({ id: m.id, result: { thread: { id: "synced", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "synced", turnId: "aun", item: { type: "userMessage", clientId: m.params.clientUserMessageId, content: [{ type: "text", text: "AUN 输入不重复" }] } } });
+      send({ method: "item/completed", params: { threadId: "synced", turnId: "aun", item: { id: "a", type: "agentMessage", text: "AUN 回答不重复" } } });
+      send({ method: "turn/completed", params: { threadId: "synced", turn: { id: "aun", status: "completed" } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "queue" } } });
+    }
+  });
+  await client.connect(); const baseline = client.threadEvents("synced");
+  assert.equal((await client.startTurn("synced", "AUN 输入不重复")).text, "AUN 回答不重复");
+  emit({ method: "turn/started", params: { threadId: "synced", turn: { id: "terminal" } } });
+  const input = { threadId: "synced", turnId: "terminal", item: { id: "u", type: "userMessage", content: [{ type: "text", text: "电脑继续输入" }] } };
+  emit({ method: "item/started", params: input }); emit({ method: "item/completed", params: input });
+  emit({ method: "item/completed", params: { threadId: "synced", turnId: "terminal", item: { id: "t", type: "agentMessage", text: "终端的真实回答" } } });
+  emit({ method: "turn/completed", params: { threadId: "synced", turn: { id: "terminal", status: "completed" } } });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const events = client.threadEvents("synced", baseline.cursor).events;
+  assert.equal(events.filter(event => (event as any).type === "user" && event.text === "电脑继续输入").length, 1);
+  assert.ok(events.some(event => event.text === "终端的真实回答"));
+  assert.ok(!JSON.stringify(events).includes("不重复"));
+});

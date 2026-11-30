@@ -15,7 +15,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.7-test.20261130.2", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.7-test.20261130.3", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -139,10 +139,10 @@ export class CodexTunnelPlugin implements Plugin {
       },
     }))];
     this.abilities = [...this.abilities, {
-      definition: { ...template, path: "agent/session/events", name: "读取 Codex 目标执行事件",
-        summary: "按精确线程游标读取目标的新增正文、用户问题和运行状态，不返回思考过程。",
+      definition: { ...template, path: "agent/session/events", name: "读取 Codex 线程执行事件",
+        summary: "按精确线程游标读取各端的新增输入、正文、用户问题和运行状态，不返回思考过程。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, cursor: { type: "string", minLength: 1, maxLength: 128 } }, required: ["sessionId"], additionalProperties: false },
-        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "input", "status", "error", "tool"] }, text: { type: "string" }, toolCall: { type: "object", properties: { callId: { type: "string", minLength: 1, maxLength: 1025 }, name: { type: "string", minLength: 1, maxLength: 128 }, status: { enum: ["running", "completed", "failed"] }, summary: { type: "string", maxLength: 240 }, arguments: { type: "string", maxLength: 4000 }, exitCode: { type: "integer" } }, required: ["callId", "name", "status", "summary"], additionalProperties: false } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
+        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "user", "input", "status", "error", "tool"] }, text: { type: "string" }, toolCall: { type: "object", properties: { callId: { type: "string", minLength: 1, maxLength: 1025 }, name: { type: "string", minLength: 1, maxLength: 128 }, status: { enum: ["running", "completed", "failed"] }, summary: { type: "string", maxLength: 240 }, arguments: { type: "string", maxLength: 4000 }, exitCode: { type: "integer" } }, required: ["callId", "name", "status", "summary"], additionalProperties: false } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
       handler: async (value, invocation) => {
         invocation.signal.throwIfAborted();
         const params = value as { sessionId: string; cursor?: string };
@@ -156,12 +156,10 @@ export class CodexTunnelPlugin implements Plugin {
           chooseLoadedThread(await client.loadedThreads(), params.sessionId);
           await client.subscribeThread(params.sessionId);
         }
-        const result = await client.request("thread/goal/get", { threadId: params.sessionId });
-        if (result.goal && result.goal.threadId !== params.sessionId) throw new Error("Codex 目标事件返回的线程身份不符");
+        const goalStatus = await client.goalStatus(params.sessionId);
         const read = await client.request("thread/read", { threadId: params.sessionId, includeTurns: false });
-        if (read.thread?.id !== params.sessionId || !["active", "idle", "notLoaded"].includes(read.thread.status?.type)) throw new Error("Codex 后台线程状态未确认");
-        const page = { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor), goalStatus: result.goal?.status ?? "none", running: read.thread.status.type === "active" };
-        if (params.cursor && page.goalStatus !== "active" && !page.running) client.releaseThreadEvents(params.sessionId);
+        if (read.thread?.id !== params.sessionId || !["active", "idle", "notLoaded", "systemError"].includes(read.thread.status?.type)) throw new Error("Codex 后台线程状态未确认");
+        const page = { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor), goalStatus, running: read.thread.status.type === "active" };
         return page;
       },
     }, {
