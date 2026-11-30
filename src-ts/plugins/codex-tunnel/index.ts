@@ -15,7 +15,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.7-test.20261130.3", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.7-test.20261130.4", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -152,14 +152,14 @@ export class CodexTunnelPlugin implements Plugin {
         if (!invocation.callerAid) throw new Error("Codex 目标事件缺少已认证用户授权");
         const client = this.client;
         if (!client?.connected()) throw new Error("Codex app-server 未连接");
-        if (!params.cursor) {
-          chooseLoadedThread(await client.loadedThreads(), params.sessionId);
-          await client.subscribeThread(params.sessionId);
-        }
-        const goalStatus = await client.goalStatus(params.sessionId);
         const read = await client.request("thread/read", { threadId: params.sessionId, includeTurns: false });
         if (read.thread?.id !== params.sessionId || !["active", "idle", "notLoaded", "systemError"].includes(read.thread.status?.type)) throw new Error("Codex 后台线程状态未确认");
-        const page = { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor), goalStatus, running: read.thread.status.type === "active" };
+        // 历史线程只等用户恢复，不能为了监听事件重新打开所有旧终端。
+        if (read.thread.status.type === "notLoaded") return { sessionId: params.sessionId, cursor: "not-loaded", goalStatus: "unknown", running: false,
+          events: params.cursor && params.cursor !== "not-loaded" ? client.threadEvents(params.sessionId, params.cursor).events : [] };
+        if (!params.cursor || params.cursor === "not-loaded") await client.subscribeThread(params.sessionId);
+        const goalStatus = await client.goalStatus(params.sessionId);
+        const page = { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor === "not-loaded" ? undefined : params.cursor), goalStatus, running: read.thread.status.type === "active" };
         return page;
       },
     }, {

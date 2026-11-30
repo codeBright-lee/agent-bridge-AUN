@@ -536,3 +536,39 @@ test("窗口进程查询失败时仍投递已验证原线程，不把未知状�
   assert.equal(opened, 0);
   assert.equal(warnings.length, 1);
 });
+
+test("持续事件订阅等待未加载历史，原线程恢复后继续回传且不主动恢复终端", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-offline-events-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let loaded = false, subscribed = 0;
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => loaded ? [{ id: "saved", status: { type: "idle" } }] : []);
+  t.mock.method(CodexAppServerClient.prototype, "subscribeThread", async (id: string) => { assert.equal(id, "saved"); assert.equal(loaded, true); subscribed++; });
+  t.mock.method(CodexAppServerClient.prototype, "goalStatus", async () => "none" as const);
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+    assert.equal(method, "thread/read");
+    return { thread: { id: params.threadId, status: { type: loaded ? "idle" : "notLoaded" } } };
+  });
+  t.mock.method(CodexAppServerClient.prototype, "threadEvents", (id: string, cursor?: string) => {
+    assert.equal(id, "saved");
+    assert.ok(cursor === undefined || cursor === "live:0");
+    return { cursor: "live:0", events: cursor ? [{ type: "text" as const, text: "原终端的新回复" }] : [] };
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const events = plugin.abilities.find(item => item.definition.path === "agent/session/events")!;
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/session/events", signal: new AbortController().signal };
+  let page = await events.handler({ sessionId: "saved" }, invocation) as any;
+  assert.equal(subscribed, 0); assert.deepEqual(page.events, []); assert.equal(page.running, false); assert.equal(page.goalStatus, "unknown");
+  page = await events.handler({ sessionId: "saved", cursor: page.cursor }, invocation) as any;
+  assert.equal(subscribed, 0);
+  loaded = true;
+  page = await events.handler({ sessionId: "saved", cursor: page.cursor }, invocation) as any;
+  assert.equal(subscribed, 1);
+  page = await events.handler({ sessionId: "saved", cursor: page.cursor }, invocation) as any;
+  assert.equal(subscribed, 1); assert.equal(page.events[0].text, "原终端的新回复");
+});
