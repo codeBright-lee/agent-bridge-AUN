@@ -1,0 +1,694 @@
+{
+  "description": "已绑定 Codex 线程跨端持续回传真机验收",
+  "sourceCommit": "c7426ef3565ca46a01105d1505299965a288500d",
+  "testOnly": true,
+  "npmPublished": false,
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "previousStable": "1.0.81",
+      "version": "1.0.82-test.20261130.2",
+      "filename": "agent-bridge-aun-1.0.82-test.20261130.2.tgz",
+      "integrity": "sha512-3UqMOSMeqAN6/vwdcLaklIVXPgFErpLvTOYDtEbMcrDTb4VfhHEiZKbcvv9qtLMEyhtctorf1+e/gne6I2K45A==",
+      "fileCount": 53
+    },
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "previousStable": "1.0.6",
+      "version": "1.0.7-test.20261130.3",
+      "filename": "agent-bridge-codex-tunnel-1.0.7-test.20261130.3.tgz",
+      "integrity": "sha512-dGpzpNwNgoX1fRV2Xw9BxQCqFziPml6qLVI3BY4yWky0rE1GLRd2fE9i7wepsoHcHdplMzwDB1e0aVWjce89Sg==",
+      "fileCount": 18
+    }
+  ],
+  "localVerification": {
+    "environment": "TMPDIR=/tmp",
+    "targeted": {
+      "tests": 232,
+      "pass": 232,
+      "fail": 0,
+      "skip": 0
+    },
+    "full": {
+      "tests": 2682,
+      "pass": 2656,
+      "fail": 0,
+      "skip": 26,
+      "skipReason": "仅 Windows 可运行的测试"
+    },
+    "buildPackages": true,
+    "packagePrecheck": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "realAcceptance": {
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+    "sourceCommit": "c7426ef3565ca46a01105d1505299965a288500d",
+    "aunMarker": "AUN_8e793f13",
+    "terminalMarker": "TERMINAL_8e793f13",
+    "reloadMarker": "RELOAD_8e793f13",
+    "toolMarker": "TOOL_8e793f13",
+    "unrelatedMarker": "UNBOUND_8e793f13",
+    "finalMarker": "FINAL_8e793f13",
+    "startedAt": "2026-11-30T05:21:59.360Z",
+    "events": [
+      {
+        "at": "2026-11-30T05:22:40.531Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a22ae7-7696-7c92-afe5-468284207d29（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-bound-sync-20261130-r3）\n\nAUN_8e793f13",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:22:46.690Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "终端输入：\n这是在终端侧直接发起的消息。请使用 exec_command 执行 node -e \"console.log('TOOL_8e793f13')\"，最后只回复 TERMINAL_8e793f13。",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:22:55.987Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "我会执行指定命令。\n",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:22:56.083Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_8e793f13')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r3\"}",
+        "call_id": "01a22ae7-d668-7c11-a22a-114c4261d2b5:exec-81e0c0ae-1d80-4716-8ca1-b96e73b74183",
+        "description": "执行命令",
+        "name": "shell",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-30T05:22:57.631Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_8e793f13')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r3\"}",
+        "call_id": "01a22ae7-d668-7c11-a22a-114c4261d2b5:exec-81e0c0ae-1d80-4716-8ca1-b96e73b74183",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "result": "工具调用完成：shell",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-30T05:23:17.685Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "\n\nTERMINAL_8e793f13",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:23:23.728Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "终端输入：\n重载后终端继续对话，不调用工具，只回复 RELOAD_8e793f13。",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:23:26.932Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "RELOAD_8e793f13",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:23:59.896Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "FINAL_8e793f13",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "text"
+      }
+    ],
+    "ok": true,
+    "toolEvents": [
+      {
+        "at": "2026-11-30T05:22:56.083Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_8e793f13')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r3\"}",
+        "call_id": "01a22ae7-d668-7c11-a22a-114c4261d2b5:exec-81e0c0ae-1d80-4716-8ca1-b96e73b74183",
+        "description": "执行命令",
+        "name": "shell",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-30T05:22:57.631Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_8e793f13')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r3\"}",
+        "call_id": "01a22ae7-d668-7c11-a22a-114c4261d2b5:exec-81e0c0ae-1d80-4716-8ca1-b96e73b74183",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "result": "工具调用完成：shell",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-438d9f97-7ff1-4ec3-a3dc-4a8ce157b68c",
+        "type": "tool_result"
+      }
+    ],
+    "providerResult": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "c7426ef3565ca46a01105d1505299965a288500d",
+      "startedAt": "2026-11-30T05:22:14.657Z",
+      "ok": true,
+      "nativeRequests": [
+        {
+          "at": "2026-11-30T05:22:46.510Z",
+          "threadId": "01a22ae7-7696-7c92-afe5-468284207d29",
+          "text": "这是在终端侧直接发起的消息。请使用 exec_command 执行 node -e \"console.log('TOOL_8e793f13')\"，最后只回复 TERMINAL_8e793f13。",
+          "queueId": "01a22ae7-d667-7743-9c65-3c3a4dc8d084"
+        },
+        {
+          "at": "2026-11-30T05:23:23.306Z",
+          "threadId": "01a22ae7-7696-7c92-afe5-468284207d29",
+          "text": "重载后终端继续对话，不调用工具，只回复 RELOAD_8e793f13。",
+          "queueId": "01a22ae8-6625-7871-b598-a919caeafb77"
+        },
+        {
+          "at": "2026-11-30T05:23:28.164Z",
+          "threadId": "01a22ae8-790a-77f2-8951-c9ee1bc2e821",
+          "text": "只回复 UNBOUND_8e793f13。",
+          "queueId": "01a22ae8-791e-72d0-8495-4916dd5a3ab7"
+        }
+      ],
+      "versions": [
+        {
+          "id": "aun",
+          "version": "1.0.82-test.20261130.2",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.7-test.20261130.3",
+          "status": "ready"
+        }
+      ],
+      "nativeId": "01a22ae7-7696-7c92-afe5-468284207d29",
+      "reloaded": true,
+      "unrelatedId": "01a22ae8-790a-77f2-8951-c9ee1bc2e821",
+      "turns": [
+        {
+          "id": "01a22ae7-80bd-7533-8051-ffa29ef3dd8e",
+          "status": "completed"
+        },
+        {
+          "id": "01a22ae7-d668-7c11-a22a-114c4261d2b5",
+          "status": "completed"
+        },
+        {
+          "id": "01a22ae8-6626-7381-8bc9-6670b0442941",
+          "status": "completed"
+        },
+        {
+          "id": "01a22ae8-b1da-7543-ba86-83577dffdba3",
+          "status": "completed"
+        }
+      ],
+      "finishedAt": "2026-11-30T05:24:04.587Z"
+    },
+    "finishedAt": "2026-11-30T05:24:05.000Z",
+    "method": "在 .246 隔离 PluginManager 中加载测试包，使用第二个真实 Codex 原生控制连接发起同线程新轮次；不操作键盘或客户端界面。",
+    "checks": {
+      "sameNativeThreadCompletedTurns": 4,
+      "terminalInputForwarded": true,
+      "toolStartAndResult": true,
+      "toolArgumentsIncluded": true,
+      "allEncrypted": true,
+      "aunReloadResubscribed": true,
+      "finalReplyOnce": true,
+      "unboundThreadIsolated": true
+    },
+    "remoteFiles": [
+      {
+        "plugin": "aun",
+        "path": "README.md",
+        "size": 28051,
+        "sha256": "11c377927b01222ea80ce7ce5ff2a862af663b4f4ce3cf6306d52535e4aef878"
+      },
+      {
+        "plugin": "aun",
+        "path": "config.schema.json",
+        "size": 4293,
+        "sha256": "ec17d5419af4eaa813e6023b80972f549af87eb3fdb894c0fc9f7e3e9980517b"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/agent.js",
+        "size": 2289,
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/aid-pattern.js",
+        "size": 1126,
+        "sha256": "6a648fd9edc2dad48cbeef1db8b160e9da6ea66d4da60c622dd4563805ef26ea"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/attachments.js",
+        "size": 2878,
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/desktop-layouts/profile.js",
+        "size": 15868,
+        "sha256": "2e898826df029edf1d5761ab08ca662d61c6b5c99495c339ac8301045a42445e"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugin.js",
+        "size": 664,
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ability-approval-menu.js",
+        "size": 3685,
+        "sha256": "6ca210d452881e22ef40a96787c1d7713e8387ee5747a27429c1fcf6e36e932d"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ability-control.js",
+        "size": 7473,
+        "sha256": "b403d5725eee24e05a9d9002d502b6cc0a897eade18ce04f7e70a270394dd6e8"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ability-operation-store.js",
+        "size": 24774,
+        "sha256": "84344aba1568c7368a994d412d4dbe16987dd5311875496007b565525ef97c03"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ability-operations.js",
+        "size": 2286,
+        "sha256": "62d1255d1b31d25abf7f95414fe735847b5a950593f5910e060237300be30a8c"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ability-owner.js",
+        "size": 4259,
+        "sha256": "a3babdada6c48ee431187bd75705ac561b294056a26a81b6fdb95413f7cef059"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ability-publication.js",
+        "size": 9622,
+        "sha256": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/agentmd-command.js",
+        "size": 2712,
+        "sha256": "ee11bf758cfe1ebb4418293e6b84a07576093c1efdf12761acf2c62376eb4ebc"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/agentmd-menu.js",
+        "size": 15742,
+        "sha256": "a7e5718c8df9d24798a166dacaef43a9abba100ac4a3913e937b739e57580243"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/agentmd-natural.js",
+        "size": 1359,
+        "sha256": "f3835aa3706b59da406b5fac79329ead6f8c96923d2ce845979cba27f68ba8c6"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/agentmd-remote.js",
+        "size": 4649,
+        "sha256": "1770e5cc095a5bdd0baf5e8531e5437b622d350ffd0712a618f71cd697d5838c"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/attachments.js",
+        "size": 16315,
+        "sha256": "6618b55995273840536b8f0ab3220e8cd81c9da794094b7769888a5327b178e0"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/bridge-agentmd.js",
+        "size": 1680,
+        "sha256": "2aa76097fe99b715c16e2cdb635d61561b234a2dc63a46ac4ce0895b54c41aa6"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/bridge-binding.js",
+        "size": 36576,
+        "sha256": "5e5a16937ebd8ef2ca9c8c2d132742c36232f58711181c02cbdd616911f236af"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/bridge-discovery.js",
+        "size": 7792,
+        "sha256": "c76b813012e87d074baed76edf917b32a470c660a85cf676bde512e18390c71e"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/cc-tunnel-mirror.js",
+        "size": 3575,
+        "sha256": "912c4152e7e11066b3c3482108559e7c1ae8b56bc52b80869acb541455e052dc"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/certs/root.crt",
+        "size": 749,
+        "sha256": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/desktop-layouts.js",
+        "size": 2323,
+        "sha256": "09c2abbf6040e1fa1d12c09c14d0e55d392d689e01df5468e7e87bb2dd0521ec"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/directory.js",
+        "size": 28935,
+        "sha256": "a47f04f8ba71b966bcb0160eb28e4dd3f35094e67b71b69ec4d8afa0d4d2a7ea"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/evolcore.js",
+        "size": 5504,
+        "sha256": "211b5020cfdb2312d79fe00e61f65cdbc338466105285ba62280aa7d2cae21e8"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/fs-commands.js",
+        "size": 7835,
+        "sha256": "35374ed62bd3aa1390a901f9e556eb4ac388cc69c39e14644c8c39b482e24518"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/fs-transfer.js",
+        "size": 5763,
+        "sha256": "c57559cd1834170baa69bf7b622953d902e6abc483a698e0ec3b021e5320e545"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/fs.js",
+        "size": 28629,
+        "sha256": "28a89a7030e29e56e64edb502394ee970ae057dce1b63037e9d936a204dd5092"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/index.js",
+        "size": 351963,
+        "sha256": "5964f27a5ba5ccfea4600dd80cdcd9874fb963a3ebec44302cc34580b572a047"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/menu.js",
+        "size": 37542,
+        "sha256": "6ae7d4328ef103ed3160dd8f427f339f17167982ff861071f1c01256b9d71269"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/message-cli.js",
+        "size": 7359,
+        "sha256": "491a278acd1f53dc2bcfca6f9a07e950575b5cb3d0d82f6cbd5f10c4b53701eb"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/messages.js",
+        "size": 3257,
+        "sha256": "d03362e36153f2ffba0f4e9dacee4219e76c3167ec28cad09ad27ede3f2f799c"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/native-topics.js",
+        "size": 29375,
+        "sha256": "ddecd443e9e2522aa332caad491b5aefca106cabfb21128ad6273f3bd68c44b7"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/owned-profiles.js",
+        "size": 4566,
+        "sha256": "19f2ec3f31de5d370f80b56591efc2f175602e2060d2e3ad2dc21edc9cd14981"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/owner-directory.js",
+        "size": 20853,
+        "sha256": "926096f3e75024954d4f029943436db352707ce01d9032bb23a9b1cb7cb2819a"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/ownership.js",
+        "size": 3093,
+        "sha256": "3442c863b64559dc85f9982a45873320d8ac013b0a56602e800df69ca6471a99"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/peer-messaging.js",
+        "size": 16306,
+        "sha256": "de826d105c12550c03c1d202d0015bb678d4dcc2fe16c95d0b0c26ae9557039a"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/public/app.js",
+        "size": 25468,
+        "sha256": "d9372e32a7cc022d57e3302a291a70739da2a8bf26b1317178fe836aaea89f8b"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/public/index.html",
+        "size": 4333,
+        "sha256": "bce9323f07a2d6c3853022662acb1640ae844e4e05f0d37c1a9c9b67a97f596d"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/public/style.css",
+        "size": 3975,
+        "sha256": "aad3d273b1d899696fe27eb36c998e983dfa7c438667036eddb5ca80a02c8b0c"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/remote-ability-cli.js",
+        "size": 48714,
+        "sha256": "14b6ad417857afcc3eab65addc9c98ba7312d37a2ba7017bc33aa5c657d616b0"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/runtime-menu.js",
+        "size": 4300,
+        "sha256": "cf076c30bf4453bc0cb65395c7c89beac114a374748b99e2e964136c73c46ee5"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/sdk-loader.js",
+        "size": 2108,
+        "sha256": "8f88bf1ba368c5623b7b6f849d1744c226fe79f92b8eea497a8874df017781d3"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/thread-commands.js",
+        "size": 8974,
+        "sha256": "fc018377b30eed5ca474f8e3ae3842b98d2742feb4712bac78f406512ccf95c7"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/thread-menu.js",
+        "size": 4742,
+        "sha256": "0bbb0baf15c637f9ab64c135695bd581f4659abc461d4238d0e515366396049c"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/thread-runtime.js",
+        "size": 1498,
+        "sha256": "b622d484d078dfe65c4b525520501d79eef143a50801d8750c587a8d78522bc8"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/thread-service.js",
+        "size": 41423,
+        "sha256": "44c5c433b425549af6344d642d1ee85818ca8ddc34ab56516713f3b9756f8ba1"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/thread-store.js",
+        "size": 9123,
+        "sha256": "62a61dc0610989f21e61c231a4802ca6af8e346976312864d259290d5eb4f941"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/thread-types.js",
+        "size": 5453,
+        "sha256": "46c9ac0bf2bc49cf9cf98e50e3e36b9717ab26d4c04a8ea557b1eb0f64029a53"
+      },
+      {
+        "plugin": "aun",
+        "path": "dist/src-ts/plugins/aun/tool-call.js",
+        "size": 1883,
+        "sha256": "3dd6ec6d6e75b81e0f1867812add2a89d818afbbd552bf569c6aeed75283b09e"
+      },
+      {
+        "plugin": "aun",
+        "path": "package.json",
+        "size": 875,
+        "sha256": "e89ab49247e23a290114ff519cc27bf173953b48b09cda03ef7ca605dc517f01"
+      },
+      {
+        "plugin": "aun",
+        "path": "plugin.json",
+        "size": 425,
+        "sha256": "56e164647161d4e7d04f660f58bc2085d9f2ac274da1b052db571c5a9c1b50a1"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "README.md",
+        "size": 9811,
+        "sha256": "36ecd33406596d560ac985490d7eebe817fc742828f1a21833a383ee7224e93c"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "config.schema.json",
+        "size": 1635,
+        "sha256": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/agent.js",
+        "size": 2289,
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/attachments.js",
+        "size": 2878,
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugin.js",
+        "size": 664,
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/agent-task-abilities.js",
+        "size": 10134,
+        "sha256": "b95807123a79de245d1fe278a8954cde794cfb44a6d38ca704fceaaa7b70afee"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/agent-task-ability.js",
+        "size": 7112,
+        "sha256": "55bfbf2322e54fc73bf6861a89284ca1643d8bc606b3883f773b96e4527a1756"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+        "size": 32772,
+        "sha256": "a9599d55388796cfea7c0e30014f2c6845d1706675e6bc6798d3965f32074d13"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/index.js",
+        "size": 47856,
+        "sha256": "f1cf1506678199dd9ea2870f905d869d3989021c814c584f1c3405f74c6528ed"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/interaction.js",
+        "size": 3823,
+        "sha256": "51367b2fd988f49b6d7a6e1f0ec929f2d9760313305ee00d8705a6636f1bb91d"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-entry.js",
+        "size": 1303,
+        "sha256": "b703dbc92ad172f6c0021d261f6348f029e2c7ba4a8a7518b08de593d6f5be8d"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-process.js",
+        "size": 8699,
+        "sha256": "51ce2a1b543903d10bdc54065c6b54806e8782338aac8deb7378706229ee355d"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal.js",
+        "size": 4810,
+        "sha256": "f10af4e9b28fdf4e0837103e24d72b1dd558ce60f88040370b793a96ec4f154d"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/thread-router.js",
+        "size": 905,
+        "sha256": "581adcbe7c8ffe9776b16ff3c8afd5d5110e32adaaeed46d541b53915268245f"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/tool-events.js",
+        "size": 3158,
+        "sha256": "ad47e0cd65effb97121485485c233065f48bee0884b705fefdbc35d6e4179794"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "dist/src-ts/plugins/codex-tunnel/windows-socket.js",
+        "size": 8035,
+        "sha256": "2cb8f982760c0b7c6af5a544b3ff1083d501c9a443ee97796d8f683785cbfa23"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "package.json",
+        "size": 934,
+        "sha256": "74ec33ddfa1e1ec81be49650a78d5c2d9ffe8492dc9709647277e399061805b0"
+      },
+      {
+        "plugin": "codex-tunnel",
+        "path": "plugin.json",
+        "size": 317,
+        "sha256": "580d9b105fbec23c9d60f61a0b3f3a9b10a33453d8a72a7b910faef4889f9e44"
+      }
+    ]
+  },
+  "host239": {
+    "checkedAt": "2026-11-30T05:25:09.426Z",
+    "loadedCodexVersion": "1.0.7-test.20261130.2",
+    "loadedAunVersion": "1.0.82-test.20261130.1",
+    "updated": false,
+    "reason": "绑定线程仍为 active，不重载用户正在运行的插件连接或终端。",
+    "activeThreads": [
+      {
+        "threadId": "01a227dd-099b-7590-9c71-3b53ad66fe62",
+        "status": "active",
+        "queue": 0,
+        "goal": "none"
+      }
+    ]
+  },
+  "limits": [
+    "首次订阅只取后续事件；离线期间未补发的历史使用 /hs 查询。",
+    "验收使用独立原生客户端，尚未进行人工键盘和 ACP-APP 界面操作验收。",
+    "devproj 另一个在线实例会回复测试消息；最终验收接收过滤仅放行本轮两个完整 AUN 指令，避免测试回包形成新任务。",
+    "本轮未发布 npm，未升级 .239 的活动插件。"
+  ]
+}
