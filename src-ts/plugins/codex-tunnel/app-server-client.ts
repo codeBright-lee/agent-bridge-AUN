@@ -193,13 +193,21 @@ export class CodexAppServerClient {
       const result = await this.request("thread/loaded/list", { limit: 100, ...(cursor ? { cursor } : {}) });
       ids.push(...result.data); cursor = result.nextCursor ?? undefined;
     } while (cursor);
-    return Promise.all(ids.map(async id => {
-      const result = await this.request("thread/read", { threadId: id, includeTurns: false });
+    const threads = await Promise.all(ids.map(async (id): Promise<LoadedThread | undefined> => {
+      let result;
+      try { result = await this.request("thread/read", { threadId: id, includeTurns: false }); }
+      catch (error) {
+        // 列举与读取之间线程可能退出，不能让无关线程阻断当前会话。
+        if (error instanceof CodexAppServerError && error.code === "CODEX_RPC_-32600"
+          && ["loaded", "found"].some(state => error.message === `CODEX_RPC_-32600：thread not ${state}: ${id}`)) return undefined;
+        throw error;
+      }
       const thread = result.thread ?? {};
       const title = thread.name || thread.title || thread.preview;
       const updatedAt = typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt;
       return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}), ...(thread.status ? { status: thread.status } : {}), ...(includeGoal ? { goalStatus: await this.readGoalStatus(thread.id) } : {}) };
     }));
+    return threads.filter((thread): thread is LoadedThread => thread !== undefined);
   }
   private async readGoalStatus(threadId: string): Promise<GoalStatus> {
     try {

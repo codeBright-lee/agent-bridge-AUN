@@ -17,6 +17,36 @@ test("会话列表保留原生状态，空闲和运行中不能混为终端存�
   assert.deepEqual((await client.loadedThreads()).map(thread => thread.status?.type), ["idle", "active"]);
 });
 
+for (const message of ["thread not loaded: expired", "thread not found: expired"]) test(`列举后退出的无关线程不阻断原会话发送：${message}`, async t => {
+  let queued = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["expired", "target"] } });
+    if (m.method === "thread/read" && m.params.threadId === "expired") send({ id: m.id, error: { code: -32600, message } });
+    else if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "target", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    queued++;
+    assert.equal(m.params.threadId, "target");
+    send({ method: "item/started", params: { threadId: "target", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+    send({ method: "item/completed", params: { threadId: "target", turnId: "t", item: { type: "agentMessage", id: "a", text: "原会话继续成功" } } });
+    send({ method: "turn/completed", params: { threadId: "target", turn: { id: "t", status: "completed" } } });
+    send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+  });
+  assert.deepEqual((await client.loadedThreads()).map(thread => thread.id), ["target"]);
+  assert.equal((await client.startTurn("target", "继续")).text, "原会话继续成功");
+  assert.equal(queued, 1);
+});
+
+for (const error of [
+  { code: -32600, message: "permission denied" },
+  { code: -32603, message: "thread store unavailable" },
+]) test(`列举线程保留其它读取错误：${error.message}`, async t => {
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["target"] } });
+    if (m.method === "thread/read") send({ id: m.id, error });
+  });
+  await assert.rejects(client.loadedThreads(), { code: `CODEX_RPC_${error.code}` });
+});
+
 test("带 Goal 的会话目录读取状态，旧版或单线程失败只标记未确认", async t => {
   const goal = (threadId: string, status: string) => ({ goal: { threadId, objective: "目标", status, tokenBudget: null, tokensUsed: 1, timeUsedSeconds: 2 } });
   const calls: string[] = [];
