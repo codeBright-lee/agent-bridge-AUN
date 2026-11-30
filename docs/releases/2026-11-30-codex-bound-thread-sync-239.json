@@ -1,0 +1,658 @@
+{
+  "sourceCommit": "47209a98143c3139fe8b1b41e34ad761dabaa86f",
+  "purpose": "按用户要求重载 .239，保留终端与原生任务，并修正未加载历史线程的订阅判断",
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.82-test.20261130.2",
+      "integrity": "sha512-3UqMOSMeqAN6/vwdcLaklIVXPgFErpLvTOYDtEbMcrDTb4VfhHEiZKbcvv9qtLMEyhtctorf1+e/gne6I2K45A=="
+    },
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.7-test.20261130.4",
+      "integrity": "sha512-OIqxx/2A16peyK60NyFt6XdKjYJWnyIYxg3I4dS610ugMvcUSZ42LLmuFGOERsz+REVd4U1IL0F9jUXp8Bzisw=="
+    }
+  ],
+  "localVerification": {
+    "red": "/tmp/codex-offline-red.log：修复前复现 Codex 线程未加载",
+    "targeted": {
+      "tests": 168,
+      "pass": 167,
+      "fail": 0,
+      "skip": 1
+    },
+    "full": {
+      "tests": 2683,
+      "pass": 2657,
+      "fail": 0,
+      "skip": 26
+    },
+    "skipReason": "Linux 缺少 Windows 专用测试条件",
+    "firstFullRun": "既有 pending ack 的 100 毫秒时限断言失败；单独 12 项与完整测试均复跑通过，未修改该断言",
+    "packagePrecheck": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "buildPackages": true
+  },
+  "real246": {
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+    "sourceCommit": "47209a98143c3139fe8b1b41e34ad761dabaa86f",
+    "aunMarker": "AUN_68d0efb6",
+    "terminalMarker": "TERMINAL_68d0efb6",
+    "reloadMarker": "RELOAD_68d0efb6",
+    "toolMarker": "TOOL_68d0efb6",
+    "unrelatedMarker": "UNBOUND_68d0efb6",
+    "finalMarker": "FINAL_68d0efb6",
+    "startedAt": "2026-11-30T05:53:47.393Z",
+    "events": [
+      {
+        "at": "2026-11-30T05:54:25.445Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "已新建 Codex 会话：01a22b04-975a-7d23-b801-30ae39672fef（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-bound-sync-20261130-r5）\n\nAUN_68d0efb6",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:54:31.609Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "终端输入：\n这是在终端侧直接发起的消息。请使用 exec_command 执行 node -e \"console.log('TOOL_68d0efb6')\"，最后只回复 TERMINAL_68d0efb6。",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:54:42.444Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "我会执行你指定的命令。\n",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:54:42.498Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_68d0efb6')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r5\"}",
+        "call_id": "01a22b04-e6bc-7500-8e79-df2e51028643:exec-6ac68319-fd7d-4e2a-a154-5ac1fa5f4572",
+        "description": "执行命令",
+        "name": "shell",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-30T05:54:42.524Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_68d0efb6')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r5\"}",
+        "call_id": "01a22b04-e6bc-7500-8e79-df2e51028643:exec-6ac68319-fd7d-4e2a-a154-5ac1fa5f4572",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "result": "工具调用完成：shell",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "tool_result"
+      },
+      {
+        "at": "2026-11-30T05:54:51.702Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "\n\nTERMINAL_68d0efb6",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:54:57.960Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "终端输入：\n重载后终端继续对话，不调用工具，只回复 RELOAD_68d0efb6。",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:55:07.274Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "RELOAD_68d0efb6",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-30T05:55:36.404Z",
+        "encrypted": true,
+        "format": "markdown",
+        "text": "FINAL_68d0efb6",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "text"
+      }
+    ],
+    "ok": true,
+    "toolEvents": [
+      {
+        "at": "2026-11-30T05:54:42.498Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_68d0efb6')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r5\"}",
+        "call_id": "01a22b04-e6bc-7500-8e79-df2e51028643:exec-6ac68319-fd7d-4e2a-a154-5ac1fa5f4572",
+        "description": "执行命令",
+        "name": "shell",
+        "terminal": false,
+        "text": "工具调用中：shell",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "tool_call"
+      },
+      {
+        "at": "2026-11-30T05:54:42.524Z",
+        "encrypted": true,
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command \\\"node -e \\\\\\\"console.log('TOOL_68d0efb6')\\\\\\\"\\\"\",\"cwd\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\Temp\\\\codex-bound-sync-20261130-r5\"}",
+        "call_id": "01a22b04-e6bc-7500-8e79-df2e51028643:exec-6ac68319-fd7d-4e2a-a154-5ac1fa5f4572",
+        "description": "执行命令",
+        "exit_code": 0,
+        "name": "shell",
+        "ok": true,
+        "result": "工具调用完成：shell",
+        "terminal": false,
+        "text": "工具调用完成：shell",
+        "thread_id": "thread-d867e123-3095-40ed-b7dd-5d9fcfbbc529",
+        "type": "tool_result"
+      }
+    ],
+    "providerResult": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "47209a98143c3139fe8b1b41e34ad761dabaa86f",
+      "startedAt": "2026-11-30T05:54:04.262Z",
+      "ok": true,
+      "nativeRequests": [
+        {
+          "at": "2026-11-30T05:54:31.233Z",
+          "threadId": "01a22b04-975a-7d23-b801-30ae39672fef",
+          "text": "这是在终端侧直接发起的消息。请使用 exec_command 执行 node -e \"console.log('TOOL_68d0efb6')\"，最后只回复 TERMINAL_68d0efb6。",
+          "queueId": "01a22b04-e6bb-7f62-a8d2-ff3752fe7191"
+        },
+        {
+          "at": "2026-11-30T05:54:57.592Z",
+          "threadId": "01a22b04-975a-7d23-b801-30ae39672fef",
+          "text": "重载后终端继续对话，不调用工具，只回复 RELOAD_68d0efb6。",
+          "queueId": "01a22b05-4db2-7b10-9a73-2da188467ced"
+        },
+        {
+          "at": "2026-11-30T05:55:08.523Z",
+          "threadId": "01a22b05-7851-7902-bb4e-458f78f6bfc2",
+          "text": "只回复 UNBOUND_68d0efb6。",
+          "queueId": "01a22b05-7865-70c0-b914-21dc2e043216"
+        }
+      ],
+      "versions": [
+        {
+          "id": "aun",
+          "version": "1.0.82-test.20261130.2",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.7-test.20261130.4",
+          "status": "ready"
+        }
+      ],
+      "nativeId": "01a22b04-975a-7d23-b801-30ae39672fef",
+      "reloaded": true,
+      "unrelatedId": "01a22b05-7851-7902-bb4e-458f78f6bfc2",
+      "unloadedHistoryWaited": true,
+      "unloadedHistoryResubscribed": true,
+      "offlineId": "01a22ae8-790a-77f2-8951-c9ee1bc2e821",
+      "turns": [
+        {
+          "id": "01a22b04-9f3b-7072-a22d-87e08e5b05b1",
+          "status": "completed"
+        },
+        {
+          "id": "01a22b04-e6bc-7500-8e79-df2e51028643",
+          "status": "completed"
+        },
+        {
+          "id": "01a22b05-4db3-7c70-b049-292e199db322",
+          "status": "completed"
+        },
+        {
+          "id": "01a22b05-af71-7ad3-ba30-731829d0c03e",
+          "status": "completed"
+        }
+      ],
+      "finishedAt": "2026-11-30T05:55:40.973Z"
+    },
+    "finishedAt": "2026-11-30T05:55:41.265Z"
+  },
+  "firstDeployment": {
+    "startedAt": "2026-11-30T05:36:18.532Z",
+    "finishedAt": "2026-11-30T05:36:29.138Z",
+    "userApprovedReload": true,
+    "ok": true,
+    "beforeVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.82-test.20261130.1",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.2",
+        "status": "ready"
+      }
+    ],
+    "afterVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.3",
+        "status": "ready"
+      }
+    ],
+    "steps": [
+      {
+        "at": "2026-11-30T05:36:20.286Z",
+        "action": "缓存验收包",
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2"
+      },
+      {
+        "at": "2026-11-30T05:36:20.660Z",
+        "action": "缓存验收包",
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.3"
+      },
+      {
+        "at": "2026-11-30T05:36:20.664Z",
+        "action": "停止插件连接",
+        "id": "codex-tunnel"
+      },
+      {
+        "at": "2026-11-30T05:36:20.714Z",
+        "action": "停止插件连接",
+        "id": "aun"
+      },
+      {
+        "at": "2026-11-30T05:36:23.156Z",
+        "action": "安装验收包",
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2"
+      },
+      {
+        "at": "2026-11-30T05:36:25.231Z",
+        "action": "安装验收包",
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.3"
+      },
+      {
+        "at": "2026-11-30T05:36:27.211Z",
+        "action": "恢复插件连接",
+        "id": "codex-tunnel"
+      },
+      {
+        "at": "2026-11-30T05:36:28.798Z",
+        "action": "恢复插件连接",
+        "id": "aun"
+      }
+    ],
+    "daemonPidBefore": "315369",
+    "daemonPidAfter": "315369",
+    "codexPidsBefore": [
+      11264,
+      121133,
+      1238943,
+      1352993,
+      1372759,
+      1400796,
+      1481378,
+      1490718,
+      1493289,
+      1953920,
+      237336,
+      2685660,
+      3099617,
+      3133638,
+      319227,
+      322717,
+      330985,
+      376832,
+      4111101,
+      569521,
+      7671,
+      80486,
+      821066,
+      823273,
+      826765,
+      832357,
+      833134,
+      842809,
+      846681,
+      886613,
+      970054,
+      977447
+    ],
+    "codexPidsAfter": [
+      11264,
+      121133,
+      1238943,
+      1352993,
+      1372759,
+      1400796,
+      1481378,
+      1490718,
+      1493289,
+      1953920,
+      237336,
+      2685660,
+      3099617,
+      3133638,
+      319227,
+      322717,
+      330985,
+      376832,
+      4111101,
+      569521,
+      7671,
+      80486,
+      821066,
+      823273,
+      826765,
+      832357,
+      833134,
+      842809,
+      846681,
+      886613,
+      970054,
+      977447
+    ],
+    "configUnchanged": true,
+    "threadMappingsUnchanged": true,
+    "threadMappingCount": 75,
+    "nativeThread": "01a227dd-099b-7590-9c71-3b53ad66fe62",
+    "lastTurnBefore": {
+      "id": "01a22ae8-47ca-7cd3-9f95-8994bab0c9e8",
+      "status": "inProgress"
+    },
+    "lastTurnAfter": {
+      "id": "01a22ae8-47ca-7cd3-9f95-8994bab0c9e8",
+      "status": "inProgress"
+    },
+    "health": {
+      "daemon": {
+        "status": "ok",
+        "plugins": 17
+      },
+      "aun": {
+        "status": "ready",
+        "message": "已连接",
+        "details": {
+          "aid": "cc-tunnel239.agentid.cn",
+          "connected": true,
+          "aids": [
+            "codex-tunnel239.agentid.cn",
+            "cc-tunnel239.agentid.cn"
+          ],
+          "identities": [
+            "cc-tunnel239.agentid.cn",
+            "codex-tunnel239.agentid.cn"
+          ],
+          "bindings": {
+            "codex-tunnel239.agentid.cn": "codex-tunnel",
+            "cc-tunnel239.agentid.cn": "cc-tunnel"
+          },
+          "ownerWatchAids": [],
+          "ownedProfileSync": "ready",
+          "ownedProfilePending": 0,
+          "bridgeAgentMd": {},
+          "bridgeBindings": "ready",
+          "identityStorePath": "/home/lihui/.evolcore",
+          "identityStoreSource": "config"
+        }
+      },
+      "codex": {
+        "status": "ready",
+        "details": {
+          "transport": "codex-app-server",
+          "mode": "existing-process"
+        }
+      }
+    },
+    "rollbackPrepared": true,
+    "filesVerified": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.82-test.20261130.2",
+        "count": 53
+      },
+      {
+        "name": "agent-bridge-codex-tunnel",
+        "version": "1.0.7-test.20261130.3",
+        "count": 18
+      }
+    ]
+  },
+  "finalDeployment": {
+    "startedAt": "2026-11-30T05:56:00.759Z",
+    "finishedAt": "2026-11-30T05:56:10.031Z",
+    "userApprovedReload": true,
+    "ok": true,
+    "beforeVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.3",
+        "status": "ready"
+      }
+    ],
+    "afterVersions": [
+      {
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.4",
+        "status": "ready"
+      }
+    ],
+    "steps": [
+      {
+        "at": "2026-11-30T05:56:02.837Z",
+        "action": "缓存验收包",
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2"
+      },
+      {
+        "at": "2026-11-30T05:56:03.208Z",
+        "action": "缓存验收包",
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.4"
+      },
+      {
+        "at": "2026-11-30T05:56:03.233Z",
+        "action": "停止插件连接",
+        "id": "codex-tunnel"
+      },
+      {
+        "at": "2026-11-30T05:56:03.288Z",
+        "action": "停止插件连接",
+        "id": "aun"
+      },
+      {
+        "at": "2026-11-30T05:56:05.167Z",
+        "action": "安装验收包",
+        "id": "aun",
+        "version": "1.0.82-test.20261130.2"
+      },
+      {
+        "at": "2026-11-30T05:56:07.329Z",
+        "action": "安装验收包",
+        "id": "codex-tunnel",
+        "version": "1.0.7-test.20261130.4"
+      },
+      {
+        "at": "2026-11-30T05:56:08.230Z",
+        "action": "恢复插件连接",
+        "id": "codex-tunnel"
+      },
+      {
+        "at": "2026-11-30T05:56:09.694Z",
+        "action": "恢复插件连接",
+        "id": "aun"
+      }
+    ],
+    "daemonPidBefore": "315369",
+    "daemonPidAfter": "315369",
+    "codexPidsBefore": [
+      11264,
+      121133,
+      1238943,
+      1352993,
+      1372759,
+      1400796,
+      1481378,
+      1490718,
+      1493289,
+      1953920,
+      237336,
+      2685660,
+      3099617,
+      3133638,
+      319227,
+      322717,
+      330985,
+      376832,
+      4111101,
+      569521,
+      7671,
+      80486,
+      821066,
+      823273,
+      826765,
+      832357,
+      833134,
+      842809,
+      846681,
+      886613,
+      970054,
+      977447
+    ],
+    "codexPidsAfter": [
+      11264,
+      121133,
+      1238943,
+      1352993,
+      1372759,
+      1400796,
+      1481378,
+      1490718,
+      1493289,
+      1953920,
+      237336,
+      2685660,
+      3099617,
+      3133638,
+      319227,
+      322717,
+      330985,
+      376832,
+      4111101,
+      569521,
+      7671,
+      80486,
+      821066,
+      823273,
+      826765,
+      832357,
+      833134,
+      842809,
+      846681,
+      886613,
+      970054,
+      977447
+    ],
+    "configUnchanged": true,
+    "threadMappingsUnchanged": true,
+    "threadMappingCount": 75,
+    "nativeThread": "01a227dd-099b-7590-9c71-3b53ad66fe62",
+    "lastTurnBefore": {
+      "id": "01a22ae8-47ca-7cd3-9f95-8994bab0c9e8",
+      "status": "completed"
+    },
+    "lastTurnAfter": {
+      "id": "01a22ae8-47ca-7cd3-9f95-8994bab0c9e8",
+      "status": "completed"
+    },
+    "health": {
+      "daemon": {
+        "status": "ok",
+        "plugins": 17
+      },
+      "aun": {
+        "status": "ready",
+        "message": "已连接",
+        "details": {
+          "aid": "cc-tunnel239.agentid.cn",
+          "connected": true,
+          "aids": [
+            "codex-tunnel239.agentid.cn",
+            "cc-tunnel239.agentid.cn"
+          ],
+          "identities": [
+            "cc-tunnel239.agentid.cn",
+            "codex-tunnel239.agentid.cn"
+          ],
+          "bindings": {
+            "codex-tunnel239.agentid.cn": "codex-tunnel",
+            "cc-tunnel239.agentid.cn": "cc-tunnel"
+          },
+          "ownerWatchAids": [],
+          "ownedProfileSync": "ready",
+          "ownedProfilePending": 0,
+          "bridgeAgentMd": {},
+          "bridgeBindings": "ready",
+          "identityStorePath": "/home/lihui/.evolcore",
+          "identityStoreSource": "config"
+        }
+      },
+      "codex": {
+        "status": "ready",
+        "details": {
+          "transport": "codex-app-server",
+          "mode": "existing-process"
+        }
+      }
+    },
+    "rollbackPrepared": true,
+    "filesVerified": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.82-test.20261130.2",
+        "count": 53
+      },
+      {
+        "name": "agent-bridge-codex-tunnel",
+        "version": "1.0.7-test.20261130.4",
+        "count": 18
+      }
+    ],
+    "syncWarningsAfterReload": 0
+  },
+  "npmPublished": false,
+  "limits": [
+    "重载窗口内的在途回包可能受影响，未自动重播断线历史。",
+    "使用独立原生连接真机验收，未进行 ACP-APP 界面人工操作。",
+    "旧历史线程的 notLoaded 等待与恢复经 .246 真实原生线程验证；即时 thread/unsubscribe 不保证原生线程立即卸载，不将该测试假设作为产品行为。"
+  ]
+}
