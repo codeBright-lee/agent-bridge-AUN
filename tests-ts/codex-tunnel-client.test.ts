@@ -549,7 +549,10 @@ test("Goal 终态页可供多个话题读取，容量只淘汰已结束的订阅
   client.releaseThreadEvents("finished");
   assert.deepEqual(client.threadEvents("finished", baseline.cursor), first);
   for (let i = 0; i < 100; i++) client.threadEvents(`active-${i}`);
-  assert.throws(() => client.threadEvents("finished", baseline.cursor), /RESET/);
+  assert.throws(() => client.threadEvents("finished", baseline.cursor), { code: "CODEX_EVENTS_RESET" });
+  const fresh = client.threadEvents("active-0");
+  assert.throws(() => client.threadEvents("active-0", baseline.cursor), { code: "CODEX_EVENTS_RESET" });
+  assert.deepEqual(client.threadEvents("active-0", fresh.cursor).events, []);
   assert.throws(() => client.threadEvents("new"), /100/);
 });
 

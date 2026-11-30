@@ -121,7 +121,7 @@ export class CodexAppServerClient {
   threadEvents(threadId: string, cursor?: string): { cursor: string; events: CodexThreadEvent[] } {
     let log = this.events.get(threadId);
     if (!log) {
-      if (cursor) throw new Error("CODEX_EVENTS_RESET：Codex 事件连接已变化，请在原话题发送 /goal 重新订阅");
+      if (cursor) throw new CodexAppServerError("CODEX_EVENTS_RESET", "Codex 事件连接已变化，持续同步将自动重新订阅；可用 /hs 核对遗漏正文");
       if (this.events.size >= 100) {
         const ended = [...this.events].find(([, value]) => value.ended);
         if (!ended) throw new Error("Codex 后台订阅已达 100 个线程上限");
@@ -131,7 +131,7 @@ export class CodexAppServerClient {
     }
     const position = cursor === undefined ? log.next : Number(cursor.slice(log.epoch.length + 1));
     if (cursor !== undefined && (!cursor.startsWith(`${log.epoch}:`) || !/^\d+$/.test(cursor.slice(log.epoch.length + 1))
-      || !Number.isSafeInteger(position) || position < log.next - log.events.length || position > log.next)) throw new Error("CODEX_EVENTS_RESET：Codex 事件游标已失效，请用 /hs 核对遗漏正文，再用 /goal 重新订阅");
+      || !Number.isSafeInteger(position) || position < log.next - log.events.length || position > log.next)) throw new CodexAppServerError("CODEX_EVENTS_RESET", "Codex 事件游标已失效，持续同步将自动重新订阅；请用 /hs 核对遗漏正文");
     return { cursor: `${log.epoch}:${log.next}`, events: log.events.slice(position - (log.next - log.events.length)) };
   }
   async subscribeThread(threadId: string): Promise<void> {

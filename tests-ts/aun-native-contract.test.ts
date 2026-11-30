@@ -13,6 +13,85 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
 
+test("仅重载 Codex 插件时暂停两个话题同步，恢复后沿原映射继续且不误报撤权", async () => {
+  let status = "ready", epoch = "before", terminal = false;
+  const emitted = new Set<string>();
+  const f = await fixture({ pluginId: "codex-tunnel", pluginStatus: () => status, goalEvents: async params => {
+    assert.equal(status, "ready", "插件停用期间不得继续读取事件");
+    if (params.cursor && !String(params.cursor).startsWith(`${epoch}:`)) throw Object.assign(new Error("旧事件连接已变化"), { code: "CODEX_EVENTS_RESET" });
+    const id = String(params.sessionId);
+    const events = params.cursor && terminal && !emitted.has(id) ? [{ type: "text", text: `恢复正文：${id}` }] : [];
+    if (events.length) emitted.add(id);
+    return { sessionId: id, cursor: `${epoch}:${emitted.has(id) ? 1 : 0}`, goalStatus: "none", running: false, events };
+  } });
+  try {
+    const topics = (await f.options(await f.token())).data.slice(0, 2).map((item: any) => item.value);
+    for (const topic of topics) await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    const taskCount = f.abilityCalls.filter(call => call.path.endsWith("/run")).length;
+    status = "stopping";
+    await new Promise(resolve => setTimeout(resolve, 1700));
+    assert.ok(!f.notified.some(item => item.params.status === "error"), "正常插件重载不能产生任务错误");
+    assert.ok(!f.warnings.includes("Codex 会话同步失败"));
+    epoch = "after"; status = "ready";
+    await (f.plugin as any).restoreCodexSyncs();
+    terminal = true;
+    for (let i = 0; i < 400 && f.sent.filter(item => item.payload.text?.startsWith("恢复正文：")).length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (const [index, topic] of topics.entries()) {
+      const id = index ? "native-b" : "native-a";
+      assert.equal(f.sent.filter(item => item.payload.text === `恢复正文：${id}` && item.payload.thread_id === topic).length, 1);
+    }
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, taskCount, "恢复订阅不能重发原任务");
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
+test("Codex 事件已读取但尚未发送时发生重载，暂停同步且不误报发送失败", async () => {
+  let status = "ready", paused = false, armed = false;
+  const f = await fixture({ pluginId: "codex-tunnel", pluginStatus: () => status, goalEvents: async params => {
+    if (params.cursor && armed && !paused) {
+      paused = true; status = "stopping";
+      return { sessionId: params.sessionId, cursor: "fixture:1", goalStatus: "none", running: false, events: [{ type: "text", text: "重载前未发送正文" }] };
+    }
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    armed = true;
+    for (let i = 0; i < 200 && !paused; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(paused);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+    assert.ok(!f.warnings.includes("Codex 会话同步失败"));
+    assert.ok(!f.sent.some(item => item.payload.text === "重载前未发送正文"));
+  } finally { await f.close(); }
+});
+
+for (const legacy of [false, true]) test(`Codex 快速重载通过${legacy ? "旧错误正文" : "结构化代码"}恢复失效游标，不误报或重发任务`, async () => {
+  let epoch = "before", terminal = false, emitted = false, restored = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (params.cursor && !String(params.cursor).startsWith(`${epoch}:`)) throw legacy ? new Error("CODEX_EVENTS_RESET：旧事件连接已变化")
+      : Object.assign(new Error("旧事件连接已变化"), { code: "CODEX_EVENTS_RESET" });
+    if (!params.cursor && epoch === "after" && params.sessionId === "native-a") restored = true;
+    const events = params.sessionId === "native-a" && params.cursor && terminal && !emitted ? [{ type: "text", text: "快速重载后的新正文" }] : [];
+    if (events.length) emitted = true;
+    return { sessionId: params.sessionId, cursor: `${epoch}:${emitted ? 1 : 0}`, goalStatus: "none", running: false, events };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    const taskCount = f.abilityCalls.filter(call => call.path.endsWith("/run")).length;
+    epoch = "after";
+    for (let i = 0; i < 450 && !restored; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(restored, "必须自动恢复事件订阅");
+    terminal = true;
+    for (let i = 0; i < 400 && !f.sent.some(item => item.payload.text === "快速重载后的新正文"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.sent.filter(item => item.payload.text === "快速重载后的新正文" && item.payload.thread_id === topic).length, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, taskCount);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
 test("电脑后台同步保持回复标记且不沿用首次请求编号，历史查询仍精确关联", async () => {
   let terminal = false, emitted = false;
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
@@ -53,7 +132,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; pluginStatus?: () => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -109,7 +188,7 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
   const activate = () => plugin.activate({ dataDir: root, config: {
     created_aids: [self], bindings: { [self]: pluginId }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
-  }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: () => "ready", pluginVersion: () => "1.0.0",
+  }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: options.pluginStatus ?? (() => "ready"), pluginVersion: () => "1.0.0",
   callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => [...definitions,
     { ...definitions[0], path: "agent/task/new" }, { ...definitions[0], path: "agent/session/run" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
   callPluginAbility: async (targetPluginId: string, path: string, rawParams: unknown, invocation: any) => {
@@ -801,7 +880,7 @@ test("旧 Goal 发送完成回执期间设置新目标，监听仍继续工作",
   } finally { release.resolve(); await f.close(); }
 });
 
-test("Goal 回传遇到失效游标时明确报错，绑定变化后不向旧话题发送", async () => {
+test("Goal 回传真正读取失败时明确报错，绑定变化后不向旧话题发送", async () => {
   let changed!: () => void;
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
     if (params.cursor) { changed(); return { sessionId: params.sessionId, cursor: "fixture:1", goalStatus: "active", running: true, events: [{ type: "text", text: "禁止发送旧正文" }] }; }
@@ -815,14 +894,14 @@ test("Goal 回传遇到失效游标时明确报错，绑定变化后不向旧话
     assert.equal(f.sent.some(item => item.payload?.text?.includes("禁止发送旧正文")), false);
   } finally { await f.close(); }
   const failure = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
-    if (params.cursor) throw new Error("CODEX_EVENTS_RESET：事件游标已失效");
+    if (params.cursor) throw Object.assign(new Error("原生线程读取超时"), { code: "CODEX_RPC_TIMEOUT" });
     return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
   } });
   try {
     const topic = (await failure.options(await failure.token())).data[0].value;
     await failure.raw({ type: "text", text: "/goal 检查", thread_id: topic });
-    for (let i = 0; i < 100 && !failure.sent.some(item => item.payload?.text?.includes("CODEX_EVENTS_RESET")); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(failure.sent.some(item => item.payload?.text?.includes("会话同步失败") && item.payload.text.includes("CODEX_EVENTS_RESET")));
+    for (let i = 0; i < 100 && !failure.sent.some(item => item.payload?.text?.includes("CODEX_RPC_TIMEOUT")); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(failure.sent.some(item => item.payload?.text?.includes("会话同步失败") && item.payload.text.includes("CODEX_RPC_TIMEOUT")));
   } finally { await failure.close(); }
 });
 

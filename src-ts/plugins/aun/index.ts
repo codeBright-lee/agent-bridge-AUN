@@ -3609,13 +3609,13 @@ export class AunPlugin implements Plugin {
     const guard = async () => {
       signal.throwIfAborted();
       if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
-        || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
-        || context.pluginStatus("codex-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
+        || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
       if (projection ? await this.threadOwner(topic.self) !== topic.peer : !await this.menu?.allowsChat(topic.self, topic.peer)) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间话题访问权限已变化");
       const current = (await threads.store.read()).records.find(r => r.self === topic.self && r.peer === topic.peer && r.threadId === topic.threadId);
       if (!current || current.deleted || current.sessionId !== topic.sessionId || current.generation !== topic.generation
         || JSON.stringify([current.nativeTask, current.nativeProjection, current.agentSessionId, current.nativeAssociation]) !== JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentSessionId, topic.nativeAssociation])) throw new AunThreadError("INVALID_STATE", "Codex 同步话题或原生映射已变化");
       signal.throwIfAborted();
+      if (context.pluginStatus("codex-tunnel") !== "ready") throw new AunThreadError("CODEX_SYNC_PAUSED", "Codex 插件暂未就绪，等待恢复会话同步");
     };
     const nativeContext = { agentPlugin: "codex-tunnel", providerAid: topic.self, callerAid: topic.peer, association: association! };
     watch.ready = (async () => {
@@ -3634,6 +3634,7 @@ export class AunPlugin implements Plugin {
 
   private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
     sessionId: string, watch: Pick<CodexSyncWatch, "cursor" | "controls" | "revision" | "persistent" | "goalNotice" | "deliveryUnknown">, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
+    const context = this.context;
     const taskId = `codex-goal-${sessionId}`;
     const sendTool = this.toolCallOutput(aid, message, topic, guard);
     let sending = false;
@@ -3650,8 +3651,22 @@ export class AunPlugin implements Plugin {
     try {
       for (;;) {
         const revision = watch.revision;
-        await guard();
-        const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+        let page;
+        try {
+          await guard();
+          page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+        } catch (error) {
+          // 只恢复尚未发送的事件读取；投递结果未知仍由外层保留停止记录，不能重发。
+          const code = taskErrorCode(error);
+          if (watch.persistent && !signal.aborted && context && this.context === context
+            && (code === "CODEX_SYNC_PAUSED" || isCodexEventsReset(error)
+              || !(error instanceof AunThreadError) && context.pluginStatus("codex-tunnel") !== "ready")) {
+            context.logger.info("Codex 会话同步等待恢复", { aid, threadId: topic.threadId, code, status: context.pluginStatus("codex-tunnel"), history: "/hs" });
+            // 现有恢复轮询在插件就绪后重建基线；离线期间的正文保留在原生历史中。
+            return;
+          }
+          throw error;
+        }
         for (const event of page.cursor === watch.cursor ? [] : page.events) {
           if (event.type === "tool" && event.toolCall) { await flush(); sendTool(event.toolCall); continue; }
           // 后台事件跨轮询累计，在轮次结束或交互边界发送完整正文。
@@ -3675,6 +3690,10 @@ export class AunPlugin implements Plugin {
         await delay(1500, undefined, { signal });
       }
     } catch (error) {
+      if (!sending && watch.persistent && !signal.aborted && context && this.context === context && taskErrorCode(error) === "CODEX_SYNC_PAUSED") {
+        context.logger.info("Codex 会话同步等待恢复", { aid, threadId: topic.threadId, code: "CODEX_SYNC_PAUSED", status: context.pluginStatus("codex-tunnel"), history: "/hs" });
+        return;
+      }
       watch.deliveryUnknown = sending;
       if (signal.aborted || !this.acceptingMessages) return;
       const label = watch.persistent ? "Codex 会话同步失败" : "Codex 目标回传失败";
@@ -4319,6 +4338,16 @@ function taskErrorCode(error: unknown): string {
     current = value.cause;
   }
   return "AUN_TASK_FAILED";
+}
+
+function isCodexEventsReset(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; current instanceof Error && !seen.has(current) && seen.size < 5; current = current.cause) {
+    seen.add(current);
+    // 兼容旧 Codex 插件仅在错误正文中提供代码的返回格式。
+    if ((current as { code?: unknown }).code === "CODEX_EVENTS_RESET" || /^CODEX_EVENTS_RESET[：:]/.test(current.message)) return true;
+  }
+  return false;
 }
 
 function taskFailureText(stage: string, error: unknown, label = "任务执行失败"): string {
