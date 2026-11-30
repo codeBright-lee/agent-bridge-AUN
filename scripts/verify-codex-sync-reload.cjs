@@ -63,6 +63,10 @@ let manager, terminal;
     await terminal.connect();
     for (let i = 0; i < 2; i++) {
       const native = await terminal.startThread({ cwd: root, serviceName: 'agent_bridge_reload_verification' });
+      await terminal.request('thread/queue/add', { threadId: native.id, input: [{ type: 'text', text: '初始化验收线程，只回复 INIT_OK。', textElements: [] }], clientUserMessageId: randomUUID() });
+      try { await terminal.request('thread/queue/start', { threadId: native.id }); }
+      catch (error) { if (!['CODEX_RPC_-32600', 'CODEX_RPC_-32000'].includes(error.code)) throw error; }
+      await until(async () => (await terminal.request('thread/read', { threadId: native.id, includeTurns: false })).thread.status.type === 'idle', '初始化线程空闲');
       const topic = await aun.threads.register({ self, peer: owner, threadId: `thread-${randomUUID()}` }, {
         name: `重载验收话题${i + 1}`, message: { msgId: randomUUID(), dir: 'in', from: owner, to: self, timestamp: 1, time: new Date(1).toISOString(), msgType: 'text', content: '已使用测试话题' },
       });
@@ -104,7 +108,7 @@ let manager, terminal;
     assert.ok(!logs.some(item => item.message === 'Codex 会话同步失败'));
     for (const thread of report.threads) {
       const result = await terminal.request('thread/read', { threadId: thread.nativeId, includeTurns: true });
-      assert.equal(result.thread.turns.length, 3, '订阅恢复不能重新提交原生任务');
+      assert.equal(result.thread.turns.length, 4, '订阅恢复不能重新提交原生任务');
       assert.ok(result.thread.turns.every(turn => turn.status === 'completed'));
     }
     report.ok = true;
