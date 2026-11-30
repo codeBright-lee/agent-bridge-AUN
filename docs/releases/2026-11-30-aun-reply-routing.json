@@ -1,0 +1,636 @@
+{
+  "package": "agent-bridge-aun",
+  "previousVersion": "1.0.83",
+  "version": "1.0.84",
+  "sourceCommit": "8ed598e48ed294ef43a2aa1d747c4cd2e28ea4d8",
+  "tag": "agent-bridge-aun@1.0.84",
+  "versionsBefore": {
+    "registry": "1.0.83",
+    "main": "1.0.83",
+    "host225": "1.0.83",
+    "host246": "1.0.80"
+  },
+  "previousIntegrity": "sha512-23pScXbtyVZAFo004tVD2ylpHGfPOF2D/w/Rt2ic6u9WMkx7Uv8kj68UacsFxPB2vHHHBmB7yBoQN2cuAMiB/w==",
+  "integrity": "sha512-uu/lUdRR5aee3Xa0w43cm0TFQu6zCSbdnofuK1mxWeq83X3sFY2M7+eoVqBc/ZTAvmyX5D0khNgXG0v98EF8uA==",
+  "changedPublishedFiles": [
+    "README.md",
+    "dist/src-ts/plugins/aun/index.js",
+    "dist/src-ts/plugins/aun/messages.js",
+    "package.json",
+    "plugin.json"
+  ],
+  "validation": {
+    "targeted": {
+      "total": 816,
+      "passed": 816,
+      "failed": 0
+    },
+    "full": {
+      "total": 2694,
+      "passed": 2668,
+      "failed": 0,
+      "skipped": 26,
+      "skipReason": "Linux 无 Windows 专用运行条件"
+    },
+    "buildPackages": true,
+    "publishPrecheck": true,
+    "dryRunAndIsolatedInstall": true,
+    "diffCheck": true,
+    "independentReview": true
+  },
+  "realHost246": {
+    "host": "DESKTOP-HANKUMD",
+    "sourceCommit": "8ed598e48ed294ef43a2aa1d747c4cd2e28ea4d8",
+    "startedAt": "2026-11-30T10:09:27.438Z",
+    "ok": true,
+    "inbound": [
+      {
+        "type": "text",
+        "role": "reply"
+      },
+      {
+        "type": "text",
+        "role": "reply"
+      },
+      {
+        "type": "tool_result"
+      },
+      {
+        "type": "text",
+        "role": "assistant"
+      },
+      {
+        "type": "text",
+        "requestId": "task-2aa2e621-6167-4cf3-ae5e-b401035dec0b"
+      },
+      {
+        "type": "text",
+        "role": "reply"
+      },
+      {
+        "type": "text",
+        "requestId": "task-0a3b852e-79ae-4e97-a247-7238f7713fdb"
+      }
+    ],
+    "versions": [
+      {
+        "id": "aun",
+        "version": "1.0.84",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.7",
+        "status": "ready"
+      }
+    ],
+    "noReplyCreatedThread": true,
+    "nativeId": "01a22bee-72f1-7201-894d-58918be2a86d",
+    "turnsBefore": 1,
+    "terminalsBefore": [
+      {
+        "pid": 25124,
+        "start": "134405069787286704",
+        "memoryBytes": 85676032,
+        "threadId": "01a22bee-72f1-7201-894d-58918be2a86d",
+        "managed": true
+      },
+      {
+        "pid": 37620,
+        "start": "134405069803620715",
+        "memoryBytes": 63938560,
+        "threadId": "01a22bee-72f1-7201-894d-58918be2a86d"
+      },
+      {
+        "pid": 27972,
+        "start": "134405069804309450",
+        "memoryBytes": 60911616,
+        "threadId": "01a22bee-72f1-7201-894d-58918be2a86d"
+      }
+    ],
+    "noReplyContinuedTurn": true,
+    "finalTurns": 2,
+    "terminalsAfter": [
+      {
+        "pid": 25124,
+        "start": "134405069787286704",
+        "memoryBytes": 75247616,
+        "threadId": "01a22bee-72f1-7201-894d-58918be2a86d",
+        "managed": true
+      },
+      {
+        "pid": 37620,
+        "start": "134405069803620715",
+        "memoryBytes": 49438720,
+        "threadId": "01a22bee-72f1-7201-894d-58918be2a86d"
+      },
+      {
+        "pid": 27972,
+        "start": "134405069804309450",
+        "memoryBytes": 54341632,
+        "threadId": "01a22bee-72f1-7201-894d-58918be2a86d"
+      }
+    ],
+    "normalRequestsWork": true,
+    "cleanedTerminals": 3,
+    "finishedAt": "2026-11-30T10:14:17.442Z",
+    "verifiedFiles": 53,
+    "peerAid": "agentbridge-a.agentid.cn",
+    "firstRequest": "task-2aa2e621-6167-4cf3-ae5e-b401035dec0b",
+    "secondRequest": "task-0a3b852e-79ae-4e97-a247-7238f7713fdb"
+  },
+  "registry": {
+    "checkedAt": "2026-11-30T10:17:32.408Z",
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.84",
+        "latest": "1.0.84",
+        "integrity": "sha512-uu/lUdRR5aee3Xa0w43cm0TFQu6zCSbdnofuK1mxWeq83X3sFY2M7+eoVqBc/ZTAvmyX5D0khNgXG0v98EF8uA==",
+        "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.84.tgz",
+        "verifiedFiles": 53
+      }
+    ],
+    "ok": true,
+    "smoke": {
+      "manifestSchemaAndEntry": true,
+      "replyClassificationAndRequestCorrelation": true,
+      "installFromRegistry": true
+    },
+    "finishedAt": "2026-11-30T10:17:44.400Z"
+  },
+  "publish": {
+    "sourceCommit": "8ed598e48ed294ef43a2aa1d747c4cd2e28ea4d8",
+    "startedAt": "2026-11-30T10:14:54.091Z",
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.84",
+        "integrity": "sha512-uu/lUdRR5aee3Xa0w43cm0TFQu6zCSbdnofuK1mxWeq83X3sFY2M7+eoVqBc/ZTAvmyX5D0khNgXG0v98EF8uA==",
+        "publishedAt": "2026-11-30T10:15:00.096Z",
+        "receipt": {
+          "agent-bridge-aun": {
+            "id": "agent-bridge-aun@1.0.84",
+            "name": "agent-bridge-aun",
+            "version": "1.0.84",
+            "size": 222536,
+            "unpackedSize": 922883,
+            "shasum": "6ab737765285f4d86a978614b13db245773c8b97",
+            "integrity": "sha512-uu/lUdRR5aee3Xa0w43cm0TFQu6zCSbdnofuK1mxWeq83X3sFY2M7+eoVqBc/ZTAvmyX5D0khNgXG0v98EF8uA==",
+            "filename": "agent-bridge-aun-1.0.84.tgz",
+            "files": [
+              {
+                "path": "README.md",
+                "size": 29052,
+                "mode": 420
+              },
+              {
+                "path": "config.schema.json",
+                "size": 4293,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/agent.js",
+                "size": 2289,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/aid-pattern.js",
+                "size": 1126,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/attachments.js",
+                "size": 2878,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/desktop-layouts/profile.js",
+                "size": 15868,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugin.js",
+                "size": 664,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ability-approval-menu.js",
+                "size": 3685,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ability-control.js",
+                "size": 7473,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ability-operation-store.js",
+                "size": 24774,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ability-operations.js",
+                "size": 2286,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ability-owner.js",
+                "size": 4259,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ability-publication.js",
+                "size": 9622,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/agentmd-command.js",
+                "size": 2712,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/agentmd-menu.js",
+                "size": 15742,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/agentmd-natural.js",
+                "size": 1359,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/agentmd-remote.js",
+                "size": 4649,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/attachments.js",
+                "size": 16315,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/bridge-agentmd.js",
+                "size": 1680,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/bridge-binding.js",
+                "size": 36576,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/bridge-discovery.js",
+                "size": 7792,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/cc-tunnel-mirror.js",
+                "size": 3575,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/certs/root.crt",
+                "size": 749,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/desktop-layouts.js",
+                "size": 2323,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/directory.js",
+                "size": 28935,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/evolcore.js",
+                "size": 5504,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/fs-commands.js",
+                "size": 7835,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/fs-transfer.js",
+                "size": 5763,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/fs.js",
+                "size": 28629,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/index.js",
+                "size": 358067,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/menu.js",
+                "size": 37542,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/message-cli.js",
+                "size": 7359,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/messages.js",
+                "size": 3639,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/native-topics.js",
+                "size": 29375,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/owned-profiles.js",
+                "size": 4566,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/owner-directory.js",
+                "size": 20853,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/ownership.js",
+                "size": 3093,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/peer-messaging.js",
+                "size": 16306,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/public/app.js",
+                "size": 25882,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/public/index.html",
+                "size": 4333,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/public/style.css",
+                "size": 3975,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/remote-ability-cli.js",
+                "size": 48714,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/runtime-menu.js",
+                "size": 4300,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/sdk-loader.js",
+                "size": 2108,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/thread-commands.js",
+                "size": 8974,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/thread-menu.js",
+                "size": 4742,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/thread-runtime.js",
+                "size": 1498,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/thread-service.js",
+                "size": 41423,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/thread-store.js",
+                "size": 9123,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/thread-types.js",
+                "size": 5453,
+                "mode": 420
+              },
+              {
+                "path": "dist/src-ts/plugins/aun/tool-call.js",
+                "size": 1883,
+                "mode": 420
+              },
+              {
+                "path": "package.json",
+                "size": 859,
+                "mode": 420
+              },
+              {
+                "path": "plugin.json",
+                "size": 409,
+                "mode": 420
+              }
+            ],
+            "entryCount": 53,
+            "bundled": []
+          }
+        }
+      }
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-30T10:15:00.097Z"
+  },
+  "host225": {
+    "sourceCommit": "8ed598e48ed294ef43a2aa1d747c4cd2e28ea4d8",
+    "version": "1.0.84",
+    "ok": true,
+    "before": {
+      "at": "2026-11-30T10:18:35.188Z",
+      "host": "DESKTOP-807RE41",
+      "health": "ok",
+      "aun": {
+        "version": "1.0.83",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      "channelStatus": "ready",
+      "plugins": [
+        [
+          "abweb",
+          "1.0.31"
+        ],
+        [
+          "aun",
+          "1.0.83"
+        ],
+        [
+          "cc-tunnel",
+          "1.0.4"
+        ],
+        [
+          "chatgpt",
+          "1.0.19"
+        ],
+        [
+          "claude-cli",
+          "1.0.9"
+        ],
+        [
+          "codex-cli",
+          "1.0.5"
+        ],
+        [
+          "codex-tunnel",
+          "1.0.7"
+        ],
+        [
+          "doubao",
+          "1.0.54"
+        ],
+        [
+          "dsh",
+          "1.0.47"
+        ],
+        [
+          "dsh-chrome",
+          "1.0.10"
+        ],
+        [
+          "feishu",
+          "1.0.8"
+        ],
+        [
+          "hermes",
+          "1.0.5"
+        ],
+        [
+          "manager",
+          "1.0.6"
+        ],
+        [
+          "personal-assistant",
+          "1.0.36"
+        ],
+        [
+          "qwenwork",
+          "1.0.45"
+        ],
+        [
+          "workbuddy",
+          "1.1.50"
+        ],
+        [
+          "zcode",
+          "1.0.23"
+        ]
+      ],
+      "configHash": "621540b6fe669ed76c2d62f868b7b72630903676147ccb6693626826a2bdf387",
+      "daemonPid": 16840
+    },
+    "after": {
+      "at": "2026-11-30T10:18:43.901Z",
+      "host": "DESKTOP-807RE41",
+      "health": "ok",
+      "aun": {
+        "version": "1.0.84",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      "channelStatus": "ready",
+      "plugins": [
+        [
+          "abweb",
+          "1.0.31"
+        ],
+        [
+          "aun",
+          "1.0.84"
+        ],
+        [
+          "cc-tunnel",
+          "1.0.4"
+        ],
+        [
+          "chatgpt",
+          "1.0.19"
+        ],
+        [
+          "claude-cli",
+          "1.0.9"
+        ],
+        [
+          "codex-cli",
+          "1.0.5"
+        ],
+        [
+          "codex-tunnel",
+          "1.0.7"
+        ],
+        [
+          "doubao",
+          "1.0.54"
+        ],
+        [
+          "dsh",
+          "1.0.47"
+        ],
+        [
+          "dsh-chrome",
+          "1.0.10"
+        ],
+        [
+          "feishu",
+          "1.0.8"
+        ],
+        [
+          "hermes",
+          "1.0.5"
+        ],
+        [
+          "manager",
+          "1.0.6"
+        ],
+        [
+          "personal-assistant",
+          "1.0.36"
+        ],
+        [
+          "qwenwork",
+          "1.0.45"
+        ],
+        [
+          "workbuddy",
+          "1.1.50"
+        ],
+        [
+          "zcode",
+          "1.0.23"
+        ]
+      ],
+      "configHash": "621540b6fe669ed76c2d62f868b7b72630903676147ccb6693626826a2bdf387",
+      "daemonPid": 16840
+    },
+    "integrity": "sha512-uu/lUdRR5aee3Xa0w43cm0TFQu6zCSbdnofuK1mxWeq83X3sFY2M7+eoVqBc/ZTAvmyX5D0khNgXG0v98EF8uA==",
+    "verifiedFiles": 53,
+    "finishedAt": "2026-11-30T10:18:45.140Z"
+  },
+  "notes": [
+    "首轮完整测试缺少必需 TMPDIR，补齐后完整测试通过。",
+    "首次真机测试身份 devproj 同时被其它旧客户端使用，产生未标记回复的额外文本；更换独立测试身份后保留全部严格断言通过。",
+    "旧第三方无回复标识的纯文本仍无法与新任务可靠区分。"
+  ]
+}
