@@ -24,7 +24,7 @@ test("目录切换后已绑定线程不再受初始 cwd 筛选", () => {
   assert.equal(chooseLoadedThread(threads, "thread-1", undefined, "/old").id, "thread-1");
 });
 
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { CodexTunnelPlugin } from "../src-ts/plugins/codex-tunnel";
@@ -32,6 +32,44 @@ import { CodexAppServerClient, CodexAppServerError } from "../src-ts/plugins/cod
 import * as terminal from "../src-ts/plugins/codex-tunnel/terminal";
 import * as terminalProcess from "../src-ts/plugins/codex-tunnel/terminal-process";
 import type { PluginContext } from "../src-ts/plugin";
+
+test("Codex 两种任务入口将校验后的图片落盘并传入原生线程，非法附件不投递", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-images-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "image-thread", status: { type: "idle" } }]);
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => [{ threadId: "image-thread" }]);
+  const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const seen: string[][] = [];
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string, task: string, _signal: unknown, _onMessage: unknown, _timeout: unknown, paths: string[]) => {
+    assert.equal(id, "image-thread"); assert.equal(task, "请看图片");
+    assert.equal(paths.length, 1);
+    assert.deepEqual(await readFile(paths[0]), image);
+    assert.ok(paths[0].startsWith(directory));
+    seen.push(paths);
+    return { threadId: id, turnId: "image-turn", text: "看到图片", status: "completed" };
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/task/run", signal: new AbortController().signal };
+  await plugin.abilities.find(item => item.definition.path === "agent/task/switch")!.handler({ sessionId: "image-thread" }, invocation);
+  const attachment = { kind: "image", filename: "样图.png", contentType: "image/png", data: image.toString("base64") };
+  for (const path of ["agent/task/run", "agent/session/run"]) {
+    const run = plugin.abilities.find(item => item.definition.path === path)!;
+    assert.ok((run.definition.params_schema.properties as any).attachments);
+    const params = { task: "请看图片", ...(path === "agent/session/run" ? { sessionId: "image-thread" } : {}), attachments: [attachment] };
+    assert.equal((await run.handler(params, invocation) as any).text, "看到图片");
+    for (const invalid of [{ ...attachment, data: "$$==" }, { ...attachment, contentType: "image/jpeg" }, { ...attachment, kind: "file", contentType: "text/plain" }]) {
+      await assert.rejects(run.handler({ ...params, attachments: [invalid] }, invocation), /附件|图片/);
+    }
+  }
+  assert.equal(seen.length, 2);
+  assert.equal((plugin as any).attachmentInput, true);
+});
 
 test("精确线程任务可并发且不使用共享选择，未加载的历史恢复原线程", async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-direct-"));

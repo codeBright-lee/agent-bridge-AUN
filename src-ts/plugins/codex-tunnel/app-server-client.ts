@@ -268,9 +268,10 @@ export class CodexAppServerClient {
       throw error;
     }
   }
-  async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: AgentRequest["onMessage"], timeoutMs = this.timeoutMs): Promise<TurnReply> {
+  async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: AgentRequest["onMessage"], timeoutMs = this.timeoutMs, imagePaths: readonly string[] = []): Promise<TurnReply> {
     signal?.throwIfAborted(); await this.connect();
     const previous = this.active.get(threadId), log = this.events.get(threadId), input = log?.inputs.values().next().value;
+    if (imagePaths.length && (input || previous?.waiting || log?.resolvedInput)) throw new CodexAppServerError("CODEX_IMAGE_WAITING_INPUT", "原会话正在等待文字选择，请先完成选择，再发送图片；图片未投递");
     if (input) {
       let answer: unknown;
       try { answer = interactionAnswer(input, text); }
@@ -322,7 +323,7 @@ export class CodexAppServerClient {
           await this.observePrecedingTurns(state, resumed.thread?.status?.type === "active");
         }
         if (state.failure) throw state.failure;
-        const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }], clientUserMessageId: state.clientId });
+        const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }, ...imagePaths.map(path => ({ type: "localImage", path }))], clientUserMessageId: state.clientId });
         state.queueId = queued.queuedSubmission.id;
         // 中断会让 Codex 保留队列但停止自动派发；显式启动队首恢复旧消息，仍按 FIFO 等待本条 clientId。
         if (resumeQueue) await this.startQueuedIfIdle(threadId);

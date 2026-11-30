@@ -89,7 +89,7 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
   }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: () => "ready", pluginVersion: () => "1.0.0",
   callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => [...definitions,
-    { ...definitions[0], path: "agent/task/new" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
+    { ...definitions[0], path: "agent/task/new" }, { ...definitions[0], path: "agent/session/run" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
   callPluginAbility: async (targetPluginId: string, path: string, rawParams: unknown, invocation: any) => {
     assert.equal(targetPluginId, pluginId);
     const params = rawParams as Record<string, unknown>;
@@ -115,7 +115,8 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
       await options.beforeSwitch?.();
       return { sessionId: selected, title: sessions.find(session => session.id === selected)?.title ?? "" };
     }
-    if (path === "agent/task/run") {
+    if (path === "agent/task/run" || path === "agent/session/run") {
+      if (path === "agent/session/run") selected = String(params.sessionId);
       await options.beforeRun?.();
       await options.runStream?.(invocation.onMessage);
       return { sessionId: selected, text: options.runText ?? `原生回复：${String(params.task)}`, ...(options.runAttachments ? { attachments: options.runAttachments } : {}) };
@@ -321,8 +322,8 @@ test("非 Owner 不能读取原生目录，其他 Agent 的原生话题仍明确
   } finally { await f.close(); }
 });
 
-test("Claude 原生话题附件按绑定 UUID 续聊并传入图片字节", async () => {
-  const f = await fixture({ pluginId: "cc-tunnel" });
+for (const pluginId of ["cc-tunnel", "codex-tunnel"]) test(`${pluginId} 原生话题附件按绑定 ID 续聊并传入图片字节`, async () => {
+  const f = await fixture({ pluginId });
   try {
     const topic = (await f.options(await f.token())).data[0].value;
     await f.raw({ type: "image", text: "请看这张图", thread_id: topic, attachments: [{
@@ -339,8 +340,8 @@ test("Claude 原生话题附件按绑定 UUID 续聊并传入图片字节", asyn
   } finally { await f.close(); }
 });
 
-test("Claude 新建原生话题首条消息将附件送入新建会话", async () => {
-  const f = await fixture({ pluginId: "cc-tunnel", available: [...abilityPaths, "agent/task/new"] });
+for (const pluginId of ["cc-tunnel", "codex-tunnel"]) test(`${pluginId} 新建原生话题首条消息将附件送入新建会话`, async () => {
+  const f = await fixture({ pluginId, available: [...abilityPaths, "agent/task/new"] });
   const topic = "thread-1795651200000-8375-e25b";
   try {
     await f.raw({ type: "image", text: "", thread_id: topic, attachments: [{
@@ -351,8 +352,24 @@ test("Claude 新建原生话题首条消息将附件送入新建会话", async (
     assert.deepEqual(f.abilityCalls.at(-1)?.params.attachments, [{
       kind: "image", filename: "新话题.png", contentType: "image/png", data: Buffer.from(testImage).toString("base64"),
     }]);
-    assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text === "原生回复：请处理这些附件。" && item.encrypt));
+    assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text?.endsWith("原生回复：请处理这些附件。") && item.encrypt));
     assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 精确原生话题传入图片，校验失败不执行或切换会话", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"] });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    const attachment = { owner_aid: owner, object_key: "sample.png", filename: "样图.png", content_type: "image/png", size_bytes: testImage.byteLength };
+    await f.raw({ type: "image", text: "只看图片", thread_id: topic, attachments: [attachment] });
+    assert.deepEqual(f.abilityCalls.find(call => call.path === "agent/session/run")?.params, {
+      sessionId: "native-a", task: "只看图片", attachments: [{ kind: "image", filename: "样图.png", contentType: "image/png", data: Buffer.from(testImage).toString("base64") }],
+    });
+    const count = f.abilityCalls.length;
+    await f.raw({ type: "image", text: "损坏附件不能仅发正文", thread_id: topic, attachments: [{ ...attachment, sha256: "0".repeat(64) }] });
+    assert.equal(f.abilityCalls.length, count);
+    assert.ok(f.sent.some(item => /SHA|哈希|校验/.test(item.payload?.text ?? "") && item.payload.thread_id === topic));
   } finally { await f.close(); }
 });
 

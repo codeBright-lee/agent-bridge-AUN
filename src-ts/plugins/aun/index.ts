@@ -82,7 +82,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.81", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.82-test.20261130.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2851,7 +2851,7 @@ export class AunPlugin implements Plugin {
   private async nativeInputAttachments(message: NormalizedAunMessage, aid: string, agentPlugin: string, signal: AbortSignal): Promise<import("../../agent").AgentAttachment[]> {
     if (message.attachmentError) throw new Error(`附件接收失败：${message.attachmentError}`);
     if (!message.attachments?.length) return [];
-    if (agentPlugin !== "cc-tunnel") throw new AunThreadError("NOT_SUPPORTED", "该 Agent 原生话题暂不支持附件");
+    if (agentPlugin !== "cc-tunnel" && agentPlugin !== "codex-tunnel") throw new AunThreadError("NOT_SUPPORTED", "该 Agent 原生话题暂不支持附件");
     const client = this.clients.get(aid)?.client;
     if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
     return abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
@@ -3927,7 +3927,7 @@ export class AunPlugin implements Plugin {
       if (message.attachments?.length) {
         if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
         attachments = await abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
-        if (agentPlugin !== "manager" && agentPlugin !== "cc-tunnel") {
+        if (agentPlugin !== "manager" && agentPlugin !== "cc-tunnel" && agentPlugin !== "codex-tunnel") {
           const source = createHash("sha256").update(JSON.stringify([aid, message.peerId, topic?.sessionId ?? message.threadId ?? ""])).digest("hex");
           const prepared = await prepareAunModelInput(modelText, attachments, join(this.context!.dataDir, "received-images", source), signal);
           modelText = prepared.text;

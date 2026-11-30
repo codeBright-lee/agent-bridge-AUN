@@ -36,10 +36,10 @@ export class AgentTaskAbilities {
   private generation = 0;
   readonly abilities: PluginAbility[];
 
-  constructor(private readonly adapter: TaskAbilityAdapter, outputs: readonly ("image" | "video" | "document")[] = []) {
-    const task = createTaskAbility(async () => { throw new Error("任务入口未绑定"); });
+  constructor(private readonly adapter: TaskAbilityAdapter, outputs: readonly ("image" | "video" | "document")[] = [], acceptsImages = false) {
+    const task = createTaskAbility(async () => { throw new Error("任务入口未绑定"); }, acceptsImages);
     this.abilities = [{
-      definition: { ...task.definition, contract_revision: "3", summary: "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。", result_schema: { ...task.definition.result_schema, required: ["text", "sessionId"], properties: { ...(task.definition.result_schema.properties as object), sessionId: idSchema } } },
+      definition: { ...task.definition, contract_revision: acceptsImages ? "4" : "3", summary: "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。", result_schema: { ...task.definition.result_schema, required: ["text", "sessionId"], properties: { ...(task.definition.result_schema.properties as object), sessionId: idSchema } } },
       handler: async (value, context) => {
         const generation = this.generation;
         let sessionId = "";
@@ -52,7 +52,7 @@ export class AgentTaskAbilities {
           sessionId = string(response.sessionId, "标识", 512);
           if (key && selectedId) this.selected.set(key, sessionId);
           return response;
-        }));
+        }), acceptsImages);
         return { ...await run.handler(value, context) as object, sessionId };
       },
     }, this.ability("recent", "最近任务", "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。", { limit: { type: "integer", minimum: 1, maximum: 50 } }, [], { type: "object", required: ["sessions", "scope", "complete", "missingReasons", "readAt"], properties: { sessions: { type: "array", maxItems: 50, items: sessionSchema }, ...pageProperties }, additionalProperties: false }, ["state.read", "data.egress"], async (value, context) => {

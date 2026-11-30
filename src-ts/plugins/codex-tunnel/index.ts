@@ -7,6 +7,7 @@ import { abortable, type AgentRequest, type AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { createTaskAbility } from "../agent-task-ability";
+import { validateAttachments } from "../../attachments";
 import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type GoalStatus, type LoadedThread } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
 import { openCodexTerminal } from "./terminal";
@@ -14,7 +15,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.6", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.7-test.20261130.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -40,6 +41,7 @@ function visibleTurns(turns: unknown[]): SessionHistoryTurn[] {
 
 export class CodexTunnelPlugin implements Plugin {
   readonly manifest = manifest;
+  readonly attachmentInput = true;
   private client?: CodexAppServerClient;
   private context?: PluginContext;
   private failure?: string;
@@ -83,7 +85,7 @@ export class CodexTunnelPlugin implements Plugin {
         const response = await this.handleThread({ ...request, sessionId: key, newSession: true }, selectedId);
         return { text: response.text, sessionId: selectedId };
       },
-    });
+    }, [], true);
     this.abilities = this.taskAbilities.abilities.map(ability => ability.definition.path !== "agent/task/recent" ? ability : {
       definition: { ...ability.definition, params_schema: { ...ability.definition.params_schema,
         properties: { ...(ability.definition.params_schema.properties as object), cursor: { type: "string", minLength: 1, maxLength: 4096 } } },
@@ -108,14 +110,14 @@ export class CodexTunnelPlugin implements Plugin {
         params_schema: { ...task.definition.params_schema, required: ["sessionId", "task"], properties: {
           ...(task.definition.params_schema.properties as object), sessionId: { type: "string", minLength: 1, maxLength: 512 } } } },
       handler: async (value, invocation) => {
-        const params = value as { sessionId?: unknown; task?: unknown };
-        if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["sessionId", "task"].includes(key))
+        const params = value as { sessionId?: unknown; task?: unknown; attachments?: unknown };
+        if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["sessionId", "task", "attachments"].includes(key))
           || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512 || /[\u0000-\u001f\u007f]/.test(params.sessionId)
           || !invocation.callerAid) throw new Error("Codex 精确任务缺少有效线程或认证调用者");
         const sessionId = params.sessionId;
         const run = createTaskAbility(request => this.handleThread({ ...request,
-          sessionId: JSON.stringify(["native-topic", invocation.providerAid, invocation.callerAid, sessionId]), newSession: true }, sessionId));
-        return { ...await run.handler({ task: params.task }, invocation) as object, sessionId };
+          sessionId: JSON.stringify(["native-topic", invocation.providerAid, invocation.callerAid, sessionId]), newSession: true }, sessionId), true);
+        return { ...await run.handler({ task: params.task, ...(params.attachments === undefined ? {} : { attachments: params.attachments }) }, invocation) as object, sessionId };
       },
     }];
     const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
@@ -232,8 +234,10 @@ export class CodexTunnelPlugin implements Plugin {
   private async handleThread(request: AgentRequest, selectedId?: string): Promise<AgentResponse> {
     const client = this.client, context = this.context;
     if (!client?.connected() || !context) throw new Error(this.failure ?? "Codex app-server 未连接，请检查原 CMD 进程并重载插件");
-    if (request.attachments?.length) throw new Error("Codex 进程通道暂不支持附件输入");
+    validateAttachments(request.attachments);
+    if (request.attachments?.some(item => item.kind !== "image")) throw new Error("CODEX_ATTACHMENT_NOT_SUPPORTED：Codex 进程通道目前仅支持 PNG、JPEG、WebP 图片附件");
     const task = request.task?.trim(); if (!task) throw new Error("Codex 消息内容不能为空");
+    if (request.attachments?.length && task.startsWith("/")) throw new Error("CODEX_IMAGE_COMMAND_INVALID：图片不能与会话控制命令一起发送，请单独发送图片及说明");
     if (/^\/goal(?:\s|$)/i.test(task)) throw new Error("请由已确认 Owner 在当前 AUN 话题发送 /goal；目标命令不能作为模型输入执行");
     let busyThreadId: string | undefined;
     try {
@@ -281,7 +285,20 @@ export class CodexTunnelPlugin implements Plugin {
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
         await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome") });
       }
-      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options ?? { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
+      const imagePaths: string[] = [];
+      if (request.attachments?.length) {
+        const directory = join(context.dataDir, "received-images", createHash("sha256").update(thread.id).digest("hex"));
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        for (const item of request.attachments) {
+          request.signal?.throwIfAborted();
+          const extension = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[item.contentType.toLowerCase()];
+          const path = join(directory, `${randomUUID()}.${extension}`);
+          // 原生队列可能晚于本次等待结束才读图，保留图片供原会话继续读取。
+          await writeFile(path, item.data, { flag: "wx", mode: 0o600 });
+          imagePaths.push(path);
+        }
+      }
+      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options ?? { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config), imagePaths);
       return { text: reply.text, sessionId: binding.sessionId };
     } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
   }

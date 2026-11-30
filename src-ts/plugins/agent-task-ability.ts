@@ -1,16 +1,38 @@
 import { randomUUID } from "node:crypto";
 import { abortable, type AgentRequest, type AgentResponse } from "../agent";
 import type { PluginAbility } from "../plugin";
-import { asAttachments, validateAttachments } from "../attachments";
+import { asAttachments, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../attachments";
 
-export function createTaskAbility(handle: (request: AgentRequest) => Promise<AgentResponse>): PluginAbility {
+const imageSchema = { type: "array", maxItems: MAX_ATTACHMENTS, items: { type: "object", required: ["kind", "filename", "contentType", "data"], properties: {
+  kind: { const: "image" }, filename: { type: "string", minLength: 1, maxLength: 256 }, contentType: { enum: ["image/png", "image/jpeg", "image/webp"] },
+  data: { type: "string", minLength: 4, maxLength: 4 * Math.ceil(MAX_ATTACHMENT_BYTES / 3) },
+}, additionalProperties: false } };
+
+function inputImages(value: unknown): NonNullable<AgentRequest["attachments"]> {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS) throw new Error("图片附件列表无效");
+  let total = 0;
+  const items = value.map(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).some(key => !["kind", "filename", "contentType", "data"].includes(key))
+      || item.kind !== "image" || typeof item.filename !== "string" || !item.filename.length || item.filename.length > 256
+      || !["image/png", "image/jpeg", "image/webp"].includes(item.contentType) || typeof item.data !== "string" || !item.data.length
+      || item.data.length > 4 * Math.ceil(MAX_ATTACHMENT_BYTES / 3) || item.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.data)) throw new Error("图片附件参数无效，仅支持 PNG、JPEG、WebP");
+    total += item.data.length / 4 * 3 - (item.data.endsWith("==") ? 2 : item.data.endsWith("=") ? 1 : 0);
+    if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error("单条消息附件总大小不能超过 64 MiB");
+    return { kind: "image" as const, filename: item.filename, contentType: item.contentType, data: new Uint8Array(Buffer.from(item.data, "base64")) };
+  });
+  validateAttachments(items);
+  return items;
+}
+
+export function createTaskAbility(handle: (request: AgentRequest) => Promise<AgentResponse>, acceptsImages = false): PluginAbility {
   return {
     definition: {
       path: "agent/task/run",
       name: "执行大模型任务",
       summary: "在独立新会话中执行自然语言任务，返回文字和目标 Agent 实际生成的图片、视频、文档等附件的 AUN FS 引用；可能使用工具、读写文件及访问网络，须逐次确认。附件上传失败则调用失败。",
-      contract_revision: "2",
-      params_schema: { type: "object", required: ["task"], properties: { task: { type: "string", minLength: 1, maxLength: 20_000, pattern: "\\S" } }, additionalProperties: false },
+      contract_revision: acceptsImages ? "3" : "2",
+      params_schema: { type: "object", required: ["task"], properties: { task: { type: "string", minLength: 1, maxLength: 20_000, pattern: "\\S" }, ...(acceptsImages ? { attachments: imageSchema } : {}) }, additionalProperties: false },
       result_schema: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 1, maxLength: 60_000 }, attachments: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", required: ["owner_aid", "object_key", "filename", "content_type", "size_bytes", "sha256"], properties: { owner_aid: { type: "string", minLength: 1 }, object_key: { type: "string", minLength: 1 }, filename: { type: "string", minLength: 1 }, content_type: { type: "string", minLength: 1 }, size_bytes: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, additionalProperties: false } } }, additionalProperties: false },
       effects: ["state.read", "state.write", "data.egress", "data.local_write", "credential.access", "code.execute", "system.interact"],
       auth_required: true, require_confirm: true, idempotency: "keyed",
@@ -19,8 +41,9 @@ export function createTaskAbility(handle: (request: AgentRequest) => Promise<Age
     handler: async (params, { signal, uploadAttachments, onMessage }) => {
       signal.throwIfAborted();
       const task = (params as { task?: unknown } | null)?.task;
-      if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length !== 1 || typeof task !== "string" || !task.trim() || task.length > 20_000) throw new Error("任务参数必须仅包含 1 至 20,000 字符的非空 task");
-      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(onMessage ? { onMessage } : {}) }), signal);
+      if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["task", ...(acceptsImages ? ["attachments"] : [])].includes(key)) || typeof task !== "string" || !task.trim() || task.length > 20_000) throw new Error("任务参数必须包含 1 至 20,000 字符的非空 task，且不能包含未声明字段");
+      const images = acceptsImages ? inputImages((params as { attachments?: unknown }).attachments) : [];
+      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(images.length ? { attachments: images } : {}), ...(onMessage ? { onMessage } : {}) }), signal);
       const items = response.attachments?.length ? response.attachments : asAttachments(response.images);
       validateAttachments(items);
       let text = response.text?.trim() ? (onMessage ? response.text : response.text.trim()) : "";

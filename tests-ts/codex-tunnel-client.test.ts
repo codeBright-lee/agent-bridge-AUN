@@ -89,6 +89,39 @@ async function server(t: any, handler: (message: any, send: (data: unknown) => v
   return client;
 }
 
+test("Codex 图片通过原生 localImage 入队，正文与图片保持在同一条消息", async t => {
+  let queued: any;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["image-thread"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "image-thread", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    queued = m.params;
+    send({ method: "item/started", params: { threadId: "image-thread", turnId: "image-turn", item: { type: "userMessage", id: "u", clientId: m.params.clientUserMessageId } } });
+    send({ method: "item/completed", params: { threadId: "image-thread", turnId: "image-turn", item: { type: "agentMessage", id: "a", text: "读图成功" } } });
+    send({ method: "turn/completed", params: { threadId: "image-thread", turn: { id: "image-turn", status: "completed" } } });
+    send({ id: m.id, result: { queuedSubmission: { id: "image-queue" } } });
+  });
+  const reply = await (client.startTurn as Function).call(client, "image-thread", "看图", undefined, undefined, 500, ["/tmp/图片.png"]);
+  assert.equal(reply.text, "读图成功");
+  assert.deepEqual(queued.input, [{ type: "text", text: "看图", textElements: [] }, { type: "localImage", path: "/tmp/图片.png" }]);
+});
+
+test("Codex 等待用户文字选择时不吞掉图片，也不提前提交选择", async t => {
+  let answered = false;
+  const client = await server(t, (m, send, socket) => {
+    if (m.id === "question-image") { answered = true; return; }
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["image-wait"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "image-wait", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    send({ id: m.id, result: { queuedSubmission: { id: "queue" } } });
+    send({ method: "item/started", params: { threadId: "image-wait", turnId: "turn", item: { type: "userMessage", id: "u", clientId: m.params.clientUserMessageId } } });
+    socket.send(JSON.stringify({ id: "question-image", method: "item/tool/requestUserInput", params: { threadId: "image-wait", turnId: "turn", itemId: "question", questions: [{ id: "q", header: "选择", question: "请选择", options: [{ label: "继续", description: "继续处理" }], isOther: false, isSecret: false }] } }));
+  });
+  assert.equal((await client.startTurn("image-wait", "提问")).status, "waitingForInput");
+  await assert.rejects(client.startTurn("image-wait", "1", undefined, undefined, 500, ["/tmp/a.png"]), { code: "CODEX_IMAGE_WAITING_INPUT" });
+  assert.equal(answered, false);
+});
+
 test("队列消息按 clientId 关联原线程，忽略无关 turn 并读取最终正文", async t => {
   const methods: string[] = [];
   const client = await server(t, (m, send) => {
