@@ -12,6 +12,13 @@ export interface NormalizedAunMessage {
   attachmentError?: string;
 }
 
+export function isAunReply(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  const body = payload as Record<string, unknown>;
+  return ["reply", "response", "assistant", "result", "ack"].includes(String(body.role))
+    || ["error", "notice", "event", "topic-renamed", "tool_call", "tool_result", "thought", "status", "task.status"].includes(String(body.type));
+}
+
 export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom?: string): NormalizedAunMessage | undefined {
   if (!payload || typeof payload !== "object") return undefined;
   const data = payload as Record<string, unknown>;
@@ -19,8 +26,8 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
   const rules = (allowFrom ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   if (!peerId || peerId === selfAid || (rules.length > 0 && !rules.includes("*") && !rules.includes(peerId))) return undefined;
   const body = data.payload && typeof data.payload === "object" ? data.payload as Record<string, unknown> : {};
-  // 对端的系统事件只作通知，转为任务回复会导致两个 Agent 循环互答。
-  if (["error", "notice", "event", "topic-renamed"].includes(String(body.type))) return undefined;
+  // 自动回复只展示或由请求账本收集，转为新任务会导致两个 Agent 循环互答。
+  if (isAunReply(body)) return undefined;
   const text = typeof data.payload === "string" ? data.payload : typeof body.text === "string" ? body.text : "";
   let attachments: AunAttachmentReference[] = [];
   let attachmentError: string | undefined;

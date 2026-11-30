@@ -100,6 +100,8 @@ test("AUN Android 合同：草稿、首条消息、独立续聊、标题事件�
     assert.equal(event.encrypt, true); assert.equal(event.payload.data.name, "新任务名");
     await f.raw({ ...event.payload, data: { ...event.payload.data, name: "迟到标题", name_updated_at: 1 } });
     assert.equal((await f.request(query(token))).data.name, "新任务名");
+    await f.raw({ ...event.payload, data: { ...event.payload.data, name: "手机更新标题", name_updated_at: event.payload.data.name_updated_at + 1 } });
+    assert.equal((await f.request(query(token))).data.name, "手机更新标题");
     for (const content of ["第一版摘要", "第二版摘要"]) {
       const result = await f.cli(["summary", "set", `${owner}/${thread}`, content, "--name", "-", "--self", self]);
       assert.equal(result.exitCode, 0, result.stderr);
@@ -108,14 +110,14 @@ test("AUN Android 合同：草稿、首条消息、独立续聊、标题事件�
       args: { argv: ["thread", "summary", "log", `${owner}/${thread}`, "--self", self, "--format", "json"] } });
     assert.equal(summary.data.exitCode, 0); assert.equal(summary.data.stderr, ""); assert.equal(typeof summary.data.durationMs, "number");
     const log = JSON.parse(summary.data.stdout);
-    assert.equal(log.thread.peer, owner); assert.equal(log.thread.threadId, thread); assert.equal(log.thread.name, "新任务名");
+    assert.equal(log.thread.peer, owner); assert.equal(log.thread.threadId, thread); assert.equal(log.thread.name, "手机更新标题");
     assert.deepEqual(log.summaries.map((s: any) => s.content), ["第一版摘要", "第二版摘要"]);
     const history = JSON.parse((await f.cli(["history", thread])).stdout).data;
     assert.equal(history.messages.length, 4); assert.equal(history.messages[0].content, "第一条");
     assert.equal(f.calls.length, 3, "菜单、事件与 CLI 不得进入模型");
     await f.restart(); const nextToken = await f.token();
     assert.equal((await f.request(query(token))).error.code, "MENU_TOKEN_REQUIRED");
-    assert.equal((await f.request(query(nextToken))).data.name, "新任务名");
+    assert.equal((await f.request(query(nextToken))).data.name, "手机更新标题");
     assert.equal((await f.request(options(nextToken))).data.length, 2);
   } finally { await f.close(); }
 });

@@ -109,7 +109,7 @@ test("AUN 私聊只将完整单行 ec fs 读取回原话题，不能借宿主读
     await receive(`ec fs cat ${remote}:/readme.txt`);
     assert.equal(state.chats.length, 0);
     assert.equal(state.calls.filter((call: any) => call.method === "readBytes").length, 0);
-    assert.deepEqual(state.sent[0], { to: peer, encrypt: true, payload: { type: "text", text: "公开说明", thread_id: "原话题" } });
+    assert.deepEqual(state.sent[0], { to: peer, encrypt: true, payload: { type: "text", role: "reply", text: "公开说明", thread_id: "原话题" } });
   });
 });
 

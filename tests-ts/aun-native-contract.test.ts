@@ -12,6 +12,28 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
+
+test("电脑后台同步保持回复标记且不沿用首次请求编号，历史查询仍精确关联", async () => {
+  let terminal = false, emitted = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    const events = params.cursor && terminal && !emitted ? [{ type: "text", text: "电脑终端独立新回答" }] : [];
+    if (events.length) emitted = true;
+    return { sessionId: params.sessionId, cursor: `fixture:${emitted ? 1 : 0}`, goalStatus: "none", running: false, events };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步的首条请求", thread_id: topic, request_id: "first-request" });
+    assert.ok(f.sent.some(item => item.payload.role === "reply" && item.payload.request_id === "first-request"));
+    terminal = true;
+    for (let i = 0; i < 350 && !f.sent.some(item => item.payload.text === "电脑终端独立新回答"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const reply = f.sent.find(item => item.payload.text === "电脑终端独立新回答");
+    assert.ok(reply);
+    assert.equal(reply.payload.role, "reply");
+    assert.equal(reply.payload.request_id, undefined);
+    await f.raw({ type: "text", text: "/hs", thread_id: topic, request_id: "history-request" });
+    assert.ok(f.sent.some(item => item.payload.request_id === "history-request" && item.payload.role === "reply"));
+  } finally { await f.close(); }
+});
 const testImage = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit", "agent/session/goal", "agent/session/events"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
@@ -1021,10 +1043,12 @@ test("cc-tunnel 原生话题可展示历史并把普通输入交给原 Claude �
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("原生回复：请继续写代码") && item.payload.thread_id === topic.value && item.encrypt === true));
 
-    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value, request_id: "mirror-request" });
     assert.ok(f.sent.some(item => item.payload?.text?.includes("镜像已开启") && item.payload.thread_id === topic.value && item.encrypt === true));
     const mirrored = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value);
     assert.equal(mirrored.length, 2);
+    assert.ok(mirrored.every(item => item.payload.role === "reply" && item.payload.request_id === undefined), "后台镜像不沿用开启命令的请求编号");
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("镜像已开启") && item.payload.request_id === "mirror-request"));
     await f.raw({ type: "text", text: "/cc mirror status", thread_id: topic.value });
     assert.ok(f.sent.some(item => item.payload?.text?.includes("Claude 会话镜像：已开启") && item.payload.thread_id === topic.value));
     await f.raw({ type: "text", text: "/cc mirror off", thread_id: topic.value });
@@ -1094,7 +1118,7 @@ test("Claude 镜像发送结果未知后暂停，不自动重发；显式 reset 
       if (typeof args[2] === "string" && args[2].includes("实时镜像")) { mirrorAttempts++; throw new Error("投递回执未知"); }
       return sendText(...args);
     };
-    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value, request_id: "mirror-request" });
     assert.equal(mirrorAttempts, 1);
     let entry = plugin.ccMirrorStore.list()[0];
     assert.equal(entry.enabled, false);

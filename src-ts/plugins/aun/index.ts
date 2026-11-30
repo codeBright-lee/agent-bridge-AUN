@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash, X509Certificate, randomUUID } from "node:crypto";
@@ -13,7 +14,7 @@ import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import type { runEc } from "./evolcore";
-import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
+import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
@@ -82,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.83", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.84", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -182,6 +183,7 @@ export class AunPlugin implements Plugin {
   private readonly abilityOwnerVerificationWrites = new Map<string, Promise<void>>();
   private abilityOperations?: AbilityOperationStore;
   private peerMessages?: AunPeerMessagingStore;
+  private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown }>();
   private abilityAuditUnavailable = false;
   private bridgeBindings?: BridgeBindingStore;
   private bridgeBindingUnavailable = false;
@@ -2573,7 +2575,8 @@ export class AunPlugin implements Plugin {
   };
 
   private onMessage(payload: unknown, aid: string): Promise<void> {
-    const pending = this.receiveMessage(payload, aid);
+    const raw = payload as { from?: unknown; envelope?: { from?: unknown }; payload?: { request_id?: unknown } } | undefined;
+    const pending = this.replyContext.run({ aid, peer: raw?.from ?? raw?.envelope?.from, requestId: raw?.payload?.request_id }, () => this.receiveMessage(payload, aid));
     this.inboundMessages.add(pending);
     return pending.finally(() => this.inboundMessages.delete(pending));
   }
@@ -2586,6 +2589,26 @@ export class AunPlugin implements Plugin {
     const currentBinding = () => Boolean(connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
     if (!this.acceptingMessages || this.unbindingAids.has(aid)) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
     if (await this.peerMessages?.accept(aid, payload)) return;
+    const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
+    const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
+    const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
+    if (raw && agentPlugin && this.threads && (body?.type === "topic-renamed" || body?.type === "event" && body.event === "topic.renamed")) {
+      try {
+        if (!sender || !this.directThreadMessage(raw, aid, sender) || !await this.menu?.allowsChat(aid, sender)) return;
+        const data = body.type === "topic-renamed" ? body : body.data as Record<string, unknown> | undefined;
+        const ref = body.thread_id ?? body.threadId;
+        const name = body.type === "topic-renamed" ? data?.topicName : data?.name;
+        const version = body.type === "topic-renamed" ? data?.nameUpdatedAt : data?.name_updated_at;
+        if (typeof ref !== "string" || typeof name !== "string" || typeof version !== "number"
+          || body.threadId !== undefined && body.threadId !== ref || body.type === "event" && data?.schema_version !== 1) return;
+        await this.threads.inboundRename({ self: aid, peer: sender }, ref, name, version);
+      } catch (error) { this.context?.logger.warn("AUN 话题改名事件未应用", { aid, code: error instanceof AunThreadError ? error.code : "INTERNAL_ERROR" }); }
+      return;
+    }
+    if (isAunReply(raw?.payload)) {
+      this.context?.logger.info("AUN 回复或通知已跳过任务路由", { traceId: inboundId, aid, stage: "回复检查" });
+      return;
+    }
     const control = raw?.payload && typeof raw.payload === "object" ? raw.payload as Record<string, unknown> : undefined;
     // 同话题已展示 Ability 清单时，“拒绝”归该清单；聊天申请仍可用完整 /access 指令处理。
     const abilityRejection = (raw?.payload === "拒绝" || control?.text === "拒绝") && this.abilityApprovalViews.has(
@@ -2600,9 +2623,6 @@ export class AunPlugin implements Plugin {
     if (await this.onAgentMdText(raw, aid)) return;
     if (await this.onNaturalProfile(raw, aid)) return;
     if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
-    const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
-    const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
-    const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
     const inboundText = typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
     if (raw && await this.menu?.accept(aid, raw)) return;
     const inboundThreadId = typeof body?.thread_id === "string" ? body.thread_id : undefined;
@@ -2654,19 +2674,6 @@ export class AunPlugin implements Plugin {
     if (isAbilityMessage(payload)) {
       if (this.revokingAbilityAids.has(aid)) { this.context?.logger.warn("AUN 身份正在撤销能力索引，能力调用已阻止", { aid, traceId: inboundId, stage: "撤销保护" }); return; }
       await this.onAbilityMessage(payload, aid); return;
-    }
-    if (raw && this.threads && (body?.type === "topic-renamed" || body?.type === "event" && body.event === "topic.renamed")) {
-      try {
-        if (!sender || !this.directThreadMessage(raw, aid, sender) || !await this.menu?.allowsChat(aid, sender)) return;
-        const data = body.type === "topic-renamed" ? body : body.data as Record<string, unknown> | undefined;
-        const ref = body.thread_id ?? body.threadId;
-        const name = body.type === "topic-renamed" ? data?.topicName : data?.name;
-        const version = body.type === "topic-renamed" ? data?.nameUpdatedAt : data?.name_updated_at;
-        if (typeof ref !== "string" || typeof name !== "string" || typeof version !== "number"
-          || body.threadId !== undefined && body.threadId !== ref || body.type === "event" && data?.schema_version !== 1) return;
-        await this.threads.inboundRename({ self: aid, peer: sender }, ref, name, version);
-      } catch (error) { this.context?.logger.warn("AUN 话题改名事件未应用", { aid, code: error instanceof AunThreadError ? error.code : "INTERNAL_ERROR" }); }
-      return;
     }
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
@@ -3298,7 +3305,7 @@ export class AunPlugin implements Plugin {
   private pollCcMirrors(): Promise<void> {
     if (this.ccMirrorPolling) return this.ccMirrorPoll;
     this.ccMirrorPolling = true;
-    this.ccMirrorPoll = this.ccMirrorPoll.catch(() => undefined).then(async () => {
+    this.ccMirrorPoll = this.replyContext.exit(() => this.ccMirrorPoll.catch(() => undefined).then(async () => {
       const store = this.ccMirrorStore, context = this.context, nativeTopics = this.nativeTopics;
       if (!store || !context || !nativeTopics) return;
       for (const entry of store.list()) {
@@ -3310,7 +3317,7 @@ export class AunPlugin implements Plugin {
         try { await this.pollCcMirror(entry, store, context, nativeTopics); }
         catch (error) { context.logger.warn("Claude 会话镜像轮询失败", { threadId: entry.threadId, error: safeError(errorDetails(error)) }); }
       }
-    }).finally(() => { this.ccMirrorPolling = false; });
+    }).finally(() => { this.ccMirrorPolling = false; }));
     return this.ccMirrorPoll;
   }
 
@@ -3617,11 +3624,11 @@ export class AunPlugin implements Plugin {
       watch.cursor = baseline.cursor;
     })();
     const message = { peerId: topic.peer, threadId: topic.threadId, text: "" } as NormalizedAunMessage;
-    watch.done = watch.ready.then(() => this.watchCodexGoal(topic.self, message, topic, nativeContext, sessionId, watch, signal, guard))
+    watch.done = this.replyContext.exit(() => watch.ready!.then(() => this.watchCodexGoal(topic.self, message, topic, nativeContext, sessionId, watch, signal, guard))
       .catch(error => { context.logger.warn("建立 Codex 同步失败", { threadId: topic.threadId, error: safeError(errorDetails(error)) }); }).finally(() => {
         // 发送结果未知时保留停止记录，防止轮询自动重发。
         if (!watch.deliveryUnknown && this.codexGoalWatches.get(key) === watch) this.codexGoalWatches.delete(key);
-      });
+      }));
     await watch.ready;
   }
 
@@ -4258,6 +4265,13 @@ export class AunPlugin implements Plugin {
   }
 
   private async callAunWithRecovery(aid: string, params: Record<string, unknown>, guard?: () => Promise<void>): Promise<unknown> {
+    const body = params.payload as Record<string, unknown> | undefined;
+    if (body && ["text", "image", "video", "file"].includes(String(body.type))) {
+      // 主动派活走独立请求端口；此入口的聊天内容均为回执或同步，不能反向触发任务。
+      const reply = this.replyContext.getStore();
+      const requestId = reply?.aid === aid && reply.peer === params.to && typeof reply.requestId === "string" ? reply.requestId : undefined;
+      params = { ...params, payload: { ...body, role: "reply", ...(requestId ? { request_id: requestId } : {}) } };
+    }
     const connection = this.clients.get(aid);
     if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
     await guard?.();

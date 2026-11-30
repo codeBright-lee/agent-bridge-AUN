@@ -183,6 +183,9 @@ test("AUN 原生命令无需浏览器会话即可列出、发布和撤销能力"
     await state.receive({ encrypted: true, envelope: { from: ownerAid, to: providerAid }, payload: "/ability list" });
     assert.match(state.sent.at(-1)?.payload.text ?? "", new RegExp(definition.path));
     assert.match(state.sent.at(-1)?.payload.text ?? "", new RegExp(definitionId));
+    await state.receive({ encrypted: true, envelope: { from: ownerAid, to: providerAid }, payload: { type: "text", text: "/ability pending", request_id: "envelope-request" } });
+    assert.equal(state.sent.at(-1)?.payload.role, "reply");
+    assert.equal(state.sent.at(-1)?.payload.request_id, "envelope-request");
     await state.ownerCommand(`/ability publish ${definition.path}`, "管理线程");
     assert.match(state.sent.at(-1)?.payload.text ?? "", /已发布/);
     assert.equal(state.sent.at(-1)?.payload.thread_id, "管理线程");

@@ -19,7 +19,7 @@ test("AUN 回传 Markdown 正文声明 markdown 格式", async () => {
   const table = "| 项目 | 说明 |\n| --- | --- |\n| 位置 | 左侧边栏 |";
   await withAunAttachmentPlugin(async (receive, sent) => {
     await receive({ from: "peer.agentid.cn", message_id: "markdown-1", payload: { text: "请整理成表格" } });
-    assert.deepEqual(sent[0].payload, { type: "text", text: table, format: "markdown" });
+    assert.deepEqual(sent[0].payload, { type: "text", role: "reply", text: table, format: "markdown" });
   }, async message => { await message.reply!(table); });
 });
 
@@ -37,7 +37,7 @@ test("AUN 图片与说明分开发送，避免网页因普通正文隐藏图片�
     assert.equal(sent[0].to, "peer.agentid.cn");
     assert.equal(sent[0].encrypt, true);
     assert.deepEqual(sent[0].payload, {
-      type: "image", thread_id: "topic-1", ref_message_id: "pic-1",
+      type: "image", role: "reply", thread_id: "topic-1", ref_message_id: "pic-1",
       attachments: [{
         owner_aid: "local.agentid.cn", object_key: storage.writes[0].path.slice(1), filename: "生成图.png", content_type: "image/png",
         size_bytes: image.data.length, sha256: createHash("sha256").update(image.data).digest("hex"),
@@ -45,7 +45,7 @@ test("AUN 图片与说明分开发送，避免网页因普通正文隐藏图片�
     });
     assert.deepEqual(sent[1], {
       to: "peer.agentid.cn", encrypt: true,
-      payload: { type: "text", text: `生成完成\n附件下载链接：\nhttps://local.agentid.cn/${storage.writes[0].path.slice(1)}`, thread_id: "topic-1", ref_message_id: "pic-1", format: "markdown" },
+      payload: { type: "text", role: "reply", text: `生成完成\n附件下载链接：\nhttps://local.agentid.cn/${storage.writes[0].path.slice(1)}`, thread_id: "topic-1", ref_message_id: "pic-1", format: "markdown" },
     });
   }, async (message) => { await message.replyAttachments?.([image], "生成完成"); });
 });
@@ -228,7 +228,7 @@ test("AUN 新建会话失败向原对端和话题回信", async () => {
   try {
     await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     await receive({ from: "peer.agentid.cn", message_id: "new-1", payload: { text: "/new", thread_id: "topic-1" } });
-    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "新建会话失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：桌面任务忙", thread_id: "topic-1", format: "markdown" }, encrypt: true }]);
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", role: "reply", text: "新建会话失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：桌面任务忙", thread_id: "topic-1", format: "markdown" }, encrypt: true }]);
     await receive({ from: "peer.agentid.cn", message_id: "new-3", payload: { text: "/new \n正文" } });
     assert.equal(sent.length, 2);
     assert.equal((sent[1].payload as any).text, "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：桌面任务忙");
@@ -318,7 +318,7 @@ test("AUN 绑定目标未就绪时不调用插件且不改动其它 AID", async 
     await plugin.activate({ dataDir: root, config: { created_aids: ["selected.agentid.cn", "other.agentid.cn"], bindings: { "selected.agentid.cn": "qwenwork", "other.agentid.cn": "workbuddy" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "discovered", http: { register() {}, unregister() {} } });
     await receive({ from: "peer.agentid.cn", message_id: "unready-1", payload: { text: "不要转发" } });
     assert.equal(published, false);
-    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "绑定的 Agent 插件 qwenwork 尚未就绪，消息未转发；AID 关联保持不变。" }, encrypt: true }]);
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", role: "reply", text: "绑定的 Agent 插件 qwenwork 尚未就绪，消息未转发；AID 关联保持不变。" }, encrypt: true }]);
     assert.deepEqual((await plugin.health()).details?.bindings, { "selected.agentid.cn": "qwenwork", "other.agentid.cn": "workbuddy" });
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
@@ -504,7 +504,7 @@ test("AUN 错误附件不能丢弃后继续执行正文，错误回原话题", a
 test("AUN 普通文本任务读取产物失败回原话题，已发送进度仍反馈最终失败", async () => {
   await withAunAttachmentPlugin(async (receive, sent) => {
     await receive({ from: "peer.agentid.cn", message_id: "artifact-error", payload: { text: "生成文件", thread_id: "topic-artifact" } });
-    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：产物文件已消失", thread_id: "topic-artifact", format: "markdown" }, encrypt: true }]);
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", role: "reply", text: "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：产物文件已消失", thread_id: "topic-artifact", format: "markdown" }, encrypt: true }]);
     await receive({ from: "peer.agentid.cn", message_id: "after-reply", payload: { text: "已回复", thread_id: "topic-artifact" } });
     assert.equal(sent.length, 3);
     assert.equal(sent[1].payload.text, "已反馈");
@@ -1975,7 +1975,7 @@ test("ZCode 关联 AID 后接收 Peer 消息并把回复送回原话题", async 
     await withAunAttachmentPlugin(async (receive, sent, _storage, _logs, aun) => {
       assert.equal((await aun.health()).details?.bindings && ((await aun.health()).details!.bindings as Record<string, string>)["local.agentid.cn"], "zcode");
       await receive({ from: "peer.agentid.cn", message_id: "zcode-aun-1", payload: { text: "验证 ZCode", thread_id: "zcode-topic" } });
-      assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "ZCode 回复：验证 ZCode", thread_id: "zcode-topic", format: "markdown" }, encrypt: true }]);
+      assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", role: "reply", text: "ZCode 回复：验证 ZCode", thread_id: "zcode-topic", format: "markdown" }, encrypt: true }]);
     }, async message => {
       assert.equal(message.agentPlugin, "zcode");
       const response = await zcode.handle({ task: message.text, sessionId: "zcode-peer" });
