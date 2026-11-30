@@ -67,7 +67,7 @@ let manager, terminal;
         name: `重载验收话题${i + 1}`, message: { msgId: randomUUID(), dir: 'in', from: owner, to: self, timestamp: 1, time: new Date(1).toISOString(), msgType: 'text', content: '已使用测试话题' },
       });
       await aun.threads.store.transaction(file => Object.assign(file.records.find(record => record.threadId === topic.threadId), {
-        nativeProjection: true, agentPlugin: 'codex-tunnel', nativeAssociation: 'reload-verification', agentSessionId: native.id,
+        nativeProjection: true, agentPlugin: 'codex-tunnel', nativeAssociation: 'reload-verification', agentSessionId: native.id, agentSessionUpdatedAt: Date.now(),
       }));
       report.threads.push({ nativeId: native.id, topicId: topic.threadId });
     }
