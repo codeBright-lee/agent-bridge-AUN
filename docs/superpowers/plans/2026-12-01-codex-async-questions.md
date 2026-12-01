@@ -9,7 +9,7 @@
 - [x] 在 `src-ts/plugins/codex-tunnel/interaction.ts` 复用现有题目展示和编号校验，解析 `agentMessage.questions` 并生成原生答案包装。
 - [x] 在 `src-ts/plugins/codex-tunnel/app-server-client.ts` 同时处理活动任务和后台事件，保留原轮次；答案成功投递后移除待答状态，断线或超时保留独立的未确认状态，阻止再次回答误发成新任务；原生回答与轮次结束按线程清理。
 - [x] 更新 `plugins/codex-tunnel/README.md` 与 `packages/codex-tunnel/README.md`，说明异步问题的回传和回答方式。
-- [x] 运行 `npm run build:packages`、Codex 客户端及交互专项 62 项、完整 `env TMPDIR=/tmp npm test`（2729 项，2702 通过、0 失败、27 项平台条件跳过）和 `git diff --check`；仅提交本轮文件。隔离工作树排除了另一会话尚未完成的终端 tab 改动。
-- [ ] 将对应提交的候选部署到 `.246` 隔离目录，核对文件摘要，执行真实原生问题回传与回答；保存并提交中文验收记录，明确真实网关与模拟传输的范围。
+- [x] 运行 `npm run build:packages`、Codex 客户端及交互专项、完整 `env TMPDIR=/tmp npm test`（从提交 `40894ac` 的干净源码验证：2745 项，2718 通过、0 失败、27 项平台条件跳过；Codex 专项 134 项，132 通过、0 失败、2 项 Windows 条件跳过）和 `git diff --check`；仅提交本轮文件。隔离工作树排除了另一会话尚未完成的终端 tab 改动。
+- [x] 将 `40894ac` 的候选部署到 `.246` 隔离目录并核对包及文件摘要；通过真实 AUN 网关完成两轮原生异步问题回传与回答，原生仅 2 轮、`thread/queue/add` 1 次、`turn/steer` 2 次；保存并提交中文验收记录，未发布 npm。
 
 执行采用当前会话，不增加依赖、不更改外部工程、不发布 npm。
