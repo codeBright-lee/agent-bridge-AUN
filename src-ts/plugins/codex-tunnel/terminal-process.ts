@@ -85,7 +85,45 @@ export async function codexTerminalProcesses(socketPath: string): Promise<CodexT
     return result;
   }
   if (process.platform !== "win32") throw new Error("CODEX_TERMINAL_STATUS_UNSUPPORTED：当前系统不支持终端进程检测");
-  const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$rows=@(Get-CimInstance Win32_Process -Filter \"Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe'\"|ForEach-Object{try{if((Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid){$p=Get-Process -Id $_.ProcessId -ErrorAction Stop;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}}}catch{}});ConvertTo-Json -Compress -InputObject $rows";
+  // 沿用 socket 连接的本地令牌核验，避免逐个 CIM 归属查询随终端数量线性拖慢。
+  const script = String.raw`
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+Add-Type @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public static class MabCodexTerminalOwner {
+ [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+ [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+ [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+ public static string Sid(int pid) {
+  IntPtr process=OpenProcess(0x1000,false,pid), token=IntPtr.Zero;
+  if(process==IntPtr.Zero)throw new Win32Exception();
+  try {
+   if(!OpenProcessToken(process,8,out token))throw new Win32Exception();
+   using(var identity=new WindowsIdentity(token))return identity.User.Value;
+  } finally { if(token!=IntPtr.Zero)CloseHandle(token);CloseHandle(process); }
+ }
+}
+'@
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$rows=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe'"|ForEach-Object{
+ try {
+  $command=$_.CommandLine
+  if($_.Name -eq 'powershell.exe' -and $command -match '(?i)-EncodedCommand\s+"?([A-Za-z0-9+/=]+)"?(?:\s|$)'){
+   $command=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+  }
+  if($command -notlike '*--remote*resume*'){return}
+  if([MabCodexTerminalOwner]::Sid($_.ProcessId) -eq $sid){
+   $p=Get-Process -Id $_.ProcessId -ErrorAction Stop
+   @{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}
+  }
+ } catch {}
+})
+ConvertTo-Json -Compress -InputObject $rows
+`;
   const { stdout } = await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
   const rows = JSON.parse(stdout.replace(/^\uFEFF/, ""));
   if (!Array.isArray(rows)) throw new Error("CODEX_TERMINAL_STATUS_INVALID：Windows 进程检测结果无效");
