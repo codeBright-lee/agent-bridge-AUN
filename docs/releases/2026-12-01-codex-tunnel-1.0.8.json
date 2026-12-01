@@ -255,6 +255,8 @@
     "没有重载 .239 当前运行任务"
   ],
   "tracking": {
-    "sourceAndTagPush": "待同步"
+    "sourceAndTagPush": "已同步到 origin",
+    "tagSourceCommit": "057985b6cef5bfa67f3eb18bd470f446b857d1cb",
+    "releaseRecordCommit": "记录于本文件所在提交"
   }
 }
