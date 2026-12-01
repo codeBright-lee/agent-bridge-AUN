@@ -72,7 +72,11 @@ for (const previousRecord of [false, true]) for (const initiallyLoaded of [false
       assert.equal(id, "owned"); return { threadId: id, turnId: "continued", status: "completed", text: "原会话续聊" };
     });
     t.mock.method(processes, "codexTerminalProcesses", async () => terminalExists ? [{ pid: 10, start: "1", threadId: "owned", memoryBytes: 100 }] : []);
-    t.mock.method(terminal, "openCodexTerminal", async (options: Parameters<typeof terminal.openCodexTerminal>[0]) => { assert.equal(options.threadId, "owned"); assert.equal(options.socketPath, socketPath); opened++; terminalExists = true; });
+    t.mock.method(terminal, "openCodexTerminal", async (options: Parameters<typeof terminal.openCodexTerminal>[0]) => {
+      assert.equal(options.threadId, "owned"); assert.equal(options.socketPath, socketPath);
+      assert.equal(options.dataDir, root); assert.equal(options.cwd, root);
+      opened++; terminalExists = true;
+    });
     const plugin = new CodexTunnelPlugin();
     await plugin.activate({ dataDir: root, config: { socketPath }, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
     t.after(() => plugin.deactivate("stop"));

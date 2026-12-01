@@ -1,6 +1,6 @@
 {
   "id": "codex-tunnel",
-  "version": "1.0.8",
+  "version": "1.0.9-test.20261201.1",
   "displayName": "Codex 进程通道",
   "type": "agent",
   "entry": "dist/src-ts/plugins/codex-tunnel/index.js",

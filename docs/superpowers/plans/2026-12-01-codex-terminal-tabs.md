@@ -10,13 +10,13 @@
 
 ## 任务一：目录窗口组
 
-涉及 `src-ts/plugins/codex-tunnel/terminal.ts`、`terminal-entry.ts`、`terminal-process.ts`、`index.ts` 两处启动入口；回归为 `tests-ts/codex-tunnel-terminal.test.ts` 和进程识别测试。
+涉及 `src-ts/plugins/codex-tunnel/terminal.ts`、`terminal-entry.ts`、`terminal-process.ts`、`index.ts` 两处启动入口；回归为 `tests-ts/codex-tunnel-terminal.test.ts`、`codex-tunnel-terminal-group.test.ts`、`codex-tunnel-routing.test.ts`、`codex-tunnel-idle.test.ts` 和进程识别测试。
 
-- [ ] 先补同目录/不同目录、并发、重载复用、失效恢复、降级及环境隔离回归，运行 `npm run build && node --test dist/tests-ts/codex-tunnel-terminal.test.js dist/tests-ts/codex-tunnel-process.test.js`，确认新增行为失败。
-- [ ] Windows 使用由目录、socket、状态目录和桌面身份生成的命名窗口：`wt -w <group> new-tab powershell.exe -NoProfile -EncodedCommand <原脚本>`；保留独立 PowerShell 降级及精确退出识别。
-- [ ] Linux 使用每组专用的私有 D-Bus 和 MATE/GNOME 实例；同组启动串行化，核验进程身份后复用，最后窗口退出后清理私有总线。Codex 子进程恢复公共桌面 D-Bus 地址。
-- [ ] 新建和恢复入口传入 `dataDir: context.dataDir`；保持 `--remote … resume <thread>`、Full Access 和首条消息等待，不创建重复线程。
-- [ ] 专项回归通过后提交中文 Git 记录，只提交本轮文件。
+- [x] 先补同目录/不同目录、并发、重载复用、失效恢复、降级及环境隔离回归，运行 `npm run build && node --test dist/tests-ts/codex-tunnel-terminal.test.js dist/tests-ts/codex-tunnel-process.test.js`，确认新增行为失败。
+- [x] Windows 使用由目录、socket、状态目录和桌面身份生成的命名窗口：`wt -w <group> new-tab powershell.exe -NoProfile -EncodedCommand <原脚本>`；保留独立 PowerShell 降级及精确退出识别。
+- [x] Linux 使用每组专用的私有 D-Bus 和 MATE/GNOME 实例；同组启动串行化，核验进程身份后复用，最后窗口退出后清理私有总线。Codex 子进程恢复公共桌面 D-Bus 地址。
+- [x] 新建和恢复入口传入 `dataDir: context.dataDir`；保持 `--remote … resume <thread>`、Full Access 和首条消息等待，不创建重复线程。
+- [x] 专项回归通过后提交中文 Git 记录，只提交本轮文件。
 
 ## 任务二：新版异步问题
 
@@ -25,7 +25,7 @@
 - [ ] 根据只读 Codex 协议及真实记录确认 `questions`、提问 item ID 与答案格式，记录参考快照不能 pull 的限制。
 - [ ] 补主动轮次、后台 Goal、多题编号、桌面已答、线程隔离及正文不重复的回归；先运行新增用例确认失败。
 - [ ] 完成项提问按原 ID 去重，立即回传问题及全部选项；用户答案按 `questionItemId` 关联原问题，不能作为普通新任务重复发送；未知或无效格式明确报错并保留原任务。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/codex-tunnel-client.test.js dist/tests-ts/codex-tunnel-interaction.test.js dist/tests-ts/codex-tunnel-plugin.test.js`，通过后提交。
+- [ ] 运行 `npm run build && node --test dist/tests-ts/codex-tunnel-client.test.js dist/tests-ts/codex-tunnel-interaction.test.js dist/tests-ts/codex-tunnel-routing.test.js`，通过后提交。
 
 ## 任务三：交付及真实闭环
 

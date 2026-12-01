@@ -16,7 +16,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.8", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.9-test.20261201.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -72,7 +72,7 @@ export class CodexTunnelPlugin implements Plugin {
           const thread = await this.client!.startThread({ ...(textConfig(config, "cwd") ? { cwd: textConfig(config, "cwd") } : {}), serviceName: "agent_bridge_codex_tunnel" });
           try {
             invocation.signal.throwIfAborted();
-            await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd: thread.cwd, codexHome: textConfig(config, "codexHome") });
+            await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd: thread.cwd, codexHome: textConfig(config, "codexHome"), dataDir: this.context!.dataDir, onFallback: reason => this.context?.logger.warn("Codex 终端使用独立窗口", { reason }) });
           } catch (error) { throw new Error(`CODEX_TERMINAL_START_FAILED：线程 ${thread.id} 已创建，但终端未能打开：${error instanceof Error ? error.message : String(error)}；可从话题目录选择该线程，不会自动重复创建`, { cause: error }); }
           return { sessionId: thread.id, title: this.threadTitle(thread) };
         }
@@ -312,7 +312,7 @@ export class CodexTunnelPlugin implements Plugin {
       if (terminals && !terminals.some(item => item.threadId === thread.id)) {
         const result = await client.request("thread/read", { threadId: thread.id, includeTurns: false });
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
-        await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome") });
+        await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome"), dataDir: context.dataDir, onFallback: reason => context.logger.warn("Codex 终端使用独立窗口", { reason }) });
       }
       const imagePaths: string[] = [];
       if (request.attachments?.length) {

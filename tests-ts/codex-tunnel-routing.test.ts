@@ -88,7 +88,9 @@ test("精确线程任务可并发且不使用共享选择，未加载的历史�
     return { thread: { id: params.threadId, cwd: directory, status: { type: "idle" } } };
   });
   t.mock.method(terminalProcess, "codexTerminalProcesses", async () => []);
-  t.mock.method(terminal, "openCodexTerminal", async () => {});
+  t.mock.method(terminal, "openCodexTerminal", async (options: terminal.CodexTerminalOptions) => {
+    assert.equal(options.dataDir, directory, "恢复窗口必须沿用插件状态目录，避免混入其它实例");
+  });
   t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => {
     started.push(id); if (id === "one") await gate;
     return { threadId: id, turnId: "turn", text: "完成", status: "completed" };
@@ -489,6 +491,7 @@ test("新建任务创建新线程并打开对应 Codex 终端，不要求先有�
   assert.equal(started.length, 1);
   assert.equal(started[0].threadId, "thread-new");
   assert.equal(started[0].cwd, directory);
+  assert.equal(started[0].dataDir, directory, "新窗口必须使用插件状态目录隔离目录组");
   assert.equal((started[0].socketPath as string).length > 0, true);
   await plugin.deactivate("stop");
 });
