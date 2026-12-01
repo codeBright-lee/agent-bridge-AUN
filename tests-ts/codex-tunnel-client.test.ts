@@ -720,6 +720,46 @@ test("新版异步问题即时回传，答案只 steer 原轮次且保留无效�
   assert.equal(calls.filter(call => call.method === "thread/queue/add").length, 1);
 });
 
+test("异步题目附带同一消息已回传的正文时保留正文，并继续回传题目", async t => {
+  let ask!: () => void;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["question-body"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "question-body", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    send({ id: m.id, result: { queuedSubmission: { id: "queue" } } });
+    send({ method: "item/started", params: { threadId: "question-body", turnId: "turn", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+    ask = () => {
+      send({ method: "item/completed", params: { threadId: "question-body", turnId: "turn", item: { type: "agentMessage", id: "body", text: "已检查现有实现，可以继续。", questions: [{ title: "支持范围", options: ["Windows", "Linux"] }] } } });
+      send({ method: "turn/completed", params: { threadId: "question-body", turn: { id: "turn", status: "completed" } } });
+    };
+    send({ method: "item/agentMessage/delta", params: { threadId: "question-body", turnId: "turn", itemId: "body", delta: "已检查现有实现，" } });
+  });
+  const messages: string[] = [];
+  const reply = await client.startTurn("question-body", "开始", undefined, async text => { messages.push(text); if (messages.length === 1) ask(); });
+  assert.equal(reply.status, "completed");
+  assert.match(reply.text, /已检查现有实现，可以继续。/);
+  assert.match(messages.join(""), /已检查现有实现，可以继续。[\s\S]*2\. Linux/);
+  assert.equal(messages.join("").split("已检查现有实现，").length, 2);
+});
+
+test("后台异步题目附带已流式正文的后缀时，补齐正文且不重复已发送片段", async t => {
+  let emit!: (value: unknown) => void;
+  const client = await server(t, (m, send) => {
+    emit = send;
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["question-suffix"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "question-suffix", status: { type: "active" } } } });
+  });
+  await client.loadedThreads();
+  const baseline = client.threadEvents("question-suffix");
+  emit({ method: "item/agentMessage/delta", params: { threadId: "question-suffix", turnId: "turn", itemId: "body", delta: "已检查现有实现，" } });
+  emit({ method: "item/completed", params: { threadId: "question-suffix", turnId: "turn", item: { type: "agentMessage", id: "body", text: "已检查现有实现，可以继续。", questions: [{ title: "支持范围", options: ["Windows", "Linux"] }] } } });
+  await client.loadedThreads();
+  const events = client.threadEvents("question-suffix", baseline.cursor).events;
+  assert.equal(events.filter(event => event.type === "text").map(event => event.text).join(""), "已检查现有实现，可以继续。");
+  assert.equal(events.filter(event => event.type === "input").length, 1);
+  assert.match(events.find(event => event.type === "input")!.text, /2\. Linux/);
+});
+
 test("后台异步问题去重并回传 input，终端逐题回答后不重复提交", async t => {
   let emit!: (value: unknown) => void;
   const calls: any[] = [];
@@ -817,19 +857,88 @@ test("活动异步问题已在终端回答时只读取原任务结果，不再�
   assert.equal(calls.filter(call => call.method === "thread/queue/add").length, 1);
 });
 
-test("异步答案提交时断线明确报告未知，不重发也不回退为新任务", async t => {
+for (const disconnected of [true, false]) test(`异步答案提交${disconnected ? "断线" : "超时"}后再次选择不重发也不新建任务，原轮结束后恢复`, async t => {
   let emit!: (value: unknown) => void;
   const calls: any[] = [];
   const client = await server(t, (m, send, socket) => {
     emit = send; calls.push(m);
     if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["uncertain"] } });
-    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "uncertain", status: { type: "active" } } } });
-    if (m.method === "turn/steer") socket.terminate();
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "uncertain", status: { type: "idle" } } } });
+    if (m.method === "turn/steer" && disconnected) socket.terminate();
+    if (m.method === "turn/steer" && !disconnected) emit({ method: "item/completed", params: { threadId: "uncertain", turnId: "turn", item: { type: "userMessage", id: "answer", content: [{ type: "text", text: `<send_user_message_question_reply>[]</send_user_message_question_reply>` }] } } });
+    if (m.method === "thread/queue/add") {
+      send({ id: m.id, result: { queuedSubmission: { id: "next" } } });
+      send({ method: "item/started", params: { threadId: "uncertain", turnId: "next", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/completed", params: { threadId: "uncertain", turnId: "next", item: { type: "agentMessage", id: "result", text: "新任务完成" } } });
+      send({ method: "turn/completed", params: { threadId: "uncertain", turn: { id: "next", status: "completed" } } });
+    }
   });
+  const request = client.request.bind(client);
+  client.request = (method, params, timeout) => request(method, params, method === "turn/steer" ? 30 : timeout);
   await client.loadedThreads(); client.threadEvents("uncertain");
   emit({ method: "item/completed", params: { threadId: "uncertain", turnId: "turn", item: { type: "agentMessage", id: "q", text: "", questions: [{ title: "继续吗", options: ["继续"] }] } } });
   await client.loadedThreads();
   await assert.rejects(client.startTurn("uncertain", "1"), /未知/);
+  await client.loadedThreads();
+  emit({ method: "turn/completed", params: { threadId: "other", turn: { id: "turn", status: "completed" } } });
+  await client.loadedThreads();
+  await assert.rejects(client.startTurn("uncertain", "1"), { code: "CODEX_INPUT_STATE_UNKNOWN" });
+  await assert.rejects(client.startTurn("uncertain", "1"), { code: "CODEX_INPUT_STATE_UNKNOWN" });
+  assert.equal(calls.filter(call => call.method === "turn/steer").length, 1);
+  assert.equal(calls.some(call => call.method === "thread/queue/add"), false);
+  emit({ method: "turn/completed", params: { threadId: "uncertain", turn: { id: "turn", status: "completed" } } });
+  await client.loadedThreads();
+  if (!disconnected) assert.match((await client.startTurn("uncertain", "1")).text, /已.*处理/);
+  assert.equal((await client.startTurn("uncertain", "新任务")).text, "新任务完成");
+});
+
+
+for (const status of ["completed", "failed", "interrupted"]) test(`异步答案断线期间原轮已${status}，重连核验精确原轮后恢复且不重发`, async t => {
+  let emit!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send, socket) => {
+    emit = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["recovered"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "recovered", status: { type: "idle" },
+      ...(m.params.includeTurns ? { turns: [{ id: "original", status }] } : {}) } } });
+    if (m.method === "turn/steer") socket.terminate();
+    if (m.method === "thread/queue/add") {
+      send({ id: m.id, result: { queuedSubmission: { id: "new" } } });
+      send({ method: "item/started", params: { threadId: "recovered", turnId: "new", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/completed", params: { threadId: "recovered", turnId: "new", item: { type: "agentMessage", id: "result", text: "新任务完成" } } });
+      send({ method: "turn/completed", params: { threadId: "recovered", turn: { id: "new", status: "completed" } } });
+    }
+  });
+  await client.loadedThreads(); client.threadEvents("recovered");
+  emit({ method: "item/completed", params: { threadId: "recovered", turnId: "original", item: { type: "agentMessage", id: "q", text: "", questions: [{ title: "继续吗", options: ["继续"] }] } } });
+  await client.loadedThreads();
+  await assert.rejects(client.startTurn("recovered", "1"), /未知/);
+  // 完成发生在断线期间，不补发原轮通知，只能从原生历史核验。
+  assert.match((await client.startTurn("recovered", "1")).text, /已.*处理|已.*结束/);
+  assert.equal(calls.filter(call => call.method === "turn/steer").length, 1);
+  assert.equal(calls.some(call => call.method === "thread/queue/add"), false);
+  assert.ok(calls.some(call => call.method === "thread/read" && call.params.threadId === "recovered" && call.params.includeTurns));
+  assert.equal((await client.startTurn("recovered", "新任务")).text, "新任务完成");
+});
+
+for (const uncertain of ["active", "missing", "wrongThread", "readFailed"]) test(`异步答案重连核验${uncertain}时保留未知状态，不能仅凭空闲重发`, async t => {
+  let emit!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send, socket) => {
+    emit = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["uncertain"] } });
+    if (m.method === "thread/read") {
+      if (m.params.includeTurns && uncertain === "readFailed") { send({ id: m.id, error: { code: -32601, message: "历史读取不可用" } }); return; }
+      send({ id: m.id, result: { thread: { id: m.params.includeTurns && uncertain === "wrongThread" ? "other" : "uncertain", status: { type: "idle" },
+        ...(m.params.includeTurns ? { turns: [{ id: uncertain === "missing" ? "other" : "original", status: uncertain === "active" ? "inProgress" : "completed" }] } : {}) } } });
+    }
+    if (m.method === "turn/steer") socket.terminate();
+  });
+  await client.loadedThreads(); client.threadEvents("uncertain");
+  emit({ method: "item/completed", params: { threadId: "uncertain", turnId: "original", item: { type: "agentMessage", id: "q", text: "", questions: [{ title: "继续吗", options: ["继续"] }] } } });
+  await client.loadedThreads();
+  await assert.rejects(client.startTurn("uncertain", "1"), /未知/);
+  for (const text of ["1", "新任务"]) await assert.rejects(client.startTurn("uncertain", text), { code: "CODEX_INPUT_STATE_UNKNOWN" });
   assert.equal(calls.filter(call => call.method === "turn/steer").length, 1);
   assert.equal(calls.some(call => call.method === "thread/queue/add"), false);
 });

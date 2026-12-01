@@ -30,6 +30,7 @@ export class CodexAppServerClient {
   private readonly active = new Map<string, ActiveTurn>();
   private readonly freshThreads = new Set<string>();
   private readonly events = new Map<string, ThreadEvents>();
+  private readonly pendingAnswers = new Map<string, CodexInteraction>();
   private nextId = 0;
   private identity?: string;
   readonly timeoutMs: number;
@@ -79,6 +80,8 @@ export class CodexAppServerClient {
       else pending.resolve(message.result);
       return;
     }
+    const pendingAnswer = this.pendingAnswers.get(message.params?.threadId);
+    if (message.method === "turn/completed" && pendingAnswer?.params.turnId === message.params?.turn?.id) this.pendingAnswers.delete(message.params.threadId);
     this.captureEvent(message);
     const p = message.params, state = typeof p?.threadId === "string" ? this.active.get(p.threadId) : undefined;
     if (!state || p?.threadId !== state.threadId) return;
@@ -113,7 +116,9 @@ export class CodexAppServerClient {
     const question = message.method === "item/completed" ? asyncInteraction(p) : undefined;
     if (question) {
       if (!state.questionIds.has(String(question.id))) {
-        state.questionIds.add(String(question.id)); state.inputs.set(question.id, question); items.set(p.item.id, interactionPrompt(question));
+        state.questionIds.add(String(question.id)); state.inputs.set(question.id, question);
+        const previous = items.get(p.item.id) ?? "", body = typeof p.item.text === "string" && p.item.text ? p.item.text : previous;
+        items.set(p.item.id, [body, interactionPrompt(question)].filter(Boolean).join("\n\n"));
       }
       state.wake?.(); return;
     }
@@ -178,6 +183,10 @@ export class CodexAppServerClient {
     if (question) {
       if (!log.questionIds.has(String(question.id))) {
         log.questionIds.add(String(question.id)); log.inputs.set(question.id, question); log.resolvedInput = false;
+        const previous = log.items.get(p.item.id) ?? "", body = typeof p.item.text === "string" && p.item.text ? p.item.text : previous;
+        if (body.startsWith(previous)) { if (body.length > previous.length) append("text", body.slice(previous.length)); }
+        else append("error", "Codex 改写了已回传正文，请用 /hs 核对原生历史");
+        log.items.set(p.item.id, body);
         append("input", interactionPrompt(question));
       }
       return;
@@ -209,7 +218,7 @@ export class CodexAppServerClient {
     const answered = new Set(asyncQuestionReplies(text).map(q => q.questionItemId));
     let resolved = false;
     for (const [id, input] of inputs) {
-      if (input.method !== "item/completed") continue;
+      if (input.params.threadId !== p?.threadId || input.method !== "item/completed") continue;
       const ended = message.method === "turn/completed" && input.params.turnId === p.turn?.id;
       const remaining = input.params.questions.filter((q: any) => !answered.has(q.id) && !answered.has(input.params.item.id));
       if (ended || remaining.length !== input.params.questions.length) {
@@ -221,9 +230,18 @@ export class CodexAppServerClient {
     return resolved;
   }
   private async respondToInput(input: CodexInteraction, answer: unknown): Promise<void> {
-    if (typeof answer === "string") {
-      await this.request("turn/steer", { threadId: input.params.threadId, expectedTurnId: input.params.turnId, input: [{ type: "text", text: answer, textElements: [] }] });
-    } else await new Promise<void>((resolve, reject) => this.socket.send(JSON.stringify({ id: input.id, result: answer }), (error?: Error) => error ? reject(error) : resolve()));
+    const threadId = input.params.threadId;
+    // 连接失败也保留未确认的答案，防止重连后的选择被重发或排成新任务。
+    this.pendingAnswers.set(threadId, input);
+    try {
+      if (typeof answer === "string") {
+        await this.request("turn/steer", { threadId, expectedTurnId: input.params.turnId, input: [{ type: "text", text: answer, textElements: [] }] });
+      } else await new Promise<void>((resolve, reject) => this.socket.send(JSON.stringify({ id: input.id, result: answer }), (error?: Error) => error ? reject(error) : resolve()));
+      this.pendingAnswers.delete(threadId);
+    } catch (error) {
+      if (error instanceof CodexAppServerError && /^CODEX_RPC_-\d+$/.test(error.code)) this.pendingAnswers.delete(threadId);
+      throw error;
+    }
   }
   private handoffAsyncTurn(state: ActiveTurn): void {
     this.threadEvents(state.threadId);
@@ -341,15 +359,33 @@ export class CodexAppServerClient {
   }
   async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: AgentRequest["onMessage"], timeoutMs = this.timeoutMs, imagePaths: readonly string[] = []): Promise<TurnReply> {
     signal?.throwIfAborted(); await this.connect();
+    const pendingAnswer = this.pendingAnswers.get(threadId);
+    if (pendingAnswer) {
+      let thread: any;
+      try { thread = (await this.request("thread/read", { threadId, includeTurns: true })).thread; }
+      catch { /* 历史读取失败仍保留未知状态，不重发答案。 */ }
+      signal?.throwIfAborted();
+      if (thread?.id !== threadId || !Array.isArray(thread.turns)
+        || !thread.turns.some((turn: any) => turn?.id === pendingAnswer.params.turnId && ["completed", "failed", "interrupted"].includes(turn.status))) {
+        throw new CodexAppServerError("CODEX_INPUT_STATE_UNKNOWN", "原问题的答案提交结果尚未确认，请在 Codex 核对；本条未重发，也未作为新任务投递");
+      }
+      this.pendingAnswers.delete(threadId);
+      this.threadEvents(threadId);
+      const log = this.events.get(threadId)!;
+      log.inputs.delete(pendingAnswer.id);
+      this.active.get(threadId)?.inputs.delete(pendingAnswer.id);
+      log.resolvedInput = true;
+    }
     const previous = this.active.get(threadId), log = this.events.get(threadId), input = log?.inputs.values().next().value;
     if (imagePaths.length && (input || previous?.waiting || log?.resolvedInput)) throw new CodexAppServerError("CODEX_IMAGE_WAITING_INPUT", "原会话正在等待文字选择，请先完成选择，再发送图片；图片未投递");
     if (input) {
       let answer: unknown;
       try { answer = interactionAnswer(input, text); }
       catch (error) { return { threadId, turnId: input.params.turnId, status: "waitingForInput", text: `${errorOf(error).message}\n\n${interactionPrompt(input)}` }; }
-      log!.inputs.delete(input.id);
       log!.resolvedInput = false;
       await this.respondToInput(input, answer);
+      log!.inputs.delete(input.id);
+      log!.resolvedInput = false;
       return { threadId, turnId: input.params.turnId, status: "submitted", text: "已提交你的选择，Codex 将继续原目标；后续正文返回本话题。" };
     }
     if (log?.resolvedInput && !previous?.inputs.size) {
@@ -375,8 +411,8 @@ export class CodexAppServerClient {
             return { threadId, turnId: input.params.turnId, status: "waitingForInput", text: `${errorOf(error).message}\n\n${interactionPrompt(input)}` };
           }
           // 回复原生请求，不把用户选择作为新任务再次投递。
-          state.inputs.delete(input.id);
           await this.respondToInput(input, answer);
+          state.inputs.delete(input.id);
         }
       } else {
         if (!(await this.loadedThreads()).some(thread => thread.id === threadId)) throw new CodexAppServerError("CODEX_THREAD_OFFLINE", `原 Codex 线程未加载：${threadId}`);
