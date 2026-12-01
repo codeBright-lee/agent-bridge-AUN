@@ -33,7 +33,7 @@ test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access
   process.env.PATH = directory; process.env.SESSIONNAME = "console-test";
   const launches: { file: string; args: string[] }[] = [];
   let active = 0;
-  const intercepted = Object.assign(() => { throw new Error("应使用异步启动接口"); }, { [promisify.custom]: async (file: string, args: string[]) => { assert.equal(active++, 0, "同组 Windows 窗口启动必须串行"); launches.push({ file, args }); await new Promise(resolve => setTimeout(resolve, 20)); active--; return { stdout: "", stderr: "" }; } });
+  const intercepted = Object.assign(() => { throw new Error("应使用异步启动接口"); }, { [promisify.custom]: async (file: string, args: string[], options: childProcess.ExecFileOptions) => { if (file.endsWith("wt.exe")) assert.equal(options.windowsHide, false, "Windows Terminal 新窗口必须可见"); assert.equal(active++, 0, "同组 Windows 窗口启动必须串行"); launches.push({ file, args }); await new Promise(resolve => setTimeout(resolve, 20)); active--; return { stdout: "", stderr: "" }; } });
   const originalExecFile = childProcess.execFile;
   childProcess.execFile = intercepted as any;
   t.after(() => { childProcess.execFile = originalExecFile; });

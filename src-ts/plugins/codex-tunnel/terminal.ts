@@ -32,7 +32,7 @@ export async function openCodexTerminal(options: CodexTerminalOptions): Promise<
     const wt = await executable("wt", env);
     if (wt && options.dataDir) {
       const group = await terminalGroupKey({ cwd: options.cwd ?? process.cwd(), socketPath: options.socketPath, dataDir: options.dataDir, display: `${env.USERNAME ?? ""}:${env.SESSIONNAME ?? ""}` });
-      await withTerminalGroupLaunch(group.hash, () => run(wt, ["-w", `codex-${group.hash.slice(0, 16)}`, "new-tab", "--title", `${basename(group.cwd) || group.cwd} · Codex ${options.threadId}`, "--suppressApplicationTitle", "powershell.exe", "-NoLogo", "-NoProfile", "-EncodedCommand", encoded], { env, windowsHide: true, timeout: 15_000 }).then(() => undefined));
+      await withTerminalGroupLaunch(group.hash, () => run(wt, ["-w", `codex-${group.hash.slice(0, 16)}`, "new-tab", "--title", `${basename(group.cwd) || group.cwd} · Codex ${options.threadId}`, "--suppressApplicationTitle", "powershell.exe", "-NoLogo", "-NoProfile", "-EncodedCommand", encoded], { env, windowsHide: false, timeout: 15_000 }).then(() => undefined));
       return;
     }
     if (options.dataDir) options.onFallback?.("CODEX_TERMINAL_DEGRADED：未找到 Windows Terminal，已退回独立 PowerShell 窗口");
