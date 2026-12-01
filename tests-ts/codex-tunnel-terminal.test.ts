@@ -28,7 +28,7 @@ test("终端组键包含真实目录、socket、状态目录和桌面身份", as
 test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access 脚本", { skip: process.platform !== "linux" }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-windows-terminal-"));
   await writeFile(join(directory, "wt.exe"), "", { mode: 0o700 });
-  const previous = { PATH: process.env.PATH, SESSIONNAME: process.env.SESSIONNAME }, platform = process.platform;
+  const previous = { PATH: process.env.PATH, Path: process.env.Path, SESSIONNAME: process.env.SESSIONNAME }, platform = process.platform;
   t.after(async () => { Object.defineProperty(process, "platform", { value: platform }); for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } delete require.cache[require.resolve("../src-ts/plugins/codex-tunnel/terminal")]; await rm(directory, { recursive: true, force: true }); });
   process.env.PATH = directory; process.env.SESSIONNAME = "console-test";
   const launches: { file: string; args: string[] }[] = [];
@@ -46,6 +46,7 @@ test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access
   assert.equal(launches[0].args[0], "-w"); assert.equal(launches[0].args[2], "new-tab");
   assert.ok(launches[0].args.includes("--suppressApplicationTitle"));
   assert.match(launches[0].args[4], /codex-windows-terminal-/);
+  assert.match(launches[0].args[4], /thread-one$/);
   const script = Buffer.from(launches[0].args.at(-1)!, "base64").toString("utf16le");
   assert.ok(script.includes("'danger-full-access'")); assert.ok(script.includes("'never'")); assert.ok(script.includes("Test-Path -LiteralPath"));
   const { codexTerminalThread } = require("../src-ts/plugins/codex-tunnel/terminal-process");
@@ -53,10 +54,13 @@ test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access
   process.env.SESSIONNAME = "another-session";
   await open({ ...options, threadId: "thread-three" });
   assert.notEqual(launches[0].args[1], launches[2].args[1], "不同桌面登录会话不能共享命名窗口");
+  delete process.env.PATH; process.env.Path = directory;
+  await open({ ...options, threadId: "thread-path-case" });
+  assert.equal(launches[3].file, join(directory, "wt.exe"), "Windows 常见的 Path 键也必须发现 Windows Terminal");
   await rm(join(directory, "wt.exe"));
   const reasons: string[] = [];
   await open({ ...options, threadId: "thread-fallback", onFallback: reason => reasons.push(reason) });
-  assert.equal(launches[3].file, "powershell.exe"); assert.match(reasons[0], /Windows Terminal/);
+  assert.equal(launches[4].file, "powershell.exe"); assert.match(reasons[0], /Windows Terminal/);
 });
 
 test("Linux 缺私有总线工具时明确降级独立窗口", { skip: process.platform !== "linux" }, async t => {

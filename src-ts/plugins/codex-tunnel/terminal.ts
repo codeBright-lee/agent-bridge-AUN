@@ -10,7 +10,8 @@ export interface CodexTerminalOptions { socketPath: string; threadId: string; ro
 const psString = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
 async function executable(name: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
+  const searchPath = process.platform === "win32" ? Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] : env.PATH;
+  for (const directory of (searchPath ?? "").split(delimiter).filter(Boolean)) {
     for (const candidate of [join(directory, name), join(directory, `${name}.exe`)]) {
       try { await access(candidate, constants.X_OK); return candidate; } catch { /* 继续查找当前用户 PATH */ }
     }
@@ -31,7 +32,7 @@ export async function openCodexTerminal(options: CodexTerminalOptions): Promise<
     const wt = await executable("wt", env);
     if (wt && options.dataDir) {
       const group = await terminalGroupKey({ cwd: options.cwd ?? process.cwd(), socketPath: options.socketPath, dataDir: options.dataDir, display: `${env.USERNAME ?? ""}:${env.SESSIONNAME ?? ""}` });
-      await withTerminalGroupLaunch(group.hash, () => run(wt, ["-w", `codex-${group.hash.slice(0, 16)}`, "new-tab", "--title", `${basename(group.cwd) || group.cwd} · Codex ${options.threadId.slice(0, 8)}`, "--suppressApplicationTitle", "powershell.exe", "-NoLogo", "-NoProfile", "-EncodedCommand", encoded], { env, windowsHide: true, timeout: 15_000 }).then(() => undefined));
+      await withTerminalGroupLaunch(group.hash, () => run(wt, ["-w", `codex-${group.hash.slice(0, 16)}`, "new-tab", "--title", `${basename(group.cwd) || group.cwd} · Codex ${options.threadId}`, "--suppressApplicationTitle", "powershell.exe", "-NoLogo", "-NoProfile", "-EncodedCommand", encoded], { env, windowsHide: true, timeout: 15_000 }).then(() => undefined));
       return;
     }
     if (options.dataDir) options.onFallback?.("CODEX_TERMINAL_DEGRADED：未找到 Windows Terminal，已退回独立 PowerShell 窗口");
@@ -56,7 +57,7 @@ export async function openCodexTerminal(options: CodexTerminalOptions): Promise<
   const terminal = mate ?? gnome ?? await executable("x-terminal-emulator", env);
   if (!terminal) throw new Error("CODEX_TERMINAL_NOT_FOUND：找不到可用桌面终端");
   const command = [process.execPath, join(__dirname, "terminal-entry.js"), options.rolloutPath ?? "-", codex, ...args];
-  const title = `${basename(options.cwd ?? process.cwd()) || options.cwd} · Codex ${options.threadId.slice(0, 8)}`;
+  const title = `${basename(options.cwd ?? process.cwd()) || options.cwd} · Codex ${options.threadId}`;
   const dbusReady = await executable("dbus-daemon", env) && await executable("dbus-send", env);
   let gnomeService = false;
   if (gnome) for (const directory of (env.XDG_DATA_DIRS ?? "/usr/local/share:/usr/share").split(delimiter)) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -61,6 +61,10 @@ loop.run()
   const entry = join(__dirname, "../src-ts/plugins/codex-tunnel/terminal-entry.js");
   const options = { ...group, terminal, kind: "mate" as const, title: "one · Codex 测试", env: { PATH: process.env.PATH, TEST_RECORDS: records, DBUS_SESSION_BUS_ADDRESS: "unix:path=/原桌面总线" } };
   const command = (id: string) => [process.execPath, entry, "-", process.execPath, program, id];
+  await mkdir(join(dataDir, "terminal-groups"), { mode: 0o700 });
+  const staleLock = join(dataDir, "terminal-groups", `${group.hash}.lock`);
+  await writeFile(staleLock, "", { mode: 0o600 });
+  await utimes(staleLock, new Date(0), new Date(0));
   await Promise.all(["one", "two"].map(threadId => openTerminalGroup({ ...options, threadId, command: command(threadId) })));
   const read = async (id: string) => until(async () => { try { return JSON.parse(await readFile(join(records, `${id}.json`), "utf8")); } catch { return; } }, `未收到 ${id} 的启动记录`);
   const first = await read("one"), second = await read("two"); children.push(first, second);
@@ -86,6 +90,9 @@ loop.run()
   assert.notEqual(other.windowId, first.windowId, "不同目录必须使用独立 factory");
   const gnomeGroup = await terminalGroupKey({ ...group, socketPath: join(root, "gnome.sock") });
   const gnomeOptions = { ...options, ...gnomeGroup, kind: "gnome" as const, env: { ...options.env, TEST_KIND: "gnome" } };
+  const corruptLock = join(dataDir, "terminal-groups", `${gnomeGroup.hash}.lock`);
+  await writeFile(corruptLock, "损坏的锁身份", { mode: 0o600 });
+  await utimes(corruptLock, new Date(0), new Date(0));
   await Promise.all(["gnome-one", "gnome-two"].map(threadId => openTerminalGroup({ ...gnomeOptions, threadId, command: command(threadId) })));
   const gnomeFirst = await read("gnome-one"), gnomeSecond = await read("gnome-two"); children.push(gnomeFirst, gnomeSecond);
   assert.equal(gnomeFirst.windowId, gnomeSecond.windowId, "GNOME 服务在同一私有总线上也必须复用原窗口");
@@ -113,4 +120,19 @@ test("首消息 wrapper 在 rollout 落盘前确认 tab 已运行", { skip: proc
   t.after(async () => { child.kill(); server.close(); await rm(directory, { recursive: true, force: true }); });
   await Promise.race([acknowledgement, delay(3000).then(() => { throw new Error("首消息未落盘时缺少终端启动 ACK"); })]);
   assert.equal(child.exitCode, null, "尚未落盘时 wrapper 必须继续等待");
+});
+
+test("正在写身份的终端组锁不能被抢占", { skip: process.platform !== "linux" }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-group-active-lock-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const group = await terminalGroupKey({ cwd: directory, socketPath: join(directory, "codex.sock"), dataDir: directory, display: ":test" });
+  await mkdir(join(directory, "terminal-groups"), { mode: 0o700 });
+  const lock = join(directory, "terminal-groups", `${group.hash}.lock`);
+  await writeFile(lock, "", { mode: 0o600 });
+  const request = openTerminalGroup({ ...group, terminal: "/not-launched/mate-terminal", kind: "mate", command: ["/not-launched/codex"], title: "test", threadId: "test", env: process.env });
+  await delay(100);
+  const identity = JSON.stringify({ pid: process.pid, start: await terminalGroupProcessStart(process.pid, "node") });
+  await writeFile(lock, identity);
+  await assert.rejects(request, /CODEX_TERMINAL_START_UNKNOWN/);
+  assert.equal(await readFile(lock, "utf8"), identity, "活跃锁必须保留，不能启动另一管理进程");
 });

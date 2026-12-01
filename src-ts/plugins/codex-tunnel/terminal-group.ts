@@ -90,8 +90,12 @@ async function ensureManager(group: TerminalGroupKey, env: NodeJS.ProcessEnv): P
     try { handle = await open(lock, "wx", 0o600); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const owner = JSON.parse(await readFile(lock, "utf8").catch(() => "{}"));
-      if (owner.start && await terminalGroupProcessStart(owner.pid, "node") !== owner.start) { await unlink(lock); handle = await open(lock, "wx", 0o600); }
+      const before = await lstat(lock);
+      let owner: { pid?: number; start?: string } = {};
+      try { owner = JSON.parse(await readFile(lock, "utf8")); } catch { /* 新锁可能尚未写入身份，只有过期后才可清理 */ }
+      const stale = owner.start && owner.pid ? await terminalGroupProcessStart(owner.pid, "node") !== owner.start : Date.now() - before.mtimeMs > 30_000;
+      const after = await lstat(lock);
+      if (stale && before.ino === after.ino && before.mtimeMs === after.mtimeMs) { await unlink(lock); handle = await open(lock, "wx", 0o600); }
       else {
         const deadline = Date.now() + 10_000;
         while (Date.now() < deadline) { const state = await readState(group); if (state) return state; await delay(100); }
