@@ -92,6 +92,54 @@ for (const legacy of [false, true]) test(`Codex 快速重载通过${legacy ? "�
   } finally { await f.close(); }
 });
 
+for (const wrapped of [false, true]) test(`Codex 只读轮询${wrapped ? "嵌套" : "原始"}超时后保留游标和未发送正文，不重发任务`, async () => {
+  let armed = false, step = 0;
+  const cursors: unknown[] = [];
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (params.sessionId !== "native-a" || !armed) return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+    cursors.push(params.cursor);
+    if (++step === 2) {
+      const error = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      throw wrapped ? new Error("读取事件超时", { cause: error }) : error;
+    }
+    return { sessionId: params.sessionId, cursor: `fixture:${step === 1 ? 1 : 2}`, goalStatus: "none", running: step === 1,
+      events: step === 1 ? [{ type: "text", text: "超时前正文，" }] : step === 3 ? [{ type: "text", text: "恢复后正文。" }] : [] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    const taskCount = f.abilityCalls.filter(call => call.path.endsWith("/run")).length;
+    armed = true;
+    for (let i = 0; i < 600 && !f.sent.some(item => item.payload.text === "超时前正文，恢复后正文。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(cursors.slice(0, 3), ["fixture:0", "fixture:1", "fixture:1"], "超时不能清空或推进游标");
+    assert.equal(f.sent.filter(item => item.payload.text === "超时前正文，恢复后正文。" && item.payload.thread_id === topic).length, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, taskCount);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+    assert.ok(!f.warnings.includes("Codex 会话同步失败"));
+  } finally { await f.close(); }
+});
+
+test("Codex 正文投递超时仍保留未知状态，不按只读轮询超时重试", async () => {
+  let armed = false, reads = 0, attempts = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", beforeSend: async text => {
+    if (text === "投递未知正文") { attempts++; throw new DOMException("投递超时", "TimeoutError"); }
+  }, goalEvents: async params => {
+    if (params.sessionId === "native-a" && armed) reads++;
+    return { sessionId: params.sessionId, cursor: armed ? "fixture:1" : "fixture:0", goalStatus: "none", running: false,
+      events: armed ? [{ type: "text", text: "投递未知正文" }] : [] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    armed = true;
+    for (let i = 0; i < 300 && !f.notified.some(item => item.params.status === "error"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.notified.some(item => item.params.status === "error" && item.params.text?.includes("投递结果可能未知")));
+    await (f.plugin as any).restoreCodexSyncs();
+    assert.equal(reads, 1);
+    assert.equal(attempts, 1);
+  } finally { await f.close(); }
+});
+
 const deliveredFile = { owner_aid: self, object_key: "shared/report/report.md", filename: "报告.md", content_type: "text/markdown", size_bytes: 12, sha256: "a".repeat(64) };
 const localReport = "[报告](/workspace/docs/report.md)", remoteReport = `[报告](https://${self}/shared/report/report.md)`;
 

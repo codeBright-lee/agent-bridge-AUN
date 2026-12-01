@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.85-test.20261130.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261201.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3670,6 +3670,11 @@ export class AunPlugin implements Plugin {
         } catch (error) {
           // 只恢复尚未发送的事件读取；投递结果未知仍由外层保留停止记录，不能重发。
           const code = taskErrorCode(error);
+          if (!signal.aborted && context && this.context === context && isCodexEventReadTimeout(error)) {
+            context.logger.info("Codex 事件读取超时，保留游标后重试", { aid, threadId: topic.threadId });
+            await delay(1500, undefined, { signal });
+            continue;
+          }
           if (watch.persistent && !signal.aborted && context && this.context === context
             && (code === "CODEX_SYNC_PAUSED" || isCodexEventsReset(error)
               || !(error instanceof AunThreadError) && context.pluginStatus("codex-tunnel") !== "ready")) {
@@ -4362,6 +4367,15 @@ function isCodexEventsReset(error: unknown): boolean {
     seen.add(current);
     // 兼容旧 Codex 插件仅在错误正文中提供代码的返回格式。
     if ((current as { code?: unknown }).code === "CODEX_EVENTS_RESET" || /^CODEX_EVENTS_RESET[：:]/.test(current.message)) return true;
+  }
+  return false;
+}
+
+function isCodexEventReadTimeout(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; current instanceof Error && !seen.has(current) && seen.size < 5; current = current.cause) {
+    seen.add(current);
+    if (current.name === "TimeoutError") return true;
   }
   return false;
 }
