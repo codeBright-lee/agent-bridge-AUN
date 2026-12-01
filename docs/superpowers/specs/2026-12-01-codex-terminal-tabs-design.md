@@ -1,6 +1,6 @@
 # Codex 终端按工作目录聚合标签页
 
-状态：待用户确认。适用范围：本工程 Codex Tunnel；Windows Terminal、Linux MATE Terminal 和 GNOME Terminal。
+状态：用户已确认，进入实现。适用范围：本工程 Codex Tunnel；Windows Terminal、Linux MATE Terminal 和 GNOME Terminal。
 
 ## 用户目标
 
@@ -42,3 +42,7 @@
 - 提交代码前运行相关专项、完整测试、打包预检、隔离安装和 `git diff --check`，先提交源码，再在 `.246` 验证 Windows Terminal 的同目录两 tab、不同目录、续聊及单 tab 退出。若测试机缺少原生终端支持，先报告该阻塞，不宣称通过。
 - `.246` 对应验收通过后，在 `.239` 使用 MATE 1.26.1 验证同目录两 tab、不同目录独立窗口、用户手动窗口隔离、关闭后原线程恢复和真实 AUN 收发，再部署测试版供人工使用。
 - 先交付测试版，不自动发布 npm；现有 Codex 终端与任务保持运行。
+
+## 同轮确认的交互修复
+
+Codex 新版的异步提问还会通过 `agentMessage.questions` 发出，不能只识别 `item/tool/requestUserInput`。问题和全部选项必须在原 AUN 话题显示，用户回复编号或文字后关联原提问继续执行。主动聊天和后台 Goal 都需要覆盖；不能自动代选，不能将其它线程的问题或答案混入当前线程。终端已经回答时应按原生消息状态避免重复提交。
