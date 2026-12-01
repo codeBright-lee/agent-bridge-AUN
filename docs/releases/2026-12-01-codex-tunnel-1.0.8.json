@@ -1,0 +1,260 @@
+{
+  "package": "agent-bridge-codex-tunnel",
+  "previousVersion": "1.0.7",
+  "version": "1.0.8",
+  "sourceCommit": "057985b6cef5bfa67f3eb18bd470f446b857d1cb",
+  "branch": "main",
+  "tag": "agent-bridge-codex-tunnel@1.0.8",
+  "registry": {
+    "version": "1.0.8",
+    "dist": {
+      "shasum": "bf679c9b427a9a5c5975fdda4d2eeb00166c1826",
+      "tarball": "https://registry.npmjs.org/agent-bridge-codex-tunnel/-/agent-bridge-codex-tunnel-1.0.8.tgz",
+      "fileCount": 19,
+      "integrity": "sha512-Y7qzugyv3cKczANhTtBFUWHocLg3/tnIv5RVJJu9k99hjVdaaBnTNcDxbk4T9lJ5ZcOnbsrnDSj+KEkY7wTnxg==",
+      "signatures": [
+        {
+          "sig": "MEUCIQCEBPQVvhV2InrBui7vyQ7ndGjYnljQy9LtY7+aj9b4aAIgdEW+HVG/rH2thJiDlRdgZSTCqICrsuklO7CYgcXNRAA=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEYCIQCxY77uhGuXtuL/mc5qaFbgQXh2RXWsjO6BLOSY+yPm7AIhAJ7e32WX1tEQvCDRNXcs34WZITIecoQ5jVWgqbkv6/6c"
+        }
+      ],
+      "unpackedSize": 162744
+    },
+    "dist-tags": {
+      "latest": "1.0.8"
+    }
+  },
+  "tarballSha256": "6de62dc80b314006a59b67afd9593660669a892f1f02e98612fc24ebb62f8409",
+  "packageFileCount": 19,
+  "tarballDiff": {
+    "previousVersion": "1.0.7",
+    "candidateVersion": "1.0.8",
+    "added": [
+      "dist/src-ts/plugins/codex-tunnel/local-file-links.js"
+    ],
+    "removed": [],
+    "changed": [
+      "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+      "dist/src-ts/plugins/codex-tunnel/index.js",
+      "package.json",
+      "plugin.json",
+      "README.md"
+    ],
+    "previousFiles": 18,
+    "candidateFiles": 19,
+    "candidateSha256": "6de62dc80b314006a59b67afd9593660669a892f1f02e98612fc24ebb62f8409"
+  },
+  "preReleaseInstalledVersions": {
+    ".239": "1.0.8-test.20261130.2",
+    ".246": "1.0.5-test.20261127.3",
+    ".225": "1.0.7"
+  },
+  "tests": {
+    "full": {
+      "total": 2718,
+      "pass": 2691,
+      "fail": 0,
+      "skipped": 27,
+      "reason": "Windows 条件测试"
+    },
+    "codex": {
+      "total": 110,
+      "pass": 108,
+      "fail": 0,
+      "skipped": 2,
+      "reason": "Windows 条件测试"
+    },
+    "registryInstalled": {
+      "total": 67,
+      "pass": 66,
+      "fail": 0,
+      "skipped": 1,
+      "reason": "Windows 条件测试"
+    }
+  },
+  "checks": [
+    "npm run build:packages",
+    "相关包发布预检",
+    "npm pack --dry-run",
+    "隔离安装与入口、schema、清单检查",
+    "git diff --check",
+    "registry 完整性与全新安装复测",
+    "19 个文件与验收包逐一一致"
+  ],
+  "realAun246": {
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-83ed2171-f3c2-406c-b597-32af320b17d0",
+    "sourceCommit": "057985b6cef5bfa67f3eb18bd470f446b857d1cb",
+    "markers": [
+      "RELEASE_INIT_e26a737e",
+      "RELEASE_CONTINUE_e26a737e"
+    ],
+    "events": [
+      {
+        "at": "2026-12-01T02:33:48.026Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "已新建 Codex 会话：01a22f73-4d45-7581-a842-fe95ed593bf0（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-release-20261201-108）\n\nRELEASE_INIT_e26a737e",
+        "thread_id": "thread-83ed2171-f3c2-406c-b597-32af320b17d0",
+        "type": "text"
+      },
+      {
+        "at": "2026-12-01T02:34:06.743Z",
+        "encrypted": true,
+        "format": "markdown",
+        "role": "reply",
+        "text": "RELEASE_CONTINUE_e26a737e RELEASE_INIT_e26a737e",
+        "thread_id": "thread-83ed2171-f3c2-406c-b597-32af320b17d0",
+        "type": "text"
+      }
+    ],
+    "steps": [
+      {
+        "sentAt": "2026-12-01T02:33:33.533Z",
+        "receivedAt": "2026-12-01T02:33:48.366Z",
+        "text": "已新建 Codex 会话：01a22f73-4d45-7581-a842-fe95ed593bf0（C:\\Users\\molian\\AppData\\Local\\Temp\\codex-release-20261201-108）\n\nRELEASE_INIT_e26a737e"
+      },
+      {
+        "sentAt": "2026-12-01T02:33:51.045Z",
+        "receivedAt": "2026-12-01T02:34:07.435Z",
+        "text": "RELEASE_CONTINUE_e26a737e RELEASE_INIT_e26a737e"
+      }
+    ],
+    "startedAt": "2026-12-01T02:33:11.910Z",
+    "ok": true,
+    "prompts": [
+      "这是隔离验收。记住校验码 RELEASE_INIT_e26a737e，不要调用工具，只回复此校验码。",
+      "继续原话题。不要调用工具，只回复 RELEASE_CONTINUE_e26a737e 和上次要求记住的校验码。"
+    ],
+    "providerResult": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "057985b6cef5bfa67f3eb18bd470f446b857d1cb",
+      "startedAt": "2026-12-01T02:33:27.290Z",
+      "ok": true,
+      "versions": [
+        {
+          "id": "aun",
+          "version": "1.0.85-test.20261130.1",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.8",
+          "status": "ready"
+        }
+      ],
+      "nativeId": "01a22f73-4d45-7581-a842-fe95ed593bf0",
+      "turns": [
+        {
+          "id": "01a22f73-5aca-7c91-852e-8246e60da44b",
+          "status": "completed"
+        },
+        {
+          "id": "01a22f73-b82f-7dd0-9f15-f82a6b8f53fa",
+          "status": "completed"
+        }
+      ],
+      "validation": "真实双轮 AUN 同话题续聊；未强制重现卸载竞态",
+      "testTerminalPreserved": true,
+      "finishedAt": "2026-12-01T02:34:09.644Z"
+    },
+    "finishedAt": "2026-12-01T02:34:08.814Z"
+  },
+  "real246FileHashesAndCleanup": {
+    "at": "2026-12-01T02:36:08.641Z",
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "822fa803c987da4d2dba345ed7aa282e881b000287c22f23871ff1fc01c0fcd8"
+      },
+      {
+        "path": "config.schema.json",
+        "sha256": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06"
+      },
+      {
+        "path": "dist/src-ts/agent.js",
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "path": "dist/src-ts/attachments.js",
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "path": "dist/src-ts/plugin.js",
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "path": "dist/src-ts/plugins/agent-task-abilities.js",
+        "sha256": "b95807123a79de245d1fe278a8954cde794cfb44a6d38ca704fceaaa7b70afee"
+      },
+      {
+        "path": "dist/src-ts/plugins/agent-task-ability.js",
+        "sha256": "55bfbf2322e54fc73bf6861a89284ca1643d8bc606b3883f773b96e4527a1756"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+        "sha256": "5d27eba919565c850349c1762419b9eb23c8925dde5d842dd201d65b66c6f584"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/index.js",
+        "sha256": "6916971d13abc8d627f648dc1c292143f373a682c3a87cb3fe9fca1de0288930"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/interaction.js",
+        "sha256": "51367b2fd988f49b6d7a6e1f0ec929f2d9760313305ee00d8705a6636f1bb91d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/local-file-links.js",
+        "sha256": "2caa2dc945a528e9a00e790ad672d91e210f7ee9e96a019e38df97f99bc97293"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-entry.js",
+        "sha256": "b703dbc92ad172f6c0021d261f6348f029e2c7ba4a8a7518b08de593d6f5be8d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-process.js",
+        "sha256": "51ce2a1b543903d10bdc54065c6b54806e8782338aac8deb7378706229ee355d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal.js",
+        "sha256": "f10af4e9b28fdf4e0837103e24d72b1dd558ce60f88040370b793a96ec4f154d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/thread-router.js",
+        "sha256": "581adcbe7c8ffe9776b16ff3c8afd5d5110e32adaaeed46d541b53915268245f"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/tool-events.js",
+        "sha256": "ad47e0cd65effb97121485485c233065f48bee0884b705fefdbc35d6e4179794"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/windows-socket.js",
+        "sha256": "2cb8f982760c0b7c6af5a544b3ff1083d501c9a443ee97796d8f683785cbfa23"
+      },
+      {
+        "path": "package.json",
+        "sha256": "45339ef534f53f543029a091646ddcbf5721f3b47e3fc1e25d4b463f6e072cc7"
+      },
+      {
+        "path": "plugin.json",
+        "sha256": "7bc6cf22fadc1304ec8cbfe89a401631f34497663a9add2fa86276727263c6e0"
+      }
+    ],
+    "remainingTestTerminals": []
+  },
+  "result": "已发布并完成公开 registry 复核",
+  "limits": [
+    "精确卸载竞态由自动化回归覆盖；真机验证同线程真实 AUN 续聊",
+    "本地文件自动交付依赖配套 AUN；本次验收使用 AUN 1.0.85-test.20261130.1，本轮没有发布 AUN",
+    "没有重载 .239 当前运行任务"
+  ],
+  "tracking": {
+    "sourceAndTagPush": "待同步"
+  }
+}
