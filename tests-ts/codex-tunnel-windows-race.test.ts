@@ -25,3 +25,22 @@ test("Windows 终端快照跳过枚举后恰好退出的进程", { skip: process
   assert.deepEqual(await codexTerminalProcesses("unused-test-socket"), []);
   assert.equal(executed, true, "必须在真实 PowerShell 执行注入的进程退出竞态");
 });
+
+test("无关 Windows 进程的归属查询不能阻塞 Codex 终端检测", { skip: process.platform !== "win32" }, async t => {
+  const launch = promisify(childProcess.execFile);
+  const original = childProcess.execFile;
+  childProcess.execFile = Object.assign(() => { throw new Error("应使用异步接口"); }, {
+    [promisify.custom]: async (file: string, args: string[], options: childProcess.ExecFileOptions) => {
+      const index = args.indexOf("-EncodedCommand"), next = [...args];
+      const script = Buffer.from(args[index + 1], "base64").toString("utf16le");
+      const unrelated = "function Get-CimInstance { [pscustomobject]@{ProcessId=123;Name='node.exe';CommandLine='node unrelated.js'} };function Invoke-CimMethod { Start-Sleep -Seconds 5; throw '无关进程不应查询归属' };";
+      next[index + 1] = Buffer.from(unrelated + script, "utf16le").toString("base64");
+      return launch(file, next, { ...options, timeout: 3000 });
+    },
+  }) as any;
+  t.after(() => { childProcess.execFile = original; });
+  const modulePath = require.resolve("../src-ts/plugins/codex-tunnel/terminal-process");
+  delete require.cache[modulePath];
+  const { codexTerminalProcesses } = require(modulePath);
+  assert.deepEqual(await codexTerminalProcesses("unused-test-socket"), []);
+});
