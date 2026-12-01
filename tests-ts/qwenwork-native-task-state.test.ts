@@ -55,7 +55,7 @@ function nativeTaskPage(modernEditor = false) {
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
     removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
   };
-  const context = { document, window: {}, location: { href: "file:///index.html#windowId=main" }, globalThis: {} as Record<string, unknown>, URL, getComputedStyle: () => ({ visibility: "visible" }) };
+  const context = { document, window: {}, location: { href: "file:///index.html#windowId=main" }, globalThis: {} as Record<string, unknown>, URL, URLSearchParams, getComputedStyle: () => ({ visibility: "visible" }) };
   client.evaluate = async (expression: string) => runInNewContext(expression, context);
   const queries: Array<{ path: string; input: any }> = [];
   client.trpc = async (path: string, _type: string, input: any) => {
@@ -148,6 +148,83 @@ test("千问原生共享模式可从空白页提交首轮并返回真实任务�
   assert.ok(page.queries.some(query => query.path === "chats.get"));
   assert.ok(page.queries.every(query => !query.path.startsWith("auth.") && !Object.hasOwn(query.input, "expectedScope")));
 });
+
+for (const before of ["#windowId=main&windowStorageId=main", "?windowId=main&windowStorageId=main"]) {
+  test(`千问首轮兼容窗口参数${before.startsWith("#") ? "从 hash 迁移到 query" : "保持 query"}后绑定新增 chat，仍只发送一次`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const page = nativeTaskPage(true); page.update(undefined);
+    page.context.location.href = `file:///index.html${before}`;
+    const token = await page.client.blankTaskToken();
+    const query = page.document.querySelectorAll;
+    page.document.querySelectorAll = selector => selector.includes('[data-role="user"] [data-slot="session-user-text"]')
+      ? [{ innerText: "首次发送" }] as any : query(selector);
+    const click = page.send.click; let clicks = 0;
+    page.send.click = () => { clicks++; click(); page.context.location.href = "file:///index.html?windowId=main&windowStorageId=main&chat=created-chat"; };
+    const pending = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token)
+      .then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 6; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.deepEqual(await pending, { value: { text: "本轮原生回复", sessionId: "created-chat" } });
+    assert.equal(clicks, 1);
+    assert.ok(page.queries.some(query => query.path === "chats.get" && query.input.id === "created-chat"));
+  });
+}
+
+for (const scenario of ["原文延迟挂载", "原生身份延迟挂载", "原文不符", "核对时切换任务"] as const) {
+  test(`千问首轮地址迁移后${scenario}仍核对原生归属且不重发`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const page = nativeTaskPage(true); page.update(undefined); page.client.options.timeoutMs = 1000;
+    page.context.location.href = "file:///index.html#windowId=main&windowStorageId=main";
+    const token = await page.client.blankTaskToken();
+    const query = page.document.querySelectorAll;
+    let rendered = scenario !== "原文延迟挂载", clicks = 0;
+    page.document.querySelectorAll = selector => selector.includes('[data-role="user"] [data-slot="session-user-text"]')
+      ? (rendered ? [{ innerText: scenario === "原文不符" ? "其它原文" : "首次发送" }] : []) as any : query(selector);
+    const click = page.send.click;
+    page.send.click = () => { clicks++; click(); page.context.location.href = "file:///index.html?windowId=main&windowStorageId=main&chat=created-chat"; if (scenario === "原生身份延迟挂载") page.update(undefined); };
+    if (scenario === "核对时切换任务") page.onQuery(() => page.update("other-chat", "other-sub"));
+    let settled = false;
+    const pending = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token)
+      .then((value: unknown) => ({ value, error: undefined }), (error: Error) => ({ value: undefined, error }))
+      .finally(() => { settled = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (scenario === "原文延迟挂载" || scenario === "原生身份延迟挂载") {
+      assert.equal(settled, false);
+      assert.equal(page.queries.some(query => query.path === "chats.get"), false);
+      rendered = true;
+      if (scenario === "原生身份延迟挂载") page.update("created-chat", "created-sub");
+    }
+    t.mock.timers.tick(100); await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 6; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    const actual = await pending;
+    if (scenario === "原文延迟挂载" || scenario === "原生身份延迟挂载") assert.deepEqual(actual.value, { text: "本轮原生回复", sessionId: "created-chat" });
+    else assert.match(actual.error?.message ?? "", /QWEN_SESSION_BIND_FAILED.*已点击发送/);
+    assert.equal(clicks, 1);
+  });
+}
+
+for (const [scenario, after] of [
+  ["任务参数不符", "file:///index.html?windowId=main&windowStorageId=main&chat=other-chat"],
+  ["页面路径变化", "file:///other.html?windowId=main&windowStorageId=main&chat=created-chat"],
+  ["窗口变化", "file:///index.html?windowId=other&windowStorageId=main&chat=created-chat"],
+  ["窗口存储变化", "file:///index.html?windowId=main&windowStorageId=other&chat=created-chat"],
+  ["额外参数", "file:///index.html?windowId=main&windowStorageId=main&chat=created-chat&view=other"],
+  ["残留 hash", "file:///index.html?windowId=main&windowStorageId=main&chat=created-chat#other"],
+] as const) {
+  test(`千问首轮地址兼容仍拒绝${scenario}，提交后不重发`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const page = nativeTaskPage(true); page.update(undefined);
+    page.context.location.href = "file:///index.html#windowId=main&windowStorageId=main";
+    const token = await page.client.blankTaskToken();
+    const query = page.document.querySelectorAll;
+    page.document.querySelectorAll = selector => selector.includes('[data-role="user"] [data-slot="session-user-text"]')
+      ? [{ innerText: "首次发送" }] as any : query(selector);
+    const click = page.send.click; let clicks = 0;
+    page.send.click = () => { clicks++; click(); page.context.location.href = after; };
+    await assert.rejects(page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token), /QWEN_SESSION_BIND_FAILED.*页面地址已变化/);
+    assert.equal(clicks, 1);
+  });
+}
 
 test("千问共享模式仍拒绝编辑器与原生任务子会话关联不符", async () => {
   const page = nativeTaskPage();
