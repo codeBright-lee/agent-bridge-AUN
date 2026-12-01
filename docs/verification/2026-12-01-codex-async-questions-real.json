@@ -1,0 +1,76 @@
+{
+  "日期": "2026-12-01",
+  "项目": "Codex Tunnel 异步选择题回传",
+  "源码提交": "40894ac63adeda7f01ce5aadb2c8a8095d98d4de",
+  "候选包SHA256": "454b1f1c623e6422433f274b5b2f9926d755a5c6f799bfdeda2a940c0affeae3",
+  "测试主机": {
+    "ssh目标": "molian@192.168.31.246",
+    "主机名": "DESKTOP-HANKUMD",
+    "Codex版本": "codex-cli 0.172.0",
+    "插件版本": [
+      {
+        "id": "aun",
+        "version": "1.0.85-test.20261201.1",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.9-test.20261201.1",
+        "status": "ready"
+      }
+    ],
+    "隔离目录": "%TEMP%\\mab-codex-async-20261201-committed"
+  },
+  "AUN": {
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "话题": "thread-0d59a480-535b-4f49-91a4-c31db4def3ea",
+    "加密事件数": 13
+  },
+  "真实闭环": {
+    "问题轮数": 2,
+    "步骤": [
+      {
+        "question": "ASYNC_Q1_20f000fe",
+        "answer": "2",
+        "marker": "ASYNC_DONE1_20f000fe",
+        "at": "2026-12-01T11:33:58.933Z"
+      },
+      {
+        "question": "ASYNC_Q2_20f000fe",
+        "answer": "2",
+        "marker": "ASYNC_DONE2_20f000fe",
+        "at": "2026-12-01T11:34:21.386Z"
+      }
+    ],
+    "原生线程": "01a23161-a8b5-7ef1-a8c7-983b27d8cfb2",
+    "原生轮次": [
+      {
+        "id": "01a23161-aa1b-7b91-afeb-da5c1a241d74",
+        "status": "completed"
+      },
+      {
+        "id": "01a23162-1900-7162-87eb-12d7906e5d8b",
+        "status": "completed"
+      }
+    ],
+    "thread_queue_add次数": 1,
+    "turn_steer次数": 2,
+    "原生问题元数据数": 2,
+    "错误通知数": 0
+  },
+  "验证命令": {
+    "完整测试": "env TMPDIR=/tmp npm test",
+    "完整测试结果": "2745 项，2718 通过，0 失败，27 个平台条件跳过",
+    "Codex专项": "node --test dist/tests-ts/codex-tunnel-*.test.js",
+    "Codex专项结果": "134 项，132 通过，0 失败，2 个 Windows 条件跳过",
+    "格式检查": "git diff --check，提交范围无输出"
+  },
+  "清理": {
+    "计划任务": false,
+    "隔离目录": false,
+    "匹配测试进程": false,
+    "说明": "验收脚本内置的 Windows 精确终端关闭调用返回错误；随后按本次线程命令行与精确进程身份手动清理，复核无匹配进程。未停止其它 Codex 会话。"
+  },
+  "结果": "通过"
+}
