@@ -103,9 +103,59 @@
   "reload239": {
     "targetVersion": "1.0.8-test.20261130.2",
     "requestedAt": "2026-11-30T14:21:12.750Z",
-    "status": "waiting",
-    "ok": false,
-    "error": null
+    "finishedAt": "2026-11-30T14:28:59.108Z",
+    "status": "complete",
+    "ok": true,
+    "error": null,
+    "daemonPidBeforeAfter": "3241859",
+    "codexProcessesBeforeAfter": 34,
+    "aunBindingsBeforeAfter": 30,
+    "aunBindingsUnchanged": true,
+    "configUnchanged": true,
+    "codexTunnelHealth": {
+      "status": "ready",
+      "details": {
+        "transport": "codex-app-server",
+        "mode": "existing-process"
+      }
+    },
+    "aunHealth": {
+      "status": "ready",
+      "message": "已连接",
+      "details": {
+        "aid": "cc-tunnel239.agentid.cn",
+        "connected": true,
+        "aids": [
+          "codex-tunnel239.agentid.cn",
+          "cc-tunnel239.agentid.cn"
+        ],
+        "identities": [
+          "cc-tunnel239.agentid.cn",
+          "codex-tunnel239.agentid.cn"
+        ],
+        "bindings": {
+          "codex-tunnel239.agentid.cn": "codex-tunnel",
+          "cc-tunnel239.agentid.cn": "cc-tunnel"
+        },
+        "ownerWatchAids": [],
+        "ownedProfileSync": "ready",
+        "ownedProfilePending": 0,
+        "bridgeAgentMd": {},
+        "bridgeBindings": "ready",
+        "identityStorePath": "/home/lihui/.evolcore",
+        "identityStoreSource": "config"
+      }
+    },
+    "postUpgradeStatusAt": "2026-12-01T10:10:48+08:00",
+    "liveStatus": {
+      "daemon": "ok",
+      "codexTunnelVersion": "1.0.8-test.20261130.2",
+      "codexTunnel": "ready",
+      "aunVersion": "1.0.85-test.20261130.1",
+      "aun": "ready",
+      "aunConnected": true
+    },
+    "userCanContinueOriginalTopic": true
   },
   "reload239WorkerPid": 3436500,
   "reload239Report": "/tmp/codex-list-race-20261130-r3/upgrade-239.json",
@@ -359,7 +409,7 @@
   },
   "limits": [
     "真实续聊闭环通过；未稳定强制复现 thread/loaded/list 与 thread/read 之间卸载的竞态，该分支由精确回归测试覆盖",
-    "本轮未发布 npm；.239 的升级由标准接口等待原生任务完成后执行，文档记录时尚未切换"
+    "本轮未发布 npm；.239 通过标准接口等待原生任务完成后升级成功，未打断既有终端"
   ],
   "real246FilesAndTerminalCleanup": {
     "at": "2026-11-30T14:19:33.923Z",
