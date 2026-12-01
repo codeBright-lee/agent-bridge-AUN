@@ -1,0 +1,92 @@
+{
+  "sourceCommit": "569543bc50cef266ad8d87ccf079af600dccbebc",
+  "branch": "main",
+  "cause": "测试主机 AUN 仍为 1.0.84，未加载事件重订阅恢复；只读事件 TimeoutError 被误报为任务失败",
+  "local": {
+    "tests": 2721,
+    "passed": 2694,
+    "failed": 0,
+    "skipped": 27,
+    "skipReason": "本地 Linux 无法运行 Windows 专项",
+    "nativeTopicTests": 109,
+    "buildPackages": true,
+    "preflight": true,
+    "isolatedInstall": true
+  },
+  "artifact": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.85-test.20261201.1",
+    "integrity": "sha512-YdVEklVelfdsAgp6+4T/qspXA5GIvyJrrSU+J+k9yD8Wz09BLb8i3zihHO1x9oNiH8tZjXQQZx6mmFyrTaSIog==",
+    "filename": "agent-bridge-aun-1.0.85-test.20261201.1.tgz",
+    "sha256": "29ff7038dbb0a9429af368cc3987c401e72a6378370ed4f2516e1b7abfa7aeb0"
+  },
+  "realGateway": {
+    "ok": true,
+    "provider": "sdk31-246-100932.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-826c71bf-0142-47f8-93aa-19679726564d",
+    "nativeId": "01a2307c-5bb9-71f1-83a5-3dbbd624f620",
+    "rounds": 3,
+    "turns": [
+      {
+        "id": "01a2307c-6773-7bf2-8197-6d0f519af702",
+        "status": "completed"
+      },
+      {
+        "id": "01a2307c-9b24-75b0-984c-b3a24fc9e222",
+        "status": "completed"
+      },
+      {
+        "id": "01a2307c-b406-7322-93f1-253b645c21c8",
+        "status": "completed"
+      }
+    ],
+    "markers": [
+      "SYNC_INIT_5c5defef",
+      "SYNC_RESET_5c5defef",
+      "SYNC_TIMEOUT_5c5defef"
+    ],
+    "recoveryCodes": [
+      "CODEX_EVENTS_RESET"
+    ],
+    "timeoutCursors": [
+      "b28469a3-6325-46c8-8c9b-704d2a213a2b:12",
+      "b28469a3-6325-46c8-8c9b-704d2a213a2b:12"
+    ],
+    "errorNotifications": 0,
+    "allMessagesEncrypted": true,
+    "startedAt": "2026-12-01T07:22:44.746Z",
+    "finishedAt": "2026-12-01T07:23:38.188Z",
+    "timeoutInjection": "仅在隔离只读事件调用注入一次 TimeoutError，原生线程及 AUN 网关均真实"
+  },
+  "deployment": {
+    "ok": true,
+    "oldVersion": "1.0.84",
+    "version": "1.0.85-test.20261201.1",
+    "matchedFiles": 53,
+    "daemonPid": "38320",
+    "aunStatus": "ready",
+    "connected": true,
+    "connectedAidCount": 11,
+    "codexStatus": "ready",
+    "codexVersion": "1.0.8",
+    "preservedCodexProcesses": 33,
+    "preservedMappings": 119,
+    "configUnchanged": true,
+    "finishedAt": "2026-12-01T07:26:57.708Z"
+  },
+  "onlineGateway": {
+    "ok": true,
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "thread": "thread-f5f70baa-7bdc-4bad-84e6-fd8c09581429",
+    "marker": "ONLINE_SYNC_b08d9899",
+    "startedAt": "2026-12-01T07:27:28.049Z",
+    "finishedAt": "2026-12-01T07:27:49.250Z"
+  },
+  "limitations": [
+    "事件重置后的重订阅不自动补发断线期间的旧正文，使用 /hs 核对",
+    "未发布 npm，未升级 .239、.225 或 .141",
+    "首次验收过滤器把终端输入算作回复，第二次对末尾句号判断过严；修正过滤器后以全新目录第三次验收通过"
+  ]
+}
