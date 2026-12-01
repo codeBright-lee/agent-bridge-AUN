@@ -686,6 +686,154 @@ test("原生选择题先返回 AUN，编号回答继续同一任务且不重复�
   assert.equal(queues, 1);
 });
 
+test("新版异步问题即时回传，答案只 steer 原轮次且保留无效答案后的问题", async t => {
+  const calls: any[] = [];
+  const client = await server(t, (m, send) => {
+    calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["async-thread"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "async-thread", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/add") {
+      send({ id: m.id, result: { queuedSubmission: { id: "queue" } } });
+      send({ method: "item/started", params: { threadId: "async-thread", turnId: "async-turn", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/completed", params: { threadId: "async-thread", turnId: "async-turn", item: { type: "agentMessage", id: "question", delivery: "async", text: "支持范围\n- Windows\n- Windows 和 Linux", questions: [{ title: "支持范围", options: ["Windows", "Windows 和 Linux"] }] } } });
+    }
+    if (m.method === "turn/steer") {
+      send({ id: m.id, result: { turnId: "async-turn" } });
+      send({ method: "item/completed", params: { threadId: "async-thread", turnId: "async-turn", item: { type: "agentMessage", id: "final", text: "已按 Windows 和 Linux 继续" } } });
+      send({ method: "turn/completed", params: { threadId: "async-thread", turn: { id: "async-turn", status: "completed" } } });
+    }
+  });
+  const reply = await client.startTurn("async-thread", "开始");
+  assert.equal(reply.status, "waitingForInput");
+  assert.match(reply.text, /2\. Windows 和 Linux/);
+  assert.match((await client.startTurn("async-thread", "9")).text, /无效/);
+  assert.equal(calls.some(call => call.method === "turn/steer"), false);
+  const baseline = client.threadEvents("async-thread");
+  assert.match((await client.startTurn("async-thread", "2")).text, /已提交/);
+  await client.loadedThreads();
+  assert.ok(client.threadEvents("async-thread", baseline.cursor).events.some(event => event.text === "已按 Windows 和 Linux 继续"));
+  const steer = calls.find(call => call.method === "turn/steer");
+  assert.equal(steer.params.threadId, "async-thread");
+  assert.equal(steer.params.expectedTurnId, "async-turn");
+  assert.match(steer.params.input[0].text, /send_user_message_question_reply/);
+  assert.match(steer.params.input[0].text, /Windows 和 Linux/);
+  assert.equal(calls.filter(call => call.method === "thread/queue/add").length, 1);
+});
+
+test("后台异步问题去重并回传 input，终端逐题回答后不重复提交", async t => {
+  let emit!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send) => {
+    emit = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["background"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "background", status: { type: "active" } } } });
+    if (m.method === "turn/steer") send({ id: m.id, result: { turnId: "background-turn" } });
+  });
+  await client.loadedThreads();
+  const baseline = client.threadEvents("background");
+  const question = { method: "item/completed", params: { threadId: "background", turnId: "background-turn", item: { type: "agentMessage", id: "question", delivery: "async", text: "", questions: [
+    { title: "支持范围", options: ["Windows", "Linux"] }, { title: "补充说明", options: null },
+  ] } } };
+  emit(question); emit(question);
+  await client.loadedThreads();
+  const page = client.threadEvents("background", baseline.cursor);
+  assert.equal(page.events.filter(event => event.type === "input").length, 1);
+  assert.match(page.events.find(event => event.type === "input")!.text, /支持范围/);
+  const answer = (index: number) => `<send_user_message_question_reply>${JSON.stringify([{ questionItemId: JSON.stringify(["request_user_input_async", "question", index]), question: "题目", answer: "终端回答" }])}</send_user_message_question_reply>`;
+  emit({ method: "item/started", params: { threadId: "background", turnId: "background-turn", item: { type: "userMessage", id: "terminal-answer", content: [{ type: "text", text: answer(0) }] } } });
+  await client.loadedThreads();
+  assert.match((await client.startTurn("background", "说明")).text, /已提交/);
+  const steer = calls.filter(call => call.method === "turn/steer");
+  assert.equal(steer.length, 1);
+  assert.doesNotMatch(steer[0].params.input[0].text, /支持范围/);
+  assert.match(steer[0].params.input[0].text, /补充说明/);
+  emit(question);
+  emit({ method: "turn/started", params: { threadId: "background", turn: { id: "next-turn" } } });
+  emit(question);
+  await client.loadedThreads();
+  assert.equal(client.threadEvents("background", page.cursor).events.filter(event => event.type === "input").length, 0);
+  assert.equal(calls.some(call => call.method === "thread/queue/add"), false);
+});
+
+test("异步问题的轮次已结束时晚到答案不生成新任务", async t => {
+  let emit!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send) => {
+    emit = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["ended"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "ended", status: { type: "idle" } } } });
+  });
+  await client.loadedThreads(); client.threadEvents("ended");
+  emit({ method: "item/completed", params: { threadId: "ended", turnId: "turn", item: { type: "agentMessage", id: "q", delivery: "async", text: "", questions: [{ title: "继续吗", options: ["继续"] }] } } });
+  emit({ method: "turn/completed", params: { threadId: "ended", turn: { id: "turn", status: "completed" } } });
+  await client.loadedThreads();
+  assert.match((await client.startTurn("ended", "1")).text, /已.*处理|已.*结束/);
+  assert.equal(calls.some(call => ["turn/steer", "thread/queue/add"].includes(call.method)), false);
+});
+
+test("异步问题与轮次完成在同批到达时仍回传题目，不误报空答案", async t => {
+  let queues = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["fast"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "fast", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    queues++;
+    send({ id: m.id, result: { queuedSubmission: { id: "queue" } } });
+    send({ method: "item/started", params: { threadId: "fast", turnId: "turn", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+    send({ method: "item/completed", params: { threadId: "fast", turnId: "turn", item: { type: "agentMessage", id: "q", text: "", questions: [{ title: "支持范围", options: ["Windows", "Linux"] }] } } });
+    send({ method: "turn/completed", params: { threadId: "fast", turn: { id: "turn", status: "completed" } } });
+  });
+  const messages: string[] = [];
+  const reply = await client.startTurn("fast", "开始", undefined, async text => { messages.push(text); });
+  assert.equal(reply.status, "completed");
+  assert.match(reply.text, /支持范围/);
+  assert.match(messages.join(""), /2\. Linux/);
+  assert.match((await client.startTurn("fast", "2")).text, /已.*处理|已.*结束/);
+  assert.equal(queues, 1);
+});
+
+test("活动异步问题已在终端回答时只读取原任务结果，不再次 steer", async t => {
+  let emit!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send) => {
+    emit = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["desktop"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "desktop", status: { type: "idle" } } } });
+    if (m.method !== "thread/queue/add") return;
+    send({ id: m.id, result: { queuedSubmission: { id: "queue" } } });
+    send({ method: "item/started", params: { threadId: "desktop", turnId: "turn", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+    send({ method: "item/completed", params: { threadId: "desktop", turnId: "turn", item: { type: "agentMessage", id: "q", text: "", questions: [{ title: "支持范围", options: ["Windows", "Linux"] }] } } });
+  });
+  await client.loadedThreads(); const baseline = client.threadEvents("desktop");
+  assert.equal((await client.startTurn("desktop", "开始")).status, "waitingForInput");
+  const text = `<send_user_message_question_reply>${JSON.stringify([{ questionItemId: JSON.stringify(["request_user_input_async", "q", 0]), question: "支持范围", answer: "Linux" }])}</send_user_message_question_reply>`;
+  emit({ method: "item/completed", params: { threadId: "desktop", turnId: "turn", item: { type: "userMessage", id: "answer", content: [{ type: "text", text }] } } });
+  emit({ method: "item/completed", params: { threadId: "desktop", turnId: "turn", item: { type: "agentMessage", id: "result", text: "终端已选择 Linux" } } });
+  emit({ method: "turn/completed", params: { threadId: "desktop", turn: { id: "turn", status: "completed" } } });
+  await client.loadedThreads();
+  assert.ok(client.threadEvents("desktop", baseline.cursor).events.some(event => event.text.includes("终端已选择 Linux")));
+  assert.match((await client.startTurn("desktop", "2")).text, /已.*处理/);
+  assert.equal(calls.some(call => call.method === "turn/steer"), false);
+  assert.equal(calls.filter(call => call.method === "thread/queue/add").length, 1);
+});
+
+test("异步答案提交时断线明确报告未知，不重发也不回退为新任务", async t => {
+  let emit!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send, socket) => {
+    emit = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["uncertain"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "uncertain", status: { type: "active" } } } });
+    if (m.method === "turn/steer") socket.terminate();
+  });
+  await client.loadedThreads(); client.threadEvents("uncertain");
+  emit({ method: "item/completed", params: { threadId: "uncertain", turnId: "turn", item: { type: "agentMessage", id: "q", text: "", questions: [{ title: "继续吗", options: ["继续"] }] } } });
+  await client.loadedThreads();
+  await assert.rejects(client.startTurn("uncertain", "1"), /未知/);
+  assert.equal(calls.filter(call => call.method === "turn/steer").length, 1);
+  assert.equal(calls.some(call => call.method === "thread/queue/add"), false);
+});
+
 test("审批仅显示原生允许的选项，明确选择本会话允许后继续", async t => {
   let result: any; let queues = 0;
   const client = await server(t, (m, send) => {
