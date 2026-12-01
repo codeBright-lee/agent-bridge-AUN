@@ -44,7 +44,7 @@ test("Windows 等待首条消息的终端宿主只按本插件启动格式识别
   assert.equal(codexTerminalThread(["powershell.exe", "-Command", script], "C:/test.sock"), undefined);
 });
 
-test("Linux 实际进程按线程区分内存，退出目标后保留另一终端", { skip: process.platform !== "linux" }, async t => {
+test("实际进程按线程区分内存，正常退出目标后保留另一终端", { skip: !["linux", "win32"].includes(process.platform) }, async t => {
   const root = await mkdtemp(join(tmpdir(), "codex-exit-process-")), script = join(root, "terminal-entry.js");
   await writeFile(script, "setInterval(() => {}, 1000); process.stdout.write('ready');\n");
   const socket = join(root, "socket"), thread = randomUUID();
@@ -53,8 +53,10 @@ test("Linux 实际进程按线程区分内存，退出目标后保留另一终�
   await Promise.all(children.map(child => new Promise<void>((resolve, reject) => { child.once("error", reject); child.stdout!.once("data", () => resolve()); })));
   const processes = await codexTerminalProcesses(socket);
   assert.equal(processes.length, 2); assert.ok(processes.every(item => item.memoryBytes > 0));
-  assert.ok(processes.every(item => item.managed === true));
+  if (process.platform === "linux") assert.ok(processes.every(item => item.managed === true));
+  const exited = new Promise(resolve => children[0].once("exit", code => resolve(code)));
   assert.equal(await closeCodexTerminals(socket, thread), 1);
+  if (process.platform === "win32") assert.equal(await exited, 0, "正常退出码使 Windows Terminal 自动关闭对应页签");
   const remaining = await codexTerminalProcesses(socket);
   assert.deepEqual(remaining.map(item => item.pid), [children[1].pid]);
 });

@@ -145,7 +145,8 @@ export async function closeCodexTerminals(socketPath: string, threadId: string, 
     signal?.throwIfAborted();
     if (process.platform === "linux") { try { process.kill(item.pid, "SIGTERM"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; } }
     else {
-      const script = `$ErrorActionPreference='Stop';$p=Get-Process -Id ${item.pid} -ErrorAction SilentlyContinue;if(-not $p){exit 0};if($p.StartTime.ToFileTimeUtc().ToString() -ne '${item.start}'){throw 'CODEX_TERMINAL_CHANGED'};try{$p|Stop-Process -ErrorAction Stop}catch{if(Get-Process -Id ${item.pid} -ErrorAction SilentlyContinue){throw}}`;
+      // Stop-Process 返回异常退出码，Windows Terminal 默认会因此保留已退出的页签。
+      const script = `$ErrorActionPreference='Stop';Add-Type 'using System;using System.Runtime.InteropServices;public static class MabCodexTerminalExit{[DllImport("kernel32.dll",SetLastError=true)]public static extern bool TerminateProcess(IntPtr handle,uint code);}';$p=Get-Process -Id ${item.pid} -ErrorAction SilentlyContinue;if(-not $p){exit 0};$handle=$p.Handle;if($p.StartTime.ToFileTimeUtc().ToString() -ne '${item.start}'){throw 'CODEX_TERMINAL_CHANGED'};if(-not [MabCodexTerminalExit]::TerminateProcess($handle,0) -and -not $p.HasExited){throw 'CODEX_TERMINAL_EXIT_FAILED'}`;
       await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 5000 });
     }
   }
