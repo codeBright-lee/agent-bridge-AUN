@@ -22,14 +22,16 @@
 
 涉及 `interaction.ts`、`app-server-client.ts`，必要时调整 `index.ts` 的历史展示；回归为 `codex-tunnel-client.test.ts`、`codex-tunnel-interaction.test.ts`。
 
-- [ ] 根据只读 Codex 协议及真实记录确认 `questions`、提问 item ID 与答案格式，记录参考快照不能 pull 的限制。
-- [ ] 补主动轮次、后台 Goal、多题编号、桌面已答、线程隔离及正文不重复的回归；先运行新增用例确认失败。
-- [ ] 完成项提问按原 ID 去重，立即回传问题及全部选项；用户答案按 `questionItemId` 关联原问题，不能作为普通新任务重复发送；未知或无效格式明确报错并保留原任务。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/codex-tunnel-client.test.js dist/tests-ts/codex-tunnel-interaction.test.js dist/tests-ts/codex-tunnel-routing.test.js`，通过后提交。
+- [x] 根据只读 Codex 协议及真实记录确认 `questions`、提问 item ID 与答案格式，记录参考快照不能 pull 的限制。
+- [x] 补主动轮次、后台 Goal、多题编号、桌面已答、线程隔离及正文不重复的回归；先运行新增用例确认失败。
+- [x] 完成项提问按原 ID 去重，立即回传问题及全部选项；用户答案按 `questionItemId` 关联原问题，不能作为普通新任务重复发送；未知或无效格式明确报错并保留原任务。
+- [x] 运行 `npm run build && node --test dist/tests-ts/codex-tunnel-client.test.js dist/tests-ts/codex-tunnel-interaction.test.js dist/tests-ts/codex-tunnel-routing.test.js`，通过后提交。
 
 ## 任务三：交付及真实闭环
 
-- [ ] 完整 `npm test`、`npm run build:packages`、Codex Tunnel 打包预检、`npm pack --dry-run`、隔离安装加载及 `git diff --check` 通过；测试版本高于 registry/main/测试主机最高版本。
-- [ ] 先提交代码，再在 `.246` 交互式用户上下文验证同目录两 tab、不同目录、单 tab 退出、原线程恢复和 devproj 的真实 AUN 选择题/答案闭环。终端不支持或缺少工具时明确记录阻塞。
-- [ ] `.246` 对应验收通过后，按标准插件升级方式部署 `.239`；不重启 daemon、不关闭旧终端。MATE 真机验证新 tab 同窗及与用户手动终端隔离。
-- [ ] 保存真实证据、校验包哈希及实际版本，提交验收记录。仅发布测试包供人工验证，本轮不发布 npm 正式版。
+- [x] 完整 `npm test`、`npm run build:packages`、Codex Tunnel 打包预检、`npm pack --dry-run`、隔离安装加载及 `git diff --check` 通过；测试版本高于 registry/main/测试主机最高版本。
+- [x] 先提交代码，再在 `.246` 交互式用户上下文验证同目录两 tab、不同目录、单 tab 退出、原线程恢复和 devproj 的真实 AUN 选择题/答案闭环。终端不支持或缺少工具时明确记录阻塞。
+- [ ] `.246`、`.239` MATE 隔离验收已通过；两只包已暂存并提交标准升级请求，等待两个活动线程和 AUN 回包结束。实际加载后再完成此项；不强制重载。
+- [x] 保存真实证据、校验包哈希及实际版本，提交验收记录。仅发布测试包供人工验证，本轮不发布 npm 正式版。
+
+验收与待升级状态见 `docs/verification/2026-12-01-codex-terminal-tabs-and-questions-real.md`。GNOME 未做真机验收，本轮没有 npm 正式发布。

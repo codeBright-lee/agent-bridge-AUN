@@ -1,0 +1,309 @@
+{
+  "date": "2026-12-01",
+  "sourceCommit": "d9b52ec3d66aeea2ae94fea0c2e39a5c86ae57e0",
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.85-test.20261201.1",
+      "integrity": "sha512-YdVEklVelfdsAgp6+4T/qspXA5GIvyJrrSU+J+k9yD8Wz09BLb8i3zihHO1x9oNiH8tZjXQQZx6mmFyrTaSIog==",
+      "sha256": "29ff7038dbb0a9429af368cc3987c401e72a6378370ed4f2516e1b7abfa7aeb0"
+    },
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.9-test.20261201.2",
+      "integrity": "sha512-dakzHMxzSsnSpVLmrRm3NaGLFjve5qZWA+Sv4fh+1jHSMncaYRnqQe68cD9qsQRxCWTTmGaX+7JhQx4QB9d/kA==",
+      "sha256": "cfc4898718a5cb6d076707f182f3020963c466f4a07f02cdb98be97525e388e5"
+    }
+  ],
+  "validation": {
+    "fullTest": {
+      "tests": 2747,
+      "passed": 2718,
+      "failed": 0,
+      "skipped": 29,
+      "command": "env TMPDIR=/tmp npm test"
+    },
+    "windowsTests": {
+      "passed": 8,
+      "failed": 0
+    },
+    "packagePreflight": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "windows": {
+    "host": "DESKTOP-HANKUMD",
+    "remote": "C:/Users/molian/AppData/Local/Temp/codex-tabs-20261201/83ac71830d7d",
+    "ok": true,
+    "versions": [
+      {
+        "id": "aun",
+        "version": "1.0.85-test.20261201.1",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.9-test.20261201.2",
+        "status": "ready"
+      }
+    ],
+    "asyncQuestion": {
+      "ok": true,
+      "provider": "sdk31-246-100932.agentid.cn",
+      "peer": "devproj.agentid.cn",
+      "topic": "thread-4bbaeb95-ee50-4cd3-89d1-ff4ae1d38cfa",
+      "nativeThread": "01a23169-9f22-7212-8fb0-c0884141efac",
+      "question": {
+        "turnId": "01a23169-9fc0-7db0-855f-33408f6605a7",
+        "itemId": "call_fBK4I0VVjOSB9Wyd0aWwLaV8",
+        "questions": [
+          {
+            "title": "只读验收题_83ac71830d7d_1",
+            "options": [
+              "仅查看摘要_83ac71830d7d",
+              "仅查看详情_83ac71830d7d"
+            ]
+          }
+        ]
+      },
+      "steer": {
+        "at": "2026-12-01T11:42:24.597Z",
+        "method": "turn/steer",
+        "params": {
+          "threadId": "01a23169-9f22-7212-8fb0-c0884141efac",
+          "expectedTurnId": "01a23169-9fc0-7db0-855f-33408f6605a7",
+          "input": [
+            {
+              "type": "text",
+              "text": "<send_user_message_question_reply>\n[{\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_fBK4I0VVjOSB9Wyd0aWwLaV8\\\",0]\",\"question\":\"只读验收题_83ac71830d7d_1\",\"answer\":\"仅查看详情_83ac71830d7d\"}]\n</send_user_message_question_reply>",
+              "textElements": []
+            }
+          ]
+        }
+      },
+      "answer": {
+        "questionItemId": "[\"request_user_input_async\",\"call_fBK4I0VVjOSB9Wyd0aWwLaV8\",0]",
+        "question": "只读验收题_83ac71830d7d_1",
+        "answer": "仅查看详情_83ac71830d7d"
+      },
+      "nativeReplies": [
+        {
+          "questionItemId": "[\"request_user_input_async\",\"call_fBK4I0VVjOSB9Wyd0aWwLaV8\",0]",
+          "question": "只读验收题_83ac71830d7d_1",
+          "answer": "仅查看详情_83ac71830d7d"
+        }
+      ],
+      "questionDeliveredAt": "2026-12-01T11:42:20.987Z",
+      "answeredAt": "2026-12-01T11:42:21.291Z",
+      "finalResultAt": "2026-12-01T11:42:36.537Z",
+      "allEventsEncrypted": true
+    },
+    "tabs": {
+      "probes": [
+        {
+          "label": "same-1",
+          "id": "01a23169-fe27-7d70-803b-e2756ed6fde9",
+          "marker": "TAB_same_1_83ac71830d7d",
+          "cwd": "C:\\Users\\molian\\AppData\\Local\\Temp\\codex-tabs-20261201\\83ac71830d7d\\cwd-a"
+        },
+        {
+          "label": "same-2",
+          "id": "01a2316a-1c71-75f3-9d23-85b562853443",
+          "marker": "TAB_same_2_83ac71830d7d",
+          "cwd": "C:\\Users\\molian\\AppData\\Local\\Temp\\codex-tabs-20261201\\83ac71830d7d\\cwd-a"
+        },
+        {
+          "label": "other-1",
+          "id": "01a2316a-2e2b-7170-85c0-bf13bc8635d9",
+          "marker": "TAB_other_1_83ac71830d7d",
+          "cwd": "C:\\Users\\molian\\AppData\\Local\\Temp\\codex-tabs-20261201\\83ac71830d7d\\cwd-b"
+        }
+      ],
+      "grouping": {
+        "sameHwnd": 659142,
+        "otherHwnd": 22942650,
+        "ok": true
+      },
+      "exit": {
+        "sessionId": "01a23169-fe27-7d70-803b-e2756ed6fde9",
+        "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a23169-fe27-7d70-803b-e2756ed6fde9 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+      },
+      "restore": {
+        "ok": true,
+        "threadId": "01a23169-fe27-7d70-803b-e2756ed6fde9",
+        "beforeTurns": 1,
+        "afterTurns": 2,
+        "marker": "TAB_RESUMED_83ac71830d7d"
+      }
+    },
+    "cleanup": [
+      {
+        "threadId": "01a23169-9f22-7212-8fb0-c0884141efac",
+        "result": {
+          "sessionId": "01a23169-9f22-7212-8fb0-c0884141efac",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a23169-9f22-7212-8fb0-c0884141efac 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      },
+      {
+        "threadId": "01a23169-fe27-7d70-803b-e2756ed6fde9",
+        "result": {
+          "sessionId": "01a23169-fe27-7d70-803b-e2756ed6fde9",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a23169-fe27-7d70-803b-e2756ed6fde9 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      },
+      {
+        "threadId": "01a2316a-1c71-75f3-9d23-85b562853443",
+        "result": {
+          "sessionId": "01a2316a-1c71-75f3-9d23-85b562853443",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2316a-1c71-75f3-9d23-85b562853443 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      },
+      {
+        "threadId": "01a2316a-2e2b-7170-85c0-bf13bc8635d9",
+        "result": {
+          "sessionId": "01a2316a-2e2b-7170-85c0-bf13bc8635d9",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2316a-2e2b-7170-85c0-bf13bc8635d9 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      }
+    ],
+    "packageFileSha256": {
+      "package.json": "0ebdfc52034e17e0eeffd2ecb3bacb6f440bf27996762f5021a862e07193ed28",
+      "plugin.json": "3bde22cbb092c756013f5e0bfdd343fb3920ed0a4b439e3465943218c360a735",
+      "config.schema.json": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06",
+      "dist/src-ts/plugins/codex-tunnel/index.js": "89fab87d9cf481c3f67bc1eccd3f52248cfd24b4bade20f592a70363249a6dad",
+      "dist/src-ts/plugins/codex-tunnel/app-server-client.js": "137f8b1d94ed392f8a4b6e0a4b2807f3607a007b8fcdcbecb8d893e41e982098",
+      "dist/src-ts/plugins/codex-tunnel/interaction.js": "3f42a2503da8b66d433f176c45875f5d175ca794b6e2059034ca9ed095630b98",
+      "dist/src-ts/plugins/codex-tunnel/terminal.js": "c67892eb88dc6ed4a41985ad907cfc4aa7bb9f2d4783f21133a8469bd6fc8927",
+      "dist/src-ts/plugins/codex-tunnel/terminal-entry.js": "85d93f2a838523437deb924808b7c0bcce52e42a2b68c537567f49f8d5747b2d",
+      "dist/src-ts/plugins/codex-tunnel/terminal-group.js": "7736cb44610757df5f39136958638b29cffd4d88388ea7599b313cd919ddd8fe",
+      "dist/src-ts/plugins/codex-tunnel/terminal-group-entry.js": "514b721b3247ec05d7e1e5ba04809a9547a5d17b03ab24755cff86b6b2c13dc3",
+      "dist/src-ts/plugins/codex-tunnel/terminal-process.js": "f43f0a5fbba4044a30d8341f3708d13b4c824c247b98f84499ef720daa0c9ecf"
+    }
+  },
+  "mate": {
+    "host": "192.168.31.239",
+    "terminal": "MATE Terminal 1.26.1",
+    "sourceCommit": "d9b52ec3d66aeea2ae94fea0c2e39a5c86ae57e0",
+    "startedAt": "2026-12-01T11:44:13.027Z",
+    "ok": true,
+    "probes": [
+      {
+        "id": "01a2316b-6af6-7bc2-8ee3-ecc87ded62c1",
+        "cwd": "/tmp/codex-mate-real-ESGwcC/a",
+        "rolloutPath": "/home/lihui/.codex/sessions/2026/12/01/rollout-2026-12-01T19-44-13-01a2316b-6af6-7bc2-8ee3-ecc87ded62c1.jsonl",
+        "name": "one",
+        "window": "75497478"
+      },
+      {
+        "id": "01a2316b-93c2-7180-943c-fc4833c046f9",
+        "cwd": "/tmp/codex-mate-real-ESGwcC/a",
+        "rolloutPath": "/home/lihui/.codex/sessions/2026/12/01/rollout-2026-12-01T19-44-23-01a2316b-93c2-7180-943c-fc4833c046f9.jsonl",
+        "name": "two",
+        "window": "75497478"
+      },
+      {
+        "id": "01a2316b-c697-7c21-90a1-22eef0ab931c",
+        "cwd": "/tmp/codex-mate-real-ESGwcC/b",
+        "rolloutPath": "/home/lihui/.codex/sessions/2026/12/01/rollout-2026-12-01T19-44-36-01a2316b-c697-7c21-90a1-22eef0ab931c.jsonl",
+        "name": "other",
+        "window": "94371846"
+      }
+    ],
+    "cleanup": [
+      {
+        "id": "01a2316b-6af6-7bc2-8ee3-ecc87ded62c1",
+        "result": {
+          "sessionId": "01a2316b-6af6-7bc2-8ee3-ecc87ded62c1",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2316b-6af6-7bc2-8ee3-ecc87ded62c1 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      },
+      {
+        "id": "01a2316b-93c2-7180-943c-fc4833c046f9",
+        "result": {
+          "sessionId": "01a2316b-93c2-7180-943c-fc4833c046f9",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2316b-93c2-7180-943c-fc4833c046f9 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      },
+      {
+        "id": "01a2316b-c697-7c21-90a1-22eef0ab931c",
+        "result": {
+          "sessionId": "01a2316b-c697-7c21-90a1-22eef0ab931c",
+          "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2316b-c697-7c21-90a1-22eef0ab931c 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+        }
+      }
+    ],
+    "directory": "/tmp/codex-mate-real-ESGwcC",
+    "grouping": true,
+    "exit": {
+      "sessionId": "01a2316b-6af6-7bc2-8ee3-ecc87ded62c1",
+      "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2316b-6af6-7bc2-8ee3-ecc87ded62c1 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+    },
+    "restore": true,
+    "finishedAt": "2026-12-01T11:44:51.985Z"
+  },
+  "deployment239": {
+    "staged": [
+      {
+        "id": "aun",
+        "name": "agent-bridge-aun",
+        "version": "1.0.85-test.20261201.1",
+        "integrity": "sha512-YdVEklVelfdsAgp6+4T/qspXA5GIvyJrrSU+J+k9yD8Wz09BLb8i3zihHO1x9oNiH8tZjXQQZx6mmFyrTaSIog==",
+        "cache": "/home/lihui/.local/share/agent-bridge/codex-state/downloads/agent-bridge-aun/1.0.85-test.20261201.1"
+      },
+      {
+        "id": "codex-tunnel",
+        "name": "agent-bridge-codex-tunnel",
+        "version": "1.0.9-test.20261201.2",
+        "integrity": "sha512-dakzHMxzSsnSpVLmrRm3NaGLFjve5qZWA+Sv4fh+1jHSMncaYRnqQe68cD9qsQRxCWTTmGaX+7JhQx4QB9d/kA==",
+        "cache": "/home/lihui/.local/share/agent-bridge/codex-state/downloads/agent-bridge-codex-tunnel/1.0.9-test.20261201.2"
+      }
+    ],
+    "update": {
+      "sourceCommit": "d9b52ec3d66aeea2ae94fea0c2e39a5c86ae57e0",
+      "startedAt": "2026-12-01T11:48:16.225Z",
+      "steps": [
+        {
+          "id": "aun",
+          "version": "1.0.85-test.20261201.1",
+          "status": "等待旧任务和回包完成",
+          "startedAt": "2026-12-01T11:48:16.225Z"
+        }
+      ]
+    },
+    "actualVersionsAtRecord": [
+      {
+        "id": "aun",
+        "version": "1.0.85-test.20261130.1",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.8",
+        "status": "ready"
+      }
+    ],
+    "nativeActive": [
+      {
+        "id": "01a11449-2dab-79a1-90bf-b68ebac12a08",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        }
+      },
+      {
+        "id": "01a23091-a046-7441-9642-c0cb1d06bd9b",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        }
+      }
+    ],
+    "daemonPid": 3241859,
+    "daemonRestarted": false
+  },
+  "limits": [
+    "GNOME Terminal 未做真实桌面验收。",
+    "旧窗口不自动迁移；新建或恢复终端使用目录分组。",
+    "未发布 npm 正式版；.239 标准升级已排队，记录时尚未加载新包。"
+  ]
+}

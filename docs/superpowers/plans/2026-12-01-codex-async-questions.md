@@ -13,3 +13,5 @@
 - [x] 将 `40894ac` 的候选部署到 `.246` 隔离目录并核对包及文件摘要；通过真实 AUN 网关完成两轮原生异步问题回传与回答，原生仅 2 轮、`thread/queue/add` 1 次、`turn/steer` 2 次；保存并提交中文验收记录，未发布 npm。
 
 执行采用当前会话，不增加依赖、不更改外部工程、不发布 npm。
+
+最终整包在 `.246` 的加密 AUN 选择题闭环及 `.239` MATE 验收均通过，见 `docs/verification/2026-12-01-codex-terminal-tabs-and-questions-real.md`；`.239` 在线升级正在等待活动任务结束。
