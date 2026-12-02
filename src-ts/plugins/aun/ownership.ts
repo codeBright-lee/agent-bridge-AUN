@@ -42,6 +42,9 @@ export async function readAunOwnership(store: AunOwnershipStore, client: AunOwne
     timeout: 10_000, forceRefresh: true, ownershipTtlMs: 0,
     ownership: { checkOwnershipConsensus: target => client.checkOwnershipConsensus!(target ?? aid, true) },
   });
+  if (!result.ok && ["NETWORK_ERROR", "TIMEOUT", "unavailable"].includes(result.error?.code ?? "")) {
+    throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验暂不可用：${result.error!.code}：${result.error?.message ?? "请稍后重试"}`, result.error!.code);
+  }
   const card = result.ok ? result.data?.agent_md : undefined;
   if (card?.aid !== aid || card.verification?.status !== "verified" || typeof card.content !== "string" || Buffer.byteLength(card.content) > 8192) {
     throw new AunFsError("OWNERSHIP_UNVERIFIED", `归属核验失败：${result.error?.code ?? "agent.md 未通过签名验证"}${result.error?.message ? `：${result.error.message}` : ""}`);
@@ -59,7 +62,7 @@ export async function readAunOwnership(store: AunOwnershipStore, client: AunOwne
     || meta.owner !== declared || meta.ownership?.statement?.sub_aid !== aid)) throw new AunFsError("OWNERSHIP_UNVERIFIED", "归属核验失败：Owner 声明不一致");
   const ownership = result.data?.ownership;
   if (!ownership || ownership.sub_aid !== aid || ownership.cached !== false || !["consensus", "single_sided", "unbound", "not_applicable", "released"].includes(ownership.status)) {
-    throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验未完成：${ownership?.code ?? ownership?.status ?? "未返回新鲜快照"}${ownership?.reason ? `：${ownership.reason}` : ""}`);
+    throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验未完成：${ownership?.code ?? ownership?.status ?? "未返回新鲜快照"}${ownership?.reason ? `：${ownership.reason}` : ""}`, ownership?.status === "unavailable" ? "unavailable" : undefined);
   }
   if (ownership.status === "consensus" && (!declared || ownership.owner_aid !== declared)) throw new AunFsError("OWNERSHIP_UNVERIFIED", "归属核验失败：Owner 共识与签名声明不一致");
   return { type: meta.type, declaredOwner: typeof declared === "string" ? declared : undefined, ownership, agentMd: card };

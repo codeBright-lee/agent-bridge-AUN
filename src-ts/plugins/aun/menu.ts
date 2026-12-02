@@ -5,6 +5,7 @@ import { runtimeMenuQuery, type RuntimeMenuSnapshot } from "./runtime-menu";
 import { AbilityApprovalMenuError } from "./ability-approval-menu";
 import { parseAbilityControlMessage } from "./ability-control";
 import { AunThreadError } from "./thread-types";
+import { AunFsError } from "./fs";
 
 const requestTypes = new Set(["menu.token.request", "menu.list", "menu.query", "menu.options", "menu.update", "menu.action"]);
 const booleanResources = ["allowInternalContacts", "allowExternalContacts", "allowAllContacts"] as const;
@@ -442,7 +443,7 @@ export class AunMenu {
     });
   }
 
-  async allowsChat(aid: string, peer: string): Promise<boolean> {
+  async allowsChat(aid: string, peer: string, preserveOwnershipError = false): Promise<boolean> {
     const saved = this.records[aid];
     if (!saved) return true;
     const target = this.port.target(aid);
@@ -463,6 +464,9 @@ export class AunMenu {
       if (saved.policy.allowAllContacts || saved.policy.allowedAids.includes(peer)) return true;
       const contact = directory.entries.find((entry: Record<string, unknown>) => entry.aid === peer);
       return Boolean(contact && (contact.owner_aid === ownerAid ? saved.policy.allowInternalContacts : saved.policy.allowExternalContacts));
-    } catch { return false; }
+    } catch (error) {
+      if (preserveOwnershipError && error instanceof AunFsError && error.code === "OWNERSHIP_UNAVAILABLE") throw error;
+      return false;
+    }
   }
 }

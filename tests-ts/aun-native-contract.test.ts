@@ -13,6 +13,119 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
 
+for (const boundary of ["poll", "flush"]) test(`Codex 归属核验网络超时在${boundary === "poll" ? "轮询" : "正文发送前"}恢复，保留原游标和正文`, async () => {
+  let armed = false, failed = false, recovering = false, step = 0;
+  const cursors: unknown[] = [];
+  const f = await fixture({ pluginId: "codex-tunnel", resolveError: () => recovering ? { code: "NETWORK_ERROR", message: "timeout fetching certificate" } : undefined,
+    goalEvents: async params => {
+      if (params.sessionId !== "native-a" || !armed) return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+      cursors.push(params.cursor);
+      if (boundary === "poll" && ++step === 2) {
+        failed = true; recovering = true;
+        setTimeout(() => { recovering = false; }, 300);
+      }
+      return { sessionId: params.sessionId, cursor: `fixture:${boundary === "flush" ? 1 : step === 1 ? 1 : 2}`, goalStatus: "none", running: boundary === "poll" && step === 1,
+        events: boundary === "flush" ? [{ type: "text", text: "发送前保留正文" }] : step === 1 ? [{ type: "text", text: "网络故障前，" }] : [{ type: "text", text: "恢复后。" }] };
+    } });
+  if (boundary === "flush") {
+    const plugin = f.plugin as any, send = plugin.sendNativeThreadResult.bind(plugin);
+    plugin.sendNativeThreadResult = async (...args: any[]) => {
+      if (args[3]?.text === "发送前保留正文" && !failed) {
+        failed = true; recovering = true;
+        setTimeout(() => { recovering = false; }, 300);
+      }
+      return send(...args);
+    };
+  }
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    const taskCount = f.abilityCalls.filter(call => call.path.endsWith("/run")).length;
+    armed = true;
+    const expected = boundary === "flush" ? "发送前保留正文" : "网络故障前，恢复后。";
+    for (let i = 0; i < 700 && !f.sent.some(item => item.payload.text === expected); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(failed, "必须真实触发归属核验网络故障");
+    assert.equal(f.sent.filter(item => item.payload.text === expected && item.payload.thread_id === topic).length, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, taskCount);
+    if (boundary === "poll") assert.deepEqual(cursors.slice(0, 2), ["fixture:0", "fixture:1"], "核验恢复后接着处理已读页，不重建基线");
+    assert.ok(!f.notified.some(item => item.params.status === "error"), "临时网络错误不能发送任务失败状态");
+    assert.ok(!f.warnings.includes("Codex 会话同步失败"));
+  } finally { await f.close(); }
+});
+
+test("Codex 归属核验签名错误不作为网络故障重试或发送正文", async () => {
+  let armed = false;
+  const f = await fixture({ pluginId: "codex-tunnel", resolveError: () => armed ? { code: "SIGNATURE_INVALID", message: "签名核验失败" } : undefined });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    armed = true;
+    for (let i = 0; i < 300 && !f.notified.some(item => item.params.status === "error"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.notified.some(item => item.params.status === "error"));
+    assert.ok(f.warnings.includes("Codex 会话同步失败"));
+  } finally { await f.close(); }
+});
+
+test("Codex 新建话题的准入核验网络故障也保留正文，不能误判为撤权", async () => {
+  let armed = false, failed = false, recovering = false;
+  const f = await fixture({ pluginId: "codex-tunnel", resolveError: () => recovering ? { code: "NETWORK_ERROR", message: "证书暂时不可用" } : undefined,
+    goalEvents: async params => {
+      if (armed && params.sessionId === "native-a" && !failed) {
+        failed = true; recovering = true;
+        setTimeout(() => { recovering = false; }, 300);
+        return { sessionId: params.sessionId, cursor: "fixture:1", goalStatus: "none", running: false, events: [{ type: "text", text: "新建话题恢复正文" }] };
+      }
+      return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+    } });
+  try {
+    const token = await f.token();
+    const access = (await f.request({ type: "menu.query", name: "connect", menu_token: token, args: { self, view: "access" } })).data;
+    await f.request({ type: "menu.update", name: "connect", menu_token: token, value: "true", args: { self, resource: "allowAllContacts", expectedAccessRevision: access.accessRevision } });
+    const threads = (f.plugin as any).threads;
+    const topic = await threads.register({ self, peer: owner, threadId: `thread-${randomUUID()}` }, { name: "新建话题" });
+    await threads.bindNativeTask(topic, { agentPlugin: "codex-tunnel", association: "binding-v1", state: "ready", sessionId: "native-a" });
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic.threadId });
+    armed = true;
+    for (let i = 0; i < 600 && !f.sent.some(item => item.payload.text === "新建话题恢复正文"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(failed);
+    assert.equal(f.sent.filter(item => item.payload.text === "新建话题恢复正文").length, 1);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
+test("多个话题只合并进行中的 Owner 核验，下一次仍重新读取且失败不缓存", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const plugin = f.plugin as any, resolve = plugin.store.resolve.bind(plugin.store);
+    let reads = 0, failed = false;
+    plugin.store.resolve = async (...args: any[]) => {
+      reads++; await new Promise(resolve => setTimeout(resolve, 10));
+      if (failed) return { ok: false, error: { code: "NETWORK_ERROR", message: "证书暂时不可用" } };
+      return resolve(...args);
+    };
+    assert.deepEqual(await Promise.all([plugin.threadOwner(self), plugin.threadOwner(self)]), [owner, owner]);
+    assert.equal(reads, 1);
+    failed = true;
+    await assert.rejects(plugin.threadOwner(self), { code: "OWNERSHIP_UNAVAILABLE", sdkCode: "NETWORK_ERROR" });
+    failed = false;
+    assert.equal(await plugin.threadOwner(self), owner);
+    assert.equal(reads, 3, "成功及失败结果均不得作为下一次授权缓存");
+  } finally { await f.close(); }
+});
+
+test("Codex 在归属网络故障等待期间可以取消同步，不阻塞插件退出", async () => {
+  let armed = false, failures = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", resolveError: () => armed ? (failures++, { code: "NETWORK_ERROR", message: "证书暂时不可用" }) : undefined });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    armed = true;
+    for (let i = 0; i < 300 && !failures; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(failures > 0);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
 test("仅重载 Codex 插件时暂停两个话题同步，恢复后沿原映射继续且不误报撤权", async () => {
   let status = "ready", epoch = "before", terminal = false;
   const emitted = new Set<string>();
@@ -246,7 +359,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: () => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: () => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -265,7 +378,7 @@ async function fixture(options: { fileDelivery?: (params: Record<string, unknown
   const sdk = { AIDStore: class {
     list() { return { ok: true, data: { identities: [{ aid: self }] } }; }
     load(aid: string) { return { ok: true, data: { aid } }; }
-    async resolve() { return { ok: true, data: { agent_md: { aid: self, verification: { status: "verified" },
+    async resolve() { const error = options.resolveError?.(); if (error) return { ok: false, error }; return { ok: true, data: { agent_md: { aid: self, verification: { status: "verified" },
       content: `---\naid: ${self}\ntype: agent\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${self}\n---\n` },
       ownership: { status: "consensus", sub_aid: self, owner_aid: owner, cached: false } } }; }
     close() {}
