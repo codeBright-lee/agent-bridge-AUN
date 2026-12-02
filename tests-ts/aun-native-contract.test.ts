@@ -703,11 +703,11 @@ test("Codex 明文新话题创建独立线程，续聊和已投影话题均不�
   } finally { await f.close(); }
 });
 
-test("Codex 新话题在目标插件停止期间取消时不发送失败回执", async () => {
+test("Codex 新话题在 AUN 停止期间取消时不发送失败回执", async () => {
   const started = deferred(), gate = deferred();
   let status = "ready";
   const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"],
-    pluginStatus: id => id === "codex-tunnel" ? status : "ready",
+    pluginStatus: id => id === "aun" ? status : "ready",
     beforeRun: async () => { started.resolve(); await gate.promise; throw new Error("插件已停止，当前调用已取消"); } });
   const topic = `thread-${randomUUID()}`;
   const task = f.raw({ type: "text", text: "停止期间的新话题", thread_id: topic }, { encrypted: false });
@@ -719,6 +719,21 @@ test("Codex 新话题在目标插件停止期间取消时不发送失败回执",
     assert.ok(!f.notified.some(item => item.params.status === "error"));
     assert.ok(!f.sent.some(item => item.payload.text?.includes("原生话题执行失败")));
   } finally { gate.resolve(); await task; await f.close(); }
+});
+
+test("Codex 目标停止不掩盖 AUN 正文投递失败", async () => {
+  let status = "ready", fail = true;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"],
+    pluginStatus: id => id === "codex-tunnel" ? status : "ready",
+    beforeSend: async text => {
+      if (fail && text.includes("原生回复：")) { fail = false; status = "stopping"; throw new DOMException("正文投递结果未知", "TimeoutError"); }
+    } });
+  try {
+    await f.raw({ type: "text", text: "测试正文交付", thread_id: `thread-${randomUUID()}` }, { encrypted: false });
+    assert.equal(fail, false);
+    assert.ok(f.warnings.includes("AUN 新话题原生任务失败"));
+    assert.ok(f.notified.some(item => item.params.status === "error" && item.params.text.includes("AUN 回复投递")));
+  } finally { await f.close(); }
 });
 
 test("Codex 明文新话题仅扩展已确认 Owner 的直接私聊，不扩展群聊或其它插件", async () => {

@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.85-test.20261202.4", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261202.5", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3017,7 +3017,7 @@ export class AunPlugin implements Plugin {
         notifyStatus("completed");
       } finally { clearInterval(progressTimer); }
     } catch (error) {
-      if (signal.aborted || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready" || context.pluginStatus(agentPlugin) !== "ready") return true;
+      if (signal.aborted || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return true;
       if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
         await guard();
         await this.onTunnelCommand(raw, message, aid, agentPlugin, true);
@@ -3230,7 +3230,7 @@ export class AunPlugin implements Plugin {
     if (pending) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
     try { await current; }
     catch (error) {
-      if (executionSignal.aborted || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready" || context.pluginStatus(agentPlugin) !== "ready") return;
+      if (executionSignal.aborted || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return;
       if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
         await guard();
         await this.onTunnelCommand(raw, message, aid, agentPlugin, true);
