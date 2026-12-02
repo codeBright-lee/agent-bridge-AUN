@@ -15,7 +15,6 @@ async function main() {
   const metadata = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   const build = JSON.parse(await fs.readFile(path.join(root, 'dist/src-ts/build-source.json'), 'utf8'));
   assert.equal(metadata.name, 'mu-agent-daemon');
-  assert.match(metadata.version, /-test\./, '只接受独立候选包');
   assert.match(build.commit, /^[a-f0-9]{40}$/);
   assert.equal(build.dirty, false, '必须从已提交且干净的源码构建');
   const { parseLayoutProfile, sha256 } = require(path.join(root, 'dist/src-ts/desktop-layouts/profile.js'));

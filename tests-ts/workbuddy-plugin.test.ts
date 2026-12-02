@@ -2143,9 +2143,9 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
   try { stub = mock.method(desktop, "launchWorkbuddyDesktop", (file: string, args: string[], profile: string, port: number) => {
     launches++;
     assert.equal(file, process.execPath);
-    assert.ok(args.includes("--remote-debugging-port=9229"));
+    assert.ok(Number.isSafeInteger(port) && port > 0 && port <= 65535);
+    assert.ok(args.includes(`--remote-debugging-port=${port}`));
     assert.match(profile, /desktop$/);
-    assert.equal(port, 9229);
     connected = true;
     return { unref() {}, exitCode: 0 } as any;
   }); } catch {

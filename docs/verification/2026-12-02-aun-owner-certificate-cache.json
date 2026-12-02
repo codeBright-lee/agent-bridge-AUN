@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "sourceCommit": "0d42a65ccee654438b0b36e2c87f205069708498",
+  "checkedAt": "2026-12-02T08:38:45.021Z",
+  "host": ".246",
+  "provider": [
+    {
+      "id": "aun",
+      "version": "1.0.85-test.20261202.2",
+      "status": "ready"
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.9-test.20261201.2",
+      "status": "ready"
+    }
+  ],
+  "peer": "devproj.agentid.cn",
+  "nativeId": "01a235e0-3764-7cc3-a23c-ae7a441e4e8d",
+  "certificates": 0,
+  "cards": 0,
+  "relations": 236,
+  "hashes": {
+    "package.json": "845cda651e89aa7a52ac526d83bb9ff67809f7ef787f08f7cf55e132f9220776",
+    "plugin.json": "ffffb80543e3bc14cfb2bd776420e60b87c72cfcdcecd32a24121d2de4264ce8",
+    "config.schema.json": "ec17d5419af4eaa813e6023b80972f549af87eb3fdb894c0fc9f7e3e9980517b",
+    "dist/src-ts/plugins/aun/index.js": "c2027ec9b8177870c1701c1ab2aa9c0239cf0d29e7e24a013987097ce72f07cd",
+    "dist/src-ts/plugins/aun/ownership.js": "96c02a0974d9ff2fbd0d996d2ce323bd382f680dd014bacd19fadc84d280ba9f",
+    "dist/src-ts/plugins/aun/agentmd-remote.js": "bcfbf0d1d1d38accb6ff709dfb4c4553e4c4d2f6ee942a6f45ee03de4c669fb7",
+    "dist/src-ts/plugins/aun/menu.js": "58289ca635875e48d9ac5e259f55851d7b4629763368ff960598aa057cfb3707"
+  },
+  "integrity": "sha512-QXPiGjIoSUExZDh0/HpRLnFzk2MRbYQnAkGvCLhfA1yQ1YJktm70wLyxpjzjl6A8sMWyW3+R4A1x4MsUiEXhig==",
+  "testPackageOnly": true,
+  "publishedNpm": false,
+  "localTests": {
+    "total": 2758,
+    "passed": 2729,
+    "failed": 0,
+    "skipped": 29,
+    "log": "/tmp/aun-cache-verified-full.log"
+  },
+  "host239": {
+    "version": "1.0.85-test.20261202.1",
+    "status": "discovered",
+    "candidate": "1.0.85-test.20261202.2",
+    "staged": true,
+    "blockedBy": "前一次标准升级等待 npm 提供者查询，AUN 尚无运行实例",
+    "forcedReload": false,
+    "daemonRestarted": false
+  },
+  "mainIntegrationTests": {
+    "base": "eba354c",
+    "total": 2817,
+    "passed": 2788,
+    "failed": 0,
+    "skipped": 29,
+    "log": "/tmp/aun-cache-main-full.log"
+  }
+}

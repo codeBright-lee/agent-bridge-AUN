@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.85-test.20261202.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261202.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -286,12 +286,13 @@ export class AunPlugin implements Plugin {
   }
 
   private async fsBackend(aid: string): Promise<AunFsBackend | undefined> {
-    let result = await this.store?.resolve?.(aid, { timeout: 10_000 });
+    const result = await this.store?.resolve?.(aid, { timeout: 10_000 });
+    let card = result?.ok ? result.data?.agent_md : undefined;
     // SDK 优先返回本机身份的未签名草稿，后端类型必须改从远端签名资料确认。
-    if (result?.ok && result.data?.agent_md?.verification?.status === "unverified") {
-      result = await this.store?.resolve?.(aid, { timeout: 10_000, forceRefresh: true });
+    if (card?.verification?.status === "unverified" && this.store?.downloadAgentMd) {
+      try { card = await readRemoteAgentMd(this.store, aid, { timeoutMs: 10_000 }); }
+      catch { return undefined; }
     }
-    const card = result?.ok ? result.data?.agent_md : undefined;
     if (card?.aid !== aid || card.verification?.status !== "verified" || typeof card.content !== "string" || Buffer.byteLength(card.content) > 8192) return undefined;
     const front = card.content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
     if (!front) return undefined;
@@ -4352,6 +4353,9 @@ export class AunPlugin implements Plugin {
     catch (error) {
       if (encryptedOnly || !this.isE2eeError(error)) throw error;
       result = await this.callAunWithRecovery(aid, { ...params, encrypt: false }, guard);
+    }
+    if (!result || typeof result !== "object" || typeof (result as { status?: unknown }).status !== "string" || !successfulSendStatuses.has((result as { status: string }).status)) {
+      throw new AunThreadError("SEND_FAILED", "文本回复投递状态未确认");
     }
     if (topic) await this.recordThreadSend(topic, result, "text", text);
   }

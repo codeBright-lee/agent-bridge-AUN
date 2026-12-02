@@ -1437,7 +1437,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
       on(_event: string, handler: (payload: unknown) => Promise<void>) { (this as any).handler = handler; return { unsubscribe() {} }; }
       async connect() { calls.push("client.connect"); if (connectError) throw new Error(connectError); }
       async close() { calls.push("client.close"); }
-      async call(method: string, params: { to: string; encrypt: boolean }) { calls.push(`${method}:${params.to}:${params.encrypt}`); }
+      async call(method: string, params: { to: string; encrypt: boolean }) { calls.push(`${method}:${params.to}:${params.encrypt}`); return { status: "delivered" }; }
     },
   } as unknown as AunSdk;
   const received: ChannelMessage[] = [];

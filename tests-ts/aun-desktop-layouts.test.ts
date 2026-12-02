@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { AunPlugin } from "../src-ts/plugins/aun";
+import { LayoutEvidenceLedger } from "../src-ts/desktop-layouts/evidence";
 import { AunDesktopLayouts, DESKTOP_LAYOUT_INDEX_PATH } from "../src-ts/plugins/aun/desktop-layouts";
 import { AunFsError } from "../src-ts/plugins/aun/fs";
 import { sha256, MAX_LAYOUT_INDEX_BYTES, MAX_LAYOUT_PROFILE_BYTES, type LayoutProfile, type LayoutRelease } from "../src-ts/desktop-layouts/profile";
@@ -32,6 +36,27 @@ function publishFixture() {
   } }) });
   return { aid, release, port, files, writes, setAcl: (value: unknown[]) => { acl = value; } };
 }
+
+for (const status of ["failed", undefined, "accepted", "sent", "delivered", "duplicate"]) test(`普通文本回传 ${status ?? "缺少状态"} 时布局证据与投递结果一致且不重发`, async () => {
+  const dir = await mkdtemp(resolve(tmpdir(), "aun-layout-receipt-"));
+  try {
+    const ledger = new LayoutEvidenceLedger(dir), plugin = new AunPlugin(), f = publishFixture();
+    let sends = 0;
+    (plugin as any).callAunWithRecovery = async () => { sends++; return { status }; };
+    const work = ledger.run({ pluginId: "qwenwork", peerAid: "peer.agentid.cn", peerRequestId: "receipt-test" }, async () => {
+      ledger.applied(f.release.entry.sha256, f.release.entry.identity, "b".repeat(40), "chat");
+      await (plugin as any).sendText(f.aid, "peer.agentid.cn", "布局验收回复");
+    });
+    if (status === "failed" || status === undefined) {
+      await assert.rejects(work, /投递状态未确认/);
+      assert.deepEqual(await ledger.list(f.release.entry.sha256), []);
+    } else {
+      await work;
+      assert.equal((await ledger.list(f.release.entry.sha256)).length, 1);
+    }
+    assert.equal(sends, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 
 test("布局发布先写不可变文件并匿名回读，再以条件版本更新索引；重试不重复上传", async () => {
   const f = publishFixture(); await f.port.publish(f.aid, f.release);
