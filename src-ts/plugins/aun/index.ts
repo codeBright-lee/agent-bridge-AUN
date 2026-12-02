@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.85-test.20261202.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261202.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3627,11 +3627,11 @@ export class AunPlugin implements Plugin {
 
   private restoreCodexSyncs(): Promise<void> {
     if (this.codexSyncRecovery) return this.codexSyncRecovery;
-    const threads = this.threads;
+    const threads = this.threads, context = this.context;
     const recovery = (async () => {
-      if (!threads || !this.acceptingMessages) return;
+      if (!threads || !this.acceptingMessages || context?.signal?.aborted || context?.pluginStatus("aun") !== "ready") return;
       for (const topic of (await threads.store.read()).records) {
-        if (!this.acceptingMessages || this.threads !== threads) return;
+        if (!this.acceptingMessages || this.threads !== threads || this.context !== context || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return;
         try { await this.ensureCodexSync(topic); }
         catch (error) { this.context?.logger.warn("恢复 Codex 话题同步失败", { threadId: topic.threadId, error: safeError(errorDetails(error)) }); }
       }
@@ -3647,7 +3647,7 @@ export class AunPlugin implements Plugin {
     const sessionId = task?.agentPlugin === "codex-tunnel" && task.state === "ready" ? task.sessionId
       : projection && topic.agentPlugin === "codex-tunnel" ? topic.agentSessionId : undefined;
     const association = task ? task.association : topic.nativeAssociation;
-    if (!context || !threads || !nativeTopics || !this.acceptingMessages || topic.deleted || !topic.messages.length || !sessionId
+    if (!context || !threads || !nativeTopics || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready" || topic.deleted || !topic.messages.length || !sessionId
       || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
       || context.pluginStatus("codex-tunnel") !== "ready") return;
     const key = JSON.stringify([topic.self, topic.peer, topic.threadId]);
@@ -3658,12 +3658,13 @@ export class AunPlugin implements Plugin {
     const concurrent = this.codexGoalWatches.get(key);
     if (concurrent?.source === source) return concurrent.ready;
     existing?.controller.abort();
-    const controller = new AbortController(), signal = controller.signal;
+    const controller = new AbortController(), signal = context.signal ? AbortSignal.any([controller.signal, context.signal]) : controller.signal;
     // 先占位，普通消息与启动恢复并发时也只建立一个消费者。
     const watch: CodexSyncWatch = { controller, done: Promise.resolve(), cursor: "", source, controls: 0, revision: 0, persistent: true };
     this.codexGoalWatches.set(key, watch);
     const verify = async () => {
       signal.throwIfAborted();
+      if (context.pluginStatus("aun") !== "ready") throw new AunThreadError("CODEX_SYNC_PAUSED", "AUN 插件正在停止，不再读取会话事件");
       if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
         || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
       if (projection ? await this.threadOwner(topic.self) !== topic.peer : !await this.menu?.allowsChat(topic.self, topic.peer, true)) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间话题访问权限已变化");
@@ -3702,10 +3703,12 @@ export class AunPlugin implements Plugin {
   private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
     sessionId: string, watch: Pick<CodexSyncWatch, "cursor" | "controls" | "revision" | "persistent" | "goalNotice" | "deliveryUnknown">, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
     const context = this.context;
+    if (context?.signal) signal = AbortSignal.any([signal, context.signal]);
     const taskId = `codex-goal-${sessionId}`;
     const sendTool = this.toolCallOutput(aid, message, topic, guard);
     let sending = false;
     let body = "";
+    let resetCursor = false;
     const flush = async () => {
       if (!body.trim()) { body = ""; return; }
       await guard(); sending = true;
@@ -3717,9 +3720,11 @@ export class AunPlugin implements Plugin {
       for (;;) {
         const revision = watch.revision;
         let page;
+        const rebasing = resetCursor;
         try {
           await guard();
-          page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+          page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, resetCursor ? undefined : watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+          resetCursor = false;
         } catch (error) {
           // 只恢复尚未发送的事件读取；投递结果未知仍由外层保留停止记录，不能重发。
           const code = taskErrorCode(error);
@@ -3730,13 +3735,18 @@ export class AunPlugin implements Plugin {
           }
           if (watch.persistent && !signal.aborted && context && this.context === context
             && (code === "CODEX_SYNC_PAUSED" || isCodexEventsReset(error)
+              || context.pluginStatus("aun") !== "ready"
               || !(error instanceof AunThreadError) && context.pluginStatus("codex-tunnel") !== "ready")) {
             context.logger.info("Codex 会话同步等待恢复", { aid, threadId: topic.threadId, code, status: context.pluginStatus("codex-tunnel"), history: "/hs" });
-            // 现有恢复轮询在插件就绪后重建基线；离线期间的正文保留在原生历史中。
-            return;
+            if (context.pluginStatus("aun") !== "ready") return;
+            // 续订只重建失效游标；匿名正文可能是新后缀或完整快照，不能猜测拼接。
+            resetCursor ||= isCodexEventsReset(error);
+            await delay(1500, undefined, { signal });
+            continue;
           }
           throw error;
         }
+        if (rebasing) await flush();
         for (const event of page.cursor === watch.cursor ? [] : page.events) {
           if (event.type === "tool" && event.toolCall) { await flush(); sendTool(event.toolCall); continue; }
           // 后台事件跨轮询累计，在轮次结束或交互边界发送完整正文。
@@ -3769,7 +3779,7 @@ export class AunPlugin implements Plugin {
         return;
       }
       watch.deliveryUnknown = sending;
-      if (signal.aborted || !this.acceptingMessages) return;
+      if (signal.aborted || !this.acceptingMessages || context?.pluginStatus("aun") !== "ready") return;
       const label = watch.persistent ? "Codex 会话同步失败" : "Codex 目标回传失败";
       const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, label)}。原生任务未被停止；可用 /hs 查看正文。`;
       this.context?.logger.warn(label, { aid, peer: message.peerId, threadId: topic.threadId, error: text });
