@@ -7,6 +7,8 @@ import { AgentOperationError, type AgentRequest, type AgentResponse, type AgentA
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { formatInteraction, interactionChoice, type WorkbuddyClient } from "../workbuddy/cdp-client";
 import type { WorkbuddyHistorySnapshot } from "../workbuddy/session-history";
+import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
+import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 
 const editorSelector = '[data-testid="v4-composer-input"]';
 const paneSelector = '[data-testid="v4-pane-shell-workspace-main"]';
@@ -18,7 +20,7 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 
 type Snapshot = {
   unavailable?: boolean;
-  sessionId?: string; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
+  sessionId?: string; draftSession?: boolean; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
   attachments: Array<{ id: string | null; filename: string | null; status: string | null }>;
   completed: boolean;
   interaction?: Interaction;
@@ -65,7 +67,7 @@ export const zcodeSnapshotScript = `(() => {
       ...(assistant ? { finished: Boolean(root.querySelector('[data-testid="v4-feedback-like-' + id + '"]')) } : {}) }] : [];
   });
   return {
-    unavailable, sessionId: id && id !== 'draft' ? id : undefined,
+    unavailable, sessionId: id && id !== 'draft' ? id : undefined, draftSession: id === 'draft',
     editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
     attachments: [...(root?.querySelectorAll('[data-composer-attachment-kind]') || [])].map(node => ({
       id: node.getAttribute('data-testid'), filename: node.querySelector('[title]')?.getAttribute('title') || node.querySelector('img[alt]')?.getAttribute('alt') || null, status: node.getAttribute('data-upload-status'),
@@ -117,6 +119,49 @@ type Pending = { resolve(value: any): void; reject(error: Error): void; timer: N
 export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; attachmentDirectory?: string }
 
 export class ZcodeCdpClient implements WorkbuddyClient {
+  private layoutProfile?: LayoutProfile;
+  setLayoutProfile(profile?: LayoutProfile): void {
+    if (profile && profile.identity.pluginId !== "zcode") throw new Error("不能将其他插件布局应用到 ZCode");
+    this.layoutProfile = profile ? structuredClone(profile) : undefined;
+  }
+  private layoutSelector(name: string, fallback: string): string { return this.layoutProfile?.controls[name] ? buildControlSelector(this.layoutProfile.controls[name]) : fallback; }
+  private snapshotExpression(profile = this.layoutProfile): string {
+    let expression = zcodeSnapshotScript;
+    for (const [name, fallback] of [["input", editorSelector], ["send", sendSelector], ["session", sessionSelector], ["zcode-workspace", paneSelector]]) {
+      if (profile?.controls[name]) expression = expression.replaceAll(JSON.stringify(fallback), JSON.stringify(buildControlSelector(profile.controls[name])));
+    }
+    return expression;
+  }
+  private replyArtifactsExpression(): string {
+    return zcodeReplyArtifactsScript.replace(zcodeSnapshotScript, this.snapshotExpression())
+      .replaceAll(JSON.stringify(paneSelector), JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector)));
+  }
+  async desktopIdentity(): Promise<LayoutIdentity | undefined> {
+    if (!this.connected()) return;
+    const ua = await this.evaluate("navigator.userAgent");
+    const version = typeof ua === "string" ? /ZCode\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
+    if (!version) return;
+    return { pluginId: "zcode", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
+  }
+  async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
+    const identity = await this.desktopIdentity(); if (!identity) return;
+    const controls: LayoutProfile["controls"] = { "zcode-workspace": { attributes: { "data-testid": "v4-pane-shell-workspace-main" } }, session: { attributes: { "data-testid": "v4-session-pane-workspace-main" } }, input: { attributes: { "data-testid": "v4-composer-input" } }, send: { attributes: { "data-testid": "v4-composer-send" } } };
+    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls };
+    return (await this.probeLayout(profile, "chat", signal)).ok ? controls : undefined;
+  }
+  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    signal?.throwIfAborted(); const controls: LayoutProbe["controls"] = {};
+    if (profile.identity.pluginId !== "zcode" || !this.connected() || !["chat", "attachment", "interaction"].includes(operation)) return { ok: false, reason: "ZCode 布局身份、连接或操作不符", controls };
+    for (const name of ["zcode-workspace", "session", "input", "send"]) {
+      if (!profile.controls[name]) return { ok: false, reason: `ZCode 布局缺少控件：${name}`, controls };
+      controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
+      signal?.throwIfAborted();
+    }
+    const snapshot = await this.evaluate(this.snapshotExpression(profile)) as Snapshot;
+    const sessionConfirmed = Boolean(snapshot.sessionId) || snapshot.draftSession === true && snapshot.rows.length === 0;
+    const ok = !snapshot.unavailable && sessionConfirmed && snapshot.editor && !snapshot.draft && !snapshot.attachments.length && !snapshot.running && !snapshot.interaction && !snapshot.error && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
+    return { ok, reason: ok ? "ZCode 工作区、会话及空闲状态通过只读检查" : "ZCode 设置页、账号、草稿、附件、任务或控件检查未通过", controls };
+  }
   readonly attachmentInput = true;
   private socket?: WebSocket;
   private sequence = 0;
@@ -215,9 +260,9 @@ export class ZcodeCdpClient implements WorkbuddyClient {
 
   async blankTaskToken(): Promise<string | undefined> {
     return await this.evaluate(`(() => {
-      const state = ${zcodeSnapshotScript};
+      const state = ${this.snapshotExpression()};
       if (!state.editor || state.sessionId || state.rows.length || state.draft || state.attachments.length || state.running || state.interaction) { globalThis.__agentBridgeZcodeBlankTask?.clear(); return undefined; }
-      const editor = document.querySelector(${JSON.stringify(paneSelector)})?.querySelector(${JSON.stringify(editorSelector)});
+      const editor = document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))})?.querySelector(${JSON.stringify(this.layoutSelector("input", editorSelector))});
       const previous = globalThis.__agentBridgeZcodeBlankTask;
       if (previous?.editor === editor) return previous.token;
       previous?.clear();
@@ -282,38 +327,38 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       stage = "填写 ZCode 输入框";
       if (preserveDraft) {
         const inserted = await this.evaluate(`(() => {
-          const root = document.querySelector(${JSON.stringify(paneSelector)});
-          const editor = root?.querySelector(${JSON.stringify(editorSelector)});
-          const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
+          const root = document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))});
+          const editor = root?.querySelector(${JSON.stringify(this.layoutSelector("input", editorSelector))});
+          const id = root?.querySelector(${JSON.stringify(this.layoutSelector("session", sessionSelector))})?.getAttribute('data-session-id');
           const text = editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '';
           if (!root || root.closest('[inert],[aria-hidden="true"]') || !editor || text || (id && id !== 'draft' ? id : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && (globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeZcodeBlankTask?.editor !== editor)) return false;
           editor.focus();
           const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(editor); range.collapse(false);
           selection?.removeAllRanges(); selection?.addRange(range);
           const beforeText = editor.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim();
-          const currentId = root.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
-          if (beforeText || document.querySelector(${JSON.stringify(paneSelector)}) !== root || root.querySelector(${JSON.stringify(editorSelector)}) !== editor || (currentId && currentId !== 'draft' ? currentId : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) return false;
+          const currentId = root.querySelector(${JSON.stringify(this.layoutSelector("session", sessionSelector))})?.getAttribute('data-session-id');
+          if (beforeText || document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))}) !== root || root.querySelector(${JSON.stringify(this.layoutSelector("input", editorSelector))}) !== editor || (currentId && currentId !== 'draft' ? currentId : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) return false;
           return document.execCommand('insertText', false, ${JSON.stringify(request.task)});
         })()`);
         if (!inserted) throw new Error("ZCode 输入框未就绪、任务变化或出现用户草稿，未输入消息");
       } else {
-        await this.evaluate(`(() => { if (${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) throw Error('ZCode 空白任务绑定失效，未输入消息'); const root = document.querySelector(${JSON.stringify(paneSelector)}); if (!root || root.closest('[inert],[aria-hidden="true"]')) throw Error('ZCode 工作区已隐藏，未输入消息'); root.querySelector(${JSON.stringify(editorSelector)}).focus(); })()`);
+        await this.evaluate(`(() => { if (${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) throw Error('ZCode 空白任务绑定失效，未输入消息'); const root = document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))}); if (!root || root.closest('[inert],[aria-hidden="true"]')) throw Error('ZCode 工作区已隐藏，未输入消息'); root.querySelector(${JSON.stringify(this.layoutSelector("input", editorSelector))}).focus(); })()`);
         await this.cdp("Input.insertText", { text: request.task });
       }
       const filled = await this.snapshot();
       if (filled.draft !== request.task.trim() || filled.sessionId !== before.sessionId || JSON.stringify(filled.attachments) !== JSON.stringify(attachments)) throw new Error("ZCode 输入内容、附件或任务校验失败，未发送消息");
       request.signal?.throwIfAborted();
       stage = "向 ZCode 提交任务（尚未确认发送，请勿重复提交）";
-      await this.waitFor(async () => Boolean(await this.evaluate(`(() => { const root = document.querySelector(${JSON.stringify(paneSelector)}); const button = root?.querySelector(${JSON.stringify(sendSelector)}); return button && !button.disabled; })()`)), "ZCode 发送按钮未就绪", request.signal);
+      await this.waitFor(async () => Boolean(await this.evaluate(`(() => { const root = document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))}); const button = root?.querySelector(${JSON.stringify(this.layoutSelector("send", sendSelector))}); return button && !button.disabled; })()`)), "ZCode 发送按钮未就绪", request.signal);
       request.signal?.throwIfAborted();
       const sent = await this.evaluate(`(async () => {
-        const state = ${zcodeSnapshotScript};
+        const state = ${this.snapshotExpression()};
         if (!state.editor) return false;
         if (JSON.stringify(state.attachments) !== ${JSON.stringify(JSON.stringify(attachments))}) return false;
-        const root = document.querySelector(${JSON.stringify(paneSelector)});
-        const editor = root?.querySelector(${JSON.stringify(editorSelector)});
-        const button = root?.querySelector(${JSON.stringify(sendSelector)});
-        const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
+        const root = document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))});
+        const editor = root?.querySelector(${JSON.stringify(this.layoutSelector("input", editorSelector))});
+        const button = root?.querySelector(${JSON.stringify(this.layoutSelector("send", sendSelector))});
+        const id = root?.querySelector(${JSON.stringify(this.layoutSelector("session", sessionSelector))})?.getAttribute('data-session-id');
         if (${JSON.stringify(expectedBlankTaskToken ?? "")} && (globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeZcodeBlankTask?.editor !== editor)) return false;
         if (!button || button.disabled || root.closest('[data-testid="side-pane-full-view-host"]')?.getAttribute('data-running') === 'true' || root.querySelector(${JSON.stringify(busySelector)}) || root.querySelector(${JSON.stringify(permissionSelector)}) || editor?.innerText.trim() !== ${JSON.stringify(request.task.trim())} || (id && id !== 'draft' ? id : undefined) !== ${JSON.stringify(before.sessionId)}) return false;
         if (${JSON.stringify(before.sessionId)}) { button.click(); return { conversationId: ${JSON.stringify(before.sessionId)} }; }
@@ -332,8 +377,8 @@ export class ZcodeCdpClient implements WorkbuddyClient {
           const changed = () => { if (!submitting) finish(null); };
           const check = () => {
             if (settled) return;
-            if (location.href !== href || root !== document.querySelector(${JSON.stringify(paneSelector)}) || editor !== root.querySelector(${JSON.stringify(editorSelector)})) { finish(null); return; }
-            const state = ${zcodeSnapshotScript};
+            if (location.href !== href || root !== document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))}) || editor !== root.querySelector(${JSON.stringify(this.layoutSelector("input", editorSelector))})) { finish(null); return; }
+            const state = ${this.snapshotExpression()};
             if (candidate && state.sessionId !== candidate || state.sessionId && existingIds.has(state.sessionId)) { finish(null); return; }
             if (state.sessionId) candidate = state.sessionId;
             const users = state.rows.filter(row => row.role === 'user' && !${JSON.stringify(beforeIds)}.includes(row.id));
@@ -370,11 +415,11 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     if (index === undefined) return { text: formatInteraction(interaction), sessionId: turn.conversationId };
     // 聚焦只改变选中项；下一次 CDP 调用等 React 更新后才确认，避免误触默认选项。
     const action = (click: boolean) => `(() => {
-      const state = ${zcodeSnapshotScript};
+      const state = ${this.snapshotExpression()};
       if (state.error || state.draft || state.sessionId !== ${JSON.stringify(turn.conversationId)} || JSON.stringify(state.interaction) !== ${JSON.stringify(JSON.stringify(interaction))}) throw new Error('ZCode 任务、草稿或权限面板已变化，未确认权限');
       const user = state.rows.findIndex(row => row.role === 'user' && (${JSON.stringify(turn.submittedUserId)} ? row.id === ${JSON.stringify(turn.submittedUserId)} : !${JSON.stringify(turn.beforeIds)}.includes(row.id)) && row.text === ${JSON.stringify(turn.task)});
       if (user < 0 || state.rows.slice(user + 1).some(row => row.role === 'user')) throw new Error('ZCode 出现人工追加的用户消息，未确认权限');
-      const option = document.querySelector(${JSON.stringify(paneSelector)}).querySelectorAll(${JSON.stringify(permissionSelector)})[${index}];
+      const option = document.querySelector(${JSON.stringify(this.layoutSelector("zcode-workspace", paneSelector))}).querySelectorAll(${JSON.stringify(permissionSelector)})[${index}];
       if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') throw new Error('ZCode 权限选项不可用');
       ${click ? "if (option.getAttribute('aria-selected') !== 'true') throw new Error('ZCode 权限选项尚未选中'); option.click();" : "option.focus();"}
       return true;
@@ -420,7 +465,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       }
       const completed = current.completed && reply?.finished;
       if (!current.running && current.send && completed && reply) {
-        const artifacts = await this.evaluate(`(${zcodeReplyArtifactsScript})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`) as ReplyArtifacts | null;
+        const artifacts = await this.evaluate(`(${this.replyArtifactsExpression()})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`) as ReplyArtifacts | null;
         request.signal?.throwIfAborted();
         if (!artifacts) { previous = ""; previousSince = 0; continue; }
         if (reply.text || artifacts.images.length || artifacts.files.length) {
@@ -429,7 +474,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
           if (signature === previous) {
             if (Date.now() - previousSince < 1_000) continue;
             const attachments = await this.replyFileAttachments(artifacts.files, this.replyAttachments(artifacts.images));
-            const verified = await this.evaluate(`(${zcodeReplyArtifactsScript})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`);
+            const verified = await this.evaluate(`(${this.replyArtifactsExpression()})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`);
             if (!verified) { previous = ""; previousSince = 0; continue; }
             if (JSON.stringify(verified) !== JSON.stringify(artifacts)) throw new Error("ZCode 回复附件已变化，未回传其他文件");
             request.signal?.throwIfAborted();
@@ -469,7 +514,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
         files.push(path);
       }
       const { root } = await this.cdp("DOM.getDocument");
-      const { nodeId } = await this.cdp("DOM.querySelector", { nodeId: root.nodeId, selector: `${paneSelector} [data-testid="v4-composer"] input[type="file"]` });
+      const { nodeId } = await this.cdp("DOM.querySelector", { nodeId: root.nodeId, selector: `${this.layoutSelector("zcode-workspace", paneSelector)} [data-testid="v4-composer"] input[type="file"]` });
       if (!nodeId) throw new Error("ZCode 原生附件控件未找到");
       const current = await this.snapshot();
       this.assertIdle(current);
@@ -555,10 +600,10 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     }
     return attachments;
   }
-  private async snapshot(): Promise<Snapshot> { return await this.evaluate(zcodeSnapshotScript) as Snapshot; }
+  private async snapshot(): Promise<Snapshot> { return await this.evaluate(this.snapshotExpression()) as Snapshot; }
   private async clickIdle(selector: string): Promise<boolean> {
     return await this.evaluate(`(() => {
-      const state = ${zcodeSnapshotScript};
+      const state = ${this.snapshotExpression()};
       if (!state.editor) throw new Error('ZCode 页面输入框未就绪，未切换任务');
       if (state.running) throw new Error('ZCode 正在生成回复，未切换任务');
       if (state.interaction) throw new Error('ZCode 正在等待权限确认，未切换任务');

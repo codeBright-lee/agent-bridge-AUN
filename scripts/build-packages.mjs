@@ -11,6 +11,10 @@ for (const id of ids) {
   await mkdir(target, { recursive: true });
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
   await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
+  if (["qwenwork", "workbuddy", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt"].includes(id)) {
+    await mkdir(join(target, "desktop-layouts"), { recursive: true });
+    await cp(join(compiled, "desktop-layouts", "controls.js"), join(target, "desktop-layouts", "controls.js"));
+  }
   if (["hermes", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt", "claude-cli", "codex-cli", "codex-tunnel", "feishu-desktop"].includes(id)) await cp(join(compiled, "plugins", "agent-task-ability.js"), join(target, "plugins", "agent-task-ability.js"));
   if (["hermes", "workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "codex-tunnel"].includes(id)) await cp(join(compiled, "plugins", "agent-task-abilities.js"), join(target, "plugins", "agent-task-abilities.js"));
   if (id === "zcode") await cp(join(compiled, "plugins", "workbuddy"), join(target, "plugins", "workbuddy"), { recursive: true });
@@ -31,10 +35,6 @@ for (const id of ids) {
   if (id === "manager") await cp(join(compiled, "desktop-agents.js"), join(target, "desktop-agents.js"));
   // AID 形态校验与 EvolCore 共用同一口径，凡是引用它的包都要带上该模块。
   if (["aun", "manager", "personal-assistant"].includes(id)) await cp(join(compiled, "aid-pattern.js"), join(target, "aid-pattern.js"));
-  if (id === "aun") {
-    await mkdir(join(target, "desktop-layouts"), { recursive: true });
-    await cp(join(compiled, "desktop-layouts", "profile.js"), join(target, "desktop-layouts", "profile.js"));
-  }
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
   if (id === "doubao") {
     const sharedSkillModule = join(target, "plugins", "personal-assistant");

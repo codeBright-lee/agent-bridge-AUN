@@ -151,7 +151,33 @@ interface CodexSyncWatch {
 }
 
 export class AunPlugin implements Plugin {
-  readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts();
+  readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts({ authorizePublication: async (aid, release) => {
+    const host = this.context?.desktopLayoutPublication;
+    if (!host) throw new AunFsError("ACCESS_DENIED", "宿主未授权布局发布");
+    const authorized = await host.authorize(aid, release);
+    const client = this.ownerClients.get(aid)?.client ?? this.clients.get(aid)?.client;
+    if (!client || !this.acceptingMessages) throw new AunFsError("ACCESS_DENIED", "发布 AID 没有已授权的连接");
+    const guard = async () => {
+      await authorized();
+      if (this.context?.desktopLayoutPublication !== host || !this.acceptingMessages || (this.ownerClients.get(aid)?.client ?? this.clients.get(aid)?.client) !== client) throw new AunFsError("ACCESS_DENIED", "布局发布身份连接已变化");
+    };
+    return { guard, call: (method, params) => client.call(method, params) };
+  }, authorizeNotification: async requestId => {
+    const host = this.context?.desktopLayoutPublication;
+    if (!host || !this.acceptingMessages || !this.peerMessages) throw Object.assign(new Error("布局通知服务尚未就绪"), { code: "LAYOUT_PORT_UNAVAILABLE", sent: false });
+    const authorized = await host.notification(requestId);
+    const ids = [...this.clients.keys()].filter(aid => this.bindings[aid] === authorized.request.diagnostic.identity.pluginId);
+    if (ids.length !== 1) throw Object.assign(new Error("布局通知需要唯一且已连接的关联 AID"), { code: "LAYOUT_PROVIDER_UNAVAILABLE", sent: false });
+    const selfAid = ids[0], entry = this.clients.get(selfAid)!, store = this.peerMessages, bindingTime = this.bindingTimes[selfAid];
+    const guard = async () => {
+      await authorized.guard();
+      if (this.context?.desktopLayoutPublication !== host || !this.acceptingMessages || this.peerMessages !== store || this.clients.get(selfAid) !== entry || this.bindingTimes[selfAid] !== bindingTime || this.bindings[selfAid] !== authorized.request.diagnostic.identity.pluginId) throw Object.assign(new Error("布局通知关联 AID 已变化"), { code: "LAYOUT_BINDING_CHANGED" });
+    };
+    return { request: authorized.request, connection: { selfAid, guard,
+      send: (input, signal) => store.send(input, async params => { signal?.throwIfAborted(); await guard(); signal?.throwIfAborted(); return entry.client.call("message.send", params); }),
+      query: input => store.query(input),
+    } };
+  } });
   private threads?: AunThreadService;
   private nativeTopics?: AunNativeTopics;
   private readonly codexGoalWatches = new Map<string, CodexSyncWatch>();
@@ -496,6 +522,7 @@ export class AunPlugin implements Plugin {
           throw error;
         }
         this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+        if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
         if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
       } finally { this.bindingAids.delete(aid); }
     },
@@ -1736,6 +1763,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async revokePublishedAbilities(aid: string): Promise<void> {
+    if (this.bindings[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(this.bindings[aid]);
     this.revokingAbilityAids.add(aid);
     this.abilityRevisions.set(aid, (this.abilityRevisions.get(aid) ?? 0) + 1);
     for (const key of this.abilityApprovalViews.keys()) if (JSON.parse(key)[0] === aid) this.abilityApprovalViews.delete(key);
@@ -2698,6 +2726,14 @@ export class AunPlugin implements Plugin {
       return;
     }
     if (!currentBinding()) return;
+    if (control && Object.prototype.hasOwnProperty.call(control, "layout_diagnostic")) {
+      // 系统诊断只进入维护待办，不交给桌面模型，也不修改发布候选。
+      if (raw && this.directThreadMessage(raw, aid, message.peerId)) {
+        try { await this.context?.desktopLayoutPublication?.receiveDiagnostic(control.layout_diagnostic as import("../../desktop-layouts/profile").LayoutDiagnostic); }
+        catch { this.context?.logger.warn("桌面布局诊断格式无效，已忽略", { aid }); }
+      }
+      return;
+    }
     if (raw && await this.onThreadText(raw, message, aid)) return;
     if (raw && await this.onTunnelCommand(raw, message, aid, agentPlugin)) return;
     // Codex Owner 关闭聊天加密时仍按话题精确路由；控制命令保留原有加密要求。

@@ -8,7 +8,9 @@ import { DoubaoCdpClient, isRecoverableCdpError, type DoubaoClient } from "./cdp
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
-import { findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
+import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/profile";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
@@ -29,7 +31,7 @@ export const doubaoManifest = {
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process" as const,
-  capabilities: ["chat", "health", "model-provider"],
+  capabilities: ["chat", "health", "model-provider", "desktop-layouts"],
   configSchema: "config.schema.json",
 };
 
@@ -124,6 +126,57 @@ async function ensureDoubaoLoginState(target: string): Promise<void> {
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
+  private layouts?: DesktopLayoutsContext;
+  private runningLayoutIdentity?: LayoutIdentity;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "new-session", "attachment"],
+    versions: async signal => {
+      signal?.throwIfAborted();
+      const config = this.sandboxRecoveryConfig;
+      const executable = process.platform === "win32" ? await findWindowsExecutable("Doubao.exe", typeof config?.executablePath === "string" ? config.executablePath : undefined) : undefined;
+      const version = executable ? await readWindowsExecutableVersion(executable) : undefined;
+      signal?.throwIfAborted();
+      return { running: this.runningLayoutIdentity, ...(version ? { installed: { pluginId: "doubao", desktopVersion: version, platform: "win32" as const, channel: "stable", language: "zh-CN" } } : {}) };
+    },
+    inspect: async signal => {
+      if (!this.client?.connected()) return { state: "disconnected" };
+      if (this.pending || this.pendingAbilityTask) return { state: "busy" };
+      return this.enqueue(async () => {
+        signal?.throwIfAborted();
+        const identity = await this.client?.desktopIdentity?.(); this.runningLayoutIdentity = identity;
+        const controls = await this.client?.captureLayout?.(signal);
+        return identity && controls ? { state: "idle", identity, controls } : { state: "busy" };
+      });
+    },
+    probe: async (profile, operation, signal) => {
+      if (this.pending || !this.client?.probeLayout) return { ok: false, reason: "豆包当前忙或不支持布局探测", controls: {} };
+      return this.enqueue(() => this.client!.probeLayout!(profile, operation, signal));
+    },
+  };
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+    const client = this.client;
+    if (!this.layouts || !client?.desktopIdentity) return;
+    if (await this.layouts.enabled?.() === false) { client.setLayoutProfile?.(undefined); return; }
+    const identity = await client.desktopIdentity(); this.runningLayoutIdentity = identity;
+    if (!identity) throw new Error("无法确认豆包运行版本，未提交任务");
+    const result = await this.layouts.resolve(identity, signal);
+    if (result.status === "disabled") { client.setLayoutProfile?.(undefined); return; }
+    for (const candidate of result.candidates) {
+      if ((await client.probeLayout?.(candidate.profile, operation, signal))?.ok) {
+        client.setLayoutProfile?.(candidate.profile);
+        if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
+        return { identity, hash: candidate.sha256 };
+      }
+    }
+    client.setLayoutProfile?.(undefined);
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    throw new AgentOperationError(result.guidance === "upgrade-required" ? "DESKTOP_VERSION_UPGRADE_REQUIRED" : result.guidance === "adaptation-pending" ? "DESKTOP_VERSION_ADAPTATION_PENDING" : "LAYOUT_COMPATIBILITY_UNCONFIRMED", "检查豆包布局", new Error(result.guidance === "upgrade-required" ? `请升级豆包桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `豆包布局暂不可用：${result.errorCode ?? "控件或原生页面检查未通过"}`));
+  }
+  private async createLayoutSession(name?: string, signal?: AbortSignal): Promise<void> {
+    const selected = await this.prepareLayout("new-session", signal);
+    await this.client!.createSession!(name);
+    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
+  }
   private readonly taskAbilities = new AgentTaskAbilities({
     scope: () => "persisted",
     execute: (context, action, work) => this.enqueue(async () => {
@@ -149,7 +202,7 @@ export class DoubaoPlugin {
       const client = this.client!;
       if (!client.createSession || !client.complete || !client.blankTaskToken) throw new Error("豆包当前客户端不支持安全确认空白任务，无法新建任务");
       context.signal.throwIfAborted();
-      await client.createSession();
+      await this.createLayoutSession(undefined, context.signal);
       context.signal.throwIfAborted();
       const token = await client.blankTaskToken(true);
       if (!token) throw new Error("豆包空白任务身份无法确认，选择未保存");
@@ -175,7 +228,7 @@ export class DoubaoPlugin {
         await this.checkPendingAbilityTask();
         if (!client.createSession) throw new Error("豆包当前客户端不支持隔离任务会话");
         context.signal.throwIfAborted();
-        await client.createSession();
+        await this.createLayoutSession(undefined, context.signal);
       }
       context.signal.throwIfAborted();
       const response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken);
@@ -216,7 +269,9 @@ export class DoubaoPlugin {
   private startupSignal?: AbortSignal;
   private registerDesktopProcess?: PluginContext["registerDesktopProcess"];
   private desktop?: PluginContext["desktop"];
-  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; desktopLayouts?: DesktopLayoutsContext; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+    this.layouts = context.desktopLayouts;
+    this.runningLayoutIdentity = undefined;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     this.sandboxRecoveryConfig = context.config;
@@ -314,6 +369,8 @@ export class DoubaoPlugin {
     this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close();
     if (_reason === "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     this.ownedProcess = undefined; this.client = undefined; this.state = "stopped";
+    this.layouts = undefined;
+    this.runningLayoutIdentity = undefined;
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {
@@ -330,7 +387,7 @@ export class DoubaoPlugin {
     return this.enqueue(async () => {
       await this.ensureConnected();
       await this.checkPendingAbilityTask();
-      await this.client!.createSession!(request.name);
+      await this.createLayoutSession(request.name, request.signal);
       await this.remember(request.sessionId, "");
       return { text: "豆包已创建新会话", sessionId: request.sessionId };
     });
@@ -391,12 +448,18 @@ export class DoubaoPlugin {
   }
 
   private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
-    try { return await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage); }
+    const operation = attachments?.length ? "attachment" : "chat";
+    const selected = await this.prepareLayout(operation, signal);
+    let response: AgentResponse;
+    try { response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage); }
     catch (error) {
       if (this.injectedClient || this.sandboxRecoveryConfig?.mode === "chat" || !/450172|NativeSandboxError|sandbox is unavailable/i.test(errorDetails(error))) throw error;
       await this.recoverSandboxRuntime();
-      return client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage);
+      // 仅恢复既有沙盒错误，不在结果未知时更换候选或重复提交。
+      response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage);
     }
+    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
+    return response;
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
@@ -407,7 +470,7 @@ export class DoubaoPlugin {
       const client = this.client!;
       if (request.newSession) {
         if (!client.createSession || !client.complete) throw new Error("豆包当前传输不支持隔离任务会话");
-        await client.createSession();
+        await this.createLayoutSession(undefined, request.signal);
       }
       request.signal?.throwIfAborted();
       if (request.attachments?.length && !client.complete) throw new Error("当前豆包客户端不支持附件输入");

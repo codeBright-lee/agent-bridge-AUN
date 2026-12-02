@@ -949,6 +949,13 @@ test("插件版本约束支持常用比较符", () => {
   assert.equal(satisfiesVersion("1.0.0", "=1.0.0"), true);
 });
 
+test("候选包依赖接受范围内预发布版本并保留上下界", () => {
+  assert.equal(satisfiesVersion("1.0.102-test.20261120.1", ">=1.0.85 <1.1.0"), true);
+  assert.equal(satisfiesVersion("1.0.84-test.20261120.1", ">=1.0.85"), false);
+  assert.equal(satisfiesVersion("1.0.102-test.20261120.1", "<1.0.100"), false);
+  assert.equal(satisfiesVersion("1.0.102-test.20261120.1", "=1.0.102"), false);
+});
+
 test("npm 提供者信任默认允许 m2lihui 并拒绝未知提供者", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-plugin-trust-default-"));
   const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;

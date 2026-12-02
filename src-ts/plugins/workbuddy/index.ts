@@ -12,7 +12,9 @@ import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from 
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
-import { errorHasCode, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { errorHasCode, terminateOwnedProcess, readWindowsExecutableVersion, type ManagedDesktopProcess } from "../desktop-launch";
+import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
+import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
@@ -20,12 +22,12 @@ import { createWorkbuddyAbilities } from "./ability";
 export const workbuddyManifest = {
   id: "workbuddy", version: "1.1.50", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
-  capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
+  capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
-type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir">>;
+type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts">>;
 
 export function extractExpertQuery(task: string): string | undefined {
   const text = task.normalize("NFKC");
@@ -47,6 +49,31 @@ export function findExecutable(configured?: string): string | undefined {
 
 export class WorkbuddyPlugin {
   readonly manifest = workbuddyManifest;
+  private layouts?: DesktopLayoutsContext;
+  private runningLayoutIdentity?: LayoutIdentity;
+  private layoutExecutable?: string;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "attachment"],
+    versions: async signal => {
+      signal?.throwIfAborted();
+      const executable = findExecutable(this.layoutExecutable);
+      const version = executable && process.platform === "win32" ? await readWindowsExecutableVersion(executable) : undefined;
+      return { running: this.runningLayoutIdentity, ...(version ? { installed: { pluginId: "workbuddy", desktopVersion: version, platform: "win32" as const, channel: "stable", language: "zh-CN" } } : {}) };
+    },
+    inspect: async signal => {
+      if (!this.client?.connected() || this.transport === "cli") return { state: "disconnected" };
+      if (this.pending || this.client.pendingInteractionSessionId?.()) return { state: "busy" };
+      return this.enqueue(async () => {
+        const identity = await this.client?.desktopIdentity?.(); this.runningLayoutIdentity = identity;
+        const controls = await this.client?.captureLayout?.(signal);
+        return identity && controls ? { state: "idle", identity, controls } : { state: "disconnected" };
+      });
+    },
+    probe: async (profile, operation, signal) => {
+      if (this.pending || !this.client?.probeLayout) return { ok: false, reason: "WorkBuddy 当前忙或不支持布局探测", controls: {} };
+      return this.enqueue(() => this.client!.probeLayout!(profile, operation, signal));
+    },
+  };
   private readonly taskAbilities = new AgentTaskAbilities({
     scope: action => action === "recent" ? "sidebar" : "current",
     execute: async (context, action, work) => {
@@ -120,7 +147,10 @@ export class WorkbuddyPlugin {
   get attachmentInput(): boolean { return Boolean(this.client?.attachmentInput && this.client.complete && this.transport !== "cli" && (!this.cliPath || this.transport === "cdp")); }
 
   async activate(context: WorkbuddyActivationContext): Promise<void> {
+    this.layouts = context.desktopLayouts;
     const config = context.config;
+    this.runningLayoutIdentity = undefined;
+    this.layoutExecutable = typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath;
     if (config.transport !== undefined && !["auto", "cli", "cdp"].includes(String(config.transport))) throw new Error("transport 只能是 auto、cli 或 cdp");
     this.transport = (config.transport as Transport | undefined) ?? "auto";
     this.timeoutMs = Math.min(typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 3_600_000, this.replyTimeoutLimitMs);
@@ -218,6 +248,9 @@ export class WorkbuddyPlugin {
     this.pendingAbilityTask = undefined;
     await this.sessionWrites.catch(() => {});
     this.client?.close(); this.client = undefined;
+    this.layouts = undefined;
+    this.runningLayoutIdentity = undefined;
+    this.layoutExecutable = undefined;
     this.process = undefined;
     this.reconnect = undefined;
     this.startupSignal = undefined;
@@ -498,6 +531,32 @@ export class WorkbuddyPlugin {
         if (modelRequest) throw new Error("WorkBuddy CDP 已断开，模型请求不会启动或重启桌面");
         await this.reconnect?.();
       }
+      const operation: LayoutOperation = request.attachments?.length ? "attachment" : "chat";
+      let selected: { identity: LayoutIdentity; hash: string; profile: LayoutProfile } | undefined;
+      // 待选择交互继续使用原任务的布局快照，不能在中途重新选取布局。
+      if (!usesCli && !this.client?.pendingInteractionSessionId?.() && this.layouts && await this.layouts.enabled?.() !== false && this.client?.desktopIdentity) {
+        const identity = await this.client.desktopIdentity(); this.runningLayoutIdentity = identity;
+        if (!identity) throw new Error("无法确认 WorkBuddy 运行版本，未输入或发送消息");
+        const result = await this.layouts.resolve(identity, request.signal);
+        if (result.status === "disabled") this.client.setLayoutProfile?.(undefined);
+        else {
+          for (const candidate of result.candidates) {
+            if ((await this.client.probeLayout?.(candidate.profile, operation, request.signal))?.ok) {
+              this.client.setLayoutProfile?.(candidate.profile); selected = { identity, hash: candidate.sha256, profile: candidate.profile }; break;
+            }
+          }
+          if (!selected) {
+            this.client.setLayoutProfile?.(undefined);
+            await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, request.signal);
+            throw new Error(result.guidance === "upgrade-required" ? "请升级 WorkBuddy 桌面程序后重试" : "WorkBuddy 布局未通过只读兼容检查，未输入或发送消息");
+          }
+          if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", profileHashes: [selected.hash], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, request.signal);
+        }
+      }
+      const finish = async (response: AgentResponse): Promise<AgentResponse> => {
+        if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
+        return response;
+      };
       const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
       if (!usesCli && pendingInteractionSessionId && pendingInteractionSessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
       if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
@@ -505,6 +564,7 @@ export class WorkbuddyPlugin {
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
       if (!usesCli) await this.ensureSession(request.sessionId, request);
+      if (selected && !(await this.client?.probeLayout?.(selected.profile, operation, request.signal))?.ok) throw new Error("WorkBuddy 切换会话后布局或原生身份发生变化，未提交任务");
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
@@ -513,8 +573,8 @@ export class WorkbuddyPlugin {
         if (request.sessionId) this.activeExpert = expert;
         this.expertSession = true;
         try {
-          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput);
-          return { text: await this.client.direct(request.task, timeout, select) };
+          if (this.client.complete) return finish(await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput));
+          return finish({ text: await this.client.direct(request.task, timeout, select) });
         }
         catch (error) { if (select) this.desktopSessionValid = false; throw error; }
       }
@@ -524,8 +584,8 @@ export class WorkbuddyPlugin {
       if (!request.sessionId) this.expertSession = false;
       if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
       try {
-        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput);
-        return { text: await this.client.direct(request.task, timeout, undefined, reset) };
+        if (this.client.complete) return finish(await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput));
+        return finish({ text: await this.client.direct(request.task, timeout, undefined, reset) });
       }
       catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
     } catch (error) {

@@ -1,0 +1,563 @@
+{
+  "date": "2026-11-25",
+  "branch": "feat/fs-desktop-layout-profiles",
+  "scope": "同一台 .246 主机上的跨 AID 上传下载与隔离候选千问插件按版本采用布局；未替换常驻插件",
+  "candidate": {
+    "sourceCommit": "f78b00b3bfea0ce76c504e8810eb946ff0479b54",
+    "dirty": false,
+    "artifact": "candidate4.tar.gz",
+    "sha256": "e32c31921ef1c45770badbe6135266fbbf6a643d245212f92918c1f5300549ff",
+    "sizeBytes": 605373
+  },
+  "localValidation": {
+    "build": true,
+    "tests": 70,
+    "pass": 70,
+    "fail": 0,
+    "skipped": 0,
+    "scriptSyntax": true,
+    "diffCheck": true
+  },
+  "upload": {
+    "hostname": "DESKTOP-HANKUMD",
+    "sourceCommit": "35fc685f0d1f14682f8a697956ba88d3d7ed96a5",
+    "publisherAid": "qw246.agentid.cn",
+    "readerAid": "pa246.agentid.cn",
+    "startedAt": "2026-11-25T09:35:54.062Z",
+    "ok": true,
+    "steps": [
+      {
+        "stage": "上传布局",
+        "receipt": {
+          "command": "cp",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+          "direction": "upload",
+          "size": 714,
+          "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d"
+        }
+      },
+      {
+        "stage": "另一 AID 下载布局",
+        "receipt": {
+          "command": "cp",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+          "direction": "download",
+          "size": 714,
+          "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d"
+        }
+      },
+      {
+        "stage": "上传索引",
+        "receipt": {
+          "command": "cp",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/index.json",
+          "direction": "upload",
+          "size": 498,
+          "sha256": "8cf169c50ee503b121826e3b51ee79566f14f2b4eefc878201eb909aa5dd6144"
+        }
+      },
+      {
+        "stage": "另一 AID 下载索引",
+        "receipt": {
+          "command": "cp",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/index.json",
+          "direction": "download",
+          "size": 498,
+          "sha256": "8cf169c50ee503b121826e3b51ee79566f14f2b4eefc878201eb909aa5dd6144"
+        }
+      }
+    ],
+    "messageSent": false,
+    "residentPluginChanged": false,
+    "identity": {
+      "pluginId": "qwenwork",
+      "desktopVersion": "2.1.0-26111801",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "runningExecutable": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.1.0-26111801\\QwenWorkCN.exe",
+    "runningFileVersion": "2.1.0-26111801",
+    "probeBeforeUpload": {
+      "ok": true,
+      "reason": "布局控件和任务身份只读检查通过",
+      "controls": {
+        "input": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        },
+        "send": {
+          "matches": 1,
+          "visible": true,
+          "blocked": true
+        },
+        "stop": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "composer": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "message": {
+          "matches": 5,
+          "visible": true,
+          "blocked": false
+        },
+        "new-session": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        }
+      }
+    },
+    "profilePath": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+    "indexPath": "qw246.agentid.cn:/bridge/desktop-layouts/v1/index.json",
+    "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+    "sizeBytes": 714,
+    "publicUrls": [
+      "https://qw246.agentid.cn/bridge/desktop-layouts/v1/index.json",
+      "https://qw246.agentid.cn/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json"
+    ],
+    "probeAfterDownload": {
+      "ok": true,
+      "reason": "布局控件和任务身份只读检查通过",
+      "controls": {
+        "input": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        },
+        "send": {
+          "matches": 1,
+          "visible": true,
+          "blocked": true
+        },
+        "stop": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "composer": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "message": {
+          "matches": 5,
+          "visible": true,
+          "blocked": false
+        },
+        "new-session": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        }
+      }
+    },
+    "appliedInputSelector": "*[contenteditable=\"true\"][data-voice-input-target=\"chat-input\"][role=\"textbox\"]",
+    "appliedSendSelector": "button[aria-label=\"\\53d1 \\9001 \\6d88 \\606f \"]",
+    "consumer": {
+      "status": "synced",
+      "source": "network",
+      "identity": {
+        "pluginId": "qwenwork",
+        "desktopVersion": "2.1.0-26111801",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+      "cacheDirectory": "C:\\Users\\molian\\AppData\\Local\\agent-bridge\\verification\\fs-layout-20261125-roundtrip\\result-03\\consumer\\desktop-layouts",
+      "subsequentStatus": "cached",
+      "publicReads": [
+        "/bridge/desktop-layouts/v1/index.json",
+        "/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json"
+      ]
+    },
+    "remoteStat": {
+      "command": "stat",
+      "backend": "personal",
+      "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+      "node": {
+        "type": "file",
+        "path": "/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+        "name": "layout.json",
+        "owner": "qw246.agentid.cn",
+        "bucket": "default",
+        "size": 714,
+        "mtime": 1795599356411,
+        "contentType": "application/json",
+        "version": 2,
+        "mode": "0644",
+        "isPublic": true,
+        "objectId": "obj_5df086593bff212cae8fafe3fcefe7e3",
+        "folderId": "",
+        "target": "",
+        "mountSource": "",
+        "metadata": {},
+        "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+        "etag": "ad0706d49a2538469575856565404b11"
+      }
+    },
+    "finishedAt": "2026-11-25T09:36:01.509Z"
+  },
+  "pluginConsumption": {
+    "hostname": "DESKTOP-HANKUMD",
+    "sourceCommit": "f78b00b3bfea0ce76c504e8810eb946ff0479b54",
+    "publisherAid": "qw246.agentid.cn",
+    "readerAid": "pa246.agentid.cn",
+    "startedAt": "2026-11-25T09:50:57.678Z",
+    "ok": true,
+    "steps": [
+      {
+        "stage": "复用并校验已存在布局",
+        "receipt": {
+          "command": "stat",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+          "node": {
+            "type": "file",
+            "path": "/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+            "name": "layout.json",
+            "owner": "qw246.agentid.cn",
+            "bucket": "default",
+            "size": 714,
+            "mtime": 1795599356411,
+            "contentType": "application/json",
+            "version": 2,
+            "mode": "0644",
+            "isPublic": true,
+            "objectId": "obj_5df086593bff212cae8fafe3fcefe7e3",
+            "folderId": "",
+            "target": "",
+            "mountSource": "",
+            "metadata": {},
+            "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+            "etag": "ad0706d49a2538469575856565404b11"
+          }
+        }
+      },
+      {
+        "stage": "另一 AID 下载布局",
+        "receipt": {
+          "command": "cp",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+          "direction": "download",
+          "size": 714,
+          "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d"
+        }
+      },
+      {
+        "stage": "复用并校验已存在索引",
+        "receipt": {
+          "command": "stat",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/index.json",
+          "node": {
+            "type": "file",
+            "path": "/bridge/desktop-layouts/v1/index.json",
+            "name": "index.json",
+            "owner": "qw246.agentid.cn",
+            "bucket": "default",
+            "size": 498,
+            "mtime": 1795599357168,
+            "contentType": "application/json",
+            "version": 2,
+            "mode": "0644",
+            "isPublic": true,
+            "objectId": "obj_cb5c2181aaffa974c048fd03c5c1eff7",
+            "folderId": "",
+            "target": "",
+            "mountSource": "",
+            "metadata": {},
+            "sha256": "8cf169c50ee503b121826e3b51ee79566f14f2b4eefc878201eb909aa5dd6144",
+            "etag": "8cf169c50ee503b121826e3b51ee7956"
+          }
+        }
+      },
+      {
+        "stage": "另一 AID 下载索引",
+        "receipt": {
+          "command": "cp",
+          "backend": "personal",
+          "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/index.json",
+          "direction": "download",
+          "size": 498,
+          "sha256": "8cf169c50ee503b121826e3b51ee79566f14f2b4eefc878201eb909aa5dd6144"
+        }
+      }
+    ],
+    "messageSent": false,
+    "residentPluginChanged": false,
+    "identity": {
+      "pluginId": "qwenwork",
+      "desktopVersion": "2.1.0-26111801",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "runningExecutable": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.1.0-26111801\\QwenWorkCN.exe",
+    "runningFileVersion": "2.1.0-26111801",
+    "probeBeforeUpload": {
+      "ok": true,
+      "reason": "布局控件和任务身份只读检查通过",
+      "controls": {
+        "input": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        },
+        "send": {
+          "matches": 1,
+          "visible": true,
+          "blocked": true
+        },
+        "stop": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "composer": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "message": {
+          "matches": 5,
+          "visible": true,
+          "blocked": false
+        },
+        "new-session": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        }
+      }
+    },
+    "profilePath": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+    "indexPath": "qw246.agentid.cn:/bridge/desktop-layouts/v1/index.json",
+    "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+    "sizeBytes": 714,
+    "publicUrls": [
+      "https://qw246.agentid.cn/bridge/desktop-layouts/v1/index.json",
+      "https://qw246.agentid.cn/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json"
+    ],
+    "probeAfterDownload": {
+      "ok": true,
+      "reason": "布局控件和任务身份只读检查通过",
+      "controls": {
+        "input": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        },
+        "send": {
+          "matches": 1,
+          "visible": true,
+          "blocked": true
+        },
+        "stop": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "composer": {
+          "matches": 0,
+          "visible": false,
+          "blocked": false
+        },
+        "message": {
+          "matches": 5,
+          "visible": true,
+          "blocked": false
+        },
+        "new-session": {
+          "matches": 1,
+          "visible": true,
+          "blocked": false
+        }
+      }
+    },
+    "appliedInputSelector": "*[contenteditable=\"true\"][data-voice-input-target=\"chat-input\"][role=\"textbox\"]",
+    "appliedSendSelector": "button[aria-label=\"\\53d1 \\9001 \\6d88 \\606f \"]",
+    "consumer": {
+      "status": "synced",
+      "source": "network",
+      "identity": {
+        "pluginId": "qwenwork",
+        "desktopVersion": "2.1.0-26111801",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+      "cacheDirectory": "C:\\Users\\molian\\AppData\\Local\\agent-bridge\\verification\\fs-layout-20261125-roundtrip\\result-05\\consumer\\desktop-layouts",
+      "subsequentStatus": "cached",
+      "publicReads": [
+        "/bridge/desktop-layouts/v1/index.json",
+        "/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json"
+      ],
+      "pluginVersion": "1.0.41-test.20261120.2",
+      "selectedLayoutHash": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d"
+    },
+    "remoteStat": {
+      "command": "stat",
+      "backend": "personal",
+      "path": "qw246.agentid.cn:/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+      "node": {
+        "type": "file",
+        "path": "/bridge/desktop-layouts/v1/qwenwork/2.1.0-26111801/r1/layout.json",
+        "name": "layout.json",
+        "owner": "qw246.agentid.cn",
+        "bucket": "default",
+        "size": 714,
+        "mtime": 1795599356411,
+        "contentType": "application/json",
+        "version": 2,
+        "mode": "0644",
+        "isPublic": true,
+        "objectId": "obj_5df086593bff212cae8fafe3fcefe7e3",
+        "folderId": "",
+        "target": "",
+        "mountSource": "",
+        "metadata": {},
+        "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+        "etag": "ad0706d49a2538469575856565404b11"
+      }
+    },
+    "finishedAt": "2026-11-25T09:51:05.847Z"
+  },
+  "residentAfter": {
+    "health": {
+      "status": "ok",
+      "plugins": 18
+    },
+    "core": {
+      "packageName": "mu-agent-daemon",
+      "currentVersion": "1.0.101"
+    },
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.79-test.20261125.2",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.43",
+        "status": "ready"
+      }
+    ],
+    "qwenHealth": "ready",
+    "layoutsApiStatus": 404,
+    "qwenProcess": {
+      "ProcessId": 9492,
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.1.0-26111801\\QwenWorkCN.exe"
+    },
+    "cacheFiles": [
+      {
+        "FullName": "C:\\Users\\molian\\AppData\\Local\\agent-bridge\\verification\\fs-layout-20261125-roundtrip\\result-05\\consumer\\desktop-layouts\\f9e42c24aa0138ae8b87f9aa7de013f5a326b55314b937d9b664a9c573bf3f26.index.json",
+        "Length": 498
+      },
+      {
+        "FullName": "C:\\Users\\molian\\AppData\\Local\\agent-bridge\\verification\\fs-layout-20261125-roundtrip\\result-05\\consumer\\desktop-layouts\\f9e42c24aa0138ae8b87f9aa7de013f5a326b55314b937d9b664a9c573bf3f26.profile-ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d.json",
+        "Length": 714
+      },
+      {
+        "FullName": "C:\\Users\\molian\\AppData\\Local\\agent-bridge\\verification\\fs-layout-20261125-roundtrip\\result-05\\consumer\\desktop-layouts\\f9e42c24aa0138ae8b87f9aa7de013f5a326b55314b937d9b664a9c573bf3f26.state.json",
+        "Length": 174
+      }
+    ],
+    "checkedAt": "2026-11-25T09:52:06.9869994Z"
+  },
+  "publishedLayout": {
+    "schema": "agent-bridge.desktop-layout.v1",
+    "publisher_aid": "qw246.agentid.cn",
+    "identity": {
+      "pluginId": "qwenwork",
+      "desktopVersion": "2.1.0-26111801",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "revision": 1,
+    "min_plugin_version": "1.0.41-test.20261120.2",
+    "controls": {
+      "input": {
+        "attributes": {
+          "data-voice-input-target": "chat-input",
+          "role": "textbox",
+          "contenteditable": "true"
+        }
+      },
+      "send": {
+        "tag": "button",
+        "attributes": {
+          "aria-label": "发送消息"
+        }
+      },
+      "stop": {
+        "tag": "button",
+        "attributes": {
+          "aria-label": "停止生成"
+        }
+      },
+      "composer": {
+        "attributes": {
+          "data-slot": "composer",
+          "data-appearance": "hero"
+        }
+      },
+      "message": {
+        "attributes": {
+          "data-part-type": "text"
+        }
+      },
+      "new-session": {
+        "tag": "button",
+        "attributes": {
+          "aria-label": "新任务"
+        }
+      }
+    }
+  },
+  "publishedIndex": {
+    "schema": "agent-bridge.desktop-layout-index.v1",
+    "publisher_aid": "qw246.agentid.cn",
+    "revision": 1,
+    "entries": [
+      {
+        "identity": {
+          "pluginId": "qwenwork",
+          "desktopVersion": "2.1.0-26111801",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "path": "/qwenwork/2.1.0-26111801/r1/layout.json",
+        "revision": 1,
+        "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+        "size_bytes": 714,
+        "min_plugin_version": "1.0.41-test.20261120.2",
+        "status": "published",
+        "compatible_versions": []
+      }
+    ],
+    "policies": []
+  },
+  "notVerified": [
+    "使用本次下载布局的真实消息往返",
+    "第二种桌面版本及第二台物理主机的布局切换",
+    "管理页验收账本到自动发布器的完整流程、条件索引更新和撤销回滚",
+    "本轮完整 npm test、独立包发布预检及 npm 发布"
+  ]
+}

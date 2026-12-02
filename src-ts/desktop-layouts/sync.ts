@@ -21,7 +21,7 @@ export interface CachedLayoutCandidate {
   entry: LayoutIndexEntry;
   profile: LayoutProfile;
   sha256: string;
-  source: "cache" | "network";
+  source: "cache" | "network" | "builtin";
 }
 
 export interface LayoutSyncResult {
@@ -30,6 +30,7 @@ export interface LayoutSyncResult {
   indexRevision?: number;
   retry?: LayoutRetry;
   errorCode?: string;
+  policies?: LayoutIndex["policies"];
 }
 
 export interface DesktopLayoutSyncOptions {
@@ -48,6 +49,7 @@ interface SyncState {
   retry?: LayoutRetry;
   lastErrorCode?: string;
   successfulHashes: string[];
+  rejectedHashes?: string[];
 }
 
 interface Flight {
@@ -59,7 +61,9 @@ interface Flight {
 function errorCode(error: unknown): string {
   if (error && typeof error === "object" && "code" in error && typeof error.code === "string") return error.code;
   if (error && typeof error === "object" && "name" in error && error.name === "AbortError") return "ABORTED";
-  return "NETWORK_ERROR";
+  if (error instanceof TypeError) return "NETWORK_ERROR";
+  if ((error as { name?: string })?.name === "TimeoutError") return "TIMEOUT";
+  return "LAYOUT_SYNC_FAILED";
 }
 
 function retryAfter(error: unknown): number | undefined {
@@ -83,6 +87,7 @@ function stateIsValid(value: unknown, key: string): value is SyncState {
   const state = value as Record<string, unknown>;
   if (state.schema !== CACHE_SCHEMA || state.key !== key || !Number.isSafeInteger(state.lastRefreshAt) || Number(state.lastRefreshAt) < 0) return false;
   if (!Array.isArray(state.successfulHashes) || state.successfulHashes.some(item => typeof item !== "string" || !/^[a-f0-9]{64}$/.test(item))) return false;
+  if (state.rejectedHashes !== undefined && (!Array.isArray(state.rejectedHashes) || state.rejectedHashes.length > 128 || state.rejectedHashes.some(item => typeof item !== "string" || !/^[a-f0-9]{64}$/.test(item)))) return false;
   if (state.lastErrorCode !== undefined && (typeof state.lastErrorCode !== "string" || state.lastErrorCode.length > 64)) return false;
   if (state.retry !== undefined) {
     const retry = state.retry as Record<string, unknown>;
@@ -172,17 +177,21 @@ export class DesktopLayoutSynchronizer {
     const cachedIndex = await this.loadIndex(key);
     const cachedCandidates = cachedIndex ? await this.loadCandidates(identity, key, cachedIndex, state.successfulHashes) : [];
     if (!resetRetry && state.retry) {
+      if (now >= state.retry.deadlineAt) return this.result("sync-pending", cachedCandidates, cachedIndex, state.retry, "LAYOUT_PROFILE_SYNC_TIMEOUT");
       if (now < state.retry.nextAttemptAt) return this.result("retry-wait", cachedCandidates, cachedIndex, state.retry, state.lastErrorCode);
-      if (now >= state.retry.deadlineAt) return this.result("sync-pending", cachedCandidates, cachedIndex, state.retry, state.lastErrorCode);
     }
     const refreshInterval = Math.max(0, this.options.refreshIntervalMs ?? REFRESH_INTERVAL_MS);
+    if (!resetRetry && state.lastErrorCode && !state.retry && now - state.lastRefreshAt < refreshInterval) return this.result("sync-pending", cachedCandidates, cachedIndex, undefined, state.lastErrorCode);
+    if (resetRetry) state.rejectedHashes = [];
     if (!resetRetry && cachedIndex && now - state.lastRefreshAt < refreshInterval && cachedCandidates.length) {
       return this.result("cached", cachedCandidates, cachedIndex);
     }
 
     try {
-      const indexBytes = await this.readWithTimeout(this.options.publisherAid, INDEX_PATH, MAX_LAYOUT_INDEX_BYTES, signal);
-      const index = parseLayoutIndex(indexBytes, this.options.publisherAid);
+      const indexBytes = await this.readWithTimeout(this.options.publisherAid, INDEX_PATH, MAX_LAYOUT_INDEX_BYTES, signal, state.retry?.deadlineAt);
+      let index: LayoutIndex;
+      try { index = parseLayoutIndex(indexBytes, this.options.publisherAid); }
+      catch (error) { throw Object.assign(error as Error, { code: "LAYOUT_INDEX_INVALID" }); }
       await this.saveIndex(key, indexBytes);
       state.lastRefreshAt = now;
       const entries = selectLayoutCandidates({ identity, index, previouslySuccessfulHashes: state.successfulHashes });
@@ -190,18 +199,22 @@ export class DesktopLayoutSynchronizer {
       let transient: unknown;
       let permanentCode: string | undefined;
       for (const entry of entries) {
+        if (state.rejectedHashes?.includes(entry.sha256)) { permanentCode ??= "LAYOUT_PROFILE_INVALID"; continue; }
         try {
           const candidate = await this.loadProfile(key, identity, entry);
           if (candidate) { candidates.push({ ...candidate, source: "cache" }); continue; }
           const path = `${PROFILE_PREFIX}${entry.path}`;
-          const bytes = await this.readWithTimeout(this.options.publisherAid, path, MAX_LAYOUT_PROFILE_BYTES, signal);
+          const bytes = await this.readWithTimeout(this.options.publisherAid, path, MAX_LAYOUT_PROFILE_BYTES, signal, state.retry?.deadlineAt);
           const profile = this.validateProfile(bytes, identity, entry);
           await this.saveProfile(key, entry.sha256, bytes);
           candidates.push({ entry, profile, sha256: entry.sha256, source: "network" });
         } catch (error) {
           if (signal.aborted || errorCode(error) === "ABORTED") throw error;
           if (isTemporary(error)) transient ??= error;
-          else permanentCode ??= errorCode(error) === "NETWORK_ERROR" ? "LAYOUT_PROFILE_INVALID" : errorCode(error);
+          else {
+            permanentCode ??= errorCode(error);
+            state.rejectedHashes = [...new Set([...(state.rejectedHashes ?? []), entry.sha256])].slice(-128);
+          }
         }
       }
       if (transient) {
@@ -222,6 +235,7 @@ export class DesktopLayoutSynchronizer {
       if (!isTemporary(error)) {
         state.retry = undefined;
         state.lastErrorCode = code;
+        state.lastRefreshAt = now;
         await this.saveState(key, state);
         return this.result("sync-pending", cachedCandidates, cachedIndex, undefined, code);
       }
@@ -250,19 +264,29 @@ export class DesktopLayoutSynchronizer {
     return retry;
   }
 
-  private async readWithTimeout(publisherAid: string, path: string, maxBytes: number, parent: AbortSignal): Promise<Uint8Array> {
+  private async readWithTimeout(publisherAid: string, path: string, maxBytes: number, parent: AbortSignal, deadlineAt?: number): Promise<Uint8Array> {
     if (parent.aborted) throw parent.reason ?? new DOMException("布局同步已取消", "AbortError");
-    const timeout = AbortSignal.timeout(IO_TIMEOUT_MS);
+    const remaining = deadlineAt === undefined ? IO_TIMEOUT_MS : Math.min(IO_TIMEOUT_MS, deadlineAt - this.now());
+    if (remaining <= 0) throw Object.assign(new Error("布局同步已到固定截止时间"), { code: "TIMEOUT" });
+    const timeout = AbortSignal.timeout(remaining);
     const signal = AbortSignal.any([parent, timeout]);
-    return this.options.readPublic(publisherAid, path, maxBytes, signal);
+    // 即使读取适配器未响应取消，也及时释放当前同步任务。
+    return new Promise((resolve, reject) => {
+      const onAbort = (): void => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      Promise.resolve().then(() => { signal.throwIfAborted(); return this.options.readPublic(publisherAid, path, maxBytes, signal); })
+        .then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   private validateProfile(bytes: Uint8Array, identity: LayoutIdentity, entry: LayoutIndexEntry): LayoutProfile {
+    try {
     if (bytes.byteLength !== entry.size_bytes || sha256(bytes) !== entry.sha256) throw new Error("布局 profile 哈希或大小与索引不匹配");
     const profile = parseLayoutProfile(bytes, this.options.publisherAid);
     if (!sameIdentity(profile.identity, identity) && !sameIdentity(profile.identity, entry.identity)) throw new Error("布局 profile 身份与请求不匹配");
     if (!sameIdentity(profile.identity, entry.identity) || profile.revision !== entry.revision || profile.min_plugin_version !== entry.min_plugin_version) throw new Error("布局 profile 元数据与索引不匹配");
     return profile;
+    } catch (error) { throw Object.assign(error as Error, { code: "LAYOUT_PROFILE_INVALID" }); }
   }
 
   private async loadCandidates(identity: LayoutIdentity, key: string, index: LayoutIndex, successfulHashes: readonly string[]): Promise<CachedLayoutCandidate[]> {
@@ -322,7 +346,7 @@ export class DesktopLayoutSynchronizer {
   }
 
   private result(status: LayoutSyncResult["status"], candidates: CachedLayoutCandidate[], index?: LayoutIndex, retry?: LayoutRetry, errorCodeValue?: string): LayoutSyncResult {
-    return { status, candidates, ...(index ? { indexRevision: index.revision } : {}), ...(retry ? { retry: { ...retry } } : {}), ...(errorCodeValue ? { errorCode: errorCodeValue } : {}) };
+    return { status, candidates, ...(index ? { indexRevision: index.revision, policies: structuredClone(index.policies) } : {}), ...(retry ? { retry: { ...retry } } : {}), ...(errorCodeValue ? { errorCode: errorCodeValue } : {}) };
   }
 
   private key(identity: LayoutIdentity): string {

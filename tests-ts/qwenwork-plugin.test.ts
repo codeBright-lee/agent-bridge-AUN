@@ -35,7 +35,7 @@ test("千问超时诊断只报告当前对话等待的权限及路径，不批�
 test("qwenwork manifest declares the dynamic plugin contract", () => {
   assert.equal(qwenworkManifest.id, "qwenwork");
   assert.equal(qwenworkManifest.entry, "dist/index.js");
-  assert.deepEqual(qwenworkManifest.capabilities, ["chat", "openai-compatible", "health", "model-provider"]);
+  assert.deepEqual(qwenworkManifest.capabilities, ["chat", "openai-compatible", "health", "model-provider", "desktop-layouts"]);
   assert.equal(qwenworkManifest.defaults.cdpPort, 9228);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
 });
@@ -707,7 +707,7 @@ test("千问取消后继续观察桌面生成直至结束，超过等待时限�
   client.evaluate = async (expression: string) => {
     if (expression === "location.href") return "file:///index.html?chat=model-chat";
     if (expression.includes("JSON.stringify([...document.querySelectorAll")) return JSON.stringify(submitted ? [{ id: "reply", text: "迟到回复" }] : []);
-    if (expression.startsWith("Boolean(document.querySelector('button")) return generating;
+    if (expression.startsWith("Boolean(document.querySelector(")) return generating;
     return true;
   };
   const running = client.complete("模型提示", 10, controller.signal).then((value: unknown) => { settled = true; return value; });

@@ -10,7 +10,8 @@
     "chat",
     "openai-compatible",
     "health",
-    "model-provider"
+    "model-provider",
+    "desktop-layouts"
   ],
   "configSchema": "config.schema.json",
   "clientDownloadUrl": "https://qwenwork.cn/download"

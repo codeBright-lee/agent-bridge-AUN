@@ -101,8 +101,35 @@ test("429 退避状态跨重启保留且 Retry-After 不越过固定一小时预
     assert.equal(finalAttempt.retry?.deadlineAt, 3_600_000);
     assert.equal(finalAttempt.retry?.nextAttemptAt, 3_600_000);
     now = 3_600_000;
-    assert.equal((await restarted.resolve(identity)).status, "sync-pending");
+    assert.equal((await restarted.resolve(identity)).errorCode, "LAYOUT_PROFILE_SYNC_TIMEOUT");
     assert.equal(calls, 2, "预算到期后普通请求不新建重试窗口");
+  } finally { await f.close(); }
+});
+
+test("错误布局哈希是永久文件错误，普通请求和重启不重新下载相同修订", async () => {
+  const bytes = profileBytes(), index = indexBytes(bytes);
+  let reads = 0, now = 10_000;
+  const reader: LayoutPublicReader = async (_aid, path) => { if (path.endsWith("index.json")) return index; reads++; return profileBytes({ revision: 2 }); };
+  const f = await fixture(reader, () => now);
+  try {
+    const result = await f.sync.resolve(identity);
+    assert.equal(result.errorCode, "LAYOUT_PROFILE_INVALID");
+    assert.equal(result.retry, undefined); assert.equal(reads, 1);
+    const restarted = new DesktopLayoutSynchronizer({ dataDir: f.dataDir, publisherAid, readPublic: reader, now: () => now });
+    await restarted.resolve(identity);
+    now += 300_000; await restarted.resolve(identity);
+    assert.equal(reads, 1);
+    await restarted.retry(identity); assert.equal(reads, 2);
+  } finally { await f.close(); }
+});
+
+test("非法索引不建立网络重试预算，正常五分钟刷新前不重复读取", async () => {
+  let reads = 0;
+  const f = await fixture(async () => { reads++; return new TextEncoder().encode(JSON.stringify({ schema: "未知格式" })); });
+  try {
+    const result = await f.sync.resolve(identity);
+    assert.equal(result.errorCode, "LAYOUT_INDEX_INVALID"); assert.equal(result.retry, undefined);
+    await f.sync.resolve(identity); assert.equal(reads, 1);
   } finally { await f.close(); }
 });
 
@@ -178,4 +205,21 @@ test("调用方取消最后一个等待者时中止底层公开读取", async ()
     await assert.rejects(pending, { name: "AbortError" });
     assert.equal(observedSignal?.aborted, true);
   } finally { await f.close(); }
+});
+
+test("同步剩余预算限制单次读取，忽略取消的读取也不会占住同步任务", async () => {
+  let now = 0, calls = 0;
+  const f = await fixture(async () => {
+    if (++calls === 1) throw Object.assign(new Error("临时不可用"), { code: "UPSTREAM_UNAVAILABLE" });
+    return new Promise(() => undefined);
+  }, () => now);
+  const keepAlive = setTimeout(() => undefined, 1000);
+  try {
+    const first = await f.sync.resolve(identity);
+    now = first.retry!.deadlineAt - 20;
+    const result = await f.sync.resolve(identity);
+    assert.equal(result.errorCode, "TIMEOUT");
+    assert.equal(result.retry?.deadlineAt, first.retry?.deadlineAt);
+    assert.equal(calls, 2);
+  } finally { clearTimeout(keepAlive); await f.close(); }
 });

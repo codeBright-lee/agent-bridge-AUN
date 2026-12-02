@@ -85,6 +85,15 @@ export async function isWindowsExecutableRunning(executable: string, platform = 
   return result === "true";
 }
 
+/** 读取安装文件的完整产品版本，不启动程序，也不把路径写入公开布局。 */
+export async function readWindowsExecutableVersion(executable: string, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<string | undefined> {
+  if (platform !== "win32") return undefined;
+  const script = `$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$item=Get-Item -LiteralPath '${resolve(executable).replace(/'/g, "''")}';[Console]::WriteLine($item.VersionInfo.ProductVersion)`;
+  const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
+  const version = stdout.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(version) ? version : undefined;
+}
+
 async function findRegisteredWindowsExecutable(fileName: string, run: WindowsDiscoveryRunner): Promise<string | undefined> {
   const target = fileName.replace(/'/g, "''");
   const script = `$ErrorActionPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$target='${target}'

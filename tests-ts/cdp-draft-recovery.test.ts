@@ -73,7 +73,7 @@ test("千问确认首次点击尚未发生时只再次检查提交，不重复�
   let clickChecks = 0;
   const evaluate = qwenTestPage(client, page.context);
   (client as any).evaluate = async (expression: string) => {
-    if (expression.includes("document.querySelector('button[aria-label=\"发送消息\"]').click()") && ++clickChecks === 1) page.hidden = true;
+    if (expression.includes(`document.querySelector(${JSON.stringify('button[aria-label="发送消息"]')})?.click()`) && ++clickChecks === 1) page.hidden = true;
     return evaluate(expression);
   };
   (client as any).cdp = async (_method: string, params: { text: string }) => { inserts++; page.editor.innerText += params.text; };

@@ -10,10 +10,13 @@ import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { readQwenInstalledVersion } from "./installed-version";
 import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-runtime";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createQwenworkAbilities } from "./ability";
+import type { DesktopLayoutsContext, DesktopLayoutAdapter, DesktopLayoutInspection, DesktopLayoutVersions } from "../../desktop-layouts/service";
+import type { LayoutDiagnostic, LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
 
 
 export interface QwenworkManifest {
@@ -35,7 +38,7 @@ export const qwenworkManifest: QwenworkManifest = {
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process",
-  capabilities: ["chat", "openai-compatible", "health", "model-provider"],
+  capabilities: ["chat", "openai-compatible", "health", "model-provider", "desktop-layouts"],
   configSchema: "config.schema.json",
   defaults: { cdpPort: 9228, httpPort: 17893 },
 };
@@ -58,6 +61,7 @@ export interface PluginContext {
   callPlugin?: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   pluginStatus?: (id: string) => string | undefined;
   runtime?: { ports?: Readonly<Record<string, number>> };
+  desktopLayouts?: DesktopLayoutsContext;
 }
 export interface PluginHealth { status: "starting" | "ready" | "degraded" | "stopped" | "failed"; message?: string; details?: Record<string, unknown> }
 export interface QwenworkPluginContract {
@@ -87,6 +91,12 @@ function validModelSessionId(value: unknown): value is string {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "new-session", "resume-session", "attachment"],
+    versions: signal => this.layoutVersionSnapshot(signal),
+    inspect: signal => this.inspectLayout(signal),
+    probe: (profile, operation, signal) => this.probeLayoutWhenIdle(profile, operation, signal),
+  };
   private readonly taskAbilities = new AgentTaskAbilities({
     execute: (_context, action, work) => action === "recent" || action === "read" ? this.enqueue(work) : this.enqueueTask(work),
     scope: () => "persisted",
@@ -133,6 +143,10 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private healthTimer?: NodeJS.Timeout;
   private recovery?: Promise<void>;
   private context?: PluginContext;
+  private desktopLayouts?: DesktopLayoutsContext;
+  private activeLayout?: LayoutProfile;
+  private selectedLayout?: { identity: LayoutIdentity; hash: string; operation: LayoutOperation };
+  private runningLayoutIdentity?: LayoutIdentity;
   private checking = false;
   private failures = 0;
   private lastHeartbeatAttempt?: string;
@@ -154,6 +168,138 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.restartDesktopHook = options.restartDesktop;
   }
 
+  private layoutIdentity(version: unknown, config: Readonly<Record<string, unknown>>): LayoutIdentity | undefined {
+    if (typeof version !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(version)) return undefined;
+    const platform = config.desktopPlatform === "win32" || config.desktopPlatform === "linux" || config.desktopPlatform === "darwin"
+      ? config.desktopPlatform : process.platform === "win32" || process.platform === "linux" || process.platform === "darwin" ? process.platform : "win32";
+    const channel = typeof config.desktopChannel === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(config.desktopChannel) ? config.desktopChannel : "stable";
+    const language = typeof config.language === "string" && /^[A-Za-z0-9-]{1,32}$/.test(config.language) ? config.language : "zh-CN";
+    return { pluginId: "qwenwork", desktopVersion: version, platform, channel, language };
+  }
+
+  private async layoutVersions(signal?: AbortSignal): Promise<DesktopLayoutVersions> {
+    signal?.throwIfAborted();
+    const config = this.context?.config ?? {};
+    const installed = this.layoutIdentity(config.desktopVersion, config);
+    const running = this.client?.desktopIdentity ? await this.client.desktopIdentity(
+      typeof config.desktopChannel === "string" ? config.desktopChannel : "stable",
+      typeof config.language === "string" ? config.language : "zh-CN",
+    ) : undefined;
+    signal?.throwIfAborted();
+    this.runningLayoutIdentity = running;
+    return { ...(installed ? { installed } : {}), ...(running ? { running } : {}) };
+  }
+
+  /** 定时扫描只读安装配置和最近一次业务调用探测到的版本，不轮询 CDP 页面。 */
+  private async layoutVersionSnapshot(signal?: AbortSignal): Promise<DesktopLayoutVersions> {
+    signal?.throwIfAborted();
+    const config = this.context?.config ?? {};
+    let version = config.desktopVersion;
+    if (process.platform === "win32" && !this.relayTarget) {
+      const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
+      if (executable) version = await readQwenInstalledVersion(executable);
+    }
+    signal?.throwIfAborted();
+    const installed = this.layoutIdentity(version, config);
+    return { ...(installed ? { installed } : {}), ...(this.runningLayoutIdentity ? { running: this.runningLayoutIdentity } : {}) };
+  }
+
+  private async inspectLayout(signal?: AbortSignal): Promise<DesktopLayoutInspection> {
+    signal?.throwIfAborted();
+    if (this.relayTarget || !this.client || !this.client.connected()) return { state: "disconnected" };
+    if (this.busy || this.recovery) return { state: "busy" };
+    return this.enqueueTask(async () => {
+      signal?.throwIfAborted();
+      if (this.recovery) return { state: "busy" };
+      if (this.relayTarget || !this.client || !this.client.connected()) return { state: "disconnected" };
+      const versions = await this.layoutVersions(signal);
+      const identity = versions.running;
+      if (!identity) return { state: "disconnected" };
+      const controls = await this.client.captureLayout?.(signal);
+      signal?.throwIfAborted();
+      return { state: "idle", identity, controls: controls ?? {} };
+    });
+  }
+
+  private async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal) {
+    if (!this.client?.probeLayout) return { ok: false, reason: "当前千问客户端不支持布局探测", controls: {} };
+    signal?.throwIfAborted();
+    return this.client.probeLayout(profile, operation, signal);
+  }
+
+  /** 宿主探测只在千问业务队列空闲时取得同一把任务锁。 */
+  private async probeLayoutWhenIdle(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (this.busy || this.recovery) return { ok: false, reason: "千问当前忙，暂不探测布局", controls: {} };
+    if (!this.client?.connected()) return { ok: false, reason: "千问 CDP 未连接", controls: {} };
+    return this.enqueueTask(async () => {
+      signal?.throwIfAborted();
+      if (this.recovery) return { ok: false, reason: "千问正在恢复，暂不探测布局", controls: {} };
+      return this.probeLayout(profile, operation, signal);
+    });
+  }
+
+  private async reportLayout(diagnostic: LayoutDiagnostic, signal?: AbortSignal): Promise<void> {
+    if (!this.desktopLayouts) return;
+    try { await this.desktopLayouts.report(diagnostic, signal); } catch (error) { this.context?.logger?.error(`千问布局诊断保存失败：${error instanceof Error ? error.message : String(error)}`); }
+  }
+
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<void> {
+    this.selectedLayout = undefined;
+    const client = this.client;
+    if (!this.desktopLayouts || this.relayTarget || !client) return;
+    if (await this.desktopLayouts.enabled?.() === false) { this.activeLayout = undefined; client.setLayoutProfile?.(undefined); return; }
+    signal?.throwIfAborted();
+    const versions = await this.layoutVersions(signal);
+    const identity = versions.running;
+    if (!identity) {
+      client.setLayoutProfile?.(undefined);
+      if (typeof this.context?.config.desktopVersion !== "string" && !client.desktopIdentity) return;
+      await this.reportLayout({ identity: { pluginId: "qwenwork", desktopVersion: "unknown", platform: "win32", channel: "stable", language: "zh-CN" }, kind: "version-unknown", profileHashes: [], missingControls: [], errorCode: "LAYOUT_VERSION_UNKNOWN" }, signal);
+      throw new AgentOperationError("QWEN_LAYOUT_VERSION_UNKNOWN", "读取千问桌面版本", new Error("无法确认千问桌面版本，未使用未知布局"));
+    }
+    const resolved = await this.desktopLayouts.resolve(identity, signal);
+    if (resolved.status === "disabled") { this.activeLayout = undefined; client.setLayoutProfile?.(undefined); return; }
+    if (!resolved.candidates.length) {
+      client.setLayoutProfile?.(undefined);
+      const errorCode = resolved.errorCode ?? (resolved.status === "retry-wait" || resolved.status === "sync-pending" ? "LAYOUT_SYNC_PENDING" : "LAYOUT_NOT_FOUND");
+      await this.reportLayout({ identity, kind: resolved.guidance === "adaptation-pending" ? "adaptation-needed" : "version-unknown", profileHashes: [], missingControls: [], errorCode }, signal);
+      const reason = errorCode === "LAYOUT_PLUGIN_UPGRADE_REQUIRED" ? "请升级千问 npm 插件，当前插件不满足布局最低运行版本"
+        : resolved.guidance === "upgrade-required" ? `请升级千问桌面程序，建议版本：${resolved.latestVerifiedVersion ?? "最新已验证版本"}`
+        : resolved.guidance === "adaptation-pending" ? "千问桌面为待适配新版，已登记布局适配诊断" : `千问布局同步尚未完成：${errorCode}`;
+      throw new AgentOperationError(`QWEN_${errorCode}`, "同步千问桌面布局", new Error(reason));
+    }
+    const failures: Array<{ hash: string; missing: string[]; reason: string }> = [];
+    for (const candidate of resolved.candidates) {
+      signal?.throwIfAborted();
+      // prepareLayout 只从已持有任务锁的业务调用进入；探测与提交共用该互斥范围。
+      const probe = await this.probeLayout(candidate.profile, operation, signal);
+      if (probe.ok) {
+        this.activeLayout = candidate.profile;
+        this.selectedLayout = { identity, hash: candidate.sha256, operation };
+        client.setLayoutProfile?.(candidate.profile);
+        if (resolved.newVersion) await this.reportLayout({ identity, kind: "compatible-new-version", latestVerifiedVersion: resolved.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
+        return;
+      }
+      failures.push({ hash: candidate.sha256, missing: Object.entries(probe.controls).filter(([, value]) => value.matches !== 1 || !value.visible || value.blocked).map(([name]) => name), reason: probe.reason });
+    }
+    client.setLayoutProfile?.(undefined);
+    const exact = resolved.candidates.some(candidate => candidate.source !== "builtin" && candidate.entry.identity.desktopVersion === identity.desktopVersion);
+    const missingControls = [...new Set(failures.flatMap(item => item.missing))].slice(0, 32);
+    await this.reportLayout({ identity, kind: exact ? "known-version-regression" : resolved.newVersion ? "adaptation-needed" : "version-unknown", latestVerifiedVersion: resolved.latestVerifiedVersion, profileHashes: failures.map(item => item.hash).slice(0, 3), missingControls, errorCode: "LAYOUT_PROBE_FAILED" }, signal);
+    throw new AgentOperationError("QWEN_LAYOUT_PROBE_FAILED", "检查千问桌面布局兼容性", new Error(resolved.guidance === "upgrade-required" ? `当前千问桌面版本布局不兼容，请升级桌面程序至 ${resolved.latestVerifiedVersion ?? "最新已验证版本"}` : failures.map(item => item.reason).join("；") || "布局控件未通过只读检查"));
+  }
+
+  private async verifySelectedLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<void> {
+    if (!this.selectedLayout || !this.activeLayout) return;
+    const probe = await this.probeLayout(this.activeLayout, operation, signal);
+    if (!probe.ok) throw new AgentOperationError("QWEN_LAYOUT_PROBE_FAILED", "复核切换后的千问布局", new Error(probe.reason));
+  }
+
+  private async recordSelectedLayout(): Promise<void> {
+    if (this.selectedLayout) await this.desktopLayouts?.applied?.(this.selectedLayout.identity, this.selectedLayout.hash, this.selectedLayout.operation);
+  }
+
   async activate(context: PluginContext): Promise<void> {
     if (this.state === "ready") return;
     this.taskAbilities.reset();
@@ -163,6 +309,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.lastHeartbeatAttempt = undefined;
     this.lastHeartbeat = undefined;
     this.context = context;
+    this.desktopLayouts = context.desktopLayouts;
+    this.activeLayout = undefined;
+    this.runningLayoutIdentity = undefined;
     try {
       this.modelSessions.clear();
       this.modelSessionsPath = typeof context.dataDir === "string" && context.dataDir ? join(context.dataDir, "model-provider-sessions.json") : undefined;
@@ -198,6 +347,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
         });
         this.client = client;
+        client.setLayoutProfile?.(undefined);
         try { await client.connect(); }
         catch (first) {
           if (!this.canStartDesktop()) throw first;
@@ -274,9 +424,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (!this.client?.createSession) throw new Error("千问办公当前传输不支持新建会话");
     return this.enqueueTask(async () => {
       await this.ensureConnected();
+      await this.prepareLayout("new-session");
       await this.releaseStaleTask();
       if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，请先完成首条消息");
       await this.client!.createSession!(request.name);
+      await this.verifySelectedLayout("chat");
+      await this.recordSelectedLayout();
       return { text: "千问办公已创建新会话", sessionId };
     });
   }
@@ -294,11 +447,13 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
     try {
       await this.ensureConnected(signal);
+      await this.prepareLayout("chat", signal);
       const reply = this.client.complete ? (await this.client.complete(prompt, timeoutMs, signal, undefined, undefined, onMessage)).text : await this.client.direct(prompt, timeoutMs, signal);
       if (isQwenApiUnavailableReply(reply)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
       this.state = "ready";
       this.message = "";
+      await this.recordSelectedLayout();
       return reply;
     } catch (error) {
       if (!this.stopped && !signal?.aborted) {
@@ -324,9 +479,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     try {
       if (modelRequest && !this.client.connected()) throw new Error("千问 CDP 已断开，模型请求不会启动或重启桌面");
       if (!modelRequest) await this.ensureConnected(request.signal);
+      await this.prepareLayout(request.newSession ? "new-session" : request.attachments?.length ? "attachment" : "chat", request.signal);
       if (request.newSession) {
         if (!this.client.createSession) throw new Error("千问当前传输不支持隔离任务会话");
         await this.client.createSession();
+        await this.verifySelectedLayout(request.attachments?.length ? "attachment" : "chat", request.signal);
       }
       request.signal?.throwIfAborted();
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
@@ -338,6 +495,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.failures = 0;
       this.state = "ready";
       this.message = "";
+      await this.recordSelectedLayout();
       return response;
     } catch (error) {
       if (!this.stopped && !request.signal?.aborted && !modelRequest) {
@@ -373,6 +531,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private async selectTask(sessionId: string | undefined, context: PluginAbilityInvocation): Promise<{ sessionId: string; title: string }> {
     if (!this.relayTarget && this.client) await this.ensureConnected(context.signal);
     const client = this.taskClient();
+    await this.prepareLayout(sessionId !== undefined ? "resume-session" : "new-session", context.signal);
     await this.releaseStaleTask();
     if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定，请先完成该任务首条消息");
     context.signal.throwIfAborted();
@@ -382,14 +541,18 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       await client.activateSession!(sessionId);
       context.signal.throwIfAborted();
       if (await client.currentSessionId!() !== sessionId) throw new Error("千问切换后任务身份校验失败，选择未保存");
+      await this.verifySelectedLayout("chat", context.signal);
+      await this.recordSelectedLayout();
       return entry;
     }
     const before = await client.currentSessionId!();
     await client.createSession!(undefined, true, true);
+    await this.verifySelectedLayout("chat", context.signal);
     context.signal.throwIfAborted();
     const nativeId = await client.currentSessionId!();
     if (validModelSessionId(nativeId)) {
       if (nativeId === before) throw new Error("千问新任务身份未变化，拒绝复用旧任务");
+      await this.recordSelectedLayout();
       return { sessionId: nativeId, title: "千问新任务" };
     }
     const token = await client.blankTaskToken?.();
@@ -397,6 +560,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     context.signal.throwIfAborted();
     const handle = `qwenwork-pending:${randomUUID()}`;
     this.pendingAbilityTask = { sessionId: handle, token };
+    await this.recordSelectedLayout();
     return { sessionId: handle, title: "千问临时空白任务（尚未分配原生 ID）" };
   }
 
@@ -497,6 +661,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     for (const dispose of this.disposers.splice(0)) dispose();
     await this.adapter?.close();
     this.adapter = undefined;
+    this.client?.setLayoutProfile?.(undefined);
     this.client?.close();
     this.client = undefined;
     if (!preserveDesktop && this.ownedProcess) await terminateOwnedProcess(this.ownedProcess);
@@ -504,6 +669,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.relayTarget = undefined;
     this.callPlugin = undefined;
     this.pluginStatus = undefined;
+    this.desktopLayouts = undefined;
+    this.activeLayout = undefined;
+    this.runningLayoutIdentity = undefined;
   }
 
   private async restartDesktopProcess(configuredExecutable?: string): Promise<void> {

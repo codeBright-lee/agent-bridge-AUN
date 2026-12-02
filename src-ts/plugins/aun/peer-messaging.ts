@@ -22,6 +22,8 @@ export interface AunPeerMessageRecord {
   payload: JsonObject;
   targetDeviceId?: string;
   status: "pending" | "unknown" | "completed" | "failed";
+  /** SDK 接受仅说明进入投递；delivered 或认证回包才能证明到达。 */
+  deliveryStatus?: "accepted" | "sent" | "delivered" | "duplicate";
   createdAt: number;
   expiresAt: number;
   response?: JsonObject;
@@ -151,6 +153,12 @@ export class AunPeerMessagingStore {
           error.code = code ?? (status ? `AUN_SEND_${status.toUpperCase()}` : "AUN_SEND_STATUS_MISSING");
           throw error;
         }
+        await this.serial(async () => {
+          const current = this.entries.get(key(input.selfAid, requestId))!;
+          const next = new Map(this.entries);
+          next.set(key(input.selfAid, requestId), { ...current, deliveryStatus: status as AunPeerMessageRecord["deliveryStatus"] });
+          await this.persist(next);
+        });
       } catch (error) {
         await this.serial(async () => {
           const current = this.entries.get(key(input.selfAid, requestId))!;

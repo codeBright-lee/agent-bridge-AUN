@@ -99,13 +99,14 @@ test("通道设置和插件设置的一级区块可独立折叠且默认展开�
     ["plugin-trust-details", "自动升级信任", ["save-plugin-trust", "trust-providers", "trust-plugins"]],
     ["installed-plugins", "已安装插件", ["plugins", "catalog", "install-local-form"]],
     ["channel-settings", "通道设置", ["channel-tabs", "channel-panel"]],
+    ["desktop-layout-settings", "桌面布局兼容", ["desktop-layout-form", "layout-records"]],
   ] as const) {
     const block = html.match(new RegExp(`<details id="${id}" open><summary><h2>${title}</h2></summary>([\\s\\S]*?)</details>`));
     assert.ok(block, `${title}应使用默认展开的原生折叠区块`);
     for (const control of controls) assert.ok(block[1].includes(`id="${control}"`), `${control}应随所属区块收起`);
     assert.doesNotMatch(block[1], /<details/);
   }
-  assert.equal((html.match(/<details /g) ?? []).length, 4);
+  assert.equal((html.match(/<details /g) ?? []).length, 5);
   await plugin.deactivate("stop");
 });
 

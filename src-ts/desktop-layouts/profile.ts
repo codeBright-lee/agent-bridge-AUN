@@ -2,6 +2,8 @@ import Ajv2020 from "ajv/dist/2020";
 import semver from "semver";
 import { createHash } from "node:crypto";
 import { AID_PATTERN } from "../aid-pattern";
+import { LAYOUT_ATTRIBUTE_NAMES, LAYOUT_CLASS_TOKENS } from "./controls";
+export { LAYOUT_ATTRIBUTE_NAMES, LAYOUT_CLASS_TOKENS } from "./controls";
 
 export interface LayoutIdentity {
   pluginId: string;
@@ -107,10 +109,7 @@ export const MAX_LAYOUT_ATTRIBUTE_VALUE = 256;
 export const LAYOUT_PLUGIN_IDS = ["qwenwork", "workbuddy", "doubao", "dsh", "zcode", "chatgpt"] as const;
 export type LayoutPluginId = typeof LAYOUT_PLUGIN_IDS[number];
 
-const attributeNames = ["role", "aria-label", "contenteditable", "data-testid", "data-voice-input-target", "data-slot", "data-appearance", "data-slate-editor", "data-composer-input"] as const;
-export const LAYOUT_ATTRIBUTE_NAMES = new Set<string>(attributeNames);
-const knownClassTokens = ["chat-input-editor-text", "data-slate-editor", "composer", "hero"] as const;
-export const LAYOUT_CLASS_TOKENS = new Set<string>(knownClassTokens);
+const attributeNames = [...LAYOUT_ATTRIBUTE_NAMES];
 const genericControlNames = ["input", "send", "stop", "composer", "message", "session", "new-session", "resume-session", "attachment", "interaction", "history"];
 const pluginControlNames: Record<LayoutPluginId, readonly string[]> = {
   qwenwork: [...genericControlNames, "qwen-home"],
@@ -207,6 +206,7 @@ const indexSchema = { type: "object", additionalProperties: false, required: ["s
 const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
 const validateProfile = ajv.compile(profileSchema);
 const validateIndex = ajv.compile(indexSchema);
+const validateIdentity = ajv.compile(identitySchema);
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 function object(value: unknown): Record<string, unknown> {
@@ -236,6 +236,12 @@ export function parseLayoutProfile(bytes: Uint8Array, publisherAid: string): Lay
   const value = parseJson(bytes, MAX_LAYOUT_PROFILE_BYTES);
   if (!validateProfile(value)) throw validationError(validateProfile, "布局 profile");
   return checkProfileSemantics(value as LayoutProfile, publisherAid);
+}
+
+/** 宿主接收插件请求时也校验身份，不依赖 TypeScript 类型约束。 */
+export function parseLayoutIdentity(value: unknown): LayoutIdentity {
+  if (!validateIdentity(value)) throw validationError(validateIdentity, "桌面布局身份");
+  return structuredClone(value as LayoutIdentity);
 }
 
 export function parseLayoutIndex(bytes: Uint8Array, publisherAid: string): LayoutIndex {
@@ -350,7 +356,7 @@ export function nextLayoutRetry(state: LayoutRetry, now: number, random: number,
   const exponential = Math.min(15 * 60_000, 2_000 * (2 ** Math.max(0, state.attempts - 1)));
   const jittered = exponential * (0.5 + boundedRandom);
   const requested = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? retryAfterMs : 0;
-  const next = Math.max(jittered, requested, 0) + now;
+  const next = Math.ceil(Math.max(jittered, requested, 0) + now);
   return next < state.deadlineAt ? next : undefined;
 }
 

@@ -1187,7 +1187,7 @@ test("workbuddy CDP 投递结果丢失时恢复物化路径且不重复 drop", a
 
 test("workbuddy 清单使用 CDP 插件能力并保持发布版本一致", async () => {
   assert.equal(workbuddyManifest.id, "workbuddy");
-  assert.deepEqual(workbuddyManifest.capabilities, ["chat", "health", "model-provider"]);
+  assert.deepEqual(workbuddyManifest.capabilities, ["chat", "health", "model-provider", "desktop-layouts"]);
   for (const file of ["packages/workbuddy/package.json", "packages/workbuddy/plugin.json", "plugins/workbuddy/plugin.json"]) {
     const metadata = JSON.parse(await readFile(file, "utf8"));
     assert.equal(workbuddyManifest.version, metadata.version, file);
