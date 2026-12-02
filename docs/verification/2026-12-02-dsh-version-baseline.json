@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-02",
+  "stage": "升级前基线已完成，跨版本验收待进行",
+  "crossVersionPassed": false,
+  "sourceCommit": "1a0c2949f5f04e930a4ce87c4c367cb59f631382",
+  "registryPublished": false,
+  "productionPackagesReplaced": false,
+  "desktopUpgraded": false,
+  "host246": {
+    "desktopVersion": "0.2.1-rc.3",
+    "residentPluginVersion": "1.0.47",
+    "candidatePluginVersion": "1.0.47",
+    "port": 9226,
+    "realDesktopDialoguePassed": true,
+    "rounds": [
+      {
+        "round": 1,
+        "ok": true
+      },
+      {
+        "round": 2,
+        "ok": true
+      }
+    ],
+    "sameNativeSession": true,
+    "newSessionsCreated": 1,
+    "pluginReloadBetweenRounds": true,
+    "originalSessionRestored": true,
+    "desktopMainProcessId": 1956,
+    "desktopMainProcessRetained": true,
+    "residentHealthAfter": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 9226,
+        "connected": true
+      }
+    },
+    "mockedDesktopClient": false,
+    "layoutResolver": "验收脚本向真实 DshPlugin 注入固定真机基线布局，未验证公开 FS 分发或 AUN Peer 路由"
+  },
+  "layout": {
+    "identity": {
+      "pluginId": "dsh",
+      "desktopVersion": "0.2.1-rc.3",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "sha256": "b1c91c37d28dafee3ab5d2fc729f9e15533bd4681fb3a0d3c23f4053096d8899",
+    "file": "docs/verification/2026-12-02-dsh-version-baseline-layouts/layout.json",
+    "appliedCount": 2,
+    "sameHashEveryRound": true,
+    "publicFsPublished": false,
+    "publicFsObservation": "qw246 当前公开索引没有 DSH 条目，首次尝试在发送前退出"
+  },
+  "host141": {
+    "installedProductVersion": "0.2.2.0",
+    "runningDesktopBuildVersion": null,
+    "pluginStatus": "disabled",
+    "cdpPort9226Reachable": false,
+    "processHasDebuggingPort": false,
+    "realDialogueTested": false,
+    "reason": "运行进程未开启 CDP；未确认任务和草稿状态，未强制重启"
+  },
+  "localValidation": {
+    "buildPackagesPassed": true,
+    "focusedTests": {
+      "total": 169,
+      "passed": 169,
+      "failed": 0,
+      "skipped": 0
+    },
+    "package": {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.47",
+      "fileCount": 23,
+      "sourceCommit": "1a0c2949f5f04e930a4ce87c4c367cb59f631382",
+      "dirty": false,
+      "clientSha256": "70ea58cb411c70b994cfb1659996f637fe6322ee6d7498409018e6a40c3bd99b",
+      "isolatedInstallEntryManifestAndSchemaPassed": true
+    },
+    "fullTestRunThisRound": false,
+    "fullTestReason": "本轮未修改产品代码，不发布 npm，仅复用已提交主线构建进行隔离真机基线"
+  },
+  "candidateArchive": {
+    "file": "dsh-baseline-candidate.tgz",
+    "sha256": "bb70d20c837204a54c41f94448d1f92abc98d7e117ae092de8815cd376b5d512"
+  },
+  "nextStep": "升级 .246 的 DSH 桌面后，使用当前同一源码、同一插件候选和保存的旧布局文件复测真实首轮及重载续聊；按同一哈希比较。",
+  "evidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-02-dsh-version-baseline"
+}
