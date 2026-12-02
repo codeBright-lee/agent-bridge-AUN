@@ -1,13 +1,17 @@
 {
   "date": "2026-12-02",
-  "stage": "升级前基线已完成，跨版本验收待进行",
-  "crossVersionPassed": false,
+  "stage": "DSH 两版本固定布局真实对话验收已完成",
+  "crossVersionPassed": true,
   "sourceCommit": "1a0c2949f5f04e930a4ce87c4c367cb59f631382",
   "registryPublished": false,
   "productionPackagesReplaced": false,
-  "desktopUpgraded": false,
+  "desktopUpgraded": true,
   "host246": {
     "desktopVersion": "0.2.1-rc.3",
+    "upgradeAfterVersion": "0.2.2-rc.5",
+    "upgradeAfterProductVersion": "0.2.2.0",
+    "upgradeAfterMainProcessId": 34140,
+    "upgradeAfterCdpRestored": true,
     "residentPluginVersion": "1.0.47",
     "candidatePluginVersion": "1.0.47",
     "port": 9226,
@@ -37,7 +41,24 @@
       }
     },
     "mockedDesktopClient": false,
-    "layoutResolver": "验收脚本向真实 DshPlugin 注入固定真机基线布局，未验证公开 FS 分发或 AUN Peer 路由"
+    "layoutResolver": "验收脚本向真实 DshPlugin 注入固定真机基线布局，未验证公开 FS 分发或 AUN Peer 路由",
+    "upgradeAfterRealDesktopDialoguePassed": true,
+    "upgradeAfterRounds": [
+      { "round": 1, "ok": true },
+      { "round": 2, "ok": true }
+    ],
+    "upgradeAfterSameNativeSession": true,
+    "upgradeAfterNewSessionsCreated": 1,
+    "upgradeAfterPluginReloadBetweenRounds": true,
+    "upgradeAfterOriginalSessionRestored": true,
+    "upgradeAfterOriginalConversationAndTurnCountUnchanged": true,
+    "sameSelectedOriginalSessionAcrossDesktopUpgrade": true,
+    "sameOriginalConversationAndTurnCountAcrossDesktopUpgrade": true,
+    "upgradeAfterDesktopIdleWithoutDraftOrAttachments": true,
+    "upgradeAfterResidentHealth": { "status": "ready", "pluginVersion": "1.0.47", "transport": "cdp", "port": 9226, "connected": true },
+    "upgradeAfterSameLayoutHashAppliedEachRound": "b1c91c37d28dafee3ab5d2fc729f9e15533bd4681fb3a0d3c23f4053096d8899",
+    "upgradeAfterControlsIdenticalToBaseline": true,
+    "upgradeAfterEvidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-02-dsh-after-upgrade"
   },
   "layout": {
     "identity": {
@@ -87,6 +108,6 @@
     "file": "dsh-baseline-candidate.tgz",
     "sha256": "bb70d20c837204a54c41f94448d1f92abc98d7e117ae092de8815cd376b5d512"
   },
-  "nextStep": "升级 .246 的 DSH 桌面后，使用当前同一源码、同一插件候选和保存的旧布局文件复测真实首轮及重载续聊；按同一哈希比较。",
+  "nextStep": "如需确认版本自动选择、公开 FS 分发或 AUN Peer 路由，另行对该路径做真实闭环验收；本记录只覆盖固定布局注入后的 DSH 聊天布局兼容。",
   "evidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-02-dsh-version-baseline"
 }
