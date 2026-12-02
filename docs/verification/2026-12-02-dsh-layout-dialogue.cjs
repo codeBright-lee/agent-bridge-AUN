@@ -1,4 +1,4 @@
-// 从 .246 未升级 DSH 保存固定布局，验证真实首轮及重载续聊；保留原会话。
+// 使用保存的 DSH 固定布局基线，验证真实首轮及重载续聊；保留原会话。
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -66,7 +66,7 @@ const save = () => fs.writeFile(resultPath, JSON.stringify(report, null, 2) + "\
     await fs.writeFile(path.join(outputDir, "layout.json"), bytes);
 
     await fs.writeFile(path.join(outputDir, "layout-before.json"), JSON.stringify({ identity: await client.desktopIdentity(), controls: initialLayout }, null, 2) + "\n");
-    const first = await plugin.handle({ sessionId: missing, task: `这是 DSH 未升级跨版本布局验收。不要调用工具、读取文件或访问网络。请记住口令 ${report.marker}，本轮只回复该口令。`, timeoutMs: 60000 });
+    const first = await plugin.handle({ sessionId: missing, task: `这是 DSH 跨版本布局验收。不要调用工具、读取文件或访问网络。请记住口令 ${report.marker}，本轮只回复该口令。`, timeoutMs: 60000 });
     assert.equal(first.text.trim(), report.marker);
     assert.match(first.sessionId, /^session-/);
     assert.equal(report.created.length, 1);

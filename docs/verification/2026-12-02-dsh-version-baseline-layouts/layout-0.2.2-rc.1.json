@@ -1,0 +1,22 @@
+{
+  "identity": {
+    "pluginId": "dsh",
+    "desktopVersion": "0.2.2-rc.1",
+    "platform": "win32",
+    "channel": "stable",
+    "language": "zh-CN"
+  },
+  "controls": {
+    "input": {
+      "attributes": {
+        "data-composer-input": "true",
+        "contenteditable": "true"
+      }
+    },
+    "session": {
+      "attributes": {
+        "data-conversation-content": ""
+      }
+    }
+  }
+}

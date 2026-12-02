@@ -1,7 +1,9 @@
 {
   "date": "2026-12-02",
-  "stage": "DSH 两版本固定布局真实对话验收已完成",
+  "stage": "DSH 三个桌面构建的固定布局真实对话验收已完成",
   "crossVersionPassed": true,
+  "crossVersionVersions": ["0.2.1-rc.3", "0.2.2-rc.1", "0.2.2-rc.5"],
+  "crossVersionScope": "固定保存布局在真实 DSH 桌面及真实插件中的聊天控件消费与两轮对话；不代表公开 FS 分发或 AUN Peer 路由已通过",
   "sourceCommit": "1a0c2949f5f04e930a4ce87c4c367cb59f631382",
   "registryPublished": false,
   "productionPackagesReplaced": false,
@@ -77,12 +79,27 @@
   },
   "host141": {
     "installedProductVersion": "0.2.2.0",
-    "runningDesktopBuildVersion": null,
-    "pluginStatus": "disabled",
-    "cdpPort9226Reachable": false,
-    "processHasDebuggingPort": false,
-    "realDialogueTested": false,
-    "reason": "运行进程未开启 CDP；未确认任务和草稿状态，未强制重启"
+    "runningDesktopBuildVersion": "0.2.2-rc.1",
+    "restartedMainProcessId": 146312,
+    "restartedWithLoopbackCdpArgs": true,
+    "pluginVersion": "1.0.47",
+    "pluginStatus": "ready",
+    "cdpPort9226Reachable": true,
+    "processHasDebuggingPort": true,
+    "realDialogueTested": true,
+    "rounds": [
+      { "round": 1, "ok": true },
+      { "round": 2, "ok": true }
+    ],
+    "sameNativeSession": true,
+    "oldLayoutHashAppliedEachRound": "b1c91c37d28dafee3ab5d2fc729f9e15533bd4681fb3a0d3c23f4053096d8899",
+    "initialPageWasBlankAndReusedAsTestSession": true,
+    "temporaryExistingAnchorRestoredWithoutChanges": true,
+    "desktopIdleWithoutDraftOrAttachmentsAfterTest": true,
+    "controlsIdenticalToOtherVersions": true,
+    "layoutSnapshot": "docs/verification/2026-12-02-dsh-version-baseline-layouts/layout-0.2.2-rc.1.json",
+    "layoutSnapshotSha256": "16ba116e4fcd97be4dfe5cdda60d1e63c4bc694c568900dfb8713abd1b48ebae",
+    "evidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-02-dsh-141"
   },
   "localValidation": {
     "buildPackagesPassed": true,
@@ -102,7 +119,7 @@
       "isolatedInstallEntryManifestAndSchemaPassed": true
     },
     "fullTestRunThisRound": false,
-    "fullTestReason": "本轮未修改产品代码，不发布 npm，仅复用已提交主线构建进行隔离真机基线"
+    "fullTestReason": "本轮未修改生产实现，不发布 npm；只调整验收脚本措辞，并在真机运行真实对话"
   },
   "candidateArchive": {
     "file": "dsh-baseline-candidate.tgz",
