@@ -1,0 +1,336 @@
+{
+  "package": {
+    "name": "agent-bridge-doubao",
+    "previousVersion": "1.0.54",
+    "version": "1.0.55",
+    "sourceCommit": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+    "sha512": "0ad6c4f60ad1f8c75db793a63102ab437cbc0f85fb918fff6a8bd6a662af8bac20326ab8ecfafd685fcd50c1f02af786aa1b2f1df9ff99e37ae504bc5725d21a",
+    "integrity": "sha512-CtbE9grR+Mddt5OmMQKrQ3y8D4X7kY//aovWpmKvi6wgMmq47Pr9aF/NUMHwKveGqhsvHfn/meN65QS8VyXSGg==",
+    "shasum": "3101932b27df4f61bf74260239f668375c70d433",
+    "sha256": "02cc218734c12a723261c24626973e9af2a54cf351ae24e399a01aef50d3e49b",
+    "filesCount": 252
+  },
+  "tests": {
+    "full": {
+      "tests": 2748,
+      "passed": 2719,
+      "failed": 0,
+      "skipped": 29,
+      "skipDetails": [
+        "ok 944 - Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致 # SKIP",
+        "ok 1192 - Windows 原生路径和 file URL 引用同一文件 # SKIP Windows 路径只在 Windows 文件系统验证",
+        "ok 1250 - Windows 终端快照跳过枚举后恰好退出的进程 # SKIP",
+        "ok 1251 - 无关 Windows 进程的归属查询不能阻塞 Codex 终端检测 # SKIP",
+        "ok 1252 - Windows 大量候选终端仍能及时核验当前用户归属 # SKIP",
+        "ok 1334 - Windows 清理 WorkBuddyAI.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1335 - Windows 清理 QwenWorkCN.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1336 - Windows 清理 DeepSeek Harness.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1337 - Windows 清理 Doubao.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1338 - Windows 清理 ZCode.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1339 - Windows 清理 ChatGPT.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1348 - Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级 # SKIP",
+        "ok 1665 - 飞书驱动保留编号列表正文 # SKIP",
+        "ok 1713 - Windows 迁移回滚中途失败后可重试且原任务无需重注册 # SKIP",
+        "ok 1714 - Windows 关闭向导会结束安装子进程，清理残留后可再次启动 # SKIP",
+        "ok 1715 - Windows 向导识别自定义安装目录并保存 DSH 真实路径 # SKIP",
+        "ok 1716 - Windows 安装向导隔离旧后台并固定 AUN 请求端口 # SKIP",
+        "ok 1720 - Windows 卸载时先停止插件再结束 mab 后台 # SKIP",
+        "ok 1721 - Windows 卸载支持保留或清除 Bridge 个人数据 # SKIP",
+        "ok 1722 - Windows MSI 维护入口保留清理参数并等待真实进程退出 # SKIP",
+        "ok 1723 - Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程 # SKIP",
+        "ok 1724 - Windows 登记修改、修复、卸载及开始菜单入口 # SKIP",
+        "ok 1727 - Windows 自动安装行为回归 # SKIP",
+        "ok 1730 - Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、升级和可选清理卸载 # SKIP",
+        "ok 1731 - Windows 安装器识别 Codex 版本目录中的桌面程序 # SKIP",
+        "ok 1732 - Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出 # SKIP",
+        "ok 1733 - Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择 # SKIP",
+        "ok 1750 - WorkBuddy 卸载 EXE 构建脚本可编译并运行只读自检 # SKIP",
+        "ok 1752 - WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败 # SKIP"
+      ]
+    },
+    "special": {
+      "tests": 152,
+      "passed": 152,
+      "failed": 0,
+      "skipped": 0
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "packDryRun": true,
+    "isolatedCandidateLoad": true,
+    "schemaCompiled": true,
+    "diffCheck": true
+  },
+  "packageDiff": {
+    "previous": "1.0.54",
+    "current": "1.0.55",
+    "added": [],
+    "removed": [],
+    "changed": [
+      "dist/src-ts/plugins/agent-task-abilities.js",
+      "dist/src-ts/plugins/agent-task-ability.js",
+      "dist/src-ts/plugins/doubao/cdp-client.js",
+      "dist/src-ts/plugins/doubao/index.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "machine": {
+    "host": "192.168.31.246",
+    "deployment": {
+      "sourceCommit": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+      "startedAt": "2026-12-02T07:25:35.732Z",
+      "before": {
+        "version": "1.0.55-test.20261202.1",
+        "status": "ready",
+        "daemonPid": 38320,
+        "configHash": "72e5c5d68539f09749d30e28f4e323bec1a68d02c68cf95ad3016445f3b7116c"
+      },
+      "backup": "C:\\Users\\molian\\AppData\\Local\\Temp\\doubao-release-1.0.55-20261202\\backup-1.0.55-test.20261202.1",
+      "updated": {
+        "id": "doubao",
+        "version": "1.0.55",
+        "type": "agent",
+        "displayName": "豆包",
+        "status": "ready",
+        "capabilities": [
+          "chat",
+          "health",
+          "model-provider"
+        ],
+        "manifest": {
+          "id": "doubao",
+          "version": "1.0.55",
+          "displayName": "豆包",
+          "type": "agent",
+          "entry": "dist/src-ts/plugins/doubao/index.js",
+          "apiVersion": "1",
+          "process": "in-process",
+          "capabilities": [
+            "chat",
+            "health",
+            "model-provider"
+          ],
+          "configSchema": "config.schema.json",
+          "clientDownloadUrl": "https://www.doubao.com/chat/"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+        "packageName": "agent-bridge-doubao",
+        "trusted": false,
+        "autoUpdate": false,
+        "compatibility": {
+          "ok": true
+        }
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "daemonHealth": {
+        "status": "ok",
+        "plugins": 18
+      },
+      "daemonPidAfter": 38320,
+      "configHashAfter": "72e5c5d68539f09749d30e28f4e323bec1a68d02c68cf95ad3016445f3b7116c",
+      "saved": {
+        "preferredPort": 9227,
+        "port": 60700
+      },
+      "passed": true,
+      "finishedAt": "2026-12-02T07:25:47.300Z"
+    },
+    "portRecovery": {
+      "sourceCommit": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+      "startedAt": "2026-12-02T07:26:01.384Z",
+      "daemonPidBefore": 38320,
+      "terminated": [],
+      "occupiedPort": 60700,
+      "startDurationMs": 70774,
+      "saved": {
+        "preferredPort": 9227,
+        "port": 56757
+      },
+      "browser": "Chrome/147.0.7727.149",
+      "health": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "daemonPidAfter": 38320,
+      "processes": {
+        "ProcessId": 29336,
+        "ParentProcessId": 38320,
+        "SessionId": 2,
+        "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe --remote-debugging-port=56757 --user-data-dir=C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\doubao\\desktop-profile"
+      },
+      "historyScope": "doubao:9227",
+      "persistenceHealth": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "passed": true,
+      "finishedAt": "2026-12-02T07:27:20.144Z"
+    },
+    "communication": {
+      "runId": "run_1796196462072_071444",
+      "marker": "ACC-20261202-doubao246-run_1796196462072_071444",
+      "expected": "ACC-20261202-doubao246-run_1796196462072_071444 42",
+      "sentAfter": 1796196462.0723467,
+      "from": "devproj.agentid.cn",
+      "to": "doubao246.agentid.cn",
+      "version": "1.0.55",
+      "sourceCommit": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+      "checkedAt": "2026-12-02T07:28:18.420Z",
+      "requests": [
+        {
+          "direction": "outbound",
+          "id": "m-ae766d2056a54da4a7b47e475cf2b9ab",
+          "from": "devproj.agentid.cn",
+          "to": "doubao246.agentid.cn",
+          "at": "2026-12-02T15:27:52.444+08:00",
+          "payloadType": "text",
+          "text": "这是用户要求的 .246 豆包正式包 1.0.55 发布前真实通信验收。请只回复一条纯文本：ACC-20261202-doubao246-run_1796196462072_071444 42。不要调用工具，不读写文件，不执行任何桌面操作，不追加确认或追问。17+25=42；严格输出上述验收码和结果。本端收到回复后只记录，不确认、不补发。",
+          "encrypted": false,
+          "status": "accepted"
+        }
+      ],
+      "replies": [
+        {
+          "direction": "inbound",
+          "id": "m-88a61db26f04440f8303422fd4ff7862",
+          "from": "doubao246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "at": "2026-12-02T15:27:58.389+08:00",
+          "payloadType": "text",
+          "text": "ACC-20261202-doubao246-run_1796196462072_071444 42",
+          "encrypted": true
+        }
+      ],
+      "joinedReply": "ACC-20261202-doubao246-run_1796196462072_071444 42",
+      "communicationPassed": true,
+      "singleMessagePassed": true,
+      "allTextRequestCount": 1,
+      "unexpectedOutbound": [],
+      "selfDispatchNotices": [
+        {
+          "id": "m-e306259c47a042cda3b5730fd631d472",
+          "at": "2026-12-02T15:27:43.868+08:00"
+        }
+      ],
+      "latencyMs": 5945.0,
+      "daemonRequestCount": 1
+    },
+    "beforePublish": {
+      "verifiedAt": "2026-12-02T07:28:32.974Z",
+      "sourceCommit": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+      "version": "1.0.55",
+      "status": "ready",
+      "filesMatched": 252,
+      "archiveSha512": "0ad6c4f60ad1f8c75db793a63102ab437cbc0f85fb918fff6a8bd6a662af8bac20326ab8ecfafd685fcd50c1f02af786aa1b2f1df9ff99e37ae504bc5725d21a",
+      "saved": {
+        "preferredPort": 9227,
+        "port": 56757
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "daemonHealth": {
+        "status": "ok",
+        "plugins": 18
+      },
+      "daemonPid": 38320,
+      "abwebStatus": 200,
+      "browser": "Chrome/147.0.7727.149",
+      "passed": true
+    },
+    "afterPublish": {
+      "verifiedAt": "2026-12-02T07:32:02.754Z",
+      "sourceCommit": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+      "version": "1.0.55",
+      "status": "ready",
+      "filesMatched": 252,
+      "archiveSha512": "0ad6c4f60ad1f8c75db793a63102ab437cbc0f85fb918fff6a8bd6a662af8bac20326ab8ecfafd685fcd50c1f02af786aa1b2f1df9ff99e37ae504bc5725d21a",
+      "saved": {
+        "preferredPort": 9227,
+        "port": 56757
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "daemonHealth": {
+        "status": "ok",
+        "plugins": 18
+      },
+      "daemonPid": 38320,
+      "abwebStatus": 200,
+      "browser": "Chrome/147.0.7727.149",
+      "passed": true
+    }
+  },
+  "publication": {
+    "commandSucceeded": true,
+    "registryVerification": {
+      "checkedAt": "2026-12-02T07:31:23.852Z",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.55",
+      "latest": "1.0.55",
+      "dist": {
+        "shasum": "3101932b27df4f61bf74260239f668375c70d433",
+        "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.55.tgz",
+        "fileCount": 252,
+        "integrity": "sha512-CtbE9grR+Mddt5OmMQKrQ3y8D4X7kY//aovWpmKvi6wgMmq47Pr9aF/NUMHwKveGqhsvHfn/meN65QS8VyXSGg==",
+        "signatures": [
+          {
+            "sig": "MEUCIGngEgg+Bu0+8cvN9/AmAv0Co/WM2Ho3WC/n87kA4hOWAiEAsT6ijkwUHUr52cy3L80VG8MC+3CvnKFxR8ucR25Nids=",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEUCIEBBUvhafYKbQA0MuyFbYJuN1VipN1xaR+mOVDQxj9RLAiEA0Z6zg1ZlgHDcoke3B2tnIPdf7qn7CzeDbjEyAh/OTiI="
+          }
+        ],
+        "unpackedSize": 888602
+      },
+      "gitHead": null,
+      "candidateBytesEqual": true,
+      "isolatedRegistryInstall": true,
+      "filesMatched": 252,
+      "entryLoaded": true,
+      "schemaCompiled": true,
+      "passed": true
+    },
+    "tag": "agent-bridge-doubao@1.0.55",
+    "tagTarget": "1174783dc47af068534aed287b0e6f2fed71c2d8",
+    "tagKind": "annotated",
+    "credentialTemporaryFileRemoved": true,
+    "publishedAt": "2026-12-02T07:30:31.588Z",
+    "initialVisibilityDelay": true
+  },
+  "limitations": [
+    "未修改日常巡检收集器；豆包仍允许流式分段，本次正式候选返回了单条完整文本，不能保证今后每次都为单条。",
+    "未验证 Windows 重启或持续 72 小时运行；本轮未发布 daemon 或其他插件。"
+  ],
+  "versionBaseline": {
+    "registry": "1.0.54",
+    "mainBeforeRelease": "1.0.55-test.20261202.1",
+    "246BeforeRelease": "1.0.55-test.20261202.1",
+    "225": "1.0.53",
+    "141": "1.0.52"
+  }
+}
