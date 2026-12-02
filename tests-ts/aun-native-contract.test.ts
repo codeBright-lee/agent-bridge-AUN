@@ -13,6 +13,84 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
 
+test("宿主撤销 AUN 上下文后终止同步且不重新订阅，不向话题发送停机错误", async () => {
+  const lifecycle = new AbortController();
+  let armed = false, entered = false, rejectRead!: (error: Error) => void;
+  const f = await fixture({ pluginId: "codex-tunnel", signal: lifecycle.signal, goalEvents: async params => {
+    if (armed && params.cursor) {
+      entered = true;
+      return new Promise((_, reject) => { rejectRead = reject; });
+    }
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    armed = true;
+    for (let i = 0; i < 300 && !entered; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(entered);
+    lifecycle.abort(new Error("插件已停止，当前调用已取消"));
+    rejectRead(lifecycle.signal.reason);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+    const reads = f.abilityCalls.length;
+    await (f.plugin as any).restoreCodexSyncs();
+    assert.equal(f.abilityCalls.length, reads, "已撤销的 AUN 上下文不得重新建立订阅");
+  } finally { rejectRead?.(new Error("测试结束")); await f.close(); }
+});
+
+test("AUN 先进入停止状态时不把跨插件取消当成 Codex 执行失败，也不重建订阅", async () => {
+  let armed = false, cancelled = false, aunStatus = "ready";
+  const f = await fixture({ pluginId: "codex-tunnel", pluginStatus: id => id === "aun" ? aunStatus : "ready", goalEvents: async params => {
+    if (armed && params.cursor) {
+      cancelled = true; aunStatus = "stopping";
+      throw new Error("插件已停止，当前调用已取消");
+    }
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    armed = true;
+    for (let i = 0; i < 300 && !cancelled; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(cancelled);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+    assert.ok(!f.sent.some(item => item.payload.text?.includes("Codex 会话同步失败")));
+    const reads = f.abilityCalls.length;
+    await (f.plugin as any).restoreCodexSyncs();
+    assert.equal(f.abilityCalls.length, reads);
+  } finally { await f.close(); }
+});
+
+for (const snapshot of [false, true]) test(`Codex 游标重置在原消费者内按恢复边界交付${snapshot ? "完整快照" : "新增后缀"}，不丢正文或重发任务`, async () => {
+  const recovered = snapshot ? "重连前正文，重连后正文。" : "重连后正文。";
+  let armed = false, step = 0, reset = false;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (!armed || params.sessionId !== "native-a") return { sessionId: params.sessionId, cursor: "before:0", goalStatus: "none", running: false, events: [] };
+    if (!params.cursor) return { sessionId: params.sessionId, cursor: "after:0", goalStatus: "none", running: true, events: [] };
+    if (++step === 1) return { sessionId: params.sessionId, cursor: "before:1", goalStatus: "none", running: true, events: [{ type: "text", text: "重连前正文，" }] };
+    if (step === 2) { reset = true; throw Object.assign(new Error("事件游标已失效"), { code: "CODEX_EVENTS_RESET" }); }
+    return { sessionId: params.sessionId, cursor: "after:1", goalStatus: "none", running: false, events: [{ type: "text", text: recovered }] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "建立同步", thread_id: topic });
+    const watches = (f.plugin as any).codexGoalWatches;
+    const key = JSON.stringify([self, owner, topic]), original = watches.get(key);
+    const runs = f.abilityCalls.filter(call => call.path.endsWith("/run")).length;
+    armed = true;
+    for (let i = 0; i < 800 && !f.sent.some(item => item.payload.text === recovered); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(reset);
+    assert.equal(f.sent.filter(item => item.payload.text === "重连前正文，").length, 1);
+    assert.equal(f.sent.filter(item => item.payload.text === recovered).length, 1);
+    assert.ok(!f.sent.some(item => item.payload.text === "重连前正文，" + recovered), "匿名事件跨连接不能当作同一正文直接拼接");
+    assert.equal(watches.get(key), original, "连接重置不应销毁聚合正文所在的消费者");
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, runs);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
 for (const boundary of ["poll", "flush"]) test(`Codex 归属核验网络超时在${boundary === "poll" ? "轮询" : "正文发送前"}恢复，保留原游标和正文`, async () => {
   let armed = false, failed = false, recovering = false, step = 0;
   const cursors: unknown[] = [];
@@ -359,7 +437,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: () => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -412,7 +490,7 @@ async function fixture(options: { resolveError?: () => { code: string; message: 
     if (options.ingressStream) await options.ingressStream(text => message.reply(text));
     else await message.reply(`普通回复：${message.text}`);
   } } });
-  const activate = () => plugin.activate({ dataDir: root, config: {
+  const activate = () => plugin.activate({ dataDir: root, signal: options.signal, config: {
     created_aids: [self], bindings: { [self]: pluginId }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
   }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: options.pluginStatus ?? (() => "ready"), pluginVersion: () => "1.0.0",
@@ -622,6 +700,39 @@ test("Codex 明文新话题创建独立线程，续聊和已投影话题均不�
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(f.sent.some(item => item.payload?.thread_id === projected.value && item.payload.text === "原生回复：已有终端续聊" && item.encrypt === true));
+  } finally { await f.close(); }
+});
+
+test("Codex 新话题在 AUN 停止期间取消时不发送失败回执", async () => {
+  const started = deferred(), gate = deferred();
+  let status = "ready";
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"],
+    pluginStatus: id => id === "aun" ? status : "ready",
+    beforeRun: async () => { started.resolve(); await gate.promise; throw new Error("插件已停止，当前调用已取消"); } });
+  const topic = `thread-${randomUUID()}`;
+  const task = f.raw({ type: "text", text: "停止期间的新话题", thread_id: topic }, { encrypted: false });
+  try {
+    await started.promise;
+    status = "stopping";
+    gate.resolve();
+    await task;
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+    assert.ok(!f.sent.some(item => item.payload.text?.includes("原生话题执行失败")));
+  } finally { gate.resolve(); await task; await f.close(); }
+});
+
+test("Codex 目标停止不掩盖 AUN 正文投递失败", async () => {
+  let status = "ready", fail = true;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"],
+    pluginStatus: id => id === "codex-tunnel" ? status : "ready",
+    beforeSend: async text => {
+      if (fail && text.includes("原生回复：")) { fail = false; status = "stopping"; throw new DOMException("正文投递结果未知", "TimeoutError"); }
+    } });
+  try {
+    await f.raw({ type: "text", text: "测试正文交付", thread_id: `thread-${randomUUID()}` }, { encrypted: false });
+    assert.equal(fail, false);
+    assert.ok(f.warnings.includes("AUN 新话题原生任务失败"));
+    assert.ok(f.notified.some(item => item.params.status === "error" && item.params.text.includes("AUN 回复投递")));
   } finally { await f.close(); }
 });
 
