@@ -1,0 +1,86 @@
+{
+  "ok": true,
+  "sourceCommit": "5bfe31762de2e14a4fa13f0e961bf408763cf510",
+  "at": "2026-12-02T07:45:40.174Z",
+  "host": "DESKTOP-HANKUMD",
+  "nonce": "46ab4ee5e6db",
+  "provider": "sdk31-246-100932.agentid.cn",
+  "peer": "devproj.agentid.cn",
+  "thread": "thread-88c640c0-3d64-43f6-a017-a45a6a45e88e",
+  "nativeId": "01a235b6-0e20-7531-bd3d-deea101cc53f",
+  "versions": [
+    {
+      "id": "aun",
+      "version": "1.0.85-test.20261202.1",
+      "status": "ready"
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.9-test.20261201.2",
+      "status": "ready"
+    }
+  ],
+  "network": {
+    "failures": 2,
+    "injectedAt": "2026-12-02T07:44:27.076Z",
+    "cursor": "258013e3-d9e5-4cab-a7a7-89289190349a:2",
+    "lastFailureAt": "2026-12-02T07:44:28.583Z"
+  },
+  "received": {
+    "at": "2026-12-02T07:44:32.295Z",
+    "encrypted": true,
+    "format": "markdown",
+    "role": "reply",
+    "text": "OWNER_RECOVERED_46ab4ee5e6db",
+    "thread_id": "thread-88c640c0-3d64-43f6-a017-a45a6a45e88e",
+    "type": "text"
+  },
+  "hashes": {
+    "package.json": "52863b0a4683d038ac6045a0b6aa245fddd09fce184c2f6f9841032777052780",
+    "plugin.json": "fdebe4b42a76ffa7cf76e53b12e015a0df4ed6268f0445f0f609a0d519252520",
+    "config.schema.json": "ec17d5419af4eaa813e6023b80972f549af87eb3fdb894c0fc9f7e3e9980517b",
+    "dist/src-ts/plugins/aun/index.js": "7ca9ea374b5b95f4eb73eb25f2855446af8fc40f8c91f4dfd8296708c942f184",
+    "dist/src-ts/plugins/aun/ownership.js": "f7b7670a52dc1cb0c4b3ffdf550d830a191aba5903531535bdcb2b0e4bcca4d0",
+    "dist/src-ts/plugins/aun/menu.js": "58289ca635875e48d9ac5e259f55851d7b4629763368ff960598aa057cfb3707"
+  },
+  "cleanup": [
+    {
+      "id": "01a235b6-0e20-7531-bd3d-deea101cc53f",
+      "result": {
+        "sessionId": "01a235b6-0e20-7531-bd3d-deea101cc53f",
+        "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a235b6-0e20-7531-bd3d-deea101cc53f 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+      }
+    }
+  ],
+  "package": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.85-test.20261202.1",
+    "filename": "agent-bridge-aun-1.0.85-test.20261202.1.tgz",
+    "integrity": "sha512-UPdeaQOplxnYmfHfxtmiv6EycZizB3irj0kAchOFIztfMHjIHDNM4OVEjOH2lKYJE+1apHQPj/F3WC3qyJyDjg=="
+  },
+  "localTests": {
+    "专项": "111 项通过，后补新建话题用例后 6 项目标回归通过",
+    "完整": {
+      "total": 2754,
+      "passed": 2725,
+      "failed": 0,
+      "skipped": 29
+    },
+    "buildPackages": true,
+    "packagePrecheck": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "host239": {
+    "checkedAt": "2026-12-02T07:47:46.373Z",
+    "daemonPid": 3241859,
+    "aunVersion": "1.0.85-test.20261201.1",
+    "candidateVersion": "1.0.85-test.20261202.1",
+    "state": "标准升级等待本次排障会话空闲",
+    "updateEvidence": "/tmp/aun-ownership-20261202/239-update.json",
+    "activeThread": "01a11449-2dab-79a1-90bf-b68ebac12a08",
+    "goal": "none",
+    "queue": [],
+    "stagedHashesVerified": true
+  }
+}
