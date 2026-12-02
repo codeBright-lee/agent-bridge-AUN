@@ -223,6 +223,8 @@ export class PluginManager {
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
       if (manifest.id !== id || resolvePluginId(packageName, meta.agentBridge.id) !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
       this.validateCandidate(manifest, meta.agentBridge);
+      // 网络预检在卸载旧实例之前完成，避免查询失败使在线插件离线。
+      const publisher = await this.lookupPublisher(packageName, manifest.version);
       const entry = resolve(candidate, manifest.entry);
       createRequire(entry)(entry);
       const deadline = new AbortController();
@@ -240,8 +242,12 @@ export class PluginManager {
       } finally { clearTimeout(timer); }
       if (hadPrefix) await rename(prefix, backup);
       await rename(staging, prefix);
-      this.plugins.delete(id); await this.discoverManagedPackages();
+      this.plugins.delete(id);
+      const directory = join(prefix, "node_modules", packageName);
+      await this.discoverDirectory(directory, packageName, resolve(directory, meta.agentBridge.plugin));
       const replacement = this.plugins.get(id)!;
+      if (publisher) replacement.record.publisher = publisher;
+      this.applyPluginTrust(replacement.record);
       if (wasManuallyStopped || this.manuallyStopped.has(id)) replacement.record.status = "disabled";
       else {
         try { await this.startWithDependencies(id, new Set(), true); }
@@ -1436,10 +1442,12 @@ export class PluginManager {
     const cacheKey = `${packageName}@${version}`;
     const cached = this.publisherLookups.get(cacheKey);
     if (cached) return cached;
-    const lookup = (this.options.publisherResolver ?? resolveNpmPublisher)(packageName, version).then((name) => name?.trim() || undefined).catch((error) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new AgentOperationError("PLUGIN_PUBLISHER_LOOKUP_TIMEOUT", "查询插件 npm 提供者", new Error(`${cacheKey} 的查询超过五秒，请稍后重试`))), 5_000);
+    const lookup = abortable(Promise.resolve().then(() => (this.options.publisherResolver ?? resolveNpmPublisher)(packageName, version)), controller.signal).then((name) => name?.trim() || undefined).catch((error) => {
       this.publisherLookups.delete(cacheKey);
       throw error;
-    });
+    }).finally(() => clearTimeout(timer));
     this.publisherLookups.set(cacheKey, lookup);
     return lookup;
   }
