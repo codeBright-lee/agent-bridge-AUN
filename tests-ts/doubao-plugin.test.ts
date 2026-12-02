@@ -1293,10 +1293,12 @@ test("豆包 CDP 超时后由 daemon 分配并持久化新端口", async () => {
     assert.equal(recoveries, 1);
     assert.deepEqual(ports, [9227, 9234]);
     assert.deepEqual(JSON.parse(await readFile(join(dataDir, "desktop-cdp.json"), "utf8")), { preferredPort: 9227, port: 9234 });
+    assert.equal(first.sessionHistory?.scope, "doubao:9227");
     await first.deactivate();
     await second.activate(context);
     assert.equal(ports.at(-1), 9234);
     assert.equal(recoveries, 1);
+    assert.equal(second.sessionHistory?.scope, "doubao:9227");
   } finally {
     await first.deactivate();
     await second.deactivate();

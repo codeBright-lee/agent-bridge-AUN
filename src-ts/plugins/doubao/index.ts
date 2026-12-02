@@ -24,7 +24,7 @@ export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOC
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.55-test.20261202.1",
+  version: "1.0.55",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -258,7 +258,7 @@ export class DoubaoPlugin {
       },
     });
     this.sessionHistory = new DoubaoSessionHistoryProvider({
-      scope: `doubao:${this.activeCdpPort}`,
+      scope: `doubao:${this.preferredCdpPort}`,
       client: () => this.client,
     });
     this.sessionOperations = this.client.createSession && this.client.complete ? ["new"] : [];
