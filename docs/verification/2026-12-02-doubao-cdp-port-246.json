@@ -1,0 +1,151 @@
+{
+  "date": "2026-12-02",
+  "sourceCommit": "be4dac4b7d50cac145d1fae448b03a395dbbc8ac",
+  "host": "molian@192.168.31.246",
+  "hostname": "DESKTOP-HANKUMD",
+  "package": {
+    "name": "agent-bridge-doubao",
+    "previousVersion": "1.0.54",
+    "testVersion": "1.0.55-test.20261202.1",
+    "publishedToNpm": false,
+    "sha512": "dbeab9c2c32f04f6a70ef62b5e442908edbddda85a2fb2b44ffb398797acac081a57a3d5fd82034ff31818fa18a20eda39fb3bc0f9d695f2a4bf5d815e7b9c11",
+    "installedFilesMatched": 252
+  },
+  "baseline": {
+    "preferredPort": 9227,
+    "ownerProcessId": 13404,
+    "processName": "Doubao.exe",
+    "cdpResponded": false,
+    "pluginHealth": "degraded"
+  },
+  "localValidation": {
+    "npmTest": {
+      "passed": 2719,
+      "failed": 0,
+      "skipped": 29
+    },
+    "doubaoPluginTests": {
+      "passed": 80,
+      "failed": 0,
+      "skipped": 0
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "isolatedPackageLoad": true,
+    "gitDiffCheck": true
+  },
+  "portTest": {
+    "occupiedPort": 9227,
+    "allocatedPort": 60700,
+    "saved": {
+      "preferredPort": 9227,
+      "port": 60700
+    },
+    "processId": 12084,
+    "processSessionId": 2,
+    "daemonPidBefore": 38320,
+    "daemonPidAfter": 38320,
+    "startDurationMs": 69136,
+    "cdpBrowser": "Chrome/147.0.7727.149",
+    "initialHarnessError": "端口占用恢复验证后，脚本尝试读取不存在的插件数据目录 config.json；随后改用现有配置 API 独立完成持久化复测。"
+  },
+  "finalVerification": {
+    "verifiedAt": "2026-12-02T05:30:47.754Z",
+    "version": "1.0.55-test.20261202.1",
+    "filesMatched": 252,
+    "saved": {
+      "preferredPort": 9227,
+      "port": 60700
+    },
+    "persistenceHealth": {
+      "status": "ready",
+      "details": {
+        "adapter": "doubao",
+        "cdp": true
+      }
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "adapter": "doubao",
+        "cdp": true
+      }
+    },
+    "browser": "Chrome/147.0.7727.149",
+    "daemonHealth": {
+      "status": "ok",
+      "plugins": 18
+    },
+    "passed": true
+  },
+  "communication": {
+    "runId": "run_1796189466044_74ef93",
+    "marker": "ACC-20261202-doubao246-run_1796189466044_74ef93",
+    "expected": "ACC-20261202-doubao246-run_1796189466044_74ef93 42",
+    "sentAfter": 1796189466.04417,
+    "from": "devproj.agentid.cn",
+    "to": "doubao246.agentid.cn",
+    "checkedAt": "2026-12-02T05:35:14.614Z",
+    "requests": [
+      {
+        "direction": "outbound",
+        "id": "m-697285bfe4c842c29db7ab65cfb74fee",
+        "from": "devproj.agentid.cn",
+        "to": "doubao246.agentid.cn",
+        "at": "2026-12-02T13:32:01.297+08:00",
+        "payloadType": "text",
+        "text": "这是用户明确要求的 .246 豆包端口修复后一次通信复测。请只回复一条纯文本：ACC-20261202-doubao246-run_1796189466044_74ef93 42。不要调用工具，不读写文件，不执行任何桌面操作，不追加确认或追问。17+25=42；严格输出上述验收码和结果。本端收到回复后只记录，不确认、不补发。",
+        "encrypted": false,
+        "status": "accepted"
+      }
+    ],
+    "replies": [
+      {
+        "direction": "inbound",
+        "id": "m-bee4f15c167f43cf972a4de0daf1183a",
+        "from": "doubao246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "at": "2026-12-02T13:32:05.689+08:00",
+        "payloadType": "text",
+        "text": "ACC-20261202-doubao246",
+        "encrypted": true
+      },
+      {
+        "direction": "inbound",
+        "id": "m-9368e219f93a4358a1a0d249647472de",
+        "from": "doubao246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "at": "2026-12-02T13:32:06.577+08:00",
+        "payloadType": "text",
+        "text": "-run_1796189466044_74ef93 42",
+        "encrypted": true
+      }
+    ],
+    "joinedReply": "ACC-20261202-doubao246-run_1796189466044_74ef93 42",
+    "communicationPassed": true,
+    "singleMessagePassed": false,
+    "selfDispatchNotices": [
+      {
+        "id": "m-8e9cf52c46204dec8263ccf0ae6aa1cf",
+        "at": "2026-12-02T13:31:44.021+08:00"
+      }
+    ],
+    "daemonRequestCount": 1,
+    "notice": "宿主自派产生一条 notice/self_dispatch 通知，不属于桌面文本任务；线上插件日志只记录一次 request。两段加密回复按接收顺序拼接后完整匹配验收码和 42。",
+    "allTextRequestCount": 1,
+    "unexpectedOutbound": []
+  },
+  "incidents": [
+    {
+      "stage": "首次标准升级",
+      "reason": "清理旧豆包进程树时 PID 20244 返回 Access is denied，标准升级失败并回滚至 1.0.54；旧进程树随后退出，回滚实例恢复 CDP，重新预检后第二次标准升级成功。"
+    }
+  ],
+  "limits": [
+    "未发布 npm，未升级其它主机。",
+    "日常收集器仅匹配单条完整回复，本次流式分为两段；通信恢复通过，但原单条回复验收口径未通过，收集器未修改。",
+    "未验证重启 Windows 后的实际启动，也未执行持续 72 小时运行验证。"
+  ],
+  "abwebHttpStatus": 200,
+  "evidenceDirectoryOnHost": "C:\\Users\\molian\\AppData\\Local\\Temp\\doubao-port-test-20261202"
+}
