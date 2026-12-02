@@ -1,0 +1,34 @@
+{
+  "sourceCommit": "91c0f0cefc28fe8bbc6a04f19d23f4d2598aad04",
+  "mainMergeCommit": "633ed6e",
+  "package": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.85-test.20261202.5",
+    "sha256": "0b95a92e8d7344db972f5f97ee89c4d8fe0859f382b39d212df75447ba4abf29",
+    "integrity": "sha512-NQCeXD4a8vY5SvMMqh5bir2ZBr3g9VMC4jChs/aow6sYLdyKktcDZvR6XCO4IFlS6ka1V8P3B7K0+bzHJNM6Xw=="
+  },
+  "tests": {
+    "total": 2845,
+    "passed": 2816,
+    "failed": 0,
+    "skipped": 29
+  },
+  "real246": {
+    "ok": true,
+    "consumerPreserved": true,
+    "exactlyOneNativeTurn": true,
+    "stopElapsedMs": 1773,
+    "cleanStop": true,
+    "hostCancellationClean": true,
+    "errorNotifications": 0
+  },
+  "host239": {
+    "deployed": false,
+    "currentDaemonPid": 708145,
+    "currentAunVersion": "1.0.85-test.20261202.2",
+    "currentCodexTunnelVersion": "1.0.9-test.20261201.2",
+    "worker": "mab-aun-sync-20261202.service",
+    "reason": "两个真实 Codex 话题仍在 active，安全门禁等待空闲"
+  },
+  "npmPublished": false
+}
