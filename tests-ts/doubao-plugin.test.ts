@@ -713,14 +713,14 @@ for (const recoveredState of ["已完成", "有新进度", "无新进度", "仍�
   });
 }
 
-test("豆包任务执行中 CDP 端口拒绝连接时恢复桌面并读取原任务，不重复提交", async () => {
+test("豆包任务执行中 CDP 连接超时时恢复桌面并读取原任务，不重复提交", async () => {
   const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000, recoverCdp: async () => { recoveries++; connected = true; } } as any) as any;
   let connected = false, connections = 0, recoveries = 0, disconnected = false, submissions = 0;
   let requestId = "";
   client.connected = () => connected;
   client.connect = async () => {
     connections++;
-    if (connections === 2) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    if (connections === 2) throw Object.assign(new Error("The operation was aborted due to timeout (23)"), { code: "ETIMEDOUT" });
     connected = true;
   };
   client.evaluate = async (expression: string) => {
@@ -1256,6 +1256,50 @@ test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
     await plugin.deactivate();
     restart.mock.restore();
     preparePort.mock.restore();
+    connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("豆包 CDP 超时后由 daemon 分配并持久化新端口", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-managed-cdp-port-"));
+  const executable = join(root, "Doubao.exe");
+  const dataDir = join(root, "plugin-data");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  const ports: number[] = [];
+  let recoveries = 0;
+  const connect = mock.method(DoubaoCdpClient.prototype, "connect", async function (this: any) {
+    ports.push(this.options.port);
+    if (ports.length === 1) throw Object.assign(new Error("fetch failed"), { cause: Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }) });
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const context = { config: { executablePath: executable }, dataDir, runtime: { ports: { doubao: 9227 } }, desktop: {
+    retain: async () => {},
+    recover: async (request: any) => {
+      recoveries++;
+      assert.equal(request.preferredPort, 9227);
+      assert.equal(request.forceNewPort, true);
+      assert.equal(request.args(9234)[0], "--remote-debugging-port=9234");
+      await request.beforeLaunch(9234);
+      await request.connect();
+    },
+  } } as any;
+  const first = new DoubaoPlugin();
+  const second = new DoubaoPlugin();
+  try {
+    await first.activate(context);
+    assert.equal(recoveries, 1);
+    assert.deepEqual(ports, [9227, 9234]);
+    assert.deepEqual(JSON.parse(await readFile(join(dataDir, "desktop-cdp.json"), "utf8")), { preferredPort: 9227, port: 9234 });
+    await first.deactivate();
+    await second.activate(context);
+    assert.equal(ports.at(-1), 9234);
+    assert.equal(recoveries, 1);
+  } finally {
+    await first.deactivate();
+    await second.deactivate();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
     await rm(root, { recursive: true, force: true });

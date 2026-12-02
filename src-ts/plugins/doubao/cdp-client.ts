@@ -433,7 +433,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       }
       try { await this.connect(); }
       catch (cause) {
-        if (!this.options.recoverCdp || !errorDetails(cause).includes("ECONNREFUSED")) throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", "恢复豆包 CDP（原任务结果未确认）", cause);
+        if (!this.options.recoverCdp || !isRecoverableCdpError(cause)) throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", "恢复豆包 CDP（原任务结果未确认）", cause);
         this.options.logger?.warn(`豆包 CDP ${this.options.port} 在读取原任务时拒绝连接，调用受控桌面恢复：${errorDetails(cause)}`);
         try {
           await this.options.recoverCdp();
@@ -584,8 +584,8 @@ export class DoubaoCdpClient implements DoubaoClient {
   private async evaluate(expression: string, awaitPromise = false): Promise<unknown> { const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }); if (response.result?.exceptionDetails) throw new Error(`豆包页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`); return response.result?.result?.value; }
 }
 
-function isRecoverableCdpError(error: unknown): boolean {
-  return /豆包 CDP (?:已断开|尚未连接|WebSocket 连接(?:失败|超时))|CDP Runtime.evaluate 超时|ECONN(?:RESET|REFUSED)|fetch failed|TimeoutError/i.test(errorDetails(error));
+export function isRecoverableCdpError(error: unknown): boolean {
+  return /豆包 CDP (?:已断开|尚未连接|WebSocket 连接(?:失败|超时))|CDP Runtime.evaluate 超时|ECONN(?:RESET|REFUSED)|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|fetch failed|TimeoutError|operation was aborted due to timeout/i.test(errorDetails(error));
 }
 
 function buildResolveArtifactsInjection(artifacts: DoubaoArtifact[]): string {
