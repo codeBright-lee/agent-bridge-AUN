@@ -1,0 +1,28 @@
+{
+  "checkedAt": "2026-12-02T08:58:29.930Z",
+  "host": ".239",
+  "daemonPid": 3241859,
+  "codexInstancePreserved": true,
+  "aunVersion": "1.0.85-test.20261202.1",
+  "codexVersion": "1.0.9-test.20261201.2",
+  "aunStatus": "ready",
+  "peer": "devproj.agentid.cn",
+  "provider": "codex-tunnel239.agentid.cn",
+  "probe": {
+    "path": "protocol/discover",
+    "callId": "056c6eff-475c-4de0-b7d8-e72f22e7d43d",
+    "delivered": "delivered",
+    "encrypted": true,
+    "ok": true,
+    "receivedAt": "2026-12-02T08:58:29.906Z"
+  },
+  "pendingPublisher": [
+    {
+      "key": "agent-bridge-doubao@1.0.55",
+      "state": "等待"
+    }
+  ],
+  "daemonRestarted": false,
+  "codexRestarted": false,
+  "cacheCandidateActivated": false
+}
