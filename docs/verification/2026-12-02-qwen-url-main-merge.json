@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-02",
+  "sourceCommit": "6bc3a4afeb45cbc35018b5e6cbd30ce2fde70136",
+  "mergedBranch": "fix/qwen-session-url-compat",
+  "branchCommit": "04161252615d9681e43f45140153aee533222493",
+  "registryPublished": false,
+  "tests": {
+    "full": {
+      "total": 2835,
+      "passed": 2806,
+      "failed": 0,
+      "skipped": 29
+    },
+    "focused": {
+      "passed": 234,
+      "failed": 0
+    },
+    "packageFiles": 20,
+    "isolatedInstallPassed": true
+  },
+  "artifact": {
+    "archiveSha256": "d30c7655d7710c29139f1fc3e30e903f7ccaf1aedb1bff899e1eb234619c1002",
+    "pluginClientSha256": "14da5c12e7cb388a6abdc96bc4c772c8511bd660d4ac865a0b5a86f36a78992c",
+    "cleanBuild": true,
+    "officialRelease": false
+  },
+  "host": "192.168.31.246",
+  "layoutDialogue": {
+    "ok": true,
+    "mocked": false,
+    "desktopVersion": "2.3.4-26113001",
+    "profileVersion": "2.1.0-26111801",
+    "profileSha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+    "firstSource": "network",
+    "laterSource": "cache",
+    "rounds": [
+      {
+        "round": 1,
+        "ok": true,
+        "elapsedMs": 45083
+      },
+      {
+        "round": 2,
+        "ok": true,
+        "elapsedMs": 24993
+      }
+    ],
+    "sameNativeTask": true,
+    "messageCounts": [
+      {
+        "requests": 1,
+        "replies": 1
+      },
+      {
+        "requests": 1,
+        "replies": 1
+      }
+    ],
+    "nativeHistoryVerified": true,
+    "urlMigrationObserved": false,
+    "snapshots": [
+      "docs/verification/2026-12-02-qwen-url-main-merge-layouts/layout-before.json",
+      "docs/verification/2026-12-02-qwen-url-main-merge-layouts/layout-after.json"
+    ]
+  },
+  "devprojAun": {
+    "sourceHost": "192.168.31.239",
+    "sourceAid": "devproj.agentid.cn",
+    "targetAid": "qw246.agentid.cn",
+    "expectedRepliesReceived": [
+      true,
+      true
+    ],
+    "acceptancePassed": false,
+    "errorCode": "THREAD_STORE_WRITE_BUSY",
+    "osError": "EPERM",
+    "writeAttempts": 6,
+    "ledger": [
+      {
+        "round": 1,
+        "receivedExpected": true,
+        "requestRecorded": true,
+        "replyRecorded": false
+      },
+      {
+        "round": 2,
+        "receivedExpected": true,
+        "requestRecorded": true,
+        "replyRecorded": true
+      }
+    ],
+    "extraPeerMessages": 2,
+    "note": "两轮预期回复均收到，但首轮回复未落入远端账本，夹杂存储错误；不据脚本 ok:true 标记验收通过。"
+  },
+  "rollback": {
+    "completed": true,
+    "restoredFiles": 18,
+    "clientSha256": "d743fdde515022452daeedfbbc7fe5dc52cc7be357cfcfc880bcf94647ede54a",
+    "health": "ready",
+    "backup": "C:\\Users\\molian\\AppData\\Local\\agent-bridge\\verification\\qwen-url-main-20261202\\resident-prefix-before"
+  },
+  "limits": [
+    "本轮现场 URL 保持 hash，实际迁移路径由 58 项原生回归中的迁移用例覆盖。",
+    "未重新验证 .141、2.1.0 客户端或其他桌面产品；旧布局在新版成功不等于全部版本通过。",
+    "未修复或升级远端 AUN 话题存储；停止正式发布与其它主机部署。"
+  ],
+  "evidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-02-qwen-url-main-merge"
+}
