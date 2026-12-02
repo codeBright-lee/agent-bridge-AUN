@@ -410,17 +410,35 @@ export class QwenCdpClient implements QwenClient {
           .map(message => message.innerText.trim()).filter(Boolean);
         const submittedMessage = userMessages.includes(${JSON.stringify(submittedText.trim())});
         const currentEditor = [...document.querySelectorAll(${JSON.stringify(this.layoutInputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor);
-        if (state.url !== ${JSON.stringify(previous.url)}
+        const sameUrl = state.url === ${JSON.stringify(previous.url)};
+        const assignedUrl = sameUrl || (() => {
+          try {
+            const before = new URL(${JSON.stringify(previous.url)}), after = new URL(state.url);
+            if (before.protocol !== 'file:' || after.protocol !== 'file:' || before.host || after.host
+              || before.pathname !== after.pathname || after.hash) return false;
+            const original = before.hash && !before.search ? new URLSearchParams(before.hash.slice(1))
+              : !before.hash ? before.searchParams : undefined;
+            const windows = ['windowId', 'windowStorageId'];
+            return original && [...original.keys()].length === 2 && [...after.searchParams.keys()].length === 3
+              && windows.every(key => original.getAll(key).length === 1 && original.get(key)
+                && after.searchParams.getAll(key).length === 1 && after.searchParams.get(key) === original.get(key))
+              && after.searchParams.getAll('chat').length === 1 && Boolean(after.searchParams.get('chat'))
+              && (!state.chatId || after.searchParams.get('chat') === state.chatId);
+          } catch { return false; }
+        })();
+        if (!assignedUrl
           || reservation?.token !== ${JSON.stringify(reservationToken)}
+          || (!sameUrl && userMessages.length > 0 && !submittedMessage)
           || (editorReplaced ? oldEditorVisible || (userMessages.length > 0 && !submittedMessage) : reservedEditor !== currentEditor)) {
-          const reason = state.url !== ${JSON.stringify(previous.url)} ? '页面地址已变化'
+          const reason = !assignedUrl ? '页面地址已变化'
             : reservation?.token !== ${JSON.stringify(reservationToken)} ? '空白绑定已撤销'
+            : !sameUrl && !submittedMessage ? '用户消息与本次原文不符'
             : editorReplaced && oldEditorVisible ? '原编辑器仍可见'
             : editorReplaced ? '用户消息与本次原文不符' : '编辑器绑定不符';
           throw new Error('千问首轮原生任务页面、编辑器或空白绑定已失效（' + reason + '），任务可能已提交，请勿重复发送');
         }
         // 首页编辑器和用户消息分批挂载；消息未出现时继续等待，不能提前判为失败或确认绑定。
-        return { state, ready: !editorReplaced || submittedMessage };
+        return { state, ready: (sameUrl && !editorReplaced) || submittedMessage };
       })()`) as { state: TaskState; ready: boolean };
       const state = candidate.state;
       if (assigned && (state.chatId !== assigned.chatId || state.subChatId !== assigned.subChatId)) {
