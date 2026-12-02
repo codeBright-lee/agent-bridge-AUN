@@ -703,6 +703,24 @@ test("Codex 明文新话题创建独立线程，续聊和已投影话题均不�
   } finally { await f.close(); }
 });
 
+test("Codex 新话题在目标插件停止期间取消时不发送失败回执", async () => {
+  const started = deferred(), gate = deferred();
+  let status = "ready";
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"],
+    pluginStatus: id => id === "codex-tunnel" ? status : "ready",
+    beforeRun: async () => { started.resolve(); await gate.promise; throw new Error("插件已停止，当前调用已取消"); } });
+  const topic = `thread-${randomUUID()}`;
+  const task = f.raw({ type: "text", text: "停止期间的新话题", thread_id: topic }, { encrypted: false });
+  try {
+    await started.promise;
+    status = "stopping";
+    gate.resolve();
+    await task;
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+    assert.ok(!f.sent.some(item => item.payload.text?.includes("原生话题执行失败")));
+  } finally { gate.resolve(); await task; await f.close(); }
+});
+
 test("Codex 明文新话题仅扩展已确认 Owner 的直接私聊，不扩展群聊或其它插件", async () => {
   for (const [pluginId, overrides] of [
     ["codex-tunnel", { encrypted: false, from: other }],
