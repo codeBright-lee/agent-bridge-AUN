@@ -1,0 +1,388 @@
+{
+  "recordedAt": "2026-12-02T09:40:43.375510+00:00",
+  "source": {
+    "sourceCommit": "ace23f41bcdddea019aa2bd8029eff180834584d",
+    "version": "1.0.104-test.20261202.1",
+    "name": "mu-agent-daemon",
+    "integrity": "sha512-4CahqWjjf0cBRpx6PxuX8f39G7vyLgz4FQsM1DNODYrvzPz/hfSixHYsjaeVkjDLyYhxM23rciLAo7LvzNKAxQ==",
+    "filename": "mu-agent-daemon-1.0.104-test.20261202.1.tgz",
+    "sha256": "b676100726e5e840e50c97dc482ee327d76eae238dc6920e3d504d552a38cce6",
+    "packageRoot": "/tmp/plugin-upgrade-20261202/install/node_modules/mu-agent-daemon"
+  },
+  "mainMerge": "4bdccf0",
+  "publishedNpm": false,
+  "tests": {
+    "total": 2827,
+    "passed": 2798,
+    "failed": 0,
+    "skipped": 29,
+    "skipReasons": {
+      "Windows平台": 28,
+      "原有飞书": 1
+    }
+  },
+  "realPeer": {
+    "startedAt": "2026-12-02T09:27:30.974Z",
+    "nonce": "7dac58a7a13d",
+    "remote": "C:/Users/molian/AppData/Local/Temp/plugin-upgrade-20261202/7dac58a7a13d",
+    "peer": "devproj.agentid.cn",
+    "provider": "sdk31-246-100932.agentid.cn",
+    "ok": true,
+    "events": [
+      {
+        "at": "2026-12-02T09:28:18.546Z",
+        "encrypted": true,
+        "payload": {
+          "ability_path": "protocol/discover",
+          "call_id": "7dac58a7a13d-before",
+          "execution_state": "completed",
+          "ok": true,
+          "operation_id": "7dac58a7a13d-before",
+          "result": {
+            "capabilities": [],
+            "protocol": {
+              "spec_version": "aid-ability/2"
+            },
+            "spec_version": "aid-ability/2"
+          },
+          "role": "result",
+          "type": "ability"
+        }
+      },
+      {
+        "at": "2026-12-02T09:28:24.513Z",
+        "encrypted": true,
+        "payload": {
+          "ability_path": "protocol/discover",
+          "call_id": "7dac58a7a13d-after",
+          "execution_state": "completed",
+          "ok": true,
+          "operation_id": "7dac58a7a13d-after",
+          "result": {
+            "capabilities": [],
+            "protocol": {
+              "spec_version": "aid-ability/2"
+            },
+            "spec_version": "aid-ability/2"
+          },
+          "role": "result",
+          "type": "ability"
+        }
+      },
+      {
+        "at": "2026-12-02T09:28:34.036Z",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "role": "reply",
+          "text": "已新建 Codex 会话：01a23615-79f6-7290-aba2-4d8e9cfe1fef（C:\\Users\\molian\\AppData\\Local\\Temp\\plugin-upgrade-20261202\\7dac58a7a13d\\cwd）\n\nUPGRADE_CODEX_OK_7dac58a7a13d",
+          "thread_id": "thread-aa82ce7b-71fe-43da-989d-c5dbfab4f45d",
+          "type": "text"
+        }
+      },
+      {
+        "at": "2026-12-02T09:28:42.584Z",
+        "encrypted": true,
+        "payload": {
+          "role": "reply",
+          "text": "话题接收失败：NOT_ALLOWED：接收期间 AUN 身份关联已变更",
+          "thread_id": "thread-aa82ce7b-71fe-43da-989d-c5dbfab4f45d",
+          "type": "text"
+        }
+      }
+    ],
+    "sourceCommit": "ace23f41bcdddea019aa2bd8029eff180834584d",
+    "before": {
+      "at": "2026-12-02T09:28:18.546Z",
+      "encrypted": true,
+      "payload": {
+        "ability_path": "protocol/discover",
+        "call_id": "7dac58a7a13d-before",
+        "execution_state": "completed",
+        "ok": true,
+        "operation_id": "7dac58a7a13d-before",
+        "result": {
+          "capabilities": [],
+          "protocol": {
+            "spec_version": "aid-ability/2"
+          },
+          "spec_version": "aid-ability/2"
+        },
+        "role": "result",
+        "type": "ability"
+      }
+    },
+    "after": {
+      "at": "2026-12-02T09:28:24.513Z",
+      "encrypted": true,
+      "payload": {
+        "ability_path": "protocol/discover",
+        "call_id": "7dac58a7a13d-after",
+        "execution_state": "completed",
+        "ok": true,
+        "operation_id": "7dac58a7a13d-after",
+        "result": {
+          "capabilities": [],
+          "protocol": {
+            "spec_version": "aid-ability/2"
+          },
+          "spec_version": "aid-ability/2"
+        },
+        "role": "result",
+        "type": "ability"
+      }
+    },
+    "receipt": {
+      "delivered_count": 3,
+      "message_id": "m-1a974b5d504c4a2aa8865b70a7505a15",
+      "msg_type": "original",
+      "status": "delivered",
+      "t_server": 1796203705510,
+      "payload": {
+        "type": "text",
+        "thread_id": "thread-aa82ce7b-71fe-43da-989d-c5dbfab4f45d",
+        "topicStatus": "active",
+        "text": "这是隔离升级验收的新线程。不要调用工具或修改文件，只回复 UPGRADE_CODEX_OK_7dac58a7a13d。"
+      },
+      "envelope": {
+        "from": "devproj.agentid.cn",
+        "to": "sdk31-246-100932.agentid.cn",
+        "type": "text",
+        "timestamp": 1796203705510,
+        "encrypted": true,
+        "need_render": true,
+        "payload_type": "text"
+      }
+    },
+    "chat": {
+      "at": "2026-12-02T09:28:34.036Z",
+      "encrypted": true,
+      "payload": {
+        "format": "markdown",
+        "role": "reply",
+        "text": "已新建 Codex 会话：01a23615-79f6-7290-aba2-4d8e9cfe1fef（C:\\Users\\molian\\AppData\\Local\\Temp\\plugin-upgrade-20261202\\7dac58a7a13d\\cwd）\n\nUPGRADE_CODEX_OK_7dac58a7a13d",
+        "thread_id": "thread-aa82ce7b-71fe-43da-989d-c5dbfab4f45d",
+        "type": "text"
+      }
+    },
+    "providerResult": {
+      "startedAt": "2026-12-02T09:28:12.041Z",
+      "sourceCommit": "ace23f41bcdddea019aa2bd8029eff180834584d",
+      "ok": true,
+      "lookups": [
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.85-test.20261201.1"
+        },
+        {
+          "name": "agent-bridge-codex-tunnel",
+          "version": "1.0.9-test.20261201.2"
+        },
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.85-test.20261202.2"
+        }
+      ],
+      "steps": [],
+      "upgrade": {
+        "elapsedMs": 3407,
+        "version": "1.0.85-test.20261202.2",
+        "tunnelPreserved": true
+      },
+      "nativeId": "01a23615-79f6-7290-aba2-4d8e9cfe1fef",
+      "versions": [
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.9-test.20261201.2",
+          "status": "ready"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.85-test.20261202.2",
+          "status": "ready"
+        }
+      ],
+      "ownTerminalClosed": true,
+      "finishedAt": "2026-12-02T09:28:43.337Z"
+    },
+    "finishedAt": "2026-12-02T09:28:43.751Z"
+  },
+  "daemonLifecycle": {
+    "sourceCommit": "ace23f41bcdddea019aa2bd8029eff180834584d",
+    "startedAt": "2026-12-02T09:23:30.944Z",
+    "isolated": true,
+    "root": "C:\\Users\\molian\\AppData\\Local\\Temp\\plugin-upgrade-20261202\\bbadc7615f86\\lifecycle-run",
+    "candidate": "C:\\Users\\molian\\AppData\\Local\\Temp\\plugin-upgrade-20261202\\bbadc7615f86\\install\\node_modules\\mu-agent-daemon",
+    "integrity": "sha512-4CahqWjjf0cBRpx6PxuX8f39G7vyLgz4FQsM1DNODYrvzPz/hfSixHYsjaeVkjDLyYhxM23rciLAo7LvzNKAxQ==",
+    "events": [
+      {
+        "kind": "start",
+        "pid": 38216,
+        "port": 51343,
+        "version": "1.0.101",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.101",
+          "latestVersion": "1.0.104-test.20261202.1"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 38216,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 23732,
+        "port": 58360,
+        "version": "1.0.104-test.20261202.1",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "health",
+        "actualHealthy": true,
+        "injectedFailure": true
+      },
+      {
+        "kind": "stop",
+        "pid": 23732,
+        "exited": true
+      },
+      {
+        "kind": "updater",
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.101"
+        }
+      },
+      {
+        "kind": "start",
+        "pid": 31700,
+        "port": 58398,
+        "version": "1.0.101",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "health",
+        "actualHealthy": true,
+        "injectedFailure": false
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.101",
+          "latestVersion": "1.0.104-test.20261202.1"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 31700,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 11752,
+        "port": 58447,
+        "version": "1.0.104-test.20261202.1",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.104-test.20261202.1"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 11752,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 36252,
+        "port": 58456,
+        "version": "1.0.104-test.20261202.1",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "stop",
+        "pid": 36252,
+        "exited": true
+      }
+    ],
+    "ok": true,
+    "previousVersion": "1.0.101",
+    "candidateVersion": "1.0.104-test.20261202.1",
+    "rollbackVerified": true,
+    "upgradeVerified": true,
+    "restartVerified": true,
+    "installedKeyFilesMatched": true,
+    "isolatedProcessStopped": true,
+    "onlineBackgroundNotRestarted": true,
+    "finishedAt": "2026-12-02T09:26:28.359Z"
+  },
+  "cleanup246": {
+    "at": "2026-12-02T09:36:26.4026933Z",
+    "removed": [
+      "mab-codex-tabs-bbadc7615f86",
+      "mab-codex-tabs-b1a8b6366403",
+      "mab-codex-tabs-580f85543587",
+      "mab-codex-tabs-7dac58a7a13d"
+    ],
+    "remaining": [],
+    "health": {
+      "status": "ok",
+      "plugins": 18
+    },
+    "processes": [
+      {
+        "ProcessId": 38320,
+        "CreationDate": "/Date(1796095121257)/"
+      }
+    ],
+    "plugins": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.85-test.20261201.1",
+        "status": "ready"
+      }
+    ]
+  },
+  "servicePrecheck239": {
+    "temporaryStartupOverrideVerified": true,
+    "persistentConfigChanged": false,
+    "daemonPidPreserved": 3241859
+  },
+  "deployment239": {
+    "phase": "等待原生任务结束",
+    "versionBefore": "1.0.103",
+    "candidateVersion": "1.0.104-test.20261202.1",
+    "busyThreads": [
+      "01a11449-2dab-79a1-90bf-b68ebac12a08"
+    ],
+    "unit": "mab-upgrade-isolation-20261202.service",
+    "resultFile": "/tmp/plugin-upgrade-20261202/239-activation.json",
+    "completed": false
+  }
+}
