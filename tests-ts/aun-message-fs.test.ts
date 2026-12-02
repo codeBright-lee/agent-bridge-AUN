@@ -30,6 +30,10 @@ async function fixture(run: (state: any) => Promise<void>, aids = [local], agent
         state.resolutions.push({ aid, options });
         return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: ${state.type}\n---\n说明`, verification: { status: state.signed && (!state.localDraft || options?.forceRefresh) ? "verified" : "unverified" } } } };
       }
+      async downloadAgentMd(aid: string) {
+        state.resolutions.push({ aid, download: true });
+        return { ok: true, data: { aid, content: `---\naid: ${aid}\ntype: ${state.type}\n---\n说明`, verification: { status: state.signed ? "verified" : "invalid" } } };
+      }
       close() {}
     },
     AUNClient: class {
@@ -176,7 +180,8 @@ test("宿主 AUN reader 遇到本地草稿时读取签名资料，避免能力�
   await fixture(async ({ plugin, state }) => {
     state.localDraft = true;
     assert.equal(await plugin.readAunFile(local, "/.well-known/ability/index.json", { sourceAid: local }), state.privateRead);
-    assert.ok(state.resolutions.some((item: any) => item.aid === local && item.options?.forceRefresh === true));
+    assert.ok(state.resolutions.some((item: any) => item.aid === local && item.download === true));
+    assert.ok(state.resolutions.every((item: any) => !item.options?.forceRefresh));
     assert.equal(state.calls.filter((call: any) => call.method === "readBytes").length, 1);
     state.signed = false;
     await assert.rejects(plugin.readAunFile(local, "/.well-known/ability/index.json", { sourceAid: local }), (error: any) => error.code === "UNKNOWN_BACKEND");

@@ -33,7 +33,7 @@ test("旧 SDK 通过强制远端 resolve 读取名片，兼容外层证书对象
     calls.push(args);
     return { ok: true, data: { aid: { cert: "证书对象" }, agent_md: card(), source: { cert_from_cache: false, agent_md_fetched: true } } };
   } }, aid);
-  assert.deepEqual(calls, [[aid, { forceRefresh: true, timeout: 30_000, skipAgentMd: false }]]);
+  assert.deepEqual(calls, [[aid, { timeout: 30_000, skipAgentMd: false }]]);
   assert.equal(result.content, content);
   assert.equal(result.verification.status, "verified");
 });

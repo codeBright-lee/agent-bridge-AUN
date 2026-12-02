@@ -43,7 +43,7 @@ async function fixture(status: string, verified = true, options: {
       }
       async resolve(target: string, resolveOptions: any) {
         calls.push("resolve");
-        assert.equal(resolveOptions.forceRefresh, true);
+        assert.equal(resolveOptions.forceRefresh, undefined);
         assert.equal(resolveOptions.ownershipTtlMs, 0);
         return { ok: true, data: {
           agent_md: { aid: target, content: target === owner

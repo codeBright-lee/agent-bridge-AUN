@@ -105,7 +105,7 @@ test("名录 show 使用指定身份与新鲜归属读取，查询不写入或�
     assert.equal(result.body.data.entry.aid, contact);
     assert.equal(result.body.data.ownerAid, owner);
     const lookup = f.calls.find(item => item.action === "resolve")!;
-    assert.equal(lookup.options.forceRefresh, true);
+    assert.equal(lookup.options.forceRefresh, undefined);
     assert.equal(lookup.options.ownershipTtlMs, 0);
     assert.ok(f.calls.some(item => item.action === "read" && item.options.owner === owner));
     assert.ok(f.calls.some(item => item.action === "read" && item.options.consistency === "authoritative"));

@@ -1,5 +1,6 @@
 import { parseDocument } from "yaml";
 import { AunFsError } from "./fs";
+import { readRemoteAgentMd, RemoteAgentMdError, type RemoteAgentMdResult, type RemoteAgentMdStore } from "./agentmd-remote";
 
 export interface AunOwnershipSnapshot {
   status: string;
@@ -10,6 +11,7 @@ export interface AunOwnershipSnapshot {
   relation_version?: number;
   lock?: string;
   agent_md_etag?: string;
+  agent_md_sha256?: string;
   code?: string;
   reason?: string;
 }
@@ -28,24 +30,53 @@ export interface AunOwnershipClient {
   bindLocalSubaid?(subClient: AunOwnershipClient): Promise<AunOwnershipTask>;
 }
 
-export interface AunOwnershipStore {
-  resolve?(aid: string, options?: { timeout?: number; forceRefresh?: boolean; ownershipTtlMs?: number; ownership?: { checkOwnershipConsensus(aid?: string, force?: boolean): Promise<AunOwnershipSnapshot> } }): Promise<{
+export interface AunOwnershipStore extends RemoteAgentMdStore {
+  resolve?(aid: string, options?: { timeout?: number; forceRefresh?: boolean; skipAgentMd?: boolean; ownershipTtlMs?: number; ownership?: { checkOwnershipConsensus(aid?: string, force?: boolean): Promise<AunOwnershipSnapshot> } }): Promise<{
     ok: boolean;
     data?: { agent_md?: { aid?: string; content?: string; etag?: string; signature?: Record<string, unknown>; verification?: { status?: string } }; ownership?: AunOwnershipSnapshot };
     error?: { code?: string; message?: string };
   }>;
 }
 
+const signedCards = new WeakMap<AunOwnershipStore, Map<string, RemoteAgentMdResult>>();
+
 export async function readAunOwnership(store: AunOwnershipStore, client: AunOwnershipClient, aid: string) {
   if (!store.resolve || !client.checkOwnershipConsensus) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持新协议归属核验，请升级 AUN 插件");
-  const result = await store.resolve(aid, {
-    timeout: 10_000, forceRefresh: true, ownershipTtlMs: 0,
+  const options = {
+    timeout: 10_000, skipAgentMd: true, ownershipTtlMs: 0,
     ownership: { checkOwnershipConsensus: target => client.checkOwnershipConsensus!(target ?? aid, true) },
-  });
+  } satisfies NonNullable<Parameters<NonNullable<AunOwnershipStore["resolve"]>>[1]>;
+  let result = await store.resolve(aid, options);
+  const matches = (card: RemoteAgentMdResult | undefined) => card && card.etag === result.data?.ownership?.agent_md_etag
+    && card.sha256 === result.data?.ownership?.agent_md_sha256;
+  let card = result.ok ? result.data?.agent_md : undefined;
+  if (result.ok && (!card || card.verification?.status === "unverified")) {
+    const cached = signedCards.get(store)?.get(aid);
+    if (matches(cached)) card = cached;
+    else {
+      if (!store.downloadAgentMd) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持独立验签名片读取，请升级 AUN 插件");
+      let downloaded: RemoteAgentMdResult;
+      try { downloaded = await readRemoteAgentMd(store, aid, { timeoutMs: 10_000 }); }
+      catch (error) {
+        if (error instanceof RemoteAgentMdError) throw new AunFsError(["NETWORK_ERROR", "TIMEOUT", "unavailable"].includes(error.code) ? "OWNERSHIP_UNAVAILABLE" : "OWNERSHIP_UNVERIFIED", `归属核验失败：${error.code}：${error.message}`, error.code);
+        throw error;
+      }
+      // 下载期间归属可能变化，必须重新核对原件；证书仍由 SDK 优先读取本地缓存。
+      result = await store.resolve(aid, options);
+      const human = result.data?.ownership?.status === "not_applicable" && downloaded.frontmatter.type === "human";
+      if (result.ok && !matches(downloaded) && !human) throw new AunFsError("OWNERSHIP_UNAVAILABLE", "归属核验未完成：签名名片与当前归属原件不一致", "unavailable");
+      card = downloaded;
+      if (result.ok && !human) {
+        let cards = signedCards.get(store);
+        if (!cards) signedCards.set(store, cards = new Map());
+        cards.set(aid, downloaded);
+      }
+    }
+  }
   if (!result.ok && ["NETWORK_ERROR", "TIMEOUT", "unavailable"].includes(result.error?.code ?? "")) {
     throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验暂不可用：${result.error!.code}：${result.error?.message ?? "请稍后重试"}`, result.error!.code);
   }
-  const card = result.ok ? result.data?.agent_md : undefined;
+  if (!result.ok) card = undefined;
   if (card?.aid !== aid || card.verification?.status !== "verified" || typeof card.content !== "string" || Buffer.byteLength(card.content) > 8192) {
     throw new AunFsError("OWNERSHIP_UNVERIFIED", `归属核验失败：${result.error?.code ?? "agent.md 未通过签名验证"}${result.error?.message ? `：${result.error.message}` : ""}`);
   }

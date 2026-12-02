@@ -76,7 +76,7 @@ export async function readRemoteAgentMd(store: RemoteAgentMdStore, aid: string, 
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new RemoteAgentMdError("INVALID_REQUEST", "名片读取超时参数无效");
   let raw: unknown;
   if (store.downloadAgentMd) raw = await store.downloadAgentMd(aid, timeoutMs);
-  else if (store.resolve) raw = await store.resolve(aid, { forceRefresh: true, timeout: timeoutMs, skipAgentMd: false });
+  else if (store.resolve) raw = await store.resolve(aid, { timeout: timeoutMs, skipAgentMd: false });
   else throw new RemoteAgentMdError("NOT_SUPPORTED", "当前 AUN SDK 不支持远端名片读取");
   const data = resultData(raw);
   // resolve 的外层 aid 是 SDK 的证书对象，目标身份以验签名片中的 aid 校验。
