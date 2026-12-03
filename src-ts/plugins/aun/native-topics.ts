@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { PluginAbilityDefinition, PluginContext } from "../../plugin";
 import type { SessionHistoryTurn } from "../../session-history";
 import { AID_PATTERN } from "../../aid-pattern";
@@ -51,6 +52,17 @@ const exactKeys = (value: Record<string, unknown>, allowed: readonly string[]) =
 const validText = (value: unknown, max: number) => typeof value === "string" && value.length > 0 && value.length <= max;
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
+
+function isCodexEventReadTimeout(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; record(current) && !seen.has(current) && seen.size < 5; current = current.cause) {
+    seen.add(current);
+    // 明确的权限或协议错误优先，不能被其旧的超时原因覆盖。
+    if (typeof current.code === "string") return current.code === "CODEX_RPC_TIMEOUT";
+    if (current.name === "TimeoutError" || typeof current.message === "string" && /^CODEX_RPC_TIMEOUT[：:]/.test(current.message)) return true;
+  }
+  return false;
+}
 
 function encodeAttachments(items: readonly AgentAttachment[]): { attachments?: Array<Record<string, string>> } {
   if (!items.length) return {};
@@ -220,7 +232,20 @@ export class AunNativeTopics {
     if (snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512)) throw new Error("Codex 事件上下文无效");
     await this.guarded(ctx, snapshot, signal, guard);
     const abilities = await this.require(snapshot, ctx, signal, ["agent/session/events"]);
-    const result = await this.invoke(ctx, snapshot, signal, "agent/session/events", { sessionId, ...(cursor === undefined ? {} : { cursor }) }, abilities);
+    let result: unknown;
+    for (let retryMs = 1500;; retryMs = Math.min(retryMs * 2, 60_000)) {
+      await this.guarded(ctx, snapshot, signal, guard);
+      try {
+        result = await abortable(this.invoke(ctx, snapshot, signal, "agent/session/events", { sessionId, ...(cursor === undefined ? {} : { cursor }) }, abilities), signal);
+        break;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!isCodexEventReadTimeout(error)) throw error;
+        if (retryMs === 1500) this.context.logger.info("Codex 事件读取超时，保留游标后重试", { providerAid: ctx.providerAid, sessionId, cursor });
+        // 等原调用返回超时再重试，避免本地超时留下并行的原生读取。
+        await delay(retryMs, undefined, { signal });
+      }
+    }
     await this.guarded(ctx, snapshot, signal, guard);
     if (!record(result) || !exactKeys(result, ["sessionId", "cursor", "events", "goalStatus", "running"]) || result.sessionId !== sessionId || !validText(result.cursor, 128) || typeof result.running !== "boolean"
       || !["none", "active", "paused", "blocked", "usageLimited", "budgetLimited", "complete", "unknown"].includes(String(result.goalStatus))

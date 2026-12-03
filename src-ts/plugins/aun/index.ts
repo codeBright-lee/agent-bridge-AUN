@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.85-test.20261203.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261203.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3001,7 +3001,7 @@ export class AunPlugin implements Plugin {
         if (current.nativeTask && current.nativeTask.state !== "unstarted") {
           stage = "恢复原生任务";
           if (current.nativeTask.state !== "ready" || !current.nativeTask.sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题创建或首轮执行状态未知，未重复创建或发送；请在桌面核对后新建话题");
-          if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(current);
+          if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(current, false);
           result = output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, signal, guard, startGuard, output.onMessage, attachments));
         } else {
           stage = "新建原生任务及首轮执行";
@@ -3009,7 +3009,7 @@ export class AunPlugin implements Plugin {
           result = output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
-          if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } });
+          if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } }, false);
           if (agentPlugin === "codex-tunnel" && result.title) result.text = `已新建 Codex 会话：${result.title}\n\n${result.text}`;
         }
         stage = "AUN 回复投递";
@@ -3217,7 +3217,7 @@ export class AunPlugin implements Plugin {
       try {
         const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
         stage = "恢复及执行原生任务";
-        if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(topic);
+        if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(topic, false);
         const result = output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
         stage = "AUN 回复投递";
         await guard();
@@ -3578,7 +3578,7 @@ export class AunPlugin implements Plugin {
         }
         stage = isGoal ? `${agent} 原生目标接口` : `${agent} 会话状态及退出`;
         const watchGoal = isGoal && ["get", "set", "edit", "resume"].includes(goalAction);
-        if (!claude) await this.ensureCodexSync(topic);
+        if (!claude) await this.ensureCodexSync(topic, watchGoal);
         const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]), watchSource = JSON.stringify([source, topic.sessionId, topic.generation]);
         let previousWatch = this.codexGoalWatches.get(watchKey);
         if (previousWatch?.source !== watchSource) { previousWatch?.controller.abort(); previousWatch = undefined; }
@@ -3632,7 +3632,7 @@ export class AunPlugin implements Plugin {
       if (!threads || !this.acceptingMessages || context?.signal?.aborted || context?.pluginStatus("aun") !== "ready") return;
       for (const topic of (await threads.store.read()).records) {
         if (!this.acceptingMessages || this.threads !== threads || this.context !== context || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return;
-        try { await this.ensureCodexSync(topic); }
+        try { await this.ensureCodexSync(topic, false); }
         catch (error) { this.context?.logger.warn("恢复 Codex 话题同步失败", { host: hostname(), threadId: topic.threadId, sessionId: topic.nativeTask?.sessionId ?? topic.agentSessionId, error: safeError(errorDetails(error)) }); }
       }
     })().catch(error => { this.context?.logger.warn("读取 Codex 同步话题失败", { error: safeError(errorDetails(error)) }); });
@@ -3641,7 +3641,7 @@ export class AunPlugin implements Plugin {
     return recovery;
   }
 
-  private async ensureCodexSync(topic: ThreadRecord): Promise<void> {
+  private async ensureCodexSync(topic: ThreadRecord, waitForReady = true): Promise<void> {
     const context = this.context, threads = this.threads, nativeTopics = this.nativeTopics;
     const task = topic.nativeTask, projection = topic.nativeProjection;
     const sessionId = task?.agentPlugin === "codex-tunnel" && task.state === "ready" ? task.sessionId
@@ -3653,10 +3653,10 @@ export class AunPlugin implements Plugin {
     const key = JSON.stringify([topic.self, topic.peer, topic.threadId]);
     const source = JSON.stringify([JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentPlugin, topic.agentSessionId, topic.nativeAssociation]), topic.sessionId, topic.generation]);
     const existing = this.codexGoalWatches.get(key);
-    if (existing?.source === source) return existing.ready;
+    if (existing?.source === source) return waitForReady ? existing.ready : undefined;
     if (!(await context.listPluginAbilities?.("codex-tunnel", topic.self))?.some(ability => ability.path === "agent/session/events")) return;
     const concurrent = this.codexGoalWatches.get(key);
-    if (concurrent?.source === source) return concurrent.ready;
+    if (concurrent?.source === source) return waitForReady ? concurrent.ready : undefined;
     existing?.controller.abort();
     const controller = new AbortController(), signal = context.signal ? AbortSignal.any([controller.signal, context.signal]) : controller.signal;
     // 先占位，普通消息与启动恢复并发时也只建立一个消费者。
@@ -3687,7 +3687,7 @@ export class AunPlugin implements Plugin {
     };
     const nativeContext = { agentPlugin: "codex-tunnel", providerAid: topic.self, callerAid: topic.peer, association: association! };
     watch.ready = (async () => {
-      const baseline = await nativeTopics.codexEvents(nativeContext, sessionId, undefined, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+      const baseline = await nativeTopics.codexEvents(nativeContext, sessionId, undefined, signal, guard);
       await guard();
       watch.cursor = baseline.cursor;
     })();
@@ -3697,7 +3697,7 @@ export class AunPlugin implements Plugin {
         // 发送结果未知时保留停止记录，防止轮询自动重发。
         if (!watch.deliveryUnknown && this.codexGoalWatches.get(key) === watch) this.codexGoalWatches.delete(key);
       }));
-    await watch.ready;
+    if (waitForReady) await watch.ready;
   }
 
   private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
@@ -3723,16 +3723,11 @@ export class AunPlugin implements Plugin {
         const rebasing = resetCursor;
         try {
           await guard();
-          page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, resetCursor ? undefined : watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+          page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, resetCursor ? undefined : watch.cursor, signal, guard);
           resetCursor = false;
         } catch (error) {
           // 只恢复尚未发送的事件读取；投递结果未知仍由外层保留停止记录，不能重发。
           const code = taskErrorCode(error);
-          if (!signal.aborted && context && this.context === context && isCodexEventReadTimeout(error)) {
-            context.logger.info("Codex 事件读取超时，保留游标后重试", { aid, threadId: topic.threadId });
-            await delay(1500, undefined, { signal });
-            continue;
-          }
           if (watch.persistent && !signal.aborted && context && this.context === context
             && (code === "CODEX_SYNC_PAUSED" || isCodexEventsReset(error)
               || context.pluginStatus("aun") !== "ready"
@@ -4434,15 +4429,6 @@ function isCodexEventsReset(error: unknown): boolean {
     seen.add(current);
     // 兼容旧 Codex 插件仅在错误正文中提供代码的返回格式。
     if ((current as { code?: unknown }).code === "CODEX_EVENTS_RESET" || /^CODEX_EVENTS_RESET[：:]/.test(current.message)) return true;
-  }
-  return false;
-}
-
-function isCodexEventReadTimeout(error: unknown): boolean {
-  const seen = new Set<unknown>();
-  for (let current = error; current instanceof Error && !seen.has(current) && seen.size < 5; current = current.cause) {
-    seen.add(current);
-    if (current.name === "TimeoutError") return true;
   }
   return false;
 }
