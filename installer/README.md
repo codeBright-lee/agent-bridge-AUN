@@ -20,7 +20,21 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 
 可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包。全部 npm 依赖在构建机准备，禁止客户安装时临时下载运行依赖。构建器核验辅助程序源码及二进制哈希，并将后台版本、源码提交和运行环境哈希写入 `bundle.json`。同名安装包已存在时停止，不覆盖已交付版本。
 
-### WorkBuddy 对话安装脚本
+### WorkBuddy 在线安装 Skill（推荐）
+
+将完整的 `agent-bridge-install` 技能目录交给 WorkBuddy，加载其中的 `SKILL.md` 后执行 `scripts/install.cjs`。后台、插件及生产依赖直接从 npm 下载；技能 ZIP 只带安装工具，不带 Node.js、npm、旧后台或插件副本。客户机需要已有 Node.js 22.16 或更高版本及 npm，WorkBuddy 自带环境满足时可直接复用。
+
+开发机运行 `npm run build` 后，使用源码匹配的 Windows 辅助程序生成交付物：
+
+```text
+node scripts/build-workbuddy-install-skill.mjs <windows-host.exe> <全新输出目录> <40位源码提交> <安装工具版本>
+```
+
+输出目录包含完整技能目录和 `agent-bridge-install.zip`。直接给 WorkBuddy 的指令见 [普通文本说明](WorkBuddy自动安装说明.txt)。技能先预检环境和 Owner，下载并核验后台后才切换安装；健康失败回滚原载荷，下载失败不停止原后台。配置、会话、AID 和已有关联保留，审批与办公 AI 自动关联继续复用原安装器。
+
+Skill 需在安装流程改变时重新构建，后台及插件发布新版本不需要重新打包 Skill。首次身份注册和 Owner 审批仍需联网；npm 下载失败时停止并保留日志。退出码和 WorkBuddy 重启、自启选项与下方原安装方式一致。
+
+### WorkBuddy 对话离线安装脚本
 
 此安装方式生成可由 WorkBuddy 的 Node.js 直接运行的 `.mjs` 和配套 `.zip`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷和 Owner 进度后，停止 Bridge、复制后台运行文件，再运行现有 TypeScript 自动配置流程；状态目录、AID、关联、日志和原 MSI 维护入口保留。脚本与载荷必须放在同一目录。
 
@@ -34,7 +48,7 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 
 生成后先以 `--preview` 验证载荷和自检；它不停止后台或覆盖安装文件。正式执行时，将下面这段指令直接粘贴到 WorkBuddy 对话中并替换脚本路径与 Owner AID；WorkBuddy 应在本机终端运行该命令，实时显示最终 Bridge AID 和各办公 AI 的关联进度：
 
-同一段指令另存为 [WorkBuddy 自动安装说明.txt](WorkBuddy自动安装说明.txt)，可直接打开并复制给 WorkBuddy 执行。
+推荐使用上方在线安装 Skill；以下指令仅用于已准备配套载荷的离线安装。
 
 ```text
 请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。

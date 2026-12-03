@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { paths, saveJson } from "../installer/node/common";
+
+const modulePath = "../installer/node/npm-install";
+async function fixture() {
+  assert.ok(process.env.TMPDIR);
+  const root = await mkdtemp(join(process.env.TMPDIR, "npm-installer-"));
+  const context = paths(join(root, "installed"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), TMPDIR: root });
+  const source = join(root, "skill", "scripts");
+  await mkdir(source, { recursive: true });
+  await writeFile(join(source, "windows-host.exe"), "系统辅助程序测试文件");
+  await saveJson(join(source, "install-source.json"), { installerVersion: "1.0.111", sourceCommit: "a".repeat(40), nativeSha256: createHash("sha256").update("系统辅助程序测试文件").digest("hex") });
+  await saveJson(join(context.install, "app", "package.json"), { preserved: true });
+  return { root, context, source, close: () => rm(root, { recursive: true, force: true }) };
+}
+
+test("npm 安装参数要求明确 Owner，保留原有重启与自启选项", () => {
+  const { npmInstallOptions } = require(modulePath);
+  assert.equal(npmInstallOptions(["--owner", "owner.agentid.cn"]).ownerAid, "owner.agentid.cn");
+  assert.equal(npmInstallOptions(["--preview"]).preview, true);
+  assert.throws(() => npmInstallOptions([]), /Owner/);
+  assert.throws(() => npmInstallOptions(["--owner", "--no-autostart"]), /Owner/);
+  assert.throws(() => npmInstallOptions(["--owner", "owner.agentid.cn", "--unknown"]), /不支持/);
+});
+
+test("npm 下载失败不停止旧后台、不覆盖安装文件，并清除暂存目录", async () => {
+  const { prepareNpmPackage } = require(modulePath);
+  const f = await fixture();
+  const calls: string[][] = [];
+  try {
+    await assert.rejects(prepareNpmPackage(f.context, async (argv: string[]) => { calls.push(argv); throw new Error("npm 网络不可用"); }), /npm 网络不可用/);
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
+    assert.ok(calls[0].includes("mu-agent-daemon@latest"));
+    assert.ok(calls[0].includes("--registry=https://registry.npmjs.org"));
+    const target = calls[0][calls[0].indexOf("--prefix") + 1];
+    assert.ok(target.startsWith(f.context.install), "暂存必须位于安装目录同卷，避免切换时跨卷移动失败");
+    await assert.rejects(readFile(join(target, "package.json")), { code: "ENOENT" });
+  } finally { await f.close(); }
+});
+
+test("npm 下载产物必须匹配后台名称、入口和内置清单", async () => {
+  const { prepareNpmPackage } = require(modulePath);
+  const f = await fixture();
+  try {
+    const download = async (argv: string[]) => {
+      const root = join(argv[argv.indexOf("--prefix") + 1], "node_modules", "mu-agent-daemon");
+      await saveJson(join(root, "package.json"), { name: "other-package", version: "1.0.101" });
+      return "";
+    };
+    await assert.rejects(prepareNpmPackage(f.context, download), /后台包/);
+  } finally { await f.close(); }
+});
+
+test("npm 安装预检拒绝 Owner 改变与工具篡改，不触发下载", async () => {
+  const { checkNpmInstall } = require(modulePath);
+  const f = await fixture();
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, ownerAid: "original.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {} });
+    await assert.rejects(checkNpmInstall(f.context, f.source, "other.agentid.cn"), /Owner/);
+    await writeFile(join(f.source, "windows-host.exe"), "内容已改变");
+    await assert.rejects(checkNpmInstall(f.context, f.source, "original.agentid.cn"), /完整性/);
+  } finally { await f.close(); }
+});
+
+test("npm 切换健康失败恢复旧载荷并尝试重启原后台", async () => {
+  const { switchNpmPayload } = require(modulePath);
+  const f = await fixture();
+  try {
+    const payload = join(f.root, "payload");
+    for (const name of ["app", "runtime", "node"]) await mkdir(join(payload, name), { recursive: true });
+    for (const name of ["windows-host.exe", "bundle.json"]) await writeFile(join(payload, name), "新版");
+    let installs = 0;
+    const worker = { async stop() {}, async install() { installs++; throw new Error(installs === 1 ? "新版本健康失败" : "恢复启动失败"); } };
+    await assert.rejects(switchNpmPayload(f.context, payload, worker, false), /恢复启动失败/);
+    assert.equal(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")).preserved, true);
+    assert.equal(installs, 2);
+  } finally { await f.close(); }
+});
+
+test("回滚前无法停止失败后台时保留旧载荷备份", async () => {
+  const { switchNpmPayload } = require(modulePath);
+  const f = await fixture();
+  try {
+    const payload = join(f.root, "payload");
+    for (const name of ["app", "runtime", "node"]) await mkdir(join(payload, name), { recursive: true });
+    for (const name of ["windows-host.exe", "bundle.json"]) await writeFile(join(payload, name), "新版");
+    let stops = 0;
+    const worker = { async stop() { if (++stops > 1) throw new Error("后台未退出"); }, async install() { throw new Error("健康失败"); } };
+    await assert.rejects(switchNpmPayload(f.context, payload, worker, false), /回滚未完成/);
+    const backup = (await readdir(f.context.install)).find(name => name.startsWith(".npm-rollback-"));
+    assert.ok(backup);
+    assert.equal(JSON.parse(await readFile(join(f.context.install, backup, "app", "package.json"), "utf8")).preserved, true);
+  } finally { await f.close(); }
+});
+
+test("标准 Skill ZIP 仅包含技能和执行工具，不包含后台插件或 Node 运行时", async () => {
+  const f = await fixture();
+  try {
+    const execute = promisify(execFile);
+    const helper = join(f.source, "windows-host.exe");
+    await saveJson(helper + ".json", { sourceSha256: createHash("sha256").update(await readFile("installer/WindowsHost.cpp")).digest("hex"), binarySha256: createHash("sha256").update(await readFile(helper)).digest("hex") });
+    const output = join(f.root, "delivery");
+    await execute(process.execPath, ["scripts/build-workbuddy-install-skill.mjs", helper, output, "a".repeat(40)]);
+    const { stdout } = await execute("7z", ["l", "-ba", join(output, "agent-bridge-install.zip")]);
+    assert.match(stdout, /agent-bridge-install\/SKILL.md/);
+    assert.match(stdout, /scripts\/install.cjs/);
+    assert.match(stdout, /scripts\/node\/npm-install.js/);
+    assert.doesNotMatch(stdout, /node_modules|app\/|runtime\/|plugins\//);
+    const { stdout: help } = await execute(process.execPath, [join(output, "agent-bridge-install", "scripts", "install.cjs"), "--help"]);
+    assert.match(help, /Owner-AID/);
+  } finally { await f.close(); }
+});

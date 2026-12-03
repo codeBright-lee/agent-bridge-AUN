@@ -69,6 +69,20 @@ test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重�
   } finally { await f.close(); }
 });
 
+test("安装器接受 AUN 已核验且仍有效的缓存归属档案", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    const value: any = await command(argv);
+    if (argv[0] === "ownership") value.data.ownership.cached = true;
+    return value;
+  };
+  api.owners.set("bridge.agentid.cn", "owner.agentid.cn");
+  try {
+    await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).owner("bridge.agentid.cn", "owner.agentid.cn", 1);
+  } finally { await f.close(); }
+});
+
 test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", async () => {
   const f = await fixture();
   try {
