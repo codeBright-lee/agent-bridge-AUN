@@ -13,6 +13,35 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
 
+test("Codex 同步故障的文字和任务状态回执均携带主机、原生线程、发生时间及错误码", async () => {
+  const startedAt = Date.now();
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (params.sessionId === "native-a" && params.cursor) throw Object.assign(new Error("请求 thread/read 超时；状态未知，不会自动重发"), { code: "CODEX_RPC_TIMEOUT" });
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+  } });
+  try {
+    const topic = "thread-1794473502500-6332-0e1d";
+    await (f.plugin as any).restoreCodexSyncs();
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload.text?.includes("Codex 会话同步失败")); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const receipt = f.notified.find(item => item.params.status === "error")?.params;
+    assert.ok(receipt);
+    assert.equal(receipt.thread_id, topic);
+    assert.equal(receipt.error_code, "CODEX_RPC_TIMEOUT");
+    for (const text of [receipt.text, receipt.error_message]) {
+      assert.ok(text.includes(`主机：${hostname()}`));
+      assert.ok(text.includes("原生 Codex thread ID：native-a"));
+      assert.ok(text.includes("错误码：CODEX_RPC_TIMEOUT"));
+      const occurredAt = /发生时间（UTC）：([^\s]+)/.exec(text)?.[1];
+      assert.ok(occurredAt && Date.parse(occurredAt) >= startedAt && Date.parse(occurredAt) <= Date.now());
+    }
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text === receipt.text));
+    const log = f.warningEntries.find(entry => entry.message === "Codex 会话同步失败");
+    assert.equal(log?.fields?.code, receipt.error_code);
+    assert.ok(receipt.text.includes(`发生时间（UTC）：${log?.fields?.occurredAt}`));
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+  } finally { await f.close(); }
+});
+
 for (const phase of ["建立", "轮询"]) test(`Codex 同步${phase}失败日志包含主机、AUN 话题与原生线程且不重发任务`, async () => {
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
     if (params.sessionId === "native-a" && (phase === "建立" || params.cursor)) throw Object.assign(new Error("请求 thread/read 超时；状态未知，不会自动重发"), { code: "CODEX_RPC_TIMEOUT" });

@@ -3781,9 +3781,10 @@ export class AunPlugin implements Plugin {
       watch.deliveryUnknown = sending;
       if (signal.aborted || !this.acceptingMessages || context?.pluginStatus("aun") !== "ready") return;
       const label = watch.persistent ? "Codex 会话同步失败" : "Codex 目标回传失败";
-      const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, label)}。原生任务未被停止；可用 /hs 查看正文。`;
-      this.context?.logger.warn(label, { host: hostname(), aid, peer: message.peerId, threadId: topic.threadId, sessionId, error: text });
-      this.notifyTaskStatus(aid, message, taskId, "error", text, error);
+      const host = hostname(), occurredAt = new Date().toISOString(), code = taskErrorCode(error);
+      const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, label)}。原生任务未被停止；可用 /hs 查看正文。\n\n主机：${host}\n原生 Codex thread ID：${sessionId}\n发生时间（UTC）：${occurredAt}\n错误码：${code}`;
+      this.context?.logger.warn(label, { host, aid, peer: message.peerId, threadId: topic.threadId, sessionId, occurredAt, code, error: text });
+      this.notifyTaskStatus(aid, message, taskId, "error", text, new AunThreadError(code, text));
       if (!sending) try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); } catch { /* 原授权失效或发送失败时只保留日志与在线状态。 */ }
     }
   }
