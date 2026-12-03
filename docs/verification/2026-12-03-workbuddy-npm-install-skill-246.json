@@ -1,0 +1,276 @@
+{
+  "checkedAt": "2026-12-03T09:55:09.073202+00:00",
+  "host": "192.168.31.246",
+  "machine": "DESKTOP-HANKUMD",
+  "skill": {
+    "version": "1.0.112",
+    "sourceCommit": "9d7a747c20c0548e90b006fd4ff1ac3f80391b8d",
+    "zipBytes": 660674,
+    "zipSha256": "bc5ee15e1e9a61307abfbc6b299e1ffd613eb41238be4428c1fd30cd3a30fadf",
+    "containsRuntimeOrDaemonPackages": false
+  },
+  "tests": {
+    "total": 2860,
+    "passed": 2831,
+    "skipped": 29,
+    "failed": 0,
+    "focusedPassed": 22
+  },
+  "installation": {
+    "performedBy": "WorkBuddy",
+    "conversationId": "7ad002e9-c552-4352-9d7e-42177458e65b",
+    "onboarding": {
+      "schemaVersion": 1,
+      "ownerAid": "lihui7.agentid.cn",
+      "bridgeAid": "bridge246.agentid.cn",
+      "agents": {
+        "doubao": {
+          "aid": "doubao246.agentid.cn",
+          "status": "preserved"
+        },
+        "dsh": {
+          "aid": "dshfor246.agentid.cn",
+          "status": "preserved"
+        },
+        "hermes": {
+          "aid": "hms246.agentid.cn",
+          "status": "preserved"
+        },
+        "qwenwork": {
+          "aid": "qw246.agentid.cn",
+          "status": "preserved"
+        },
+        "workbuddy": {
+          "aid": "workbuddy246.agentid.cn",
+          "status": "preserved"
+        },
+        "zcode": {
+          "aid": "zcode246.agentid.cn",
+          "status": "preserved"
+        }
+      },
+      "completed": true,
+      "failures": []
+    },
+    "daemonVersion": "1.0.101",
+    "autostart": false,
+    "taskPresent": false,
+    "cleanupApproval": "用户明确批准本次安装清理；通过原生允许本次删除菜单确认，没有修改全局策略"
+  },
+  "bindings": {
+    "dshfor246.agentid.cn": "dsh",
+    "pa246.agentid.cn": "personal-assistant",
+    "qw246.agentid.cn": "qwenwork",
+    "zcode246.agentid.cn": "zcode",
+    "hms246.agentid.cn": "hermes",
+    "workbuddy246.agentid.cn": "workbuddy",
+    "doubao246.agentid.cn": "doubao",
+    "bridge246.agentid.cn": "manager",
+    "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+    "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+    "feishu246.agentid.cn": "feishu-desktop"
+  },
+  "ownership": {
+    "declaredOwner": "lihui7.agentid.cn",
+    "status": "consensus"
+  },
+  "verificationWhileHostRetained": {
+    "ok": true,
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "workbuddy": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 50393
+      }
+    },
+    "checkedAt": "2026-12-03T09:52:04.862Z",
+    "registryPackages": [
+      {
+        "name": "mu-agent-daemon",
+        "version": "1.0.101",
+        "integrity": "sha512-1/CkAI6dJS7c1N19NOsm5EKxDy3+xygwBbPlHrG+A6eP3JHd01uSYw4+hNPqnbDYO0x3m5O85ABgDxn61A/F6w=="
+      },
+      {
+        "name": "agent-bridge-abweb",
+        "version": "1.0.31",
+        "integrity": "sha512-xQjka0AQwk9vNHA4OQKC5/p/G/NimwO3k6nUdqYLIRsgekaAxEMe6HrJQgOJgSh75Hvu5hNq9ASAgzEoQjlQUQ=="
+      },
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.84",
+        "integrity": "sha512-uu/lUdRR5aee3Xa0w43cm0TFQu6zCSbdnofuK1mxWeq83X3sFY2M7+eoVqBc/ZTAvmyX5D0khNgXG0v98EF8uA=="
+      },
+      {
+        "name": "agent-bridge-cc-tunnel",
+        "version": "1.0.4",
+        "integrity": "sha512-Mt7yh6axe9IkAY+IZOzPzoZ16BrpzRZZUiAzvVp8QTUtIUKInwQrGRbrmCzfb1a4BeGArCGiHHtcV6vCpp41bw=="
+      },
+      {
+        "name": "agent-bridge-codex-tunnel",
+        "version": "1.0.8",
+        "status": "failed",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.55",
+        "status": "starting",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.47",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-hermes",
+        "version": "1.0.6",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.45",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.50",
+        "integrity": "sha512-igZu4nWFOUOvjNqE2hMqRYrqGNYzlamGJjZTMggvbMGOv3E/dfEfKNrxCE+ZkwdFLrFuK2h8K5Ok88t1toMP+Q=="
+      },
+      {
+        "name": "agent-bridge-chatgpt",
+        "version": "1.0.19",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-claude-cli",
+        "version": "1.0.9",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-codex-cli",
+        "version": "1.0.5",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-dsh-chrome",
+        "version": "1.0.10",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-feishu",
+        "version": "1.0.8",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-manager",
+        "version": "1.0.6",
+        "integrity": "sha512-rbs64HBkMA9geFEIH1DlSWzTBeQ+TZA1iHlH7QwmZNULcC2/QCGZjvHgRSFM6de9B5gXzH940KoLz3OVHbVcGw=="
+      },
+      {
+        "name": "agent-bridge-pa",
+        "version": "1.0.36",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "插件尚未就绪，按 Skill 保留现状"
+      },
+      {
+        "name": "agent-bridge-zcode",
+        "version": "1.0.22",
+        "status": "discovered",
+        "skipped": true,
+        "reason": "用户指定本轮不处理 ZCode"
+      }
+    ]
+  },
+  "restartWhileHostRetained": {
+    "ok": true,
+    "previousPid": 38068,
+    "pid": 30056,
+    "port": 26107,
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "checkedAt": "2026-12-03T09:51:59.312Z"
+  },
+  "encryptedRoundTrip": {
+    "ok": true,
+    "peer": "sdk31-246-100932.agentid.cn",
+    "provider": "workbuddy246.agentid.cn",
+    "encrypted": true,
+    "marker": "SKILL_INSTALL_f535c838",
+    "sentStatus": "delivered",
+    "reply": {
+      "format": "markdown",
+      "role": "reply",
+      "text": "SKILL_INSTALL_f535c838",
+      "thread_id": "skill-install-bb9977d3-9a38-4211-9e64-fcda463c721d",
+      "type": "text"
+    },
+    "checkedAt": "2026-12-03T09:52:33.403Z"
+  },
+  "persistentRuntime": {
+    "status": "deferred-by-user",
+    "observedExitedPids": [
+      23828,
+      30512,
+      38068
+    ],
+    "detail": "安装任务及独立 SSH 调用结束后后台进程消失。保留宿主时重启与通信通过；用户选择暂缓普通桌面启动验收。已通过正式入口停止临时后台并关闭验收宿主，安装文件和全部关联继续保留。",
+    "verificationDaemonPid": 30056,
+    "temporaryAcceptanceHostPid": 14584,
+    "temporaryHostClosed": true,
+    "userDecision": "暂时无法操作，先保留验收记录"
+  },
+  "excluded": {
+    "zcode": "用户要求本轮不处理；保留现有版本及关联，不做专门升级或修复。后台整体重启会按原配置尝试自动启动该插件。",
+    "npmPublish": false,
+    "otherHostsDeployment": false,
+    "fullPluginReadiness": "未把已有失败、尚未就绪或本轮跳过的插件记为就绪。"
+  },
+  "rawEvidenceRoot": "/tmp/agent-bridge-npm-skill-20261203/evidence/final",
+  "retainedState": {
+    "checkedAt": "2026-12-03T09:57:24.7233226Z",
+    "daemonProcesses": [],
+    "acceptanceHosts": [],
+    "installedVersion": "1.0.101",
+    "bindings": {
+      "dshfor246.agentid.cn": "dsh",
+      "pa246.agentid.cn": "personal-assistant",
+      "qw246.agentid.cn": "qwenwork",
+      "zcode246.agentid.cn": "zcode",
+      "hms246.agentid.cn": "hermes",
+      "workbuddy246.agentid.cn": "workbuddy",
+      "doubao246.agentid.cn": "doubao",
+      "bridge246.agentid.cn": "manager",
+      "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+      "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+      "feishu246.agentid.cn": "feishu-desktop"
+    },
+    "autostart": false,
+    "taskPresent": false
+  }
+}
