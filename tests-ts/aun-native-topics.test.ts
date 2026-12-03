@@ -7,6 +7,49 @@ const context = { agentPlugin: "chatgpt", providerAid: "bridge.agentid.cn", call
 const paths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"];
 const definitions = (available: string[] = paths) => available.map(path => ({ path }) as PluginAbilityDefinition);
 
+test("Codex 只读事件退避可由宿主撤销，且不继续读取", async () => {
+  const stop = new AbortController();
+  const f = fixture({ available: ["agent/session/events"], handle: async () => {
+    setTimeout(() => stop.abort(new Error("宿主已撤销")), 20);
+    throw Object.assign(new Error("请求 thread/read 超时"), { code: "CODEX_RPC_TIMEOUT" });
+  } });
+  await assert.rejects(f.topics.codexEvents({ ...context, agentPlugin: "codex-tunnel" }, "exact", "original:1", stop.signal, () => {}), /宿主已撤销|aborted/);
+  assert.equal(f.calls.length, 1);
+});
+
+test("Codex 事件读取未完成时只允许宿主撤销，不重叠重试", async () => {
+  const stop = new AbortController();
+  let finish!: (value: unknown) => void;
+  const f = fixture({ available: ["agent/session/events"], handle: async () => {
+    setTimeout(() => stop.abort(new Error("宿主已撤销")), 20);
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  try {
+    await assert.rejects(f.topics.codexEvents({ ...context, agentPlugin: "codex-tunnel" }, "exact", "original:1", stop.signal, () => {}), /宿主已撤销|aborted/);
+    assert.equal(f.calls.length, 1);
+  } finally { finish({ sessionId: "exact", cursor: "original:1", goalStatus: "none", running: false, events: [] }); }
+});
+
+for (const code of ["NOT_ALLOWED", "CODEX_RPC_-32600"]) test(`Codex 只读事件的 ${code} 不因嵌套超时而重试`, async () => {
+  const f = fixture({ available: ["agent/session/events"], handle: async () => {
+    throw Object.assign(new Error("权限不允许", { cause: Object.assign(new Error("旧超时"), { code: "CODEX_RPC_TIMEOUT" }) }), { code });
+  } });
+  await assert.rejects(f.topics.codexEvents({ ...context, agentPlugin: "codex-tunnel" }, "exact", "original:1", new AbortController().signal, () => {}), /权限不允许/);
+  assert.equal(f.calls.length, 1);
+});
+
+test("Codex 事件读取退避后重新检查权限，拒绝继续消费", async () => {
+  let allowed = true;
+  const f = fixture({ available: ["agent/session/events"], handle: async () => {
+    allowed = false;
+    throw Object.assign(new Error("请求 thread/read 超时"), { code: "CODEX_RPC_TIMEOUT" });
+  } });
+  await assert.rejects(f.topics.codexEvents({ ...context, agentPlugin: "codex-tunnel" }, "exact", "original:1", new AbortController().signal, () => {
+    if (!allowed) throw new Error("话题权限已变化");
+  }), /话题权限已变化/);
+  assert.equal(f.calls.length, 1);
+});
+
 test("Codex 文件交付复用精确线程并在返回后核验话题权限", async () => {
   let allowed = true;
   const f = fixture({ available: ["agent/session/files"], handle: async (_path, raw) => {

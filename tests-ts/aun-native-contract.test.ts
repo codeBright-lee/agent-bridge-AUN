@@ -16,7 +16,7 @@ const other = "other.agentid.cn";
 test("Codex 同步故障的文字和任务状态回执均携带主机、原生线程、发生时间及错误码", async () => {
   const startedAt = Date.now();
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
-    if (params.sessionId === "native-a" && params.cursor) throw Object.assign(new Error("请求 thread/read 超时；状态未知，不会自动重发"), { code: "CODEX_RPC_TIMEOUT" });
+    if (params.sessionId === "native-a" && params.cursor) throw Object.assign(new Error("原生事件访问被拒绝"), { code: "CODEX_RPC_-32600" });
     return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
   } });
   try {
@@ -26,11 +26,11 @@ test("Codex 同步故障的文字和任务状态回执均携带主机、原生�
     const receipt = f.notified.find(item => item.params.status === "error")?.params;
     assert.ok(receipt);
     assert.equal(receipt.thread_id, topic);
-    assert.equal(receipt.error_code, "CODEX_RPC_TIMEOUT");
+    assert.equal(receipt.error_code, "CODEX_RPC_-32600");
     for (const text of [receipt.text, receipt.error_message]) {
       assert.ok(text.includes(`主机：${hostname()}`));
       assert.ok(text.includes("原生 Codex thread ID：native-a"));
-      assert.ok(text.includes("错误码：CODEX_RPC_TIMEOUT"));
+      assert.ok(text.includes("错误码：CODEX_RPC_-32600"));
       const occurredAt = /发生时间（UTC）：([^\s]+)/.exec(text)?.[1];
       assert.ok(occurredAt && Date.parse(occurredAt) >= startedAt && Date.parse(occurredAt) <= Date.now());
     }
@@ -44,20 +44,20 @@ test("Codex 同步故障的文字和任务状态回执均携带主机、原生�
 
 for (const phase of ["建立", "轮询"]) test(`Codex 同步${phase}失败日志包含主机、AUN 话题与原生线程且不重发任务`, async () => {
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
-    if (params.sessionId === "native-a" && (phase === "建立" || params.cursor)) throw Object.assign(new Error("请求 thread/read 超时；状态未知，不会自动重发"), { code: "CODEX_RPC_TIMEOUT" });
+    if (params.sessionId === "native-a" && (phase === "建立" || params.cursor)) throw Object.assign(new Error("原生事件访问被拒绝"), { code: "CODEX_RPC_-32600" });
     return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
   } });
   try {
     const topic = "thread-1794473502500-6332-0e1d";
     await (f.plugin as any).restoreCodexSyncs();
     for (let i = 0; i < 100 && !f.warningEntries.some(entry => entry.message === (phase === "建立" ? "建立 Codex 同步失败" : "Codex 会话同步失败")); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    for (const message of phase === "建立" ? ["建立 Codex 同步失败", "恢复 Codex 话题同步失败"] : ["Codex 会话同步失败"]) {
+    for (const message of phase === "建立" ? ["建立 Codex 同步失败"] : ["Codex 会话同步失败"]) {
       const entry = f.warningEntries.find(entry => entry.message === message);
       assert.ok(entry, `缺少${message}日志`);
       assert.equal(entry.fields?.threadId, topic);
       assert.equal(entry.fields?.sessionId, "native-a");
       assert.equal(entry.fields?.host, hostname());
-      assert.match(String(entry.fields?.error), /CODEX_RPC_TIMEOUT/);
+      assert.match(String(entry.fields?.error), /CODEX_RPC_-32600/);
     }
     assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
   } finally { await f.close(); }
@@ -333,7 +333,7 @@ for (const legacy of [false, true]) test(`Codex 快速重载通过${legacy ? "�
   } finally { await f.close(); }
 });
 
-for (const wrapped of [false, true]) test(`Codex 只读轮询${wrapped ? "嵌套" : "原始"}超时后保留游标和未发送正文，不重发任务`, async () => {
+for (const kind of ["本地", "嵌套", "RPC", "旧格式 RPC"]) test(`Codex 只读轮询${kind}超时后保留游标和未发送正文，不重发任务`, async () => {
   let armed = false, step = 0;
   const cursors: unknown[] = [];
   const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
@@ -341,7 +341,9 @@ for (const wrapped of [false, true]) test(`Codex 只读轮询${wrapped ? "嵌套
     cursors.push(params.cursor);
     if (++step === 2) {
       const error = new DOMException("The operation was aborted due to timeout", "TimeoutError");
-      throw wrapped ? new Error("读取事件超时", { cause: error }) : error;
+      throw kind === "嵌套" ? new Error("读取事件超时", { cause: error }) : kind === "RPC"
+        ? new Error("嵌套能力错误", { cause: Object.assign(new Error("请求 thread/read 超时"), { code: "CODEX_RPC_TIMEOUT" }) })
+        : kind === "旧格式 RPC" ? new Error("CODEX_RPC_TIMEOUT：请求 thread/read 超时") : error;
     }
     return { sessionId: params.sessionId, cursor: `fixture:${step === 1 ? 1 : 2}`, goalStatus: "none", running: step === 1,
       events: step === 1 ? [{ type: "text", text: "超时前正文，" }] : step === 3 ? [{ type: "text", text: "恢复后正文。" }] : [] };
@@ -357,6 +359,53 @@ for (const wrapped of [false, true]) test(`Codex 只读轮询${wrapped ? "嵌套
     assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, taskCount);
     assert.ok(!f.notified.some(item => item.params.status === "error"));
     assert.ok(!f.warnings.includes("Codex 会话同步失败"));
+  } finally { await f.close(); }
+});
+
+test("Codex 首次订阅超时后续订同一消费者，等待期间不阻塞其它话题", async () => {
+  let fail = true, attempts = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (params.sessionId === "native-a" && !params.cursor) {
+      attempts++;
+      if (fail) throw Object.assign(new Error("请求 thread/read 超时"), { code: "CODEX_RPC_TIMEOUT" });
+    }
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+  } });
+  try {
+    const plugin = f.plugin as any;
+    await plugin.restoreCodexSyncs();
+    const key = JSON.stringify([self, owner, "thread-1794473502500-6332-0e1d"]), watch = plugin.codexGoalWatches.get(key);
+    assert.ok(watch, "首次超时必须保留原消费者");
+    for (let i = 0; i < 50 && !f.abilityCalls.some(call => call.path === "agent/session/events" && call.params.sessionId === "native-b"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.abilityCalls.some(call => call.path === "agent/session/events" && call.params.sessionId === "native-b"), "一个话题的退避不能阻塞其它话题");
+    fail = false;
+    await watch.ready;
+    assert.equal(plugin.codexGoalWatches.get(key), watch);
+    assert.ok(attempts >= 2);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+    assert.ok(!f.notified.some(item => item.params.status === "error"));
+  } finally { await f.close(); }
+});
+
+test("新建 Codex 首轮已完成时，后台订阅超时不能扣住结果正文", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new", "agent/session/run"], goalEvents: async () => {
+    throw Object.assign(new Error("请求 thread/read 超时"), { code: "CODEX_RPC_TIMEOUT" });
+  } });
+  const request = f.raw({ type: "text", text: "新建并回答", thread_id: `thread-${randomUUID()}` });
+  try {
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload.text?.includes("原生回复：新建并回答")); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.sent.some(item => item.payload.text?.includes("原生回复：新建并回答")), "已完成的任务结果不能等待后台订阅恢复");
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 1);
+  } finally { await f.close(); await request; }
+});
+
+test("Codex 后台事件超时不阻止退出、暂停及状态控制命令", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async () => {
+    throw Object.assign(new Error("请求 thread/read 超时"), { code: "CODEX_RPC_TIMEOUT" });
+  } });
+  try {
+    for (const text of ["/exit force", "/goal pause", "/status"]) await f.raw({ type: "text", text, thread_id: "thread-1794473502500-6332-0e1d" });
+    assert.deepEqual(f.abilityCalls.filter(call => ["agent/session/exit", "agent/session/goal", "agent/session/status"].includes(call.path)).map(call => call.path), ["agent/session/exit", "agent/session/goal", "agent/session/status"]);
   } finally { await f.close(); }
 });
 
@@ -707,6 +756,24 @@ test("Claude 历史与退出不接受其它身份、已变化绑定或无话题�
   } finally { await f.close(); }
 });
 
+for (const mapped of ["原生映射", "Owner 投影"]) test(`Codex ${mapped}话题遇到事件 RPC 超时仍处理新消息`, async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    throw Object.assign(new Error(`请求 thread/read 超时：${String(params.sessionId)}`), { code: "CODEX_RPC_TIMEOUT" });
+  } });
+  try {
+    let topic: string;
+    if (mapped === "原生映射") {
+      topic = `thread-${randomUUID()}`;
+      const record = await (f.plugin as any).threads.register({ self, peer: owner, threadId: topic }, { name: "已有原生会话",
+        message: { msgId: randomUUID(), dir: "in", from: owner, to: self, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "已有会话" } });
+      await (f.plugin as any).threads.bindNativeTask(record, { agentPlugin: "codex-tunnel", association: "binding-v1", state: "ready", sessionId: "native-a" });
+    } else topic = "thread-1794473502500-6332-0e1d";
+    await f.raw({ type: "text", text: "继续当前 Codex 会话", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 1);
+    assert.ok(f.sent.some(item => item.payload.thread_id === topic && item.payload.text?.includes("原生回复：继续当前 Codex 会话")));
+  } finally { await f.close(); }
+});
+
 test("Owner 话题目录投影原生会话，并按 thread_id 精确续聊且普通话题仍走 ingress", async () => {
   const f = await fixture();
   try {
@@ -913,15 +980,15 @@ test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owne
       await Promise.race([f.raw({ type: "text", text: "/status", thread_id: topic }, { encrypted: false }),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("状态命令被长任务阻塞")), 1000); })]);
     } finally { clearTimeout(timer); }
-    assert.deepEqual(f.abilityCalls.at(-1)?.params, { sessionId: "native-a" });
-    assert.equal(f.abilityCalls.at(-1)?.path, "agent/session/status");
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/status").at(-1)?.params, { sessionId: "native-a" });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/status").at(-1)?.path, "agent/session/status");
     await f.raw({ type: "text", text: "/goal pause", thread_id: topic });
-    assert.deepEqual(f.abilityCalls.at(-1), { path: "agent/session/goal", params: { sessionId: "native-a", action: "pause" }, callerAid: owner });
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/goal").at(-1), { path: "agent/session/goal", params: { sessionId: "native-a", action: "pause" }, callerAid: owner });
     const before = f.abilityCalls.length;
     await f.raw({ type: "text", text: "/exit force", thread_id: topic }, { from: other });
     assert.equal(f.abilityCalls.length, before, "非 Owner 不能关闭终端");
     await f.raw({ type: "text", text: "/exit force", thread_id: topic });
-    assert.deepEqual(f.abilityCalls.at(-1), { path: "agent/session/exit", params: { sessionId: "native-a", force: true }, callerAid: owner });
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/exit").at(-1), { path: "agent/session/exit", params: { sessionId: "native-a", force: true }, callerAid: owner });
     assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes("历史保留")));
     assert.deepEqual(f.ingressCalls, []);
   } finally { release.resolve(); await work; await f.close(); }
@@ -1284,14 +1351,14 @@ test("Goal 回传真正读取失败时明确报错，绑定变化后不向旧话
     assert.equal(f.sent.some(item => item.payload?.text?.includes("禁止发送旧正文")), false);
   } finally { await f.close(); }
   const failure = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
-    if (params.cursor) throw Object.assign(new Error("原生线程读取超时"), { code: "CODEX_RPC_TIMEOUT" });
+    if (params.cursor) throw Object.assign(new Error("原生事件访问被拒绝"), { code: "CODEX_RPC_-32600" });
     return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
   } });
   try {
     const topic = (await failure.options(await failure.token())).data[0].value;
     await failure.raw({ type: "text", text: "/goal 检查", thread_id: topic });
-    for (let i = 0; i < 100 && !failure.sent.some(item => item.payload?.text?.includes("CODEX_RPC_TIMEOUT")); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(failure.sent.some(item => item.payload?.text?.includes("会话同步失败") && item.payload.text.includes("CODEX_RPC_TIMEOUT")));
+    for (let i = 0; i < 100 && !failure.sent.some(item => item.payload?.text?.includes("CODEX_RPC_-32600")); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(failure.sent.some(item => item.payload?.text?.includes("会话同步失败") && item.payload.text.includes("CODEX_RPC_-32600")));
   } finally { await failure.close(); }
 });
 
