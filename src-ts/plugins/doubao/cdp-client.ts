@@ -749,7 +749,7 @@ export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
       const messages = [];
       let incomplete = false;
       for (const item of rawMessages) {
-        const role = Number(item?.user_type) === 2 ? 'user' : Number(item?.user_type) === 1 ? 'assistant' : undefined;
+        const role = Number(item?.user_type) === 1 ? 'user' : Number(item?.user_type) === 2 ? 'assistant' : undefined;
         const text = textOf(item || {});
         const time = isoTime(item?.create_time || item?.update_time);
         if (!role || typeof item?.message_id !== 'string' || !item.message_id || !text || !time) {
@@ -848,7 +848,7 @@ export const doubaoHistoryReadPageScript = String.raw`async (conversationId, cur
       previousTime = timeMs;
       // 起点页可能含有昨天的附件或其他非文本消息；它们不属于本次日期范围。
       if (sinceMs !== undefined && timeMs < sinceMs) { reachedSince = true; continue; }
-      const role = Number(item?.user_type) === 2 ? 'user' : Number(item?.user_type) === 1 ? 'assistant' : undefined;
+      const role = Number(item?.user_type) === 1 ? 'user' : Number(item?.user_type) === 2 ? 'assistant' : undefined;
       const text = textOf(item || {});
       if (!role || typeof item?.message_id !== 'string' || !item.message_id || !text || !time) {
         missingReasons.push('豆包会话历史包含无法识别的消息结构、正文或时间。');

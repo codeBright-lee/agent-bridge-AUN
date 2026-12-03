@@ -7,8 +7,8 @@ import { doubaoHistoryPageScript, doubaoHistoryReadPageScript, type DoubaoClient
 const rawConversation = {
   conversation_id: "conv-1", name: "今天的问题", create_time: "1792555702", update_time: "1792555770",
   latest_index: "2", messages: [
-    { message_id: "user-1", user_type: 2, index_in_conv: "1", create_time: "1792555702", tts_content: "修复图片回传" },
-    { message_id: "assistant-1", user_type: 1, index_in_conv: "2", create_time: "1792555770", tts_content: "已修复并验证" },
+    { message_id: "user-1", user_type: 1, index_in_conv: "1", create_time: "1792555702", tts_content: "修复图片回传" },
+    { message_id: "assistant-1", user_type: 2, index_in_conv: "2", create_time: "1792555770", tts_content: "已修复并验证" },
   ],
 };
 
@@ -75,7 +75,7 @@ test("豆包正文分页脚本使用原生单会话链游标并排除思考字�
     return { J: async (query: Record<string, unknown>) => {
       nativeQuery = query;
       return { code: 0, data: { messages: [
-        { conversation_id: "conv-1", message_id: "m-1", user_type: 1, create_time: "1792555770", thinking_content: "不可见思考", content_block: [{ thinking_content: { text_block: { text: "不可见嵌套思考" } }, reasoning_block: { text_block: { text: "不可见推理" } }, text_block: { text: "可见正文" } }] },
+        { conversation_id: "conv-1", message_id: "m-1", user_type: 2, create_time: "1792555770", thinking_content: "不可见思考", content_block: [{ thinking_content: { text_block: { text: "不可见嵌套思考" } }, reasoning_block: { text_block: { text: "不可见推理" } }, text_block: { text: "可见正文" } }] },
       ], has_more: true, next_index: "41" } };
     } };
   };
@@ -94,8 +94,8 @@ test("豆包正文分页脚本使用原生单会话链游标并排除思考字�
 
 test("豆包今日正文先按时间排除旧附件消息，未知时间仍报告不完整", async () => {
   const messages: Record<string, unknown>[] = [
-    { conversation_id: "conv-1", message_id: "m-today", user_type: 1, create_time: "1792555770", tts_content: "今天的答复" },
-    { conversation_id: "conv-1", message_id: "m-old", user_type: 2, create_time: "1792497638", content_block: [{ content: { thinking_block: {}, creation_block: { creations: [{ image: {} }] } } }] },
+    { conversation_id: "conv-1", message_id: "m-today", user_type: 2, create_time: "1792555770", tts_content: "今天的答复" },
+    { conversation_id: "conv-1", message_id: "m-old", user_type: 1, create_time: "1792497638", content_block: [{ content: { thinking_block: {}, creation_block: { creations: [{ image: {} }] } } }] },
   ];
   const require = (_id: number) => ({ J: async () => ({ code: 0, data: { messages, has_more: true, next_index: "41" } }) });
   const chunks: unknown[] = [];
@@ -106,7 +106,7 @@ test("豆包今日正文先按时间排除旧附件消息，未知时间仍报�
   assert.equal(page.reachedSince, true);
   assert.equal(page.messages.length, 1);
   assert.equal(page.messages[0].text, "今天的答复");
-  messages.push({ conversation_id: "conv-1", message_id: "m-unknown", user_type: 1, thinking_content: "仅思考" });
+  messages.push({ conversation_id: "conv-1", message_id: "m-unknown", user_type: 2, thinking_content: "仅思考" });
   const incomplete = await execute("conv-1", "", 100, "2026-10-21T00:00:00+08:00");
   assert.equal(incomplete.complete, false);
   assert.ok(incomplete.missingReasons.some(reason => reason.includes("时间")));
@@ -184,6 +184,27 @@ function currentHistoryRuntime(apis: Record<string, { marker: string; invoke: (q
   };
   return { "chunk_@flow-web/desktop": chunks };
 }
+
+test("豆包真机角色枚举在新版目录与单会话历史中保持用户和助手身份", async () => {
+  const messages = [...rawConversation.messages].reverse().map(item => ({ ...item, conversation_id: "conv-1" }));
+  const window = currentHistoryRuntime({
+    recent: {
+      marker: 'url:"/im/chain/recent_conv",uplinkKey:"pull_recent_conv_chain_uplink_body",downlinkKey:"pull_recent_conv_chain_downlink_body"',
+      invoke: async () => ({ code: 0, data: { cells: [{ conversation: { ...rawConversation, messages } }], has_more: false } }),
+    },
+    single: {
+      marker: 'url:"/im/chain/single",uplinkKey:"pull_singe_chain_uplink_body",downlinkKey:"pull_singe_chain_downlink_body"',
+      invoke: async () => ({ code: 0, data: { messages, has_more: false } }),
+    },
+  });
+  const directory = await runInNewContext(`(${doubaoHistoryPageScript})`, { window })("", 20);
+  const history = await runInNewContext(`(${doubaoHistoryReadPageScript})`, { window })("conv-1", "", 100);
+  for (const page of [directory.conversations[0], history]) {
+    assert.deepEqual(JSON.parse(JSON.stringify(page.messages.map(({ id, role }: { id: string; role: string }) => ({ id, role })))), [
+      { id: "assistant-1", role: "assistant" }, { id: "user-1", role: "user" },
+    ]);
+  }
+});
 
 test("豆包 2.32 历史目录按原生请求模块特征读取并保留新版分页游标", async () => {
   let nativeQuery: Record<string, unknown> | undefined;
