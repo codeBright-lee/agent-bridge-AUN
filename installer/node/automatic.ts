@@ -37,7 +37,8 @@ export class AutomaticSetup {
       if (data) {
         if (data.type !== "agent" || data.declaredOwner !== owner) throw new OwnershipError(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
         const snapshot = data.ownership;
-        if (snapshot.status === "consensus" && snapshot.owner_aid === owner && snapshot.cached === false) return;
+        // AUN 命令已校验签名和归属档案有效期，不因 SDK 复用有效缓存拒绝共识。
+        if (snapshot.status === "consensus" && snapshot.owner_aid === owner) return;
         if (snapshot.status !== "single_sided") throw new OwnershipError(`身份 ${aid} 尚未获得目标 Owner 批准：${JSON.stringify(snapshot)}`);
       }
       if (timeout && Date.now() - started > timeout) throw new Error(`等待 ${aid} 的审批超时，重开向导可继续原身份。`);
