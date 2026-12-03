@@ -1,0 +1,303 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "layoutCompatibilityPassed": true,
+  "candidateSourceCommit": "ab3bd37b30f8d6442a0c9aeb523f9fc0dc2d7e2f",
+  "candidateArchiveSha256": "542f2c7ebdfceac2cf359f544bc6b6637fba949a238e0af27cfd224cfeb97e48",
+  "executedDialogueHarnessCommit": "605104f",
+  "currentHarnessReadOnlyCleanupCommit": "aebee93",
+  "publicFsPublished": false,
+  "publicFsRoundtripVerified": false,
+  "residentPackagesUpgraded": false,
+  "desktopAppsUpgraded": false,
+  "profiles": [
+    {
+      "path": "docs/verification/2026-12-03-doubao-version-compatibility-layouts/141-layout-after.json",
+      "sha256": "e4ef2446dd55a5c9897ee63282aa3d387107051082d6a0017f083c024713aec9"
+    },
+    {
+      "path": "docs/verification/2026-12-03-doubao-version-compatibility-layouts/141-layout-before.json",
+      "sha256": "e4ef2446dd55a5c9897ee63282aa3d387107051082d6a0017f083c024713aec9"
+    },
+    {
+      "path": "docs/verification/2026-12-03-doubao-version-compatibility-layouts/246-layout-after.json",
+      "sha256": "a526726d8a13ada5bf18e9eb51b21ee8c21632ab98366ddfc9d62acf569f5b12"
+    },
+    {
+      "path": "docs/verification/2026-12-03-doubao-version-compatibility-layouts/246-layout-before.json",
+      "sha256": "a526726d8a13ada5bf18e9eb51b21ee8c21632ab98366ddfc9d62acf569f5b12"
+    },
+    {
+      "path": "docs/verification/2026-12-03-doubao-version-compatibility-layouts/layout-2.36.10.json",
+      "sha256": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd"
+    },
+    {
+      "path": "docs/verification/2026-12-03-doubao-version-compatibility-layouts/layout-2.38.20.json",
+      "sha256": "028859852f2493009caff5535dbb772b39f706cf30465e1c3024f7749778b9ca"
+    }
+  ],
+  "hosts": [
+    {
+      "host": ".141",
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.36.10",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "port": 54295,
+      "candidateSourceCommit": "ab3bd37b30f8d6442a0c9aeb523f9fc0dc2d7e2f",
+      "manifestVersion": "1.0.55",
+      "residentPluginVersion": "1.0.55",
+      "layout": {
+        "identity": {
+          "pluginId": "doubao",
+          "desktopVersion": "2.36.10",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "sha256": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+        "source": "本地保存的真机布局"
+      },
+      "roundCount": 2,
+      "exactMarkerReplies": true,
+      "sameNativeSession": true,
+      "nativeSessionHash": "ffdd821768e5cb5817bac474c58542ba1acba372b06710445fc0260957261c16",
+      "nativeHistoryVerified": true,
+      "originalPageRestored": true,
+      "applied": [
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.36.10",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "hash": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+          "operation": "new-session"
+        },
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.36.10",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "hash": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+          "operation": "chat"
+        },
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.36.10",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "hash": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+          "operation": "chat"
+        }
+      ],
+      "diagnostics": [],
+      "finishedAt": "2026-12-03T03:52:49.005Z"
+    },
+    {
+      "host": ".246",
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.38.20",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "port": 56757,
+      "candidateSourceCommit": "ab3bd37b30f8d6442a0c9aeb523f9fc0dc2d7e2f",
+      "manifestVersion": "1.0.55",
+      "residentPluginVersion": "1.0.55",
+      "layout": {
+        "identity": {
+          "pluginId": "doubao",
+          "desktopVersion": "2.36.10",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "sha256": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+        "source": "本地保存的真机布局"
+      },
+      "roundCount": 2,
+      "exactMarkerReplies": true,
+      "sameNativeSession": true,
+      "nativeSessionHash": "b1beeb2176f3f3f1c246c42cc40c239b1f249a9cda7b04459d42f9891fa56c87",
+      "nativeHistoryVerified": true,
+      "originalPageRestored": true,
+      "applied": [
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.38.20",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "hash": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+          "operation": "new-session"
+        },
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.38.20",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "hash": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+          "operation": "chat"
+        },
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.38.20",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "hash": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+          "operation": "chat"
+        }
+      ],
+      "diagnostics": [
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.38.20",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "kind": "compatible-new-version",
+          "latestVerifiedVersion": "2.36.10",
+          "profileHashes": [
+            "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd"
+          ],
+          "missingControls": [],
+          "errorCode": "LAYOUT_COMPATIBLE_NEW_VERSION"
+        },
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.38.20",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "kind": "compatible-new-version",
+          "latestVerifiedVersion": "2.36.10",
+          "profileHashes": [
+            "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd"
+          ],
+          "missingControls": [],
+          "errorCode": "LAYOUT_COMPATIBLE_NEW_VERSION"
+        },
+        {
+          "identity": {
+            "pluginId": "doubao",
+            "desktopVersion": "2.38.20",
+            "platform": "win32",
+            "channel": "stable",
+            "language": "zh-CN"
+          },
+          "kind": "compatible-new-version",
+          "latestVerifiedVersion": "2.36.10",
+          "profileHashes": [
+            "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd"
+          ],
+          "missingControls": [],
+          "errorCode": "LAYOUT_COMPATIBLE_NEW_VERSION"
+        }
+      ],
+      "finishedAt": "2026-12-03T03:53:22.492Z"
+    }
+  ],
+  "regression": {
+    "beforeFix": {
+      "passed": 9,
+      "failed": 3
+    },
+    "special": {
+      "passed": 142,
+      "failed": 0,
+      "skipped": 0
+    },
+    "full": {
+      "passed": 2820,
+      "failed": 0,
+      "skipped": 29,
+      "skipReason": "既有平台及环境条件，包括 Windows 专属进程和安装器测试；飞书用例也按其条件跳过"
+    },
+    "buildPackages": true,
+    "diffCheck": true
+  },
+  "peer": {
+    "sender": "devproj.agentid.cn",
+    "141": {
+      "target": "doubao-lih.agentid.cn",
+      "requestId": "m-74378b3568d04c8bbfe674a7e291054f",
+      "requestAt": "2026-12-03T11:54:58.411+08:00",
+      "desktopReplyTextMatched": true,
+      "encryptedInboundObserved": true,
+      "inboundMessageId": "m-473193283127463c8779de39f1825400",
+      "inboundAt": "2026-12-03T11:55:03.859+08:00",
+      "devprojThreadAccepted": false,
+      "reason": "not_in_contacts",
+      "ownerAid": "lihui7.agentid.cn",
+      "friendRequestEventId": "friend-f25dcd0d63811f16e1a3ad8269d9f739eb6d0a2218813ba53c97a6de3027e14b",
+      "friendRequestMessageId": "m-c2c19a0efd014c6d892e52d26ceb8f95",
+      "permissionRequired": "需 Owner 在原生通讯录申请中确认；未自动建立持久联系人授权"
+    },
+    "246": {
+      "target": "doubao246.agentid.cn",
+      "requestId": "m-04088f01494345ba842ac962ffdc59d4",
+      "replyIds": [
+        "m-da3af4a6db2b4a249073c9b312428215"
+      ],
+      "requestAt": "2026-12-03T11:55:00.118+08:00",
+      "replyAt": "2026-12-03T11:55:07.032+08:00",
+      "devprojThreadAccepted": true,
+      "encryptedReply": true,
+      "textMatched": true
+    }
+  },
+  "evidenceRoot": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-doubao-compat",
+  "limitations": [
+    "布局来自保存的本地真机基线，未验收公开 FS 下载、发布或自动发布授权",
+    "新建与两轮文本对话、会话重载及历史角色通过；附件、交互和其它版本未纳入本轮",
+    "历史角色修复在 main 和隔离候选中通过；尚未发布 npm 或升级常驻插件"
+  ],
+  "finalHealth": {
+    "141": {
+      "daemon": "ok",
+      "doubao": "ready",
+      "cdp": true,
+      "aun": "ready",
+      "doubaoPid": 37300,
+      "originalPageRestoredAfterPeer": true,
+      "finalReadOnlyCapturePassed": true,
+      "checkedAt": "2026-12-03T04:07:29.7716222Z"
+    },
+    "246": {
+      "daemon": "ok",
+      "doubao": "ready",
+      "cdp": true,
+      "aun": "ready",
+      "doubaoPid": 29336,
+      "originalPageRestoredAfterPeer": true,
+      "finalReadOnlyCapturePassed": true,
+      "checkedAt": "2026-12-03T04:07:31.6509837Z"
+    }
+  }
+}
