@@ -138,7 +138,8 @@ const restore = async () => {
       catch (error) { report.originalRestored = false; report.cleanupError = error.message; report.passed = false; process.exitCode = 1; }
     }
     if (plugin) await plugin.deactivate("reload", { preserveDesktop: true });
-    else await client?.close();
+    // 只读采集或前置拒绝时仅断开连接，不能取消常驻实例的页面任务。
+    else client?.socket?.close();
     report.finishedAt = new Date().toISOString();
     await fs.writeFile(path.join(output, "result.json"), JSON.stringify(report, null, 2) + "\n");
     console.log(JSON.stringify(report, null, 2));
