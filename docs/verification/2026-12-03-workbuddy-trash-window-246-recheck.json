@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-03",
+  "host": ".246",
+  "version": "5.11.3.0",
+  "checkedAt": "2026-12-03T19:19:09.7548497+08:00",
+  "patchWasAlreadyPresent": true,
+  "patchedFiles": [
+    {
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\cli\\vendor\\sandbox-center-runtime-kit\\shim\\node-safe-delete-shim.cjs",
+      "sha256": "87963bd9d16526f38523e44c299c821a4abf0d37a59bdb3091c77b80cef0edf0",
+      "lastWrite": "2026-12-03T18:20:01.7620951+08:00"
+    },
+    {
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\node_modules\\@genie\\agent-harness\\cli\\vendor\\sandbox-center-runtime-kit\\shim\\node-safe-delete-shim.cjs",
+      "sha256": "87963bd9d16526f38523e44c299c821a4abf0d37a59bdb3091c77b80cef0edf0",
+      "lastWrite": "2026-12-03T18:20:01.7641046+08:00"
+    }
+  ],
+  "verification": {
+    "time": "2026-12-03T11:12:14.961Z",
+    "ok": true,
+    "root": "C:\\Users\\molian\\.mab\\verification\\workbuddy-trash-recheck-20261203-1796296334707",
+    "results": [
+      {
+        "relative": "resources/app.asar.unpacked/cli/vendor/sandbox-center-runtime-kit/shim/node-safe-delete-shim.cjs",
+        "file": "C:\\Users\\molian\\.mab\\verification\\workbuddy-trash-recheck-20261203-1796296334707\\trash-0.txt",
+        "windowsHide": true,
+        "ok": true
+      },
+      {
+        "relative": "resources/app.asar.unpacked/node_modules/@genie/agent-harness/cli/vendor/sandbox-center-runtime-kit/shim/node-safe-delete-shim.cjs",
+        "file": "C:\\Users\\molian\\.mab\\verification\\workbuddy-trash-recheck-20261203-1796296334707\\trash-1.txt",
+        "windowsHide": true,
+        "ok": true
+      }
+    ]
+  },
+  "recycleItems": [
+    {
+      "name": "trash-1.txt",
+      "from": "C:\\Users\\molian\\.mab\\verification\\workbuddy-trash-recheck-20261203-1796296334707"
+    },
+    {
+      "name": "trash-0.txt",
+      "from": "C:\\Users\\molian\\.mab\\verification\\workbuddy-trash-recheck-20261203-1796296334707"
+    }
+  ],
+  "trashProcessesAfter": [],
+  "oldErrorWindowsClosed": 2,
+  "otherTerminalWindowsPreserved": 54,
+  "finalMatchingErrorWindows": 0,
+  "noNewProductCodeChanges": true,
+  "temporaryEvidence": "/tmp/workbuddy-trash-recheck-20261203",
+  "limits": [
+    "仅复测 WorkBuddy 5.11.3 当前两份脚本；WorkBuddy 升级或重装可能覆盖补丁",
+    "没有重启 WorkBuddy 或重新执行完整安装；本轮没有发布 npm"
+  ]
+}
