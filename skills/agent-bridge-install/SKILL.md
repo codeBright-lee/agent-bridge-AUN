@@ -21,3 +21,5 @@ node scripts/install.cjs --owner <用户指定的Owner-AID>
 不要擅自添加 `--allow-workbuddy-restart`；只有用户已明确允许重启 WorkBuddy 才使用。任务计划被策略拦截时，确认没有遗留 `mab` 任务并告知用户重启电脑后需手动 `mab start`，才可使用 `--no-autostart`。
 
 退出码 `0` 表示完成；`2` 表示后台已安装但部分办公 AI 未完成，须如实列出失败项；`1` 表示安装中断。失败后保留日志，原命令可续装，不重复注册身份。完成后核对 `mab status`，汇报后台及插件实际版本、Bridge AID、各办公 AI 关联、失败项和日志路径。日志在 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`。
+
+尚未就绪或已停止的插件保留现状，本次不更新或启动它们。它们不阻断其它可用插件及办公关联；汇报时说明跳过项，不把它们记为已就绪。
