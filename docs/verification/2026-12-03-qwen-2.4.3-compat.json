@@ -1,0 +1,197 @@
+{
+  "date": "2026-12-03",
+  "host": "192.168.31.246",
+  "previousDesktopVersion": "2.3.4-26113001",
+  "desktopVersion": "2.4.3-26120204",
+  "sourceCommit": "6bc3a4afeb45cbc35018b5e6cbd30ce2fde70136",
+  "sourceDirty": false,
+  "candidateIsolated": true,
+  "registryPublished": false,
+  "productionCodeChanged": false,
+  "cdp": {
+    "port": 9228,
+    "pid": 34012,
+    "restarted": true,
+    "oldPid": 16440
+  },
+  "layout": {
+    "profileVersion": "2.1.0-26111801",
+    "profileSha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+    "selectionSources": [
+      "network",
+      "cache",
+      "cache"
+    ],
+    "beforeAfterControlsEqual": true,
+    "previousVersionControlsEqual": true,
+    "diagnosticEmitted": false,
+    "files": [
+      {
+        "path": "docs/verification/2026-12-03-qwen-2.4.3-layouts/control-hierarchy.json",
+        "sha256": "ae2f06f37cb6ff2a76d883768faa61dafe4d09ce1783b4188856c21331197952",
+        "sizeBytes": 31371
+      },
+      {
+        "path": "docs/verification/2026-12-03-qwen-2.4.3-layouts/qwen-2.1.0-26111801.json",
+        "sha256": "ad0706d49a2538469575856565404b11ffe9f6c162eee4efff7fce7ea3ca780d",
+        "sizeBytes": 714
+      },
+      {
+        "path": "docs/verification/2026-12-03-qwen-2.4.3-layouts/qwen-2.4.3-26120204.json",
+        "sha256": "fc9b37d2c27da8cdde71fbef2b61a92db6125c8472de975ee27d73b1207923b5",
+        "sizeBytes": 1030
+      }
+    ]
+  },
+  "directDialogue": {
+    "passed": true,
+    "mocked": false,
+    "rounds": [
+      {
+        "round": 1,
+        "sentAt": "2026-12-03T08:30:34.024Z",
+        "expected": "QNEW_71B5D994；42；首轮",
+        "ok": true,
+        "reply": "QNEW_71B5D994；42；首轮",
+        "sessionId": "mx7aonivru6pyn5u",
+        "elapsedMs": 52142
+      },
+      {
+        "round": 2,
+        "sentAt": "2026-12-03T08:31:26.167Z",
+        "expected": "QNEW_71B5D994；42；续聊",
+        "ok": true,
+        "reply": "QNEW_71B5D994；42；续聊",
+        "sessionId": "mx7aonivru6pyn5u",
+        "elapsedMs": 39894
+      }
+    ],
+    "sameNativeTask": true,
+    "messageCounts": [
+      {
+        "requests": 1,
+        "replies": 1
+      },
+      {
+        "requests": 1,
+        "replies": 1
+      }
+    ],
+    "nativeHistoryVerified": true,
+    "hasDraft": false,
+    "generating": false,
+    "urlMigrationObserved": false
+  },
+  "reconnectDialogue": {
+    "passed": false,
+    "sent": false,
+    "stage": "依赖加载",
+    "error": "Cannot find module ajv/dist/2020",
+    "attempts": 2
+  },
+  "windowSnapshot": {
+    "oldVersion": "2.3.4-26113001",
+    "oldNodes": 891,
+    "oldStructureSha256": "4cce67da3302fc3470e57f7a50807253236d507905dd859265cb2e081a092c8a",
+    "newNodes": 917,
+    "newStructureSha256": "a2c25cf0d665c48b47935138f66e73a47cb201882034a56ebd7a2aa95f3f5a43",
+    "newFiles": [
+      {
+        "name": "window-tree.json",
+        "sizeBytes": 120241,
+        "sha256": "5b9e84589fd4c716c8c5db3d4f8241e5520f7bc60fa723be2c0a5840cdb44130"
+      },
+      {
+        "name": "window-tree.md",
+        "sizeBytes": 91151,
+        "sha256": "c33bd5116f71d767515451e80b05003c4325ab4f7e11b1529c2e1031fc80f6f7"
+      },
+      {
+        "name": "report.json",
+        "sizeBytes": 909,
+        "sha256": "9013a6d0ef8e2e4b10674d856224aeb8024d5d15b5ec5342b67d31ee77d7270e"
+      }
+    ],
+    "diagnosticIdentity": {
+      "pluginId": "qwenwork",
+      "platform": "win32",
+      "language": "zh"
+    },
+    "versionSource": "实际进程文件及 CDP 主页面路径独立核对；保留窗口采集器的原始缺失身份。",
+    "coverage": {
+      "missing": [
+        "editor-content",
+        "message-content",
+        "native-windows",
+        "unopened-menus"
+      ],
+      "truncated": false
+    }
+  },
+  "devprojAun": {
+    "sourceAid": "devproj.agentid.cn",
+    "targetAid": "qw246.agentid.cn",
+    "threadId": "thread-1796287161642-8357-e14b",
+    "sent": false,
+    "passed": false,
+    "status": "blocked",
+    "reason": "后台及插件目录在本轮期间变化；旧实例停止，隔离恢复目录消失，新 MSI 实例健康请求超时后连接失败，未获得稳定的可调用插件。",
+    "environment": {
+      "stateFiles": [
+        {
+          "exists": false,
+          "relativePath": "npm/agent-bridge-aun/node_modules"
+        },
+        {
+          "exists": false,
+          "relativePath": "npm/agent-bridge-qwenwork/node_modules"
+        },
+        {
+          "exists": true,
+          "relativePath": "aun/config.json"
+        },
+        {
+          "exists": true,
+          "relativePath": "aun/threads.json"
+        },
+        {
+          "exists": false,
+          "relativePath": "qwenwork/config.json"
+        }
+      ],
+      "checkedAt": "2026-12-03T08:48:21.7828187Z",
+      "stateExists": true,
+      "installerProcesses": [],
+      "ports": [
+        {
+          "pid": 34012,
+          "port": 9228
+        }
+      ]
+    },
+    "laterBackend": {
+      "path": "%LOCALAPPDATA%/mu-agent-bridge/app/node_modules/mu-agent-daemon",
+      "version": "1.0.101",
+      "pidObserved": 33528,
+      "health": {
+        "package": "1.0.101",
+        "build": null,
+        "/api/health": {
+          "error": "fetch failed"
+        },
+        "/api/plugins": {
+          "error": "fetch failed"
+        }
+      },
+      "note": "16:51 观察到 MSI 后台重新监听；四个健康/插件接口均超时，随后带已有认证头的只读请求连接失败。没有据端口出现认定服务恢复。"
+    }
+  },
+  "overallAcceptancePassed": false,
+  "limits": [
+    "仅直接插件首轮、同任务续聊和原生归属通过；额外重连及 devproj AUN 闭环没有完成。",
+    "只覆盖新版 2.4.3-26120204；没有重测 .141 或旧桌面进程。",
+    "窗口树不含输入正文、消息正文、原生窗口和未打开菜单；页面状态不同，节点数之差不能全部归因于版本。",
+    "后台及插件安装目录消失的原因尚未确定；没有证据将其归因于千问升级或布局。"
+  ],
+  "evidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-qwen-new-version"
+}

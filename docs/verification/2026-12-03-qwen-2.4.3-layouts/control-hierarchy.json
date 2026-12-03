@@ -1,0 +1,1338 @@
+{
+  "capturedVersionSource": "窗口版本由进程文件和 CDP 地址独立核验；不补写采集器的缺失身份。",
+  "oldVersion": "2.3.4-26113001",
+  "newVersion": "2.4.3-26120204",
+  "oldCapturedAt": "2026-12-01T08:49:00.217Z",
+  "newCapturedAt": "2026-12-03T08:27:36.769Z",
+  "oldNodeCount": 891,
+  "newNodeCount": 917,
+  "controls": {
+    "input": {
+      "old": [
+        [
+          {
+            "tag": "div",
+            "attributes": {
+              "contenteditable": "true",
+              "data-voice-input-target": "chat-input",
+              "role": "textbox"
+            },
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "data-slot": "composer"
+            },
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "body",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          }
+        ]
+      ],
+      "new": [
+        [
+          {
+            "tag": "div",
+            "attributes": {
+              "contenteditable": "true",
+              "data-voice-input-target": "chat-input",
+              "role": "textbox"
+            },
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "data-slot": "composer"
+            },
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "body",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          }
+        ]
+      ]
+    },
+    "send": {
+      "old": [
+        [
+          {
+            "tag": "button",
+            "attributes": {
+              "aria-label": "发送消息",
+              "type": "button"
+            },
+            "visible": true,
+            "disabled": true
+          },
+          {
+            "tag": "span",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "data-slot": "composer"
+            },
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "body",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          }
+        ]
+      ],
+      "new": [
+        [
+          {
+            "tag": "button",
+            "attributes": {
+              "aria-label": "发送消息",
+              "type": "button"
+            },
+            "visible": true,
+            "disabled": true
+          },
+          {
+            "tag": "span",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {
+              "data-slot": "composer"
+            },
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": false,
+            "disabled": false
+          },
+          {
+            "tag": "div",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          },
+          {
+            "tag": "body",
+            "attributes": {},
+            "visible": true,
+            "disabled": false
+          }
+        ]
+      ]
+    }
+  },
+  "limit": "两次页面内容和历史列表不同，节点数量之差不能全部归因于版本改动；仅比较可见主窗口 DOM。"
+}
