@@ -77,3 +77,42 @@ test("human Owner 无子身份归属快照时仍要求签名名片，且不缓�
   await readAunOwnership(store, client, owner);
   assert.equal(downloads, 2, "没有内容快照时不能复用缓存名片");
 });
+
+test("SDK 已验证协议档案在有效期内可复用，仍核对签名名片与关系元数据", async () => {
+  const f = fixture();
+  const resolve = f.store.resolve.bind(f.store);
+  const archive = { cached: true, valid_until: Math.floor(Date.now() / 1000) + 3600,
+    archive_revision: 1, relation_version: 1, lock: "locked", owner_md_etag: '"owner-v1"', owner_md_sha256: "a".repeat(64) };
+  f.store.resolve = async (target, options) => {
+    const result = await resolve(target, options);
+    Object.assign(result.data.ownership, archive);
+    return result;
+  };
+  const first = await readAunOwnership(f.store, f.client, aid);
+  assert.equal(first.declaredOwner, owner);
+  assert.equal(first.ownership.cached, true, "不能把协议档案复用伪报成强制联网查询");
+  f.change();
+  await readAunOwnership(f.store, f.client, aid);
+  assert.equal(f.counts().downloads, 2, "名片变化仍须重新验签");
+  for (const invalid of [
+    { valid_until: Math.floor(Date.now() / 1000) }, { valid_until: NaN },
+    { archive_revision: 0 }, { relation_version: 0 }, { lock: "unlocked" },
+    { owner_md_etag: "" }, { owner_md_sha256: "invalid" },
+    { agent_md_etag: '"other-version"' }, { agent_md_sha256: "b".repeat(64) },
+  ]) {
+    const saved = { ...archive };
+    Object.assign(archive, invalid);
+    await assert.rejects(readAunOwnership(f.store, f.client, aid), { code: "OWNERSHIP_UNAVAILABLE" });
+    Object.assign(archive, saved);
+  }
+  f.unavailable();
+  await assert.rejects(readAunOwnership(f.store, f.client, aid), { code: "OWNERSHIP_UNAVAILABLE" });
+});
+
+test("旧版缓存共识没有协议有效期及档案证据时仍拒绝授权", async () => {
+  const f = fixture(), resolve = f.store.resolve.bind(f.store);
+  f.store.resolve = async (target, options) => {
+    const result = await resolve(target, options); result.data.ownership.cached = true; return result;
+  };
+  await assert.rejects(readAunOwnership(f.store, f.client, aid), { code: "OWNERSHIP_UNAVAILABLE" });
+});

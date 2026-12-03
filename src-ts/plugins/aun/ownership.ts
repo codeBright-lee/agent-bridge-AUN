@@ -1,4 +1,5 @@
 import { parseDocument } from "yaml";
+import { createHash } from "node:crypto";
 import { AunFsError } from "./fs";
 import { readRemoteAgentMd, RemoteAgentMdError, type RemoteAgentMdResult, type RemoteAgentMdStore } from "./agentmd-remote";
 
@@ -12,6 +13,10 @@ export interface AunOwnershipSnapshot {
   lock?: string;
   agent_md_etag?: string;
   agent_md_sha256?: string;
+  valid_until?: number;
+  archive_revision?: number;
+  owner_md_etag?: string;
+  owner_md_sha256?: string;
   code?: string;
   reason?: string;
 }
@@ -92,7 +97,15 @@ export async function readAunOwnership(store: AunOwnershipStore, client: AunOwne
   if (declared !== undefined && (typeof declared !== "string" || !/^[a-z0-9_][a-z0-9_-]*(?:\.[a-z0-9_][a-z0-9_-]*)+$/.test(declared)
     || meta.owner !== declared || meta.ownership?.statement?.sub_aid !== aid)) throw new AunFsError("OWNERSHIP_UNVERIFIED", "归属核验失败：Owner 声明不一致");
   const ownership = result.data?.ownership;
-  if (!ownership || ownership.sub_aid !== aid || ownership.cached !== false || !["consensus", "single_sided", "unbound", "not_applicable", "released"].includes(ownership.status)) {
+  // 新版 SDK 按协议有效期复用已验证档案，不能仅因 cached=true 拒绝有效共识。
+  const validArchive = ownership?.cached === true && ownership.status === "consensus" && ownership.lock === "locked"
+    && typeof ownership.valid_until === "number" && Number.isSafeInteger(ownership.valid_until) && ownership.valid_until > Date.now() / 1000
+    && typeof ownership.archive_revision === "number" && Number.isSafeInteger(ownership.archive_revision) && ownership.archive_revision > 0
+    && typeof ownership.relation_version === "number" && Number.isSafeInteger(ownership.relation_version) && ownership.relation_version > 0
+    && typeof ownership.owner_md_etag === "string" && ownership.owner_md_etag.trim().length > 0
+    && typeof ownership.owner_md_sha256 === "string" && /^[a-f0-9]{64}$/.test(ownership.owner_md_sha256)
+    && ownership.agent_md_etag === card.etag && ownership.agent_md_sha256 === createHash("sha256").update(card.content).digest("hex");
+  if (!ownership || ownership.sub_aid !== aid || !(ownership.cached === false || validArchive) || !["consensus", "single_sided", "unbound", "not_applicable", "released"].includes(ownership.status)) {
     throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验未完成：${ownership?.code ?? ownership?.status ?? "未返回新鲜快照"}${ownership?.reason ? `：${ownership.reason}` : ""}`, ownership?.status === "unavailable" ? "unavailable" : undefined);
   }
   if (ownership.status === "consensus" && (!declared || ownership.owner_aid !== declared)) throw new AunFsError("OWNERSHIP_UNVERIFIED", "归属核验失败：Owner 共识与签名声明不一致");
