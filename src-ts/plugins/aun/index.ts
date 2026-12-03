@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.85-test.20261203.3", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.85-test.20261203.4", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3668,7 +3668,7 @@ export class AunPlugin implements Plugin {
       if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
         || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
       if (projection ? await this.threadOwner(topic.self) !== topic.peer : !await this.menu?.allowsChat(topic.self, topic.peer, true)) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间话题访问权限已变化");
-      const current = (await threads.store.read()).records.find(r => r.self === topic.self && r.peer === topic.peer && r.threadId === topic.threadId);
+      const current = await threads.store.readIdentity(topic.self, topic.peer, topic.threadId);
       if (!current || current.deleted || current.sessionId !== topic.sessionId || current.generation !== topic.generation
         || JSON.stringify([current.nativeTask, current.nativeProjection, current.agentSessionId, current.nativeAssociation]) !== JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentSessionId, topic.nativeAssociation])) throw new AunThreadError("INVALID_STATE", "Codex 同步话题或原生映射已变化");
       signal.throwIfAborted();
@@ -3678,8 +3678,9 @@ export class AunPlugin implements Plugin {
       for (let retryMs = 1500;; retryMs = Math.min(retryMs * 2, 60_000)) {
         try { await verify(); return; }
         catch (error) {
-          if (!(error instanceof AunFsError) || error.code !== "OWNERSHIP_UNAVAILABLE" || !["NETWORK_ERROR", "TIMEOUT", "unavailable"].includes(String(error.sdkCode))) throw error;
-          if (retryMs === 1500) context.logger.info("Codex 同步等待归属核验恢复", { aid: topic.self, threadId: topic.threadId, code: error.code });
+          const storeChanged = error instanceof AunThreadError && error.code === "THREAD_STORE_CHANGED";
+          if (!storeChanged && (!(error instanceof AunFsError) || error.code !== "OWNERSHIP_UNAVAILABLE" || !["NETWORK_ERROR", "TIMEOUT", "unavailable"].includes(String(error.sdkCode)))) throw error;
+          if (retryMs === 1500) context.logger.info("Codex 同步等待身份核验恢复", { aid: topic.self, threadId: topic.threadId, code: error.code });
           // 在原事件/正文发送位置等待，核验恢复前不发送，也不重建游标或重发原任务。
           await delay(retryMs, undefined, { signal });
         }
