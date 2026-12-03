@@ -270,6 +270,121 @@
       "devprojThreadAccepted": true,
       "encryptedReply": true,
       "textMatched": true
+    },
+    "141NewIdentity": {
+      "target": "doubao141-20261203.agentid.cn",
+      "host": ".141",
+      "ownerAid": "lihui7.agentid.cn",
+      "createdAt": "2026-12-03T06:41:55.6245229Z",
+      "originalBindingsPreserved": true,
+      "connection": "ready",
+      "ownershipInitial": "single_sided",
+      "ownershipFinal": {
+        "status": "consensus",
+        "sub_aid": "doubao141-20261203.agentid.cn",
+        "owner_aid": "lihui7.agentid.cn",
+        "relation_version": 1,
+        "lock": "locked",
+        "agent_md_etag": "\"5b89e736b8087d6d1410a7214082cfd57d4ed3a610f53a1bd0d18e5ea3f46b36\"",
+        "agent_md_sha256": "5b89e736b8087d6d1410a7214082cfd57d4ed3a610f53a1bd0d18e5ea3f46b36",
+        "ownership_status": "consensus",
+        "checked_at": 1796280751344,
+        "cached": false
+      },
+      "defaultAid": "doubao141-20261203.agentid.cn",
+      "threadId": "thread-1796280260632-3514-65ff",
+      "requestId": "m-9e7418982ace4249830a80fb05b2add2",
+      "requestAt": "2026-12-03T14:44:47.295+08:00",
+      "requestCount": 1,
+      "desktopReplyTextMatched": true,
+      "expectedReply": "DB_NEW_AID_34F97266EF13 42",
+      "encryptedInboundObserved": true,
+      "inboundMessageId": "m-31bf49712be54fb9a44cab6ed4ee271c",
+      "inboundAt": "2026-12-03T14:44:55.158+08:00",
+      "devprojThreadAccepted": false,
+      "reason": "not_in_contacts",
+      "friendRequestEventId": "friend-61a9263380d031eb1f8c6c70cd1e7fdc7021e7646152e820072bc8970523e13a",
+      "friendRequestMessageId": "m-ed5c46e3ef714a0eb00cbefa6da98e88",
+      "friendRequestSender": "devproj.agentid.cn",
+      "friendRequestRecipient": "lihui7.agentid.cn",
+      "friendRequestGatewayAccepted": true,
+      "phoneDisplayed": false,
+      "phoneDisplayEvidence": "用户在 lihui7.agentid.cn 的新朋友页面刷新后反馈仍未看到；尚无手机运行日志",
+      "originalPageRestored": true,
+      "layoutSha256": "c4be5fb5478053ed003af09cce95ec53ec04c773db7892ac00226fbf358660fd",
+      "finalHealth": {
+        "aun": {
+          "doubaoConnected": [
+            "doubao-lih.agentid.cn",
+            "doubao141-20261203.agentid.cn"
+          ],
+          "status": "ready",
+          "connected": true
+        },
+        "time": "2026-12-03T06:52:32.5253856Z",
+        "daemon": {
+          "status": "ok",
+          "plugins": 17
+        },
+        "processes": [
+          {
+            "ProcessId": 37300,
+            "SessionId": 1,
+            "ExecutablePath": "D:\\Program Files\\doubao\\app\\Doubao.exe",
+            "CommandLine": "\"D:\\Program Files\\doubao\\app\\Doubao.exe\" --remote-debugging-port=54295 --user-data-dir=C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\doubao\\desktop-profile"
+          }
+        ],
+        "doubao": {
+          "status": "ready",
+          "details": {
+            "adapter": "doubao",
+            "cdp": true
+          }
+        }
+      },
+      "acpSource": {
+        "commit": "791ae7739571d8e0a47d46d5e7a3ecde01747199",
+        "checkedWithoutWorkingTreeChanges": true,
+        "sourceFiles": [
+          {
+            "path": "evol/lib/services/friend_request_service.dart",
+            "sha256": "a07fa57ae56ee59b3d69175f62e0706a2f641afae02efc2657b656cde4b29a5f"
+          },
+          {
+            "path": "evol/lib/services/friend_request_store.dart",
+            "sha256": "3524490a74a418d89914a62c1bec75b8df48de1919b70a00bd204e5adf494f88"
+          },
+          {
+            "path": "evol/lib/services/friend_request_cloud.dart",
+            "sha256": "6fdb5bc37e184bf255cedb725d068d61c69651d60f04b19596e8f225171336d7"
+          },
+          {
+            "path": "evol/lib/services/notification_store.dart",
+            "sha256": "a0db483c712a60e84881738d0620eaf72983bc99c31dee7ef1def7b92c3d9bbb"
+          },
+          {
+            "path": "evol/lib/services/aun_service.dart",
+            "sha256": "869e9357dc6cbf01fae6c345b6004f77377b7cd2a5c302fb8a58b8afb2a68759"
+          },
+          {
+            "path": "evol/lib/pages/chat_page.dart",
+            "sha256": "d3edd47ef34798e0ef6f01e251774cb482755d2bdfa69a47b55986dafd41748d"
+          },
+          {
+            "path": "evol/lib/pages/new_friends_page.dart",
+            "sha256": "2eb0f93e7bf455ec1e0ac62ea0bbdfc6bdf20b00de1349f1fa5d680aecd7fbe5"
+          },
+          {
+            "path": "evol/lib/widgets/friend_requests_panel.dart",
+            "sha256": "b67ccc8483c8555a0593539038e2dba0ef4abd1cf16765a96ef849475d412d4f"
+          },
+          {
+            "path": "evol_aun_flutter/lib/src/classified_control_dispatcher.dart",
+            "sha256": "f876c61191ade84e64cf99e4d0894345b46fa5450ab27d6b74e11ed4489c084e"
+          }
+        ]
+      },
+      "evidenceRoot": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-doubao-compat/new-aid"
     }
   },
   "evidenceRoot": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-doubao-compat",
