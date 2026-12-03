@@ -1,0 +1,1 @@
+请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。

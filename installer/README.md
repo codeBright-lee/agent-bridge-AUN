@@ -34,6 +34,8 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 
 生成后先以 `--preview` 验证载荷和自检；它不停止后台或覆盖安装文件。正式执行时，将下面这段指令直接粘贴到 WorkBuddy 对话中并替换脚本路径与 Owner AID；WorkBuddy 应在本机终端运行该命令，实时显示最终 Bridge AID 和各办公 AI 的关联进度：
 
+同一段指令另存为 [WorkBuddy 自动安装说明.txt](WorkBuddy自动安装说明.txt)，可直接打开并复制给 WorkBuddy 执行。
+
 ```text
 请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
 ```
