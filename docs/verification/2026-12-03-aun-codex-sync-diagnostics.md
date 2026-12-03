@@ -30,3 +30,16 @@ Windows 下两项新回归均通过。首次从 SSH 直接连接 Codex 被 `CODE
 真实 Codex 事件入口在同一原生线程 `01a235b4-fb3b-7092-ba74-bb04ba5b83b5` 完成基线及带游标读取，总耗时 67ms，线程为空闲，没有提交业务任务。结果记录于远端 `native-events-result.json`。本轮没有连接 AUN 网关；Windows 日志回归使用隔离 AUN 夹具，原生事件验证使用真实 Codex socket，两者各自说明验证范围。
 
 临时计划任务完成后清理。在线 daemon PID 为 `38320`，健康状态为 ok；AUN `1.0.85-test.20261201.1`、Codex Tunnel `1.0.8` 均保持 ready。没有替换在线插件，没有正式 npm 发布，没有创建正式发布标签。新增定位字段尚未在在线旧版中生效。
+
+## 同步故障回执补充
+
+后续源码提交：`43139fe2b989a992f351f27efddb72f1972401b2`。用户要求后续同步失败直接在上报回执携带主机、原生 Codex thread ID、发生时间和错误码；字段不足时不猜测故障目标、不重试同步、不执行 `/hs`。
+
+本轮在现有同步失败文字中加入四项信息，发生时间使用 UTC ISO 8601。相同文字写入任务状态的 `text` 与 `error_message`，保留既有 `error_code`；日志记录同一 `occurredAt` 和 `code`，原错误原因链保留。权限核验、投递结果未知时的停止记录和不重发策略保持不变。
+
+- 新回归先因旧回执缺少主机字段失败，再确认修复后通过；验证文字和状态两种载体、日志时间及错误码一致，并确认没有 `/run` 调用。
+- 定位专项三项全部通过；完整 `npm test` 为 2848 项、2819 通过、0 失败、29 项因平台限制跳过。完整测试包含 `npm run build:packages`。独立只读审查未发现阻塞项，`git diff --check` 通过。
+- 提交后将对应构建部署到 `.246` 的 `C:\Users\molian\AppData\Local\agent-bridge\verification\aun-sync-receipt-43139fe-20261203`；交付归档 SHA-256 为 `23c952b3b45b139ccd9df4e2555f9f20c601aecf85de2543e89ee865ef37cbdd`，远端核验一致。
+- Windows 三项隔离回归全部通过，结果保存于该目录的 `receipt-regression-result.json`。没有调用真实 Codex RPC 或连接 AUN 网关，没有发送新故障通知；此结果只覆盖回执构造和 Windows 执行，不能代替真实 AUN 通信闭环。
+
+复核在线 daemon PID 仍为 `38320`、健康状态 ok，AUN `1.0.85-test.20261201.1` 和 Codex Tunnel `1.0.8` 均为 ready。真实网关故障回执闭环尚未执行，按发布门槛保留在线旧版，不升级其它主机、不发布 npm。新增四项回执信息尚未在线生效。
