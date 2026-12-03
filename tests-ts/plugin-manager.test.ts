@@ -333,6 +333,18 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
     abilities[0].name = "已篡改";
     assert.equal((await context.listPluginAbilities("sample", "owner.agentid.cn"))[0].name, "就绪状态");
     assert.deepEqual(await context.listPluginAbilities("legacy", "other.agentid.cn"), []);
+    await t.test("同一生命周期的高频 Ability 轮询不持续创建组合取消信号", async () => {
+      const originalAny = AbortSignal.any;
+      let combinations = 0;
+      const spy = t.mock.method(AbortSignal, "any", (signals: AbortSignal[]) => { combinations++; return originalAny(signals); });
+      try {
+        for (let i = 0; i < 100; i++) {
+          assert.equal((await context.listPluginAbilities("sample", "owner.agentid.cn"))[0].path, "agent/status/readiness");
+          assert.equal((await context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "owner.agentid.cn" })).status, "ready");
+        }
+        assert.ok(combinations <= 6, `同一生命周期只需固定数量的组合信号，实际创建 ${combinations} 个`);
+      } finally { spy.mock.restore(); }
+    });
     assert.deepEqual(await context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "owner.agentid.cn" }), { status: "ready", params: {}, providerAid: "owner.agentid.cn", callerAid: undefined });
     for (const callerAid of [undefined, "peer-one.agentid.cn", "peer-two.agentid.cn"]) {
       const params = { callerAid: "parameter.agentid.cn" };

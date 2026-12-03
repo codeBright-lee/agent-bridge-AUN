@@ -52,6 +52,7 @@ const execFileAsync = promisify(execFile);
 const PLUGIN_UPGRADE_WAIT_MS = 2 * 60 * 60 * 1000;
 
 export class PluginManager {
+  private readonly taskSignals = new WeakMap<AbortSignal, WeakMap<AbortSignal, AbortSignal>>();
   private controlUrl?: string;
   private readonly plugins = new Map<string, Loaded>();
   private readonly starts = new Map<string, { controller: AbortController; task: Promise<void> }>();
@@ -522,8 +523,8 @@ export class PluginManager {
         pluginVersion: (targetId) => targetId === "core" ? require(resolve(__dirname, "../../package.json")).version : this.plugins.get(targetId)?.record.version,
         managementActor,
         managementSession,
-        listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
-        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage),
+        listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, this.taskSignal(cancellation.signal, abilityContext.signal)),
+        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, this.taskSignal(cancellation.signal, abilityContext.signal), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage),
         ingress: {
           publish: message => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -1107,9 +1108,18 @@ export class PluginManager {
     if (result) await reply(result.text);
     return result !== undefined;
   }
+  private taskSignal(upstream: AbortSignal, local: AbortSignal): AbortSignal {
+    if (upstream === local) return local;
+    let signals = this.taskSignals.get(upstream);
+    if (!signals) { signals = new WeakMap(); this.taskSignals.set(upstream, signals); }
+    let signal = signals.get(local);
+    // 同一生命周期的轮询复用组合，避免 Node 的依赖信号回收成本随调用次数累积。
+    if (!signal) { signal = AbortSignal.any([upstream, local]); signals.set(local, signal); }
+    return signal;
+  }
   private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const local = loaded.cancellation!.signal;
-    const signal = upstream ? AbortSignal.any([upstream, local]) : local;
+    const signal = upstream ? this.taskSignal(upstream, local) : local;
     signal.throwIfAborted();
     const task = abortable(work(signal), signal);
     const tasks = loaded.tasks!;
@@ -1149,7 +1159,7 @@ export class PluginManager {
     if (caller.instance !== callerInstance || caller.record.status !== "ready" || target.instance !== targetInstance || target.abilityContext !== targetContext || target.record.status !== "ready" || targetContext.signal.aborted) throw new AgentError("Ability 插件实例已改变，旧调用已失效");
     const bindings = aunConfig.bindings;
     if (!bindings || typeof bindings !== "object" || Array.isArray(bindings) || (bindings as Record<string, unknown>)[providerAid] !== targetId) throw new AgentError(`Provider AID ${providerAid} 未关联到插件 ${targetId}`);
-    return { target, signal: AbortSignal.any([signal, targetContext.signal]) };
+    return { target, signal: this.taskSignal(signal, targetContext.signal) };
   }
   private abilityDefinitions(target: Loaded): PluginAbilityDefinition[] {
     const abilities = target.instance?.abilities ?? [];

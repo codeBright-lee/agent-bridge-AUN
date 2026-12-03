@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { AunThreadError, codexGoalLabel, isNativeCwd, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile } from "./thread-types";
+import { AunThreadError, codexGoalLabel, isNativeCwd, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile, type ThreadRecord } from "./thread-types";
 
 const locks = new Map<string, Promise<unknown>>();
 const maxBytes = 64 * 1024 * 1024;
 const number = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const object = (value: any): boolean => !!value && typeof value === "object" && !Array.isArray(value);
+type ThreadIdentity = Pick<ThreadRecord, "self" | "peer" | "threadId" | "sessionId" | "generation" | "deleted" | "nativeTask" | "nativeProjection" | "agentSessionId" | "nativeAssociation">;
 function validate(value: any): value is ThreadFile {
   return object(value) && value.schemaVersion === 1 && Array.isArray(value.records) && Array.isArray(value.receipts)
     && value.records.every((r: any) => object(r) && isTopicAid(r.self) && isTopicAid(r.peer)
@@ -53,7 +54,42 @@ function validate(value: any): value is ThreadFile {
 /** 每次读取磁盘快照；同进程多实例共用写锁，失败后保留上一次完整提交。 */
 export class AunThreadStore {
   readonly path: string;
+  private identities?: { revision: string; task: Promise<ThreadIdentity[] | undefined> };
   constructor(path: string) { this.path = resolve(path); }
+  async readIdentity(self: string, peer: string, threadId: string): Promise<ThreadIdentity | undefined> {
+    const revision = async () => {
+      try {
+        const value = await stat(this.path, { bigint: true });
+        if (value.size > BigInt(maxBytes)) throw new AunThreadError("THREAD_STORE_LIMIT", "话题存储超过读取上限");
+        return [value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs].join(":");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        if (error instanceof AunThreadError) throw error;
+        throw new AunThreadError("THREAD_STORE_CORRUPT", "话题存储不可读，未沿用旧身份快照");
+      }
+    };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await revision();
+      if (current === undefined) { this.identities = undefined; return undefined; }
+      if (this.identities?.revision !== current) {
+        const snapshot = { revision: current, task: Promise.resolve<ThreadIdentity[] | undefined>(undefined) };
+        snapshot.task = (async () => {
+          try {
+            const file = await this.read();
+            // 已观察到替换或删除就丢弃旧快照，不能向本次核验返回旧身份。
+            if (await revision() !== current) { if (this.identities === snapshot) this.identities = undefined; return undefined; }
+            return file.records.map(({ self, peer, threadId, sessionId, generation, deleted, nativeTask, nativeProjection, agentSessionId, nativeAssociation }) =>
+              ({ self, peer, threadId, sessionId, generation, deleted, nativeTask, nativeProjection, agentSessionId, nativeAssociation }));
+          } catch (error) { if (this.identities === snapshot) this.identities = undefined; throw error; }
+        })();
+        this.identities = snapshot;
+      }
+      const records = await this.identities.task;
+      if (records) return structuredClone(records.find(record => record.self === self && record.peer === peer && record.threadId === threadId));
+    }
+    throw new AunThreadError("THREAD_STORE_CHANGED", "话题文件在核验期间持续变化，暂缓本次同步");
+  }
+
   async read(): Promise<ThreadFile> {
     try {
       if ((await stat(this.path)).size > maxBytes) throw new AunThreadError("THREAD_STORE_LIMIT", "话题存储超过读取上限");
