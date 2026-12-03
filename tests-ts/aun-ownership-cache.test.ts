@@ -83,9 +83,10 @@ test("SDK 已验证协议档案在有效期内可复用，仍核对签名名片�
   const resolve = f.store.resolve.bind(f.store);
   const archive = { cached: true, valid_until: Math.floor(Date.now() / 1000) + 3600,
     archive_revision: 1, relation_version: 1, lock: "locked", owner_md_etag: '"owner-v1"', owner_md_sha256: "a".repeat(64) };
+  let overrides: Record<string, unknown> = {};
   f.store.resolve = async (target, options) => {
     const result = await resolve(target, options);
-    Object.assign(result.data.ownership, archive);
+    Object.assign(result.data.ownership, archive, overrides);
     return result;
   };
   const first = await readAunOwnership(f.store, f.client, aid);
@@ -100,11 +101,10 @@ test("SDK 已验证协议档案在有效期内可复用，仍核对签名名片�
     { owner_md_etag: "" }, { owner_md_sha256: "invalid" },
     { agent_md_etag: '"other-version"' }, { agent_md_sha256: "b".repeat(64) },
   ]) {
-    const saved = { ...archive };
-    Object.assign(archive, invalid);
+    overrides = invalid;
     await assert.rejects(readAunOwnership(f.store, f.client, aid), { code: "OWNERSHIP_UNAVAILABLE" });
-    Object.assign(archive, saved);
   }
+  overrides = {};
   f.unavailable();
   await assert.rejects(readAunOwnership(f.store, f.client, aid), { code: "OWNERSHIP_UNAVAILABLE" });
 });
