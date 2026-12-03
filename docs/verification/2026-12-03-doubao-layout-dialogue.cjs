@@ -20,7 +20,7 @@ const dataDir = path.join(output, "data");
 let client, plugin, before, touched = false;
 const state = async () => {
   const value = await client.evaluate(`(() => ({ url: location.href,
-    editor: document.querySelector('[data-testid="chat_input_input"]')?.innerText ?? null,
+    editor: document.querySelector('[data-testid="chat_input_input"]')?.innerText?.trim() ?? null,
     attachments: Boolean(document.querySelector('[data-testid="attachment_area"]')),
     busy: Boolean(window.__mab_doubao_request_id && window.__mab_doubao_result == null) ||
       Boolean(document.querySelector('button[aria-label="停止生成"],[data-testid="stop_button"]')),
