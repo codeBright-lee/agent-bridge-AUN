@@ -1,5 +1,7 @@
 # WorkBuddy npm 安装 Skill 与 .246 实装记录
 
+后续用户明确仅卸载 AgentBridge、保留桌面客户端并要求再次重装；最新执行结果见 [仅卸载 AgentBridge 后由 WorkBuddy 重装](2026-12-03-agentbridge-only-reinstall-246.md)。本文保留上一轮验收事实。
+
 ## 交付物与本地验证
 
 用户指定使用标准 Skill，脚本集中在技能的 `scripts/` 内，后台及插件直接从 npm 下载，避免维护带旧版本的后台 ZIP。

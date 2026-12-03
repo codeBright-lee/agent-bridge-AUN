@@ -1,0 +1,185 @@
+{
+  "checkedAt": "2026-12-03T12:01:28.891Z",
+  "host": "192.168.31.246",
+  "machine": "DESKTOP-HANKUMD",
+  "scope": "仅卸载 AgentBridge 后台、npm 插件与启动入口，保留 WorkBuddy、千问办公等桌面客户端、配置、会话、AID 与原关联。",
+  "uninstall": {
+    "uninstalled": true,
+    "clientsPreserved": [
+      "DeepSeek Harness.exe",
+      "QwenWorkCN.exe",
+      "WorkBuddy.exe",
+      "ZCode.exe"
+    ],
+    "bindingsPreserved": 11,
+    "backup": "C:\\Users\\molian\\AppData\\Local\\Temp\\mab-install-skill-20261203-v1\\reinstall-preserve-desktop",
+    "checkedAt": "2026-12-03T11:46:57.441Z"
+  },
+  "clientsBefore": [
+    {
+      "name": "DeepSeek Harness.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe",
+      "sha256": "7be9130b68bbf9e19ab30ae7e388fe08a090632b901bd2b0af1099a537263e71"
+    },
+    {
+      "name": "QwenWorkCN.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.4.3-26120204\\QwenWorkCN.exe",
+      "sha256": "c88620ec875ef40f073216c9f4cb03d95de609ef558121f2f1bea1c92c7f74b8"
+    },
+    {
+      "name": "WorkBuddy.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe",
+      "sha256": "b5b065a19cc66f23855bd4f122283f799e290d58a5c13603e14e3442f415f733"
+    },
+    {
+      "name": "ZCode.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe",
+      "sha256": "648cfe2c60f768b2fe6f8862892fc92ce6e05f3a8f66b5d097e4699dbe786a5c"
+    }
+  ],
+  "clientsAfter": [
+    {
+      "name": "DeepSeek Harness.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe",
+      "sha256": "7be9130b68bbf9e19ab30ae7e388fe08a090632b901bd2b0af1099a537263e71",
+      "preserved": true
+    },
+    {
+      "name": "QwenWorkCN.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.4.3-26120204\\QwenWorkCN.exe",
+      "sha256": "c88620ec875ef40f073216c9f4cb03d95de609ef558121f2f1bea1c92c7f74b8",
+      "preserved": true
+    },
+    {
+      "name": "WorkBuddy.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe",
+      "sha256": "b5b065a19cc66f23855bd4f122283f799e290d58a5c13603e14e3442f415f733",
+      "preserved": true
+    },
+    {
+      "name": "ZCode.exe",
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe",
+      "sha256": "648cfe2c60f768b2fe6f8862892fc92ce6e05f3a8f66b5d097e4699dbe786a5c",
+      "preserved": true
+    }
+  ],
+  "skill": {
+    "installerVersion": "1.0.112",
+    "sourceCommit": "9d7a747c20c0548e90b006fd4ff1ac3f80391b8d",
+    "nativeSha256": "9fbdde30c5c307d6592ed1636a53cc5d34ea898fe252fe7821a7b18f753b900d",
+    "version": "1.0.101",
+    "nodeVersion": "22.22.2",
+    "packaging": "script",
+    "downloadSource": "npm"
+  },
+  "installation": {
+    "performedBy": "WorkBuddy",
+    "conversationId": "ecfdbb84-d809-4317-8243-2ad31145252f",
+    "previewExitCodeReportedByWorkBuddy": 0,
+    "installExitCodeReportedByWorkBuddy": 0,
+    "cleanupApproved": "使用用户已有本次清理授权，在原生菜单确认允许本次删除；未修改全局策略。",
+    "progress": {
+      "schemaVersion": 1,
+      "ownerAid": "lihui7.agentid.cn",
+      "bridgeAid": "bridge246.agentid.cn",
+      "agents": {
+        "doubao": {
+          "aid": "doubao246.agentid.cn",
+          "status": "preserved"
+        },
+        "dsh": {
+          "aid": "dshfor246.agentid.cn",
+          "status": "preserved"
+        },
+        "hermes": {
+          "aid": "hms246.agentid.cn",
+          "status": "preserved"
+        },
+        "qwenwork": {
+          "aid": "qw246.agentid.cn",
+          "status": "preserved"
+        },
+        "workbuddy": {
+          "aid": "workbuddy246.agentid.cn",
+          "status": "preserved"
+        },
+        "zcode": {
+          "aid": "zcode246.agentid.cn",
+          "status": "preserved"
+        },
+        "dsh-chrome": {
+          "aid": "dsh-chrome-d6fc963062f5.agentid.cn",
+          "status": "bound"
+        }
+      },
+      "completed": true,
+      "failures": []
+    },
+    "daemonVersion": "1.0.101",
+    "registryIntegrity": "sha512-1/CkAI6dJS7c1N19NOsm5EKxDy3+xygwBbPlHrG+A6eP3JHd01uSYw4+hNPqnbDYO0x3m5O85ABgDxn61A/F6w=="
+  },
+  "bindings": {
+    "dshfor246.agentid.cn": "dsh",
+    "pa246.agentid.cn": "personal-assistant",
+    "qw246.agentid.cn": "qwenwork",
+    "zcode246.agentid.cn": "zcode",
+    "hms246.agentid.cn": "hermes",
+    "workbuddy246.agentid.cn": "workbuddy",
+    "doubao246.agentid.cn": "doubao",
+    "bridge246.agentid.cn": "manager",
+    "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+    "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+    "feishu246.agentid.cn": "feishu-desktop",
+    "dsh-chrome-d6fc963062f5.agentid.cn": "dsh-chrome"
+  },
+  "newBindings": {
+    "dsh-chrome-d6fc963062f5.agentid.cn": "dsh-chrome"
+  },
+  "healthDuringTask": {
+    "checkedAt": "2026-12-03T11:59:53.661Z",
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "pid": 14240,
+    "plugins": [
+      {
+        "id": "workbuddy",
+        "version": "1.1.48",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.84",
+        "status": "ready"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.31",
+        "status": "ready"
+      }
+    ]
+  },
+  "afterTask": {
+    "checkedAt": "2026-12-03T12:01:28.891Z",
+    "nativeTask": {
+      "conversationId": "ecfdbb84-d809-4317-8243-2ad31145252f",
+      "waiting": false,
+      "generating": false,
+      "draft": false
+    },
+    "processes": [],
+    "liveError": "TypeError: fetch failed",
+    "autostart": false,
+    "state": "已安装、后台未运行"
+  },
+  "limits": {
+    "persistentRuntime": "任务结束后后台进程消失；沿用用户此前暂缓普通桌面终端验收的决定，未宣称常驻通过。",
+    "pluginVersions": "未就绪插件更新按 Skill 跳过。WorkBuddy 插件实际为后台内置 1.1.48，不能声称所有插件为 npm 最新。",
+    "communication": "本次重装后没有重复执行加密回包或重启验收；上一轮通信结果仅作为历史记录。",
+    "zcode": "无专门更新或修复，原配置会在后台整体启动时尝试加载；安装文件和绑定保持。",
+    "npmPublished": false
+  },
+  "workbuddyReport": "重装完成，退出码 0（preview 0，正式安装 0）。\n结果 JSON\njson{\"type\":\"result\",\"schemaVersion\":1,\"ownerAid\":\"lihui7.agentid.cn\",\"bridgeAid\":\"bridge246.agentid.cn\",\"agents\":{\"doubao\":{\"aid\":\"doubao246.agentid.cn\",\"status\":\"preserved\"},\"dsh\":{\"aid\":\"dshfor246.agentid.cn\",\"status\":\"preserved\"},\"hermes\":{\"aid\":\"hms246.agentid.cn\",\"status\":\"preserved\"},\"qwenwork\":{\"aid\":\"qw246.agentid.cn\",\"status\":\"preserved\"},\"workbuddy\":{\"aid\":\"workbuddy246.agentid.cn\",\"status\":\"preserved\"},\"zcode\":{\"aid\":\"zcode246.agentid.cn\",\"status\":\"preserved\"},\"dsh-chrome\":{\"aid\":\"dsh-chrome-d6fc963062f5.agentid.cn\",\"status\":\"bound\"}},\"completed\":true,\"failures\":[],\"daemonVersion\":\"1.0.101\",\"logPath\":\"C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\mu-agent-bridge\\\\maintenance.log\"}\n\n版本：后台 1.0.101；abweb 1.0.31；aun 1.0.84。\n身份与关联：Bridge 恢复为 bridge246.agentid.cn（未重复注册），Owner lihui7.agentid.cn。新关联 1（dsh-chrome-d6fc963062f5.agentid.cn），保留 6（doubao、dsh、hermes、qwenwork、workbuddy、zcode），失败 0，关联总数由 11 增至 12。所有桌面客户端均保留，未卸载/重装/删数据；未重启 WorkBuddy，未加 --allow-workbuddy-restart。\n跳过项：chatgpt、claude-cli、codex-cli、doubao、dsh、dsh-chrome、feishu、hermes、manager、personal-assistant、qwenwork、workbuddy、zcode 原本未就绪，本次保留现状，未更新未启动，不计为已就绪。\nmab status（如实报告）​：mab 不在当前 PATH（Git Bash 下 127；cmd.exe 调用被安全策略拦截）。改用 PowerShell 全路径 C:\\Users\\molian\\AppData\\Roaming\\npm\\mab.cmd 调用，返回「后台未运行或无法访问：连接后台超时」。这不是脚本退出码问题——安装脚本自身报告后台 1.0.101 已就绪（PID 14240、端口 26107）。按你的要求未自行修复，也未触碰其它客户端。--no-autostart 已生效，后续需手动 mab start。\n日志：C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\maintenance.log（另有 daemon-startup.log）。日志里 11:52 有一次旧的切换失败记录（上一段操作遗留），11:53 起本次安装续装并成功，不影响最终结果。",
+  "rawEvidenceRoot": "/tmp/agent-bridge-npm-skill-20261203/evidence/reinstall-preserve-desktop"
+}
