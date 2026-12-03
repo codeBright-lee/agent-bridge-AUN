@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-03",
+  "sourceCommit": "c87b77c2c4562b732f6220188c70899384c2974e",
+  "mergeCommit": "61fb6552",
+  "artifacts": [
+    {
+      "name": "mu-agent-daemon",
+      "sourceCommit": "c87b77c2c4562b732f6220188c70899384c2974e",
+      "version": "1.0.104-test.20261203.1",
+      "filename": "mu-agent-daemon-1.0.104-test.20261203.1.tgz",
+      "integrity": "sha512-QHiikBAt7Vbzlgwii8K3/smVWtESNYq2HkFwke9taa2IHNZEzy0tJznry0E1zdXc0nV035TqhrTGEjGJ8265jQ==",
+      "sha256": "820104deb8d466cbfb93262ff79005f069173f42a1b20d57116f0ade275928e4",
+      "fileCount": 713
+    },
+    {
+      "name": "agent-bridge-aun",
+      "sourceCommit": "c87b77c2c4562b732f6220188c70899384c2974e",
+      "version": "1.0.85-test.20261203.4",
+      "filename": "agent-bridge-aun-1.0.85-test.20261203.4.tgz",
+      "integrity": "sha512-83mi2/FwvnzRGf490BS4gWJr4kj93U/hnGWAMpdcKiqVxaO23saTFV/9WAZNCvuAS2XsDrtaAR311+eYug5EbA==",
+      "sha256": "a9edd3e4ab85cdb1406a0948bb159d41f09ee34d7b305bbf434f4249312627cc",
+      "fileCount": 52
+    }
+  ],
+  "causes": [
+    "同一生命周期高频 AbortSignal.any 造成 Node 依赖信号回收累积",
+    "32 个同步消费者重复解码、校验 2.5MB 话题历史"
+  ],
+  "local": {
+    "tests": 2874,
+    "passed": 2845,
+    "failed": 0,
+    "skipped": 29,
+    "skipReason": "28 项 Windows 平台限定用例；1 项既有飞书跳过用例",
+    "specialTests": 195,
+    "specialFailed": 0,
+    "red": "旧实现 100 轮列表及调用创建 500 个组合信号；新增 readIdentity 尚不存在",
+    "green": "相同生命周期组合信号不超过 6 个；文件修订共享读取及替换/删除/损坏回归通过",
+    "buildPackages": true,
+    "packagePreflight": true,
+    "isolationInstallAndLoad": true,
+    "diffCheck": true,
+    "review": "独立复核已通过；身份读取期间文件替换竞态已经修复"
+  },
+  "real246": {
+    "ok": true,
+    "peer": "devproj.agentid.cn",
+    "provider": "sdk31-246-100932.agentid.cn",
+    "thread": "thread-43e85268-0c0a-489c-b150-9352a81bf06c",
+    "nativeThread": "01a23b7c-eab2-79c3-9463-c795de201e89",
+    "firstReplyAt": "2026-12-03T10:39:36.777Z",
+    "recoveredReplyAt": "2026-12-03T10:39:44.354Z",
+    "encryptedFirst": true,
+    "encryptedAfter": true,
+    "injectedCode": "CODEX_RPC_TIMEOUT",
+    "consumerPreserved": true,
+    "exactlyOneNativeTurn": true,
+    "identityReads": {
+      "checks": 320,
+      "fullFileReads": 1,
+      "elapsedMs": 34
+    },
+    "signalReuse": {
+      "reads": 20,
+      "signalsCreated": 0
+    },
+    "ownTerminalClosed": true,
+    "scheduledTaskRemoved": true,
+    "lifecycle": {
+      "startedAt": "2026-12-03T10:41:29.175Z",
+      "ok": true,
+      "stages": [
+        {
+          "label": "upgrade",
+          "pid": 27904,
+          "coreVersion": "1.0.104-test.20261203.1",
+          "health": {
+            "status": "ok",
+            "plugins": 0
+          },
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        },
+        {
+          "label": "restart",
+          "pid": 28080,
+          "coreVersion": "1.0.104-test.20261203.1",
+          "health": {
+            "status": "ok",
+            "plugins": 0
+          },
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        },
+        {
+          "label": "rollback",
+          "pid": 5864,
+          "coreVersion": "1.0.104-test.20261202.1",
+          "health": {
+            "status": "ok",
+            "plugins": 0
+          },
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        },
+        {
+          "label": "restore",
+          "pid": 21908,
+          "coreVersion": "1.0.104-test.20261203.1",
+          "health": {
+            "status": "ok",
+            "plugins": 0
+          },
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        }
+      ],
+      "finishedAt": "2026-12-03T10:41:39.367Z"
+    }
+  },
+  "deployment239": {
+    "ok": true,
+    "finishedAt": "2026-12-03T10:43:53.159Z",
+    "initialPid": 441603,
+    "activatedPid": 487374,
+    "currentPid": 490073,
+    "currentCoreVersion": "1.0.104-test.20261203.1",
+    "currentAunVersion": "1.0.85-test.20261203.4",
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.85-test.20261203.4",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.9-test.20261201.2",
+        "status": "ready"
+      }
+    ],
+    "terminalsPreserved": true,
+    "originalTerminalCount": 4,
+    "hashes": {
+      "manager": "e4c9417901c0a74de074164362a01f6b0f2f78bbd142feff540d31d1d3ec0b56",
+      "index.js": "98474c0d0a83067ea7816108abfbfb4495f582a0111e2074c51e1ed92a04c259",
+      "native-topics.js": "ea13afc82b635bc58aa4a8c39ed7b0ef8ab689654678666b160a6c993d05bfd0",
+      "thread-store.js": "e8fa597df968754e9d96b9f49328d569a95c6983b194b16d8fd03b1f21ded344"
+    },
+    "backups": {
+      "aun": "/home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-aun.backup-signal-1796294592145",
+      "core": "/home/lihui/.local/lib/node_modules/mu-agent-daemon.backup-signal-1796294592145"
+    },
+    "restartPolicy": "on-failure",
+    "realPeer": {
+      "ok": true,
+      "peer": "devproj.agentid.cn",
+      "provider": "codex-tunnel239.agentid.cn",
+      "thread": "thread-fb741ecf-196e-40fa-81ec-f7cf1c27dd09",
+      "nativeThread": "01a21bd0-3fff-77a1-b123-33b32d5c2131",
+      "firstReplyAt": "2026-12-03T10:48:55.779Z",
+      "nativeReplyAt": "2026-12-03T10:49:00.801Z",
+      "encryptedFirst": true,
+      "encryptedNative": true,
+      "toolEvents": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "callId": "01a23b85-4796-7d72-b6bb-9376c58741da:exec-dbe78088-033e-436f-b06d-2cdb0ba83ec8",
+          "arguments": "{\"command\":\"/bin/bash -lc pwd\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+          "at": "2026-12-03T10:48:47.750Z"
+        },
+        {
+          "type": "tool_result",
+          "name": "shell",
+          "callId": "01a23b85-4796-7d72-b6bb-9376c58741da:exec-dbe78088-033e-436f-b06d-2cdb0ba83ec8",
+          "arguments": "{\"command\":\"/bin/bash -lc pwd\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+          "ok": true,
+          "exitCode": 0,
+          "at": "2026-12-03T10:48:47.980Z"
+        }
+      ],
+      "turnsBefore": 12,
+      "turnsAfter": 14
+    },
+    "diagnosticIncident": {
+      "reason": "临时诊断脚本关闭 inspector 时调用 require 错误，服务自动恢复",
+      "at": "2026-12-03T10:45:45Z",
+      "serviceRestored": true,
+      "terminalPreserved": true,
+      "retestedAfterRestart": true
+    },
+    "shortProfile": {
+      "pid": 487374,
+      "elapsedMs": 5314,
+      "cpuPercent": 42.90553255551373,
+      "totalSamples": 4639,
+      "top": [
+        {
+          "hits": 3026,
+          "function": "(idle)",
+          "url": "",
+          "line": 0
+        },
+        {
+          "hits": 66,
+          "function": "(garbage collector)",
+          "url": "",
+          "line": 0
+        },
+        {
+          "hits": 64,
+          "function": "read",
+          "url": "file:///home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-aun/node_modules/agent-bridge-aun/dist/src-ts/plugins/aun/thread-store.js",
+          "line": 108
+        },
+        {
+          "hits": 61,
+          "function": "write",
+          "url": "node:string_decoder",
+          "line": 94
+        },
+        {
+          "hits": 46,
+          "function": "(program)",
+          "url": "",
+          "line": 0
+        },
+        {
+          "hits": 33,
+          "function": "compileSchema",
+          "url": "file:///home/lihui/.local/lib/node_modules/mu-agent-daemon/node_modules/ajv/dist/compile/index.js",
+          "line": 33
+        },
+        {
+          "hits": 33,
+          "function": "",
+          "url": "file:///home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-aun/node_modules/agent-bridge-aun/dist/src-ts/plugins/aun/thread-store.js",
+          "line": 127
+        },
+        {
+          "hits": 26,
+          "function": "structuredClone",
+          "url": "node:internal/worker/js_transferable",
+          "line": 112
+        },
+        {
+          "hits": 26,
+          "function": "_readMetadata",
+          "url": "file:///home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-aun/node_modules/@agentunion/fastaun/dist/keystore/local-token-store.js?mab-aun-sdk=file%3A%2F%2F%2Fhome%2Flihui%2F.local%2Fshare%2Fagent-bridge%2Fcodex-state%2Fnpm%2Fagent-bridge-aun%2Fnode_modules%2F%40agentunion%2Ffastaun%2F%400.5.47",
+          "line": 253
+        },
+        {
+          "hits": 21,
+          "function": "addNames",
+          "url": "file:///home/lihui/.local/lib/node_modules/mu-agent-daemon/node_modules/ajv/dist/compile/codegen/index.js",
+          "line": 637
+        },
+        {
+          "hits": 20,
+          "function": "structuredClone",
+          "url": "node:internal/worker/js_transferable",
+          "line": 112
+        },
+        {
+          "hits": 17,
+          "function": "code",
+          "url": "file:///home/lihui/.local/lib/node_modules/mu-agent-daemon/node_modules/ajv/dist/compile/codegen/index.js",
+          "line": 437
+        }
+      ]
+    },
+    "stableCpu": {
+      "pid": 490073,
+      "elapsedMs": 5008,
+      "cpuPercent": 39.736421725239616,
+      "checkedAt": "2026-12-03T10:49:15.966Z"
+    }
+  },
+  "publishedNpm": false,
+  "limits": [
+    "故障注入验证读取超时恢复；本轮短时复测通过，未进行数日连续运行验收",
+    "隔离 CLI 升级/回退不启动用户桌面插件；真实 AUN/Codex 另有同机闭环证明",
+    "未修改外部 SDK/EvolCore/ACP-APP，未扩大权限或缓存 Owner 授权判断"
+  ],
+  "evidenceDirectory": "/tmp/ability-signal-reuse-20261203"
+}

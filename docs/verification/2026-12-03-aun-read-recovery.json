@@ -37,21 +37,14 @@
     "ok": true
   },
   "deployment239": {
-    "checkedAt": "2026-12-03T09:42:30.191Z",
-    "currentVersion": "1.0.85-test.20261202.5",
-    "candidateVersion": "1.0.85-test.20261203.3",
-    "stageReady": true,
-    "phase": "等待原生任务结束",
-    "busy": [
-      {
-        "id": "01a11449-2dab-79a1-90bf-b68ebac12a08",
-        "status": "active",
-        "goal": "none",
-        "queue": 0
-      }
-    ],
-    "worker": "mab-aun-read-recovery-20261203.service",
-    "resultFile": "/tmp/aun-read-recovery-20261203/239-activation.json",
-    "ok": false
+    "ok": true,
+    "phase": "已切换并后续升级性能修复",
+    "firstActivatedAt": "2026-12-03T10:10:07.756Z",
+    "firstActivatedVersion": "1.0.85-test.20261203.3",
+    "firstTerminalsPreserved": true,
+    "firstTerminalCount": 10,
+    "currentVersion": "1.0.85-test.20261203.4",
+    "currentCoreVersion": "1.0.104-test.20261203.1",
+    "evidence": "docs/verification/2026-12-03-ability-signal-reuse.json"
   }
 }
