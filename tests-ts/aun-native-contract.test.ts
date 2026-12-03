@@ -3,7 +3,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { AgentRequest } from "../src-ts/agent";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
@@ -12,6 +12,27 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
+
+for (const phase of ["建立", "轮询"]) test(`Codex 同步${phase}失败日志包含主机、AUN 话题与原生线程且不重发任务`, async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (params.sessionId === "native-a" && (phase === "建立" || params.cursor)) throw Object.assign(new Error("请求 thread/read 超时；状态未知，不会自动重发"), { code: "CODEX_RPC_TIMEOUT" });
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "none", running: false, events: [] };
+  } });
+  try {
+    const topic = "thread-1794473502500-6332-0e1d";
+    await (f.plugin as any).restoreCodexSyncs();
+    for (let i = 0; i < 100 && !f.warningEntries.some(entry => entry.message === (phase === "建立" ? "建立 Codex 同步失败" : "Codex 会话同步失败")); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (const message of phase === "建立" ? ["建立 Codex 同步失败", "恢复 Codex 话题同步失败"] : ["Codex 会话同步失败"]) {
+      const entry = f.warningEntries.find(entry => entry.message === message);
+      assert.ok(entry, `缺少${message}日志`);
+      assert.equal(entry.fields?.threadId, topic);
+      assert.equal(entry.fields?.sessionId, "native-a");
+      assert.equal(entry.fields?.host, hostname());
+      assert.match(String(entry.fields?.error), /CODEX_RPC_TIMEOUT/);
+    }
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+  } finally { await f.close(); }
+});
 
 test("宿主撤销 AUN 上下文后终止同步且不重新订阅，不向话题发送停机错误", async () => {
   const lifecycle = new AbortController();
@@ -445,6 +466,7 @@ async function fixture(options: { signal?: AbortSignal; resolveError?: () => { c
   const ingressCalls: string[] = [];
   const ingressAttachments: Array<unknown> = [];
   const warnings: string[] = [];
+  const warningEntries: Array<{ message: string; fields?: Record<string, unknown> }> = [];
   let receive!: (raw: unknown) => Promise<void>;
   let bindingTime = "binding-v1";
   const pluginId = options.pluginId ?? "workbuddy";
@@ -493,7 +515,7 @@ async function fixture(options: { signal?: AbortSignal; resolveError?: () => { c
   const activate = () => plugin.activate({ dataDir: root, signal: options.signal, config: {
     created_aids: [self], bindings: { [self]: pluginId }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
-  }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: options.pluginStatus ?? (() => "ready"), pluginVersion: () => "1.0.0",
+  }, logger: { info() {}, warn(message: string, fields?: Record<string, unknown>) { warnings.push(message); warningEntries.push({ message, fields }); }, error(message: string) { warnings.push(message); } }, pluginStatus: options.pluginStatus ?? (() => "ready"), pluginVersion: () => "1.0.0",
   callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => [...definitions,
     { ...definitions[0], path: "agent/task/new" }, { ...definitions[0], path: "agent/session/run" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
   callPluginAbility: async (targetPluginId: string, path: string, rawParams: unknown, invocation: any) => {
@@ -555,7 +577,7 @@ async function fixture(options: { signal?: AbortSignal; resolveError?: () => { c
     return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
   };
   return {
-    root, sent, notified, abilityCalls, ingressCalls, ingressAttachments, warnings, plugin, raw, request,
+    root, sent, notified, abilityCalls, ingressCalls, ingressAttachments, warnings, warningEntries, plugin, raw, request,
     token: async () => (await request({ type: "menu.token.request" })).data.menu_token as string,
     options: (token: string) => request({ type: "menu.options", name: "topic", menu_token: token, args: { metadataOnly: true } }),
     query: (token: string, target: string) => request({ type: "menu.query", name: "topic", menu_token: token, args: { target } }),

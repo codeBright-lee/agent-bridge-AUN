@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { createHash, X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
@@ -3633,7 +3633,7 @@ export class AunPlugin implements Plugin {
       for (const topic of (await threads.store.read()).records) {
         if (!this.acceptingMessages || this.threads !== threads || this.context !== context || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return;
         try { await this.ensureCodexSync(topic); }
-        catch (error) { this.context?.logger.warn("恢复 Codex 话题同步失败", { threadId: topic.threadId, error: safeError(errorDetails(error)) }); }
+        catch (error) { this.context?.logger.warn("恢复 Codex 话题同步失败", { host: hostname(), threadId: topic.threadId, sessionId: topic.nativeTask?.sessionId ?? topic.agentSessionId, error: safeError(errorDetails(error)) }); }
       }
     })().catch(error => { this.context?.logger.warn("读取 Codex 同步话题失败", { error: safeError(errorDetails(error)) }); });
     this.codexSyncRecovery = recovery;
@@ -3693,7 +3693,7 @@ export class AunPlugin implements Plugin {
     })();
     const message = { peerId: topic.peer, threadId: topic.threadId, text: "" } as NormalizedAunMessage;
     watch.done = this.replyContext.exit(() => watch.ready!.then(() => this.watchCodexGoal(topic.self, message, topic, nativeContext, sessionId, watch, signal, guard))
-      .catch(error => { context.logger.warn("建立 Codex 同步失败", { threadId: topic.threadId, error: safeError(errorDetails(error)) }); }).finally(() => {
+      .catch(error => { context.logger.warn("建立 Codex 同步失败", { host: hostname(), threadId: topic.threadId, sessionId, error: safeError(errorDetails(error)) }); }).finally(() => {
         // 发送结果未知时保留停止记录，防止轮询自动重发。
         if (!watch.deliveryUnknown && this.codexGoalWatches.get(key) === watch) this.codexGoalWatches.delete(key);
       }));
@@ -3782,7 +3782,7 @@ export class AunPlugin implements Plugin {
       if (signal.aborted || !this.acceptingMessages || context?.pluginStatus("aun") !== "ready") return;
       const label = watch.persistent ? "Codex 会话同步失败" : "Codex 目标回传失败";
       const text = `${taskFailureText(sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件", error, label)}。原生任务未被停止；可用 /hs 查看正文。`;
-      this.context?.logger.warn(label, { aid, peer: message.peerId, threadId: topic.threadId, error: text });
+      this.context?.logger.warn(label, { host: hostname(), aid, peer: message.peerId, threadId: topic.threadId, sessionId, error: text });
       this.notifyTaskStatus(aid, message, taskId, "error", text, error);
       if (!sending) try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); } catch { /* 原授权失效或发送失败时只保留日志与在线状态。 */ }
     }
