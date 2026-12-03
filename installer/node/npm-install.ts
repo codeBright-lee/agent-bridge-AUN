@@ -94,12 +94,16 @@ async function npmCli(): Promise<string> {
   throw new Error("未找到 npm。请先安装官方 Node.js LTS（包含 npm），再重试同一 Skill。");
 }
 
-async function updatePlugins(api: Api, wizard: ConsoleWizard): Promise<void> {
+export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status">): Promise<void> {
   const { versions } = await api.request<any>("/api/versions/check", "POST");
   const { plugins } = await api.request<any>("/api/plugins");
   for (const version of versions) {
     const plugin = plugins.find((item: any) => item.packageName === version.packageName);
     if (!plugin) continue;
+    if (!["ready", "degraded"].includes(plugin.status)) {
+      wizard.status(`插件 ${plugin.id} 原本未就绪，本次保留现状，继续其它插件和办公关联。`);
+      continue;
+    }
     if (version.state === "error") throw new Error(`无法确认插件 ${plugin.id} 的 npm 版本：${version.error}`);
     if (version.state !== "update-available") continue;
     wizard.status(`从 npm 更新插件 ${plugin.id} 至 ${version.latestVersion}。`);

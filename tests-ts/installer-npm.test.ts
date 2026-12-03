@@ -29,6 +29,23 @@ test("npm 安装参数要求明确 Owner，保留原有重启与自启选项", (
   assert.throws(() => npmInstallOptions(["--owner", "owner.agentid.cn", "--unknown"]), /不支持/);
 });
 
+test("npm 安装跳过原本失败的桌面插件，继续其它更新且不触发停止或重启", async () => {
+  const { updatePlugins } = require(modulePath);
+  const calls: string[] = [];
+  const api = { async request(path: string) {
+    calls.push(path);
+    if (path === "/api/versions/check") return { versions: [{ packageName: "agent-bridge-zcode", state: "update-available", latestVersion: "1.0.23" }, { packageName: "agent-bridge-chatgpt", state: "update-available", latestVersion: "1.0.20" }, { packageName: "agent-bridge-workbuddy", state: "update-available", latestVersion: "1.1.50" }] };
+    if (path === "/api/plugins") return { plugins: [{ id: "zcode", packageName: "agent-bridge-zcode", status: "failed" }, { id: "chatgpt", packageName: "agent-bridge-chatgpt", status: "starting" }, { id: "workbuddy", packageName: "agent-bridge-workbuddy", status: "ready" }] };
+    if (path.startsWith("/api/plugins/zcode/")) throw new Error("本轮不应操作失败的 ZCode");
+    return { ok: true };
+  } };
+  await updatePlugins(api, { status() {} });
+  assert.ok(!calls.some(path => path.startsWith("/api/plugins/zcode/")));
+  assert.ok(!calls.some(path => path.startsWith("/api/plugins/chatgpt/")));
+  assert.ok(calls.includes("/api/plugins/workbuddy/update"));
+  assert.ok(!calls.includes("/api/plugins/workbuddy/stop"), "正常 WorkBuddy 保持原热更新流程");
+});
+
 test("npm 下载失败不停止旧后台、不覆盖安装文件，并清除暂存目录", async () => {
   const { prepareNpmPackage } = require(modulePath);
   const f = await fixture();
