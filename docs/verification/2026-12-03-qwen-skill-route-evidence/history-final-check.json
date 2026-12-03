@@ -1,0 +1,48 @@
+{
+  "at": "2026-12-03T09:45:42.597Z",
+  "passed": true,
+  "checks": [
+    {
+      "name": "stock",
+      "chatId": "mx7cfwwk63o4cmkp",
+      "subChatId": "mx7cfwwkclc38h5b",
+      "userCount": 1,
+      "assistantCount": 1,
+      "skill": "qwenwork-extension-9c5d9-aghq-jbmsc-9c5d94b66848c-7993c70a16",
+      "skillCallId": "call_febbeff0a13c481f9fb09a98",
+      "toolNames": [
+        "Skill",
+        "Read",
+        "mcp__qw-builtin__qwenwork_mcp_tool_list",
+        "mcp__qw-builtin__qwenwork_mcp_tool_list",
+        "mcp__qw-builtin__qwenwork_mcp_tool_list",
+        "mcp__qw-builtin__qwenwork_mcp_tool_list",
+        "mcp__qw-builtin__qwenwork_mcp_tool_get"
+      ]
+    },
+    {
+      "name": "drama",
+      "chatId": "mx7clk0g86673osx",
+      "subChatId": "mx7clk0gffil0k6c",
+      "userCount": 1,
+      "assistantCount": 1,
+      "skill": "qwenwork-extension-4d850-js-mark-drama-writer-4d8-67cbb3b1b5",
+      "skillCallId": "call_37a32b53599b4465926fe75a",
+      "toolNames": [
+        "Skill",
+        "Read",
+        "Write",
+        "mcp__qw-builtin__qwenwork_file_present_files"
+      ]
+    }
+  ],
+  "after": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "editor": 15,
+    "chatId": null,
+    "subChatId": null,
+    "messages": 0,
+    "input": "短剧剧本创作\n \n请描述你想完成的任务和期望结果。也可以附上相关文件，并说明输出格式或其他要求",
+    "generating": false
+  }
+}

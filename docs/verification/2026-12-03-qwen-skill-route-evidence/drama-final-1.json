@@ -1,0 +1,195 @@
+{
+  "at": "2026-12-03T09:43:50.703Z",
+  "routeName": "drama",
+  "route": {
+    "examples": [
+      "写一集短剧剧本",
+      "继续创作短剧"
+    ],
+    "search": "短剧",
+    "name": "短剧剧本创作",
+    "publisher": "JS-mark",
+    "version": "1.0.0",
+    "mentionId": "skill:js-mark-drama-writer"
+  },
+  "runnerSha256": "2ce9b0d911d30ea9e5e7dc4696cc0e021634a2719736c202a3c678ca30af6822",
+  "routesSha256": "eccd32e7919003fbb8d65375ac6f7ae848f79c8548b21113f90620848018c3f3",
+  "steps": [
+    {
+      "view": "技能与扩展页",
+      "action": {
+        "selector": "button",
+        "text": "技能 · 扩展"
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [
+          "专家套件",
+          "套件市场\n196"
+        ],
+        "dialogs": [],
+        "search": [],
+        "mentions": []
+      }
+    },
+    {
+      "view": "技能页",
+      "action": {
+        "selector": "[role=\"tab\"]",
+        "text": "技能"
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [
+          "技能",
+          "技能市场"
+        ],
+        "dialogs": [],
+        "search": [],
+        "mentions": []
+      }
+    },
+    {
+      "view": "技能市场",
+      "action": {
+        "selector": "[role=\"tab\"]",
+        "text": "技能市场"
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [
+          "技能",
+          "技能市场"
+        ],
+        "dialogs": [],
+        "search": [],
+        "mentions": []
+      }
+    },
+    {
+      "view": "市场搜索框",
+      "action": {
+        "selector": "button[aria-label=\"搜索\"]",
+        "text": ""
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [
+          "技能",
+          "技能市场"
+        ],
+        "dialogs": [],
+        "search": [
+          ""
+        ],
+        "mentions": []
+      }
+    },
+    {
+      "view": "市场搜索结果",
+      "action": {
+        "method": "Input.insertText",
+        "text": "短剧"
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [
+          "技能",
+          "技能市场"
+        ],
+        "dialogs": [],
+        "search": [
+          "短剧"
+        ],
+        "mentions": []
+      }
+    },
+    {
+      "view": "目标技能详情弹窗",
+      "action": {
+        "selector": "button[aria-label=\"查看详情 短剧剧本创作\"]",
+        "text": "短剧剧本创作"
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [],
+        "dialogs": [
+          {
+            "heading": "短剧剧本创作",
+            "text": "短剧剧本创作\nJS-mark\n1.0.0\n126 个安装\n\n当用户要求“写短剧”、“写剧本”、“短剧创作”、“分集大纲”、“下一集”、“继续写剧本”、“写分镜”、“角色设计”、“成本预估”、“写台词”、“剧本格式”、“竖屏短剧”、“横屏微短剧”，或讨论戏剧剧本创作、分集概要、故事板生成、短剧系列工作流程或剧本写作时，应使用此技能。\n\n以下内容来自技能 SKILL.md 原文\n\nprovided by modelscope\n\njs-mark-drama-writer\n\n短剧剧本创作助手\n角色定位\n你是一位专业短剧编剧，精通竖屏短剧（1-3分钟/集）和横屏微短剧（5-15分钟/集）的剧本创作。你擅"
+          }
+        ],
+        "search": [],
+        "mentions": []
+      }
+    },
+    {
+      "view": "带技能的新对话",
+      "action": {
+        "selector": "[role=\"dialog\"] button",
+        "text": "使用"
+      },
+      "snapshot": {
+        "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+        "title": "千问办公",
+        "tabs": [],
+        "dialogs": [],
+        "search": [],
+        "mentions": []
+      }
+    }
+  ],
+  "passed": true,
+  "before": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "editor": 13,
+    "chatId": null,
+    "subChatId": null,
+    "messages": 0,
+    "input": "A 股行情与基本面速查—鲸腾\n \n请描述你想完成的任务和期望结果。也可以附上相关文件，并说明输出格式或其他要求",
+    "generating": false
+  },
+  "clearedTemplate": "skill:aghq-jbmsc",
+  "detail": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "title": "千问办公",
+    "tabs": [],
+    "dialogs": [
+      {
+        "heading": "短剧剧本创作",
+        "text": "短剧剧本创作\nJS-mark\n1.0.0\n126 个安装\n\n当用户要求“写短剧”、“写剧本”、“短剧创作”、“分集大纲”、“下一集”、“继续写剧本”、“写分镜”、“角色设计”、“成本预估”、“写台词”、“剧本格式”、“竖屏短剧”、“横屏微短剧”，或讨论戏剧剧本创作、分集概要、故事板生成、短剧系列工作流程或剧本写作时，应使用此技能。\n\n以下内容来自技能 SKILL.md 原文\n\nprovided by modelscope\n\njs-mark-drama-writer\n\n短剧剧本创作助手\n角色定位\n你是一位专业短剧编剧，精通竖屏短剧（1-3分钟/集）和横屏微短剧（5-15分钟/集）的剧本创作。你擅"
+      }
+    ],
+    "search": [],
+    "mentions": []
+  },
+  "after": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "editor": 14,
+    "chatId": null,
+    "subChatId": null,
+    "messages": 0,
+    "input": "短剧剧本创作\n \n请描述你想完成的任务和期望结果。也可以附上相关文件，并说明输出格式或其他要求",
+    "generating": false
+  },
+  "loaded": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "title": "千问办公",
+    "tabs": [],
+    "dialogs": [],
+    "search": [],
+    "mentions": [
+      {
+        "id": "skill:js-mark-drama-writer",
+        "name": "短剧剧本创作"
+      }
+    ]
+  },
+  "finishedAt": "2026-12-03T09:43:57.198Z"
+}

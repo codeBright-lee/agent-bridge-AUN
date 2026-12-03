@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "host": "192.168.31.246",
+  "hostname": "DESKTOP-HANKUMD",
+  "desktopVersion": "2.4.3-26120204",
+  "target": {
+    "id": "26AD1E322B320C7D4CD897D866E617CA",
+    "title": "千问办公",
+    "type": "page",
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main"
+  },
+  "clientSourceCommit": "3022acccc3d70ce2827cfa9cb4de7a684a3ec0f6",
+  "clientSourceSha256": "67652312ffce1072d93a5434907a35e6ddfbec47b17778a52d994794ff0f3cd5",
+  "runnerSha256": "2ce9b0d911d30ea9e5e7dc4696cc0e021634a2719736c202a3c678ca30af6822",
+  "routesSha256": "eccd32e7919003fbb8d65375ac6f7ae848f79c8548b21113f90620848018c3f3",
+  "navigation": {
+    "status": "通过",
+    "modelRequestsDuringReplay": 0,
+    "replayCount": 4,
+    "perRoute": {
+      "stock": 2,
+      "drama": 2
+    },
+    "finalSkillId": "skill:js-mark-drama-writer"
+  },
+  "guards": {
+    "draft": true,
+    "attachment": true,
+    "navigationStepsOnRejection": 0
+  },
+  "business": {
+    "stock": {
+      "status": "阻断",
+      "nativeChatId": "mx7cfwwk63o4cmkp",
+      "skillCallId": "call_febbeff0a13c481f9fb09a98",
+      "failedTool": "mcp__qw-builtin__qwenwork_mcp_tool_get",
+      "toolCallId": "call_b4cc941074934f7ebeaf65c2",
+      "toolInput": {
+        "toolName": "获取股票实时行情"
+      },
+      "toolState": "output-error",
+      "error": "MCP_CONNECTOR_OPERATION_UNAVAILABLE"
+    },
+    "drama": {
+      "status": "原生执行与内容核对通过，devproj 回传未通过",
+      "nativeChatId": "mx7clk0g86673osx",
+      "skillCallId": "call_37a32b53599b4465926fe75a",
+      "artifact": {
+        "path": "C:\\Users\\molian\\.qwenworkcn\\workspace\\2026-12-03\\mx7clk0g86673osx\\outputs\\EP001-最后一班车.md",
+        "bytes": 2722,
+        "sha256": "e033475f9933aa75b9dc432d615d3dc06adf175dc57b583028ca115d938e2603",
+        "retrieval": "SSH 读取原生输出副本，未通过 devproj 下载",
+        "localPath": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-qwen-semantic-246/drama-artifact.md",
+        "matchesNativeWrite": true,
+        "contentAssertions": {
+          "threeScenes": true,
+          "characters": true,
+          "requiredLine": true
+        }
+      },
+      "pluginExtractedAttachmentCount": 0
+    }
+  },
+  "health": {
+    "qwenCdpHttpStatus": 200,
+    "daemon": {
+      "error": "fetch failed"
+    }
+  },
+  "evidenceFiles": [
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/stock-final-1.json",
+      "bytes": 7630,
+      "sha256": "1a196742d61cc96c84e44f6613c6da5248fad2cc03fef6ef4bcb80d9fa66bcef"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/stock-final-2.json",
+      "bytes": 7640,
+      "sha256": "73bdf95c443dfd31fbaae7b48d313f8710926dd8f9352bdce2295c2fd3cb7a17"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/drama-final-1.json",
+      "bytes": 7431,
+      "sha256": "92117d739ef3f5b03848ad0ab1bc6759b404ad18b5e9015e158079873811f5dc"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/drama-final-2.json",
+      "bytes": 7421,
+      "sha256": "db7152ee2a178b99208b5595563672df25bb38f9347e9a0d8e9aa05019bfddce"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/guard-checks.json",
+      "bytes": 1024,
+      "sha256": "37328abe25b48884695bfd9d55a11336c601c5f5ed795ec285572190d2e384c2"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/guard-draft.json",
+      "bytes": 1211,
+      "sha256": "ce2bced23439c87c860a5584e5250601865c759470dec1b4b77c005623eac6ee"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/guard-attachment.json",
+      "bytes": 1197,
+      "sha256": "1cf82c22b0f0514ecf37ebe2b9ea40b262b3394f8c6c1022a95e915f2ab58cd7"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/history-final-check.json",
+      "bytes": 1550,
+      "sha256": "a50d9147c23df2d235f4b9029a44fb53d9df7f5a356ce6befdccfc42001e737e"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/drama-artifact-check.json",
+      "bytes": 535,
+      "sha256": "cec8c38124005b93a088392a22a4d822a64e8a994c01396f703debcd5e272d52"
+    },
+    {
+      "path": "docs/verification/2026-12-03-qwen-skill-route-evidence/drama-artifact.md",
+      "bytes": 2722,
+      "sha256": "e033475f9933aa75b9dc432d615d3dc06adf175dc57b583028ca115d938e2603"
+    }
+  ],
+  "rawEvidenceDirectory": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-qwen-semantic-246",
+  "limits": [
+    "本轮仅测试 .246；未测试 .141、旧桌面版本或两端接力。",
+    "脚本只重放两个已发现的技能链路，未新增生产语义路由接口。",
+    "界面未发现独立的股票代码输入框及行情数值窗口，不能声明 CDP 已直接读取股票报价。",
+    "原 14 项矩阵的文件办公和完整 devproj 链路未全部补测。"
+  ]
+}

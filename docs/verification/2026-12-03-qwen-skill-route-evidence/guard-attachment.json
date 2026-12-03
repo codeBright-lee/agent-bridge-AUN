@@ -1,0 +1,29 @@
+{
+  "at": "2026-12-03T09:44:39.582Z",
+  "routeName": "stock",
+  "route": {
+    "examples": [
+      "查某只 A 股的行情",
+      "查询贵州茅台 600519 的信息"
+    ],
+    "search": "股票",
+    "name": "A 股行情与基本面速查—鲸腾",
+    "publisher": "鲸腾网络",
+    "version": "1.0.0",
+    "mentionId": "skill:aghq-jbmsc"
+  },
+  "runnerSha256": "2ce9b0d911d30ea9e5e7dc4696cc0e021634a2719736c202a3c678ca30af6822",
+  "routesSha256": "eccd32e7919003fbb8d65375ac6f7ae848f79c8548b21113f90620848018c3f3",
+  "steps": [],
+  "passed": false,
+  "before": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "editor": 15,
+    "chatId": null,
+    "subChatId": null,
+    "messages": 0,
+    "input": "短剧剧本创作\n \n请描述你想完成的任务和期望结果。也可以附上相关文件，并说明输出格式或其他要求",
+    "generating": false
+  },
+  "error": "AssertionError [ERR_ASSERTION]: 保留待发附件，不导航\n\n1 !== 0\n\n    at /home/lihui/dev-lih/agent_bridge/docs/verification/2026-12-03-qwen-skill-route-replay.cjs:75:12"
+}

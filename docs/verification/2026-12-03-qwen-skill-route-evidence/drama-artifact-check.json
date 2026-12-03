@@ -1,0 +1,13 @@
+{
+  "path": "C:\\Users\\molian\\.qwenworkcn\\workspace\\2026-12-03\\mx7clk0g86673osx\\outputs\\EP001-最后一班车.md",
+  "bytes": 2722,
+  "sha256": "e033475f9933aa75b9dc432d615d3dc06adf175dc57b583028ca115d938e2603",
+  "retrieval": "SSH 读取原生输出副本，未通过 devproj 下载",
+  "localPath": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-03-qwen-semantic-246/drama-artifact.md",
+  "matchesNativeWrite": true,
+  "contentAssertions": {
+    "threeScenes": true,
+    "characters": true,
+    "requiredLine": true
+  }
+}

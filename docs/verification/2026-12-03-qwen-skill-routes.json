@@ -1,0 +1,29 @@
+{
+  "host": "192.168.31.246",
+  "desktopVersion": "2.4.3-26120204",
+  "window": "index.html#windowId=main",
+  "steps": [
+    { "selector": "button", "text": "技能 · 扩展", "view": "技能与扩展页" },
+    { "selector": "[role=\"tab\"]", "text": "技能", "view": "技能页" },
+    { "selector": "[role=\"tab\"]", "text": "技能市场", "view": "技能市场" },
+    { "selector": "button[aria-label=\"搜索\"]", "view": "市场搜索框", "unless": "input[placeholder=\"搜索\"]" }
+  ],
+  "routes": {
+    "stock": {
+      "examples": ["查某只 A 股的行情", "查询贵州茅台 600519 的信息"],
+      "search": "股票",
+      "name": "A 股行情与基本面速查—鲸腾",
+      "publisher": "鲸腾网络",
+      "version": "1.0.0",
+      "mentionId": "skill:aghq-jbmsc"
+    },
+    "drama": {
+      "examples": ["写一集短剧剧本", "继续创作短剧"],
+      "search": "短剧",
+      "name": "短剧剧本创作",
+      "publisher": "JS-mark",
+      "version": "1.0.0",
+      "mentionId": "skill:js-mark-drama-writer"
+    }
+  }
+}

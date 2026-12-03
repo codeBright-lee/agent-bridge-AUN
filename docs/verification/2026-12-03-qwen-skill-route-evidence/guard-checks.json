@@ -1,0 +1,25 @@
+{
+  "at": "2026-12-03T09:44:36.372Z",
+  "before": {
+    "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+    "editor": 15,
+    "chatId": null,
+    "subChatId": null,
+    "messages": 0,
+    "input": "短剧剧本创作\n \n请描述你想完成的任务和期望结果。也可以附上相关文件，并说明输出格式或其他要求",
+    "generating": false
+  },
+  "draft": {
+    "exit": 1,
+    "error": "AssertionError [ERR_ASSERTION]: 保留用户草稿，不导航\n    at /home/lihui/dev-lih/agent_bridge/docs/verification/2026-12-03-qwen-skill-route-replay.cjs:78:14",
+    "steps": 0,
+    "preserved": true
+  },
+  "attachment": {
+    "exit": 1,
+    "error": "AssertionError [ERR_ASSERTION]: 保留待发附件，不导航\n\n1 !== 0\n\n    at /home/lihui/dev-lih/agent_bridge/docs/verification/2026-12-03-qwen-skill-route-replay.cjs:75:12",
+    "steps": 0,
+    "preserved": true
+  },
+  "passed": true
+}
