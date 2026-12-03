@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-03",
+  "artifact": {
+    "sourceCommit": "177443afcb6dd30f6fc6264e336bee6a5dceee9e",
+    "version": "1.0.85-test.20261203.3",
+    "filename": "agent-bridge-aun-1.0.85-test.20261203.3.tgz",
+    "integrity": "sha512-VKajC9gKNrktpkMpwcALlOR2Acs2QDXjxCEkLMua1lZ1v4TJhtjaATSlP8hDzOEXy8IBerj4/Zf9bCeGbgTFSw==",
+    "sha256": "a514eda166850095b258ce53ed43848fa8371ceccb46126c30e088ca082c844a"
+  },
+  "local": {
+    "tests": 2871,
+    "passed": 2842,
+    "failed": 0,
+    "skipped": 29,
+    "skipReason": "28 项 Windows 平台限定用例；1 项既有飞书跳过用例",
+    "packagePreflight": true,
+    "isolationLoad": true
+  },
+  "real246": {
+    "peer": "devproj.agentid.cn",
+    "provider": "sdk31-246-100932.agentid.cn",
+    "thread": "thread-7ef1f177-cc33-4ad6-86da-59432e4ad720",
+    "nativeThread": "01a23b43-448a-72a2-877a-59a1795cc438",
+    "injectedCode": "CODEX_RPC_TIMEOUT",
+    "injectedAt": "2026-12-03T09:36:43.628Z",
+    "recoveredReplyAt": "2026-12-03T09:36:49.830Z",
+    "encryptedFirst": true,
+    "encryptedAfter": true,
+    "consumerPreserved": true,
+    "beforeNativeTurns": 1,
+    "afterNativeTurns": 2,
+    "exactlyOneNativeTurn": true,
+    "warnings": [],
+    "errorTaskStatus": 0,
+    "ownTerminalClosed": true,
+    "scheduledTaskRemoved": true,
+    "ok": true
+  },
+  "deployment239": {
+    "checkedAt": "2026-12-03T09:42:30.191Z",
+    "currentVersion": "1.0.85-test.20261202.5",
+    "candidateVersion": "1.0.85-test.20261203.3",
+    "stageReady": true,
+    "phase": "等待原生任务结束",
+    "busy": [
+      {
+        "id": "01a11449-2dab-79a1-90bf-b68ebac12a08",
+        "status": "active",
+        "goal": "none",
+        "queue": 0
+      }
+    ],
+    "worker": "mab-aun-read-recovery-20261203.service",
+    "resultFile": "/tmp/aun-read-recovery-20261203/239-activation.json",
+    "ok": false
+  }
+}
