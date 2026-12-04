@@ -41,7 +41,8 @@ const save = () => fs.writeFileSync(path.join(output, "result.json"), JSON.strin
       const result = await ability.handler({ intent }, { providerAid: "qwen.agentid.cn", callerAid: "semantic-test.agentid.cn", path: ability.definition.path, signal: new AbortController().signal });
       const route = qwenSkillRoutes.find(r => r.id === (index === 2 || index === 3 ? "drama" : "stock"));
       assert.equal(result.routeId, route.id); assert.equal(result.modelInvoked, false);
-      assert.equal(result.status, index % 2 ? "already-open" : "opened");
+      const initiallyLoaded = report.before.mentions.some(m => m.id === route.mentionId);
+      assert.equal(result.status, index % 2 || index === 0 && initiallyLoaded ? "already-open" : "opened");
       const after = await snapshot();
       assert.deepEqual(after.mentions, [{ id: route.mentionId, name: route.name }]);
       assert.equal(after.state.input.trim(), qwenSkillTemplate(route).trim());
@@ -49,7 +50,8 @@ const save = () => fs.writeFileSync(path.join(output, "result.json"), JSON.strin
       assert.equal(after.state.chatId, null); assert.equal(after.state.subChatId, null);
       report.rounds.push({ intent, reloaded: index === 4, result, after }); save();
       const screenshot = await client.cdp("Page.captureScreenshot", { format: "png" });
-      fs.writeFileSync(path.join(output, `round-${index + 1}.png`), Buffer.from(screenshot.data, "base64"));
+      assert.ok(screenshot.result?.data, "截图未返回图像");
+      fs.writeFileSync(path.join(output, `round-${index + 1}.png`), Buffer.from(screenshot.result.data, "base64"));
     }
     assert.equal(report.modelCalls, 0); assert.equal(report.globalInputCalls, 0);
     report.passed = true;
