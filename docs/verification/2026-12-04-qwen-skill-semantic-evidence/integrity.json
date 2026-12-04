@@ -1,0 +1,39 @@
+{
+  "at": "2026-12-04T04:50:47.863Z",
+  "root": "C:\\Users\\molian\\AppData\\Local\\Temp\\mab-qwen-skill-f0c39d3c",
+  "packageSha256": "1b124f504149e55909653543c2ec5def56075afcb3b5c8a212e9e8dff8caf461",
+  "runnerSha256": "e3c1728ad8a0b39e27bd6b188b2db0c4f96797ac358e8d124b6bceb1fc3c6e43",
+  "files": {
+    "config.schema.json": "1549b6359a198ed3b988e13488c2bc1f4edab4d899cabd9d0189a002e6ea6bae",
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+    "dist/src-ts/desktop-layouts/controls.js": "47beb6524a9e8a27d7f3d3f6b1f0d5d71e0601e997e1f356c39156bb4fda168a",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/plugins/agent-task-abilities.js": "b95807123a79de245d1fe278a8954cde794cfb44a6d38ca704fceaaa7b70afee",
+    "dist/src-ts/plugins/agent-task-ability.js": "55bfbf2322e54fc73bf6861a89284ca1643d8bc606b3883f773b96e4527a1756",
+    "dist/src-ts/plugins/cdp-draft.js": "fd67f06ac1bcd9d5fb88040de2ec764fc366831b2247921ce9d77f6a7e848abe",
+    "dist/src-ts/plugins/desktop-launch.js": "6823349d9b5bdc3b856ac64269570a4bff925a8c198eb93d9b55bcc9e940c77b",
+    "dist/src-ts/plugins/desktop-runtime.js": "bd367f969f7e7932b62cfd6b48a00fa1c6485dd65ee98536f321ee6a78e45d12",
+    "dist/src-ts/plugins/qwenwork/ability/generated/index.js": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+    "dist/src-ts/plugins/qwenwork/ability/index.js": "c88ca3a2e1456dd3562cc0898e7e4424b76ee042a5df01cef040a6a6a32c0e75",
+    "dist/src-ts/plugins/qwenwork/ability/skill.js": "71877a0dada9875dff256b670afce5f6f571cc66ab0a92f79f47debba629563d",
+    "dist/src-ts/plugins/qwenwork/cdp-client.js": "0716bfeb7caed5276a96cc18498e083e5cd5fba2af80f179da56539d21af250c",
+    "dist/src-ts/plugins/qwenwork/index.js": "028c0449ed22d4557ae867e9370786dbba4bfd5e34d09d1c296c88836de26b31",
+    "dist/src-ts/plugins/qwenwork/installed-version.js": "0a21c2067ee3498fc209a2c1ccddee7b465898c23f90b54cb0e6e70319d50d49",
+    "dist/src-ts/plugins/qwenwork/openai-adapter.js": "d63748a2b9f43baf31c2fbca0eefd565972c4cfb5d63b85ca462dbf584ae0a0e",
+    "dist/src-ts/plugins/qwenwork/session-history.js": "a54e28af37742806001d46316eef30b026c36485f0cbba2f1acbed0c9e194cf7",
+    "dist/src-ts/plugins/qwenwork/skill-navigation.js": "703ae0c29d33ff0fc9d127fd918559c5aca9809c813d2ad3aa023896b2d2ed67",
+    "dist/src-ts/plugins/qwenwork/skill-routes.js": "210fcb305a197f78aae462dab92937072587bf7fca3979365b6739483444e164",
+    "package.json": "1d17eeaed3d6fa76e03a10bd8f47b5183ef3d7de59452c17317cc686417e5898",
+    "plugin.json": "360acfa6d8aeb9eed723ffd86aa3cab3634750bd3174758eb1e79d0d5113e41e",
+    "README.md": "68dde07a0278bdb99699f4ae5f287a2e3926d39b154e8e3a7ecf74e51d6ff986"
+  },
+  "health": {
+    "9228": {
+      "status": 200
+    },
+    "26107": {
+      "error": "fetch failed"
+    }
+  }
+}

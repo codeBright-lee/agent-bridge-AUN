@@ -1,0 +1,87 @@
+{
+  "scope": "仅 .246 的保存技能链路及语义入口，隔离插件实例",
+  "sourceCommit": "f0c39d3c84af734701d3a481026f5a97eedf6c07",
+  "runnerCommit": "6dc106dd",
+  "buildSource": {
+    "commit": "f0c39d3c84af734701d3a481026f5a97eedf6c07",
+    "dirty": false
+  },
+  "artifact": {
+    "name": "agent-bridge-qwenwork",
+    "version": "1.0.45",
+    "formalRelease": false,
+    "sha256": "1b124f504149e55909653543c2ec5def56075afcb3b5c8a212e9e8dff8caf461",
+    "integrity": "sha512-CXES9XmLMIH+MAyMLOkCOW2i9INaYPVATJoyvQVuubTdMD/c7VwLksQAGNWkn0ijw76Q/zb8BqkY+iK9V1n/vA==",
+    "fileCount": 23,
+    "allExtractedHashesMatch": true
+  },
+  "local": {
+    "tests": 222,
+    "passed": 222,
+    "failed": 0,
+    "buildPackages": true,
+    "diffCheck": true
+  },
+  "realMachine": {
+    "host": "DESKTOP-HANKUMD",
+    "desktop": {
+      "pluginId": "qwenwork",
+      "desktopVersion": "2.4.3-26120204",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "completeRun": true,
+    "rounds": 6,
+    "modelCalls": 0,
+    "globalInputCalls": 0,
+    "lastHealth": {
+      "9228": {
+        "status": 200
+      },
+      "26107": {
+        "error": "fetch failed"
+      }
+    },
+    "screenshots": [
+      {
+        "file": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246/evidence-3/round-1.png",
+        "sha256": "550f8c1d9f3af49df0d2a64aa00652ba6c566427704b7339bb1395e479b1b6be",
+        "bytes": 257848
+      },
+      {
+        "file": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246/evidence-3/round-2.png",
+        "sha256": "550f8c1d9f3af49df0d2a64aa00652ba6c566427704b7339bb1395e479b1b6be",
+        "bytes": 257848
+      },
+      {
+        "file": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246/evidence-3/round-3.png",
+        "sha256": "1baef54f9469790a7edddb4ba322e6da9426bb724709b136c5b77f863076cf4e",
+        "bytes": 254014
+      },
+      {
+        "file": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246/evidence-3/round-4.png",
+        "sha256": "1baef54f9469790a7edddb4ba322e6da9426bb724709b136c5b77f863076cf4e",
+        "bytes": 254014
+      },
+      {
+        "file": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246/evidence-3/round-5.png",
+        "sha256": "5ca6efb6a331cd1b5bb7f67be140470d56a0619cfbda4429c4fbf1668a72789e",
+        "bytes": 257871
+      },
+      {
+        "file": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246/evidence-3/round-6.png",
+        "sha256": "550f8c1d9f3af49df0d2a64aa00652ba6c566427704b7339bb1395e479b1b6be",
+        "bytes": 257848
+      }
+    ]
+  },
+  "evidenceRoot": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-qwen-skill-semantic-246",
+  "notVerified": [
+    "生产 daemon 完整调用链（26107 离线）",
+    "行情业务取数及短剧业务生成",
+    "原14项文件办公测试矩阵",
+    "其它主机及两端接力"
+  ],
+  "npmPublished": false
+}

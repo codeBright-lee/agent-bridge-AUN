@@ -1,0 +1,31 @@
+{
+  "sourceCommit": "f0c39d3c84af734701d3a481026f5a97eedf6c07",
+  "startedAt": "2026-12-04T04:48:06.649Z",
+  "host": "DESKTOP-HANKUMD",
+  "runnerSha256": "560fd6953dff4f89893fecbbcd99d26d3d7e493cca403cf1fdd3152499e1a93a",
+  "modelCalls": 0,
+  "globalInputCalls": 0,
+  "rounds": [],
+  "passed": false,
+  "desktop": {
+    "pluginId": "qwenwork",
+    "desktopVersion": "2.4.3-26120204",
+    "platform": "win32",
+    "channel": "stable",
+    "language": "zh-CN"
+  },
+  "before": {
+    "state": {
+      "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+      "editor": 17,
+      "chatId": null,
+      "subChatId": null,
+      "messages": 0,
+      "input": "短剧剧本创作\n \n请描述你想完成的任务和期望结果。也可以附上相关文件，并说明输出格式或其他要求",
+      "generating": false
+    },
+    "mentions": []
+  },
+  "error": "Error: 保留用户草稿，未执行技能导航\n    at openQwenSkillRoute (C:\\Users\\molian\\AppData\\Local\\Temp\\mab-qwen-skill-f0c39d3c\\package\\dist\\src-ts\\plugins\\qwenwork\\skill-navigation.js:34:15)",
+  "finishedAt": "2026-12-04T04:48:08.029Z"
+}
