@@ -1,0 +1,12 @@
+# 千问技能语义导航实现计划
+
+目标：把已验证的股票、短剧链路接入 `agent/skill/open`，后续直接接收自然语义并执行 CDP，无模型导航请求。
+
+采用本会话顺序执行，复用已有插件队列、CDP 客户端、Ability 契约及打包流程。用户已确定保存链路并按语义直接执行，本计划不增加设计审批步骤。
+
+- [ ] 在 `tests-ts/qwenwork-skill-routes.test.ts` 先增加行为回归，通过 `npx tsc` 编译并执行 `node --test dist/tests-ts/qwenwork-skill-routes.test.js`，确认缺少新能力时失败。
+- [ ] 新增 `src-ts/plugins/qwenwork/skill-routes.ts` 保存两条实测链路及本地匹配；新增 `skill-navigation.ts` 执行受校验的 CDP 页面操作。`cdp-client.ts` 仅新增接线方法，复用既有任务上下文和编辑器表达式。
+- [ ] 在 `ability/skill.ts` 声明 `agent/skill/open` 参数与返回值，`index.ts` 注册能力并复用业务队列、连接检查及空白任务绑定保护。普通任务及聊天契约不变。
+- [ ] 运行新增回归及全部千问专项；`npm run build:packages` 后从独立插件包加载新入口，更新 `packages/qwenwork/README.md` 的实际用法和限制。
+- [ ] 复核变更、运行 `git diff --check` 并提交本轮相关文件。把对应提交构建产物部署到 `.246` 独立测试目录，验证股票与短剧语义加载、重连复用和零模型发送；不发布 npm。
+- [ ] 在 `docs/verification/` 保存真机结果、源码提交、产物完整性及未通过项，验证后单独提交记录。
