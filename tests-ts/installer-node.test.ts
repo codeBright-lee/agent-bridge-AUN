@@ -83,6 +83,32 @@ test("安装器接受 AUN 已核验且仍有效的缓存归属档案", async () 
   } finally { await f.close(); }
 });
 
+test("自动安装不关联 DSH Chrome，续装也不恢复其旧计划", async () => {
+  const f = await fixture();
+  const api = new class extends FakeApi {
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      const result: any = await super.request(path, method, body);
+      if (path === "/api/plugins") result.plugins.push({ id: "dsh-chrome", displayName: "DSH Chrome", status: "ready" });
+      if (path === "/api/agents/availability") result.agents.push({ id: "dsh-chrome", available: true });
+      return result;
+    }
+  }();
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe");
+    const result = await setup.run();
+    assert.equal(result.completed, true);
+    assert.equal(Object.values(api.bindings).includes("dsh-chrome"), false);
+    assert.equal(Object.values(api.bindings).includes("workbuddy"), true);
+    assert.equal(Object.values(api.bindings).includes("qwenwork"), true);
+    result.agents["dsh-chrome"] = { aid: "old-dsh-chrome.agentid.cn", status: "planned" };
+    await saveJson(join(f.context.state, "installer-onboarding.json"), result);
+    await setup.run();
+    assert.equal(api.created.some(argv => argv[1].includes("dsh-chrome")), false);
+    assert.equal(api.calls.some(([path]) => path.startsWith("/api/plugins/dsh-chrome/")), false);
+    assert.equal(f.steps.some(step => step.id === "dsh-chrome"), false);
+  } finally { await f.close(); }
+});
+
 test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", async () => {
   const f = await fixture();
   try {

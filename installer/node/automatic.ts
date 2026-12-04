@@ -123,7 +123,7 @@ export class AutomaticSetup {
     const plugins = (await this.api.request<any>("/api/plugins")).plugins as any[];
     const available = (await this.api.request<any>("/api/agents/availability")).agents as any[];
     const detected: any[] = [];
-    for (const plugin of plugins.filter(p => officeIds.includes(p.id))) {
+    for (const plugin of plugins.filter(p => officeIds.includes(p.id) && p.id !== "dsh-chrome")) {
       const config = await this.api.request<any>(`/api/plugins/${plugin.id}/config`);
       if (available.find(a => a.id === plugin.id)?.available || await this.findExecutable(plugin.id, config.executablePath) || plugin.id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend"))) detected.push(plugin);
     }
