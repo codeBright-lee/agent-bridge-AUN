@@ -1,0 +1,603 @@
+{
+  "date": "2026-12-04",
+  "sourceHost": {
+    "hostname": "molianvm",
+    "ip": "192.168.31.239",
+    "senderAid": "devproj.agentid.cn",
+    "dispatch": "ecmsg selfmode 委托当前真实 devproj，再由其以 ecmsg send --encrypt yes 发送；未加载私钥或创建替代 SDK 客户端"
+  },
+  "targetHost": {
+    "hostname": "DESKTOP-HANKUMD",
+    "ip": "192.168.31.246",
+    "user": "molian"
+  },
+  "sourceCommit": "0751e23fdb85fa63b3bb877e1b86aca61e95e474",
+  "dshChrome": {
+    "unboundAid": "dsh-chrome-d6fc963062f5.agentid.cn",
+    "identityDeleted": false,
+    "automaticAssociationExcluded": true,
+    "bindingCount": 11,
+    "bindings": {
+      "dshfor246.agentid.cn": "dsh",
+      "pa246.agentid.cn": "personal-assistant",
+      "qw246.agentid.cn": "qwenwork",
+      "zcode246.agentid.cn": "zcode",
+      "hms246.agentid.cn": "hermes",
+      "workbuddy246.agentid.cn": "workbuddy",
+      "doubao246.agentid.cn": "doubao",
+      "bridge246.agentid.cn": "manager",
+      "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+      "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+      "feishu246.agentid.cn": "feishu-desktop"
+    }
+  },
+  "skill": {
+    "installerVersion": "1.0.113",
+    "sourceCommit": "0751e23fdb85fa63b3bb877e1b86aca61e95e474",
+    "nativeSha256": "9fbdde30c5c307d6592ed1636a53cc5d34ea898fe252fe7821a7b18f753b900d",
+    "archive": "agent-bridge-install.zip",
+    "bytes": 660690,
+    "sha256": "f56098dcf9224f94dd2832bbb05165a92f4872a966aa18ee10b571da0f5265e8",
+    "remoteSkillPath": "C:\\Users\\molian\\.workbuddy\\skills\\agent-bridge-install",
+    "remoteDesktopPath": "C:\\Users\\molian\\Desktop\\agent-bridge-install.zip",
+    "containsPackages": false,
+    "previewPassed": true,
+    "automaticAssociationRealCheck": {
+      "completed": true,
+      "created": 0,
+      "preserved": 6,
+      "failures": 0,
+      "dshChromeRequests": 0,
+      "bindingsUnchanged": true
+    }
+  },
+  "results": [
+    {
+      "plugin": "dsh",
+      "aid": "dshfor246.agentid.cn",
+      "threadId": "thread-1796350359365-7665-84fb",
+      "question": "这是用户要求的安装后自动对话验收。请计算 49+26。只回复一行：AB246_DSH_CA03DFF2 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_DSH_CA03DFF2 75",
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-37599140bc44430d81a8123a98a44a6c",
+          "threadId": "thread-1796350359365-7665-84fb",
+          "ts": 1796350535416,
+          "time": "2026-12-04 10:15:35.416",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "dshfor246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 49+26。只回复一行：AB246_DSH_CA03DFF2 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-55b9bd74afa744c5acd248733264a9a5",
+          "threadId": "thread-1796350359365-7665-84fb",
+          "ts": 1796350545586,
+          "time": "2026-12-04 10:15:45.586",
+          "dir": "in",
+          "from": "dshfor246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "AB246_DSH_CA03DFF2 75",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "personal-assistant",
+      "aid": "pa246.agentid.cn",
+      "threadId": "thread-1796350414964-9342-1e64",
+      "question": "这是用户要求的安装后自动对话验收。请计算 41+16。只回复一行：AB246_PERSONAL_ASSISTANT_C1F0AFB2 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_PERSONAL_ASSISTANT_C1F0AFB2 57",
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-5aaa265600fd4277818c12e270d392f7",
+          "threadId": "thread-1796350414964-9342-1e64",
+          "ts": 1796350546485,
+          "time": "2026-12-04 10:15:46.485",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "pa246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 41+16。只回复一行：AB246_PERSONAL_ASSISTANT_C1F0AFB2 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-886d6c8bd34d44abbb81b68d2182c1ec",
+          "threadId": "thread-1796350414964-9342-1e64",
+          "ts": 1796350556059,
+          "time": "2026-12-04 10:15:56.059",
+          "dir": "in",
+          "from": "pa246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "AB246_PERSONAL_ASSISTANT_C1F0AFB2 57",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "qwenwork",
+      "aid": "qw246.agentid.cn",
+      "threadId": "thread-1796350415841-3548-17aa",
+      "question": "这是用户要求的安装后自动对话验收。请计算 39+52。只回复一行：AB246_QWENWORK_FD89AA84 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_QWENWORK_FD89AA84 91",
+      "passed": false,
+      "messages": [
+        {
+          "msgId": "m-83f2589a9936437b9ffd5046f982c52d",
+          "threadId": "thread-1796350415841-3548-17aa",
+          "ts": 1796350548039,
+          "time": "2026-12-04 10:15:48.039",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "qw246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 39+52。只回复一行：AB246_QWENWORK_FD89AA84 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-7ada0551f15f4c7da9272322146f93da",
+          "threadId": "thread-1796350415841-3548-17aa",
+          "ts": 1796350550697,
+          "time": "2026-12-04 10:15:50.697",
+          "dir": "in",
+          "from": "qw246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：千问输入框含有未发送内容，不能新建会话；原因：千问输入框含有未发送内容，不能新建会话",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "zcode",
+      "aid": "zcode246.agentid.cn",
+      "threadId": "thread-1796350416733-3360-1004",
+      "question": "这是用户要求的安装后自动对话验收。请计算 20+61。只回复一行：AB246_ZCODE_6B9FF7F8 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_ZCODE_6B9FF7F8 81",
+      "passed": false,
+      "messages": [
+        {
+          "msgId": "m-3459271d51394eedb2889e270b9183c1",
+          "threadId": "thread-1796350416733-3360-1004",
+          "ts": 1796350557987,
+          "time": "2026-12-04 10:15:57.987",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "zcode246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 20+61。只回复一行：AB246_ZCODE_6B9FF7F8 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "hermes",
+      "aid": "hms246.agentid.cn",
+      "threadId": "thread-1796350417634-3215-fa16",
+      "question": "这是用户要求的安装后自动对话验收。请计算 12+49。只回复一行：AB246_HERMES_7A418528 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_HERMES_7A418528 61",
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-b635a83ff05a4c6fa0bc59c0d3d8cdc5",
+          "threadId": "thread-1796350417634-3215-fa16",
+          "ts": 1796350555183,
+          "time": "2026-12-04 10:15:55.183",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "hms246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 12+49。只回复一行：AB246_HERMES_7A418528 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-9b76e845acd742af9d4d4bc0d90348ca",
+          "threadId": "thread-1796350417634-3215-fa16",
+          "ts": 1796350574579,
+          "time": "2026-12-04 10:16:14.579",
+          "dir": "in",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "AB246_HERMES_7A418528 61",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "workbuddy",
+      "aid": "workbuddy246.agentid.cn",
+      "threadId": "thread-1796350418503-2081-5247",
+      "question": "这是用户要求的安装后自动对话验收。请计算 33+38。只回复一行：AB246_WORKBUDDY_F0705DBD <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_WORKBUDDY_F0705DBD 71",
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-60fba617bde943b7ac4eb7ac721729f6",
+          "threadId": "thread-1796350418503-2081-5247",
+          "ts": 1796350552684,
+          "time": "2026-12-04 10:15:52.684",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "workbuddy246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 33+38。只回复一行：AB246_WORKBUDDY_F0705DBD <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-61751b45a0de41f5b0d160599c3afe2a",
+          "threadId": "thread-1796350418503-2081-5247",
+          "ts": 1796350589992,
+          "time": "2026-12-04 10:16:29.992",
+          "dir": "in",
+          "from": "workbuddy246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "AB246_WORKBUDDY_F0705DBD 71",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "doubao",
+      "aid": "doubao246.agentid.cn",
+      "threadId": "thread-1796350419396-0265-6132",
+      "question": "这是用户要求的安装后自动对话验收。请计算 65+36。只回复一行：AB246_DOUBAO_4C9740AF <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_DOUBAO_4C9740AF 101",
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-1bdd3226b6fd4569815ce84aa2c01d68",
+          "threadId": "thread-1796350419396-0265-6132",
+          "ts": 1796350551941,
+          "time": "2026-12-04 10:15:51.941",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "doubao246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 65+36。只回复一行：AB246_DOUBAO_4C9740AF <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-7dcbeb8d0e8e4ccc8a83b6f73be7ca53",
+          "threadId": "thread-1796350419396-0265-6132",
+          "ts": 1796350561255,
+          "time": "2026-12-04 10:16:01.255",
+          "dir": "in",
+          "from": "doubao246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "AB246_DOUBAO_4C9740AF 101",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "manager",
+      "aid": "bridge246.agentid.cn",
+      "threadId": "thread-1796350420265-1091-23c8",
+      "question": "/abstatus",
+      "expected": null,
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-9e627c0935e04b26a3c5e75a42766a04",
+          "threadId": "thread-1796350420265-1091-23c8",
+          "ts": 1796350555008,
+          "time": "2026-12-04 10:15:55.008",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "bridge246.agentid.cn",
+          "content": "/abstatus",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-3e44a3d0db7c48e0a3765d7267fc2b8b",
+          "threadId": "thread-1796350420265-1091-23c8",
+          "ts": 1796350561136,
+          "time": "2026-12-04 10:16:01.136",
+          "dir": "in",
+          "from": "bridge246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "桌面 Agent 管理员：就绪\n后台版本：1.0.101\n管理 AID：未配置\n管理层不使用模型",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "codex-tunnel",
+      "aid": "codex-tunnel246-1120.agentid.cn",
+      "threadId": "thread-1796350421136-7741-ec73",
+      "question": "这是用户要求的安装后自动对话验收。请计算 11+18。只回复一行：AB246_CODEX_TUNNEL_251172D8 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_CODEX_TUNNEL_251172D8 29",
+      "passed": false,
+      "messages": [
+        {
+          "msgId": "m-ac7ec640e22a47c6810fa17898734db1",
+          "threadId": "thread-1796350421136-7741-ec73",
+          "ts": 1796350557440,
+          "time": "2026-12-04 10:15:57.440",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "codex-tunnel246-1120.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 11+18。只回复一行：AB246_CODEX_TUNNEL_251172D8 <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "cc-tunnel",
+      "aid": "cc-tunnel-246-20261120.agentid.cn",
+      "threadId": "thread-1796350422044-1391-fb1c",
+      "question": "这是用户要求的安装后自动对话验收。请计算 34+54。只回复一行：AB246_CC_TUNNEL_7DEA5AFD <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_CC_TUNNEL_7DEA5AFD 88",
+      "passed": false,
+      "messages": [
+        {
+          "msgId": "m-a011b98d9e564fbeaf71e1d2d867c81c",
+          "threadId": "thread-1796350422044-1391-fb1c",
+          "ts": 1796350557465,
+          "time": "2026-12-04 10:15:57.465",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "cc-tunnel-246-20261120.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 34+54。只回复一行：AB246_CC_TUNNEL_7DEA5AFD <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-06546be7d03a4022acd44a0de8f487b8",
+          "threadId": "thread-1796350422044-1391-fb1c",
+          "ts": 1796350883285,
+          "time": "2026-12-04 10:21:23.285",
+          "dir": "in",
+          "from": "cc-tunnel-246-20261120.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：新话题 Claude 终端在 60000 毫秒内尚未就绪；请查看电脑中的登录或信任提示，同话题重试只检查原窗口，不会重复开窗",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-bdf3feebd630415898ee9a2b1068fa0a",
+          "threadId": "thread-1796350422044-1391-fb1c",
+          "ts": 1796350972471,
+          "time": "2026-12-04 10:22:52.471",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "cc-tunnel-246-20261120.agentid.cn",
+          "content": "安装后已恢复本关联的连接，现在做一次新的对话验收。请计算 23+44。只回复一行：AB246_CC_RECONNECTED_AEFE91C8 67。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-e7f7bd22e7e8475ca2dedb36129ac8df",
+          "threadId": "thread-1796350422044-1391-fb1c",
+          "ts": 1796351032881,
+          "time": "2026-12-04 10:23:52.881",
+          "dir": "in",
+          "from": "cc-tunnel-246-20261120.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "消息处理失败（阶段：执行 Agent 任务，错误码：AUN_TASK_FAILED）：新话题 Claude 终端在 60000 毫秒内尚未就绪；请查看电脑中的登录或信任提示，同话题重试只检查原窗口，不会重复开窗",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "feishu-desktop",
+      "aid": "feishu246.agentid.cn",
+      "threadId": "thread-1796350422898-4319-09b4",
+      "question": "这是用户要求的安装后自动对话验收。请计算 15+33。只回复一行：AB246_FEISHU_DESKTOP_28B8CADC <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_FEISHU_DESKTOP_28B8CADC 48",
+      "passed": false,
+      "messages": [
+        {
+          "msgId": "m-4a31c40d0d1d405a8222e4a30a6455ed",
+          "threadId": "thread-1796350422898-4319-09b4",
+          "ts": 1796350557461,
+          "time": "2026-12-04 10:15:57.461",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "feishu246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 15+33。只回复一行：AB246_FEISHU_DESKTOP_28B8CADC <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        }
+      ]
+    },
+    {
+      "plugin": "qwenwork-draft-cleared",
+      "aid": "qw246.agentid.cn",
+      "threadId": "thread-1796351219706-1187-8ad9",
+      "question": "这是用户要求的安装后自动对话验收。请计算 28+39。只回复一行：AB246_QWEN_CLEARED_30FE82FA <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+      "expected": "AB246_QWEN_CLEARED_30FE82FA 67",
+      "passed": true,
+      "messages": [
+        {
+          "msgId": "m-45ee3995f9af4656af617a58e6de5470",
+          "threadId": "thread-1796351219706-1187-8ad9",
+          "ts": 1796351240058,
+          "time": "2026-12-04 10:27:20.058",
+          "dir": "out",
+          "from": "devproj.agentid.cn",
+          "to": "qw246.agentid.cn",
+          "content": "这是用户要求的安装后自动对话验收。请计算 28+39。只回复一行：AB246_QWEN_CLEARED_30FE82FA <计算结果>。将 <计算结果> 替换为正确整数，不添加其它文字。不要调用工具、读写文件、联网或操作桌面。",
+          "encrypt": true
+        },
+        {
+          "msgId": "m-a3b94c77b3194689b253bd30c04129a6",
+          "threadId": "thread-1796351219706-1187-8ad9",
+          "ts": 1796351284018,
+          "time": "2026-12-04 10:28:04.018",
+          "dir": "in",
+          "from": "qw246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "content": "AB246_QWEN_CLEARED_30FE82FA 67",
+          "encrypt": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "bindings": 11,
+    "passed": 7,
+    "modelDialoguePassed": 6,
+    "managerStatusPassed": 1,
+    "failedOrBlocked": 4,
+    "allPassed": false
+  },
+  "blockers": {
+    "qwenworkInitial": "原 47 字草稿阻止新建；用户明确授权后备份、清空、使用新话题复测通过并恢复",
+    "zcode": "CDP 9231 未就绪，按用户先前要求不做专门修复",
+    "codex-tunnel": "CODEX_PEER_IDENTITY_MISMATCH，未绕过进程身份/提权检查",
+    "cc-tunnel": "插件就绪并恢复连接后，原测试及新的独立测试均返回新话题 Claude 终端 60000ms 未就绪；不是正确模型回答",
+    "feishu-desktop": "关联保留，但对应插件不存在；npm registry 包 agent-bridge-feishu-desktop 返回 E404"
+  },
+  "qwenDraft": {
+    "restored": true,
+    "checkedAt": "2026-12-04T02:31:22.981Z",
+    "characters": 47,
+    "textSha256": "b2a64cf8bdec131711ed0624c6f8c68c2d4940154fe75152258886e8759a0127",
+    "originalChatId": null,
+    "restoredChatId": null,
+    "backup": "C:\\Users\\molian\\AppData\\Local\\Temp\\agentbridge-dialogue-246-20261204\\qwen-draft-backup.json"
+  },
+  "pluginsBeforeRelease": [
+    {
+      "id": "abweb",
+      "version": "1.0.31",
+      "status": "ready"
+    },
+    {
+      "id": "aun",
+      "version": "1.0.84",
+      "status": "ready"
+    },
+    {
+      "id": "doubao",
+      "version": "1.0.55",
+      "status": "ready"
+    },
+    {
+      "id": "dsh",
+      "version": "1.0.47",
+      "status": "ready"
+    },
+    {
+      "id": "hermes",
+      "version": "1.0.6",
+      "status": "ready"
+    },
+    {
+      "id": "qwenwork",
+      "version": "1.0.45",
+      "status": "ready"
+    },
+    {
+      "id": "workbuddy",
+      "version": "1.1.50",
+      "status": "ready"
+    },
+    {
+      "id": "zcode",
+      "version": "1.0.23",
+      "status": "failed",
+      "error": "ZCode 已启动，但 CDP 9231 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效"
+    },
+    {
+      "id": "chatgpt",
+      "version": "1.0.19",
+      "status": "failed",
+      "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.9",
+      "status": "ready"
+    },
+    {
+      "id": "codex-cli",
+      "version": "1.0.5",
+      "status": "failed",
+      "error": "Codex CLI 启动失败（配置检查）：Error: 请配置已存在的绝对工作目录 cwd"
+    },
+    {
+      "id": "dsh-chrome",
+      "version": "1.0.10",
+      "status": "ready"
+    },
+    {
+      "id": "feishu",
+      "version": "1.0.8",
+      "status": "ready"
+    },
+    {
+      "id": "manager",
+      "version": "1.0.6",
+      "status": "ready"
+    },
+    {
+      "id": "personal-assistant",
+      "version": "1.0.36",
+      "status": "ready"
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.8",
+      "status": "failed",
+      "error": "ʹ�á�2�����������á�Run��ʱ�����쳣:��CODEX_PEER_IDENTITY_MISMATCH��"
+    },
+    {
+      "id": "cc-tunnel",
+      "version": "1.0.4",
+      "status": "ready"
+    }
+  ],
+  "temporaryHost": {
+    "pid": 37580,
+    "port": 26107,
+    "healthDuringTest": "ok",
+    "autostart": false,
+    "permanentSurvivalAccepted": false,
+    "afterRelease": {
+      "daemonProcessAlive": false,
+      "healthError": "无法连接到远程服务器",
+      "desktopProcessCounts": {
+        "WorkBuddy": 8,
+        "QwenWorkCN": 11
+      },
+      "health": null,
+      "checkedAt": "2026-12-04T02:33:49.1841897Z",
+      "bindings": {
+        "dshfor246.agentid.cn": "dsh",
+        "pa246.agentid.cn": "personal-assistant",
+        "qw246.agentid.cn": "qwenwork",
+        "zcode246.agentid.cn": "zcode",
+        "hms246.agentid.cn": "hermes",
+        "workbuddy246.agentid.cn": "workbuddy",
+        "doubao246.agentid.cn": "doubao",
+        "bridge246.agentid.cn": "manager",
+        "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+        "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+        "feishu246.agentid.cn": "feishu-desktop"
+      },
+      "releaseHostPresent": true,
+      "daemonPid": 37580
+    },
+    "finalState": "已安装，后台停止；临时 SSH 宿主已结束"
+  },
+  "validation": {
+    "typescript": true,
+    "redTestObserved": true,
+    "tests": 43,
+    "pass": 33,
+    "fail": 0,
+    "skip": 10,
+    "skipReason": "Linux 未执行 Windows 专用用例，本次在 .246 另完成真实自动关联复核",
+    "gitDiffCheck": true,
+    "npmPublished": false
+  },
+  "scope": {
+    "desktopAppsUninstalled": false,
+    "desktopAppsReinstalled": false,
+    "evolcoreModified": false,
+    "zcodeSpecialFix": false,
+    "daemonReinstalledAgain": false
+  },
+  "rawEvidenceRoot": "/home/lihui/dev-lih/agent_bridge-evidence/2026-12-04-install-dialogue-246",
+  "remoteEvidenceRoot": "C:\\Users\\molian\\AppData\\Local\\Temp\\agentbridge-dialogue-246-20261204",
+  "ccTunnelFollowup": {
+    "plugin": "cc-tunnel-reconnected",
+    "threadId": "thread-1796350422044-1391-fb1c",
+    "passed": false,
+    "result": "同一原窗口第二次独立验收仍在 60000ms 内未就绪，未重复开窗"
+  }
+}
