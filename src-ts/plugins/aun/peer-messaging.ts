@@ -70,8 +70,6 @@ export class AunPeerMessagingStore {
   private static readonly maxMessageBytes = 128 * 1024;
   private constructor(private readonly file: string, private readonly now: () => number, private readonly maxBytes: number) {}
 
-  hasRequests(selfAid: string): boolean { return [...this.entries.values()].some(entry => entry.selfAid === selfAid && ["pending", "unknown"].includes(entry.status)); }
-
   static async open(file: string, options: { now?: () => number; maxBytes?: number } = {}): Promise<AunPeerMessagingStore> {
     const maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > 32 * 1024 * 1024) throw new Error("AUN 消息账本预算无效");
