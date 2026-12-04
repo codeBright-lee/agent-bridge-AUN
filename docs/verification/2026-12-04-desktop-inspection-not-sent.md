@@ -42,6 +42,21 @@ devproj 收件后未查到本次巡检的新执行轮次或五目标出站记录
 - `TMPDIR=/tmp node --test scripts/desktop-inspection.test.mjs`：11 项通过、0 失败、0 跳过。
 - 对照 Trigger 运行日志、AUN 发送及接收消息 ID 和远端安装状态；完成前运行 `git diff --check`。
 
-未修改 EvolCore 或本工程产品代码，未恢复 `.246` 自启，未补跑巡检，未发布 npm。devproj 为何未将已收委托交给执行流程，以及 `.246` 后台退出的精确原因，本轮尚未证实，不能将其标记为已修复。
+上述诊断阶段未修改 EvolCore 或本工程产品代码，未恢复 `.246` 自启，未补跑巡检，未发布 npm。devproj 为何未将已收委托交给执行流程，以及 `.246` 后台退出的精确原因，当时尚未证实，不能将其标记为已修复。
 
 本机临时原始证据目录：`/tmp/inspection-246-20261204`；调度日志：`~/.evolcore/logs/trigger-runs.log`；相关消息及接收端日志：`aun-20261204-09.log`、`aun-20261204-10.log`、`daemon-20261204-10.log`。
+
+## 后续：恢复后台及登录自启
+
+用户随后要求本轮不补跑，并让电脑重启后自动启动后台。14:41 再查后台仍离线、自启关闭，安装文件完整。复用远端已安装的 `WindowsBridge.registerTask()` 登记正式 `mab` 任务，没有重新安装、升级或修改产品代码。
+
+- 原 `.mab/paths.json` 已备份至 `%LOCALAPPDATA%\Temp\mab-autostart-20261204\paths-before.json`；登记后明确保存 `autostart: true`。
+- 任务使用 molian 的交互用户令牌和最低权限，启用该用户的登录触发器；电脑重启并登录 molian 后自动启动。未配置需要密码的无人登录服务，桌面 Agent 仍需要用户桌面会话。
+- 任务运行包内 `runtime\node.exe`，参数为 `"%LOCALAPPDATA%\mu-agent-bridge\node\entry.js" daemon`，工作目录为安装目录；重复触发忽略，执行时限无限制。
+- 14:42:33 通过 `schtasks /Run /TN mab` 启动，任务最后结果为 `0`。实际后台 PID `24180`，位于桌面会话 `2`；没有留下 SSH 保活宿主。
+
+14:43:35 和 14:44:34 分别建立独立 SSH 连接复查：启动器及原 SSH 已结束，同一后台 PID 持续存在，健康接口均为 `{"status":"ok","plugins":17}`。第二次复查 AUN、ABWeb、豆包、DSH、Hermes、千问办公、WorkBuddy 均为 `ready`。ZCode 当时仍在启动，其余插件未全部就绪，不据此宣称全部插件验收完成。
+
+已核对原 11 条 AID 关联逐项不变，安装后台仍为 `1.0.101`。包内 `node/entry.js self-test` 退出码为 `0`；对两次状态快照运行断言，确认自启、登录触发器、任务成功、单个后台、跨 SSH 存活、关联保留及上述七个插件就绪，`git diff --check` 通过。
+
+本轮没有补跑巡检、修改 devproj 或发布 npm；未实际重启电脑或注销桌面验证登录触发，已验证的是任务登记、手动触发同一正式任务和启动器退出后的存活。devproj 未发包问题仍需单独处理，自启恢复不等于每日巡检已恢复。新增证据保存在上述临时目录的 `autostart/` 子目录。
