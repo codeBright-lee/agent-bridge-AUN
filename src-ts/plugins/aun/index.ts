@@ -189,6 +189,7 @@ export class AunPlugin implements Plugin {
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
   private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void }; ownedSubscription?: { unsubscribe(): void }; reconnecting?: Promise<void> }>();
+  private readonly cliReplyAids = new Set<string>();
   private readonly ownerClients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
   private ownerStore?: InstanceType<AunSdk["AIDStore"]>;
   private ownedProfiles?: OwnedProfileSync;
@@ -785,6 +786,7 @@ export class AunPlugin implements Plugin {
     this.context = context;
     this.config = { ...context.config };
     this.identities.clear();
+    this.cliReplyAids.clear();
     this.legacyCreatedAids.clear();
     this.createdAids.clear();
     try {
@@ -999,6 +1001,11 @@ export class AunPlugin implements Plugin {
         if (target === "manager" && this.clients.has(aid)) await this.ensureBridgeAgentMd(aid);
       }
     }
+    // 默认身份可供外部 CLI 调用；未关联桌面时仅接收已发请求的回包。
+    if (this.aid && this.isBridgeAid(this.aid) && !this.bindings[this.aid] && !this.disabledAids.has(this.aid) && this.peerMessages?.hasRequests(this.aid)) {
+      this.cliReplyAids.add(this.aid);
+      await this.connectAid(this.aid);
+    }
     if (this.ownedProfiles) {
       try { await this.retryOwnedProfiles(); }
       catch (error) { context.logger.warn("Owner 资料同步恢复失败，将继续重试；普通聊天仍可用", { stage: "恢复资料同步账本", error: safeError(error) }); }
@@ -1132,7 +1139,7 @@ export class AunPlugin implements Plugin {
 
   private subscribeAid(aid: string): void {
     const connection = this.clients.get(aid);
-    if (!connection || connection.subscription || !this.bindings[aid]) return;
+    if (!connection || connection.subscription || !this.bindings[aid] && !this.cliReplyAids.has(aid)) return;
     connection.subscription = connection.client.on("message.received", (payload) => this.enqueueMessage(payload, aid));
   }
 
@@ -1149,7 +1156,7 @@ export class AunPlugin implements Plugin {
       const client = new this.sdk!.AUNClient(loaded.data.aid);
       const ownedSubscription = this.ownedProfiles && !(this.config.owner_watch_aids as string[] | undefined)?.includes(aid)
         ? client.on("owned_agentmd.changed", payload => this.onOwnedProfile(aid, payload)) : undefined;
-      const subscription = this.bindings[aid]
+      const subscription = this.bindings[aid] || this.cliReplyAids.has(aid)
         ? client.on("message.received", (payload) => this.enqueueMessage(payload, aid))
         : undefined;
       this.clients.set(aid, { client, subscription, ownedSubscription });
@@ -2074,7 +2081,13 @@ export class AunPlugin implements Plugin {
     return queryOwnerDirectory(await readOwnerDirectory(client.storage, ownerAid), query, aid, ownerAid, local);
   }
 
-  private cliMessagingContext(selfAid: string, signal?: AbortSignal): { port: AunPeerMessagingPort; guard: () => void } {
+  private async cliMessagingContext(selfAid: string, signal?: AbortSignal): Promise<{ port: AunPeerMessagingPort; guard: () => void }> {
+    signal?.throwIfAborted();
+    if (selfAid === this.aid && this.isBridgeAid(selfAid) && !this.disabledAids.has(selfAid)) {
+      this.cliReplyAids.add(selfAid);
+      if (!this.clients.has(selfAid)) await this.connectAid(selfAid);
+      else this.subscribeAid(selfAid);
+    }
     const context = this.context;
     const initial = this.peerConnection(selfAid, true);
     const guard = () => {
@@ -2093,7 +2106,7 @@ export class AunPlugin implements Plugin {
     if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_MESSAGE_USAGE };
     try {
       const query = parseMessageCommand(args);
-      const { port } = this.cliMessagingContext(query.selfAid, signal);
+      const { port } = await this.cliMessagingContext(query.selfAid, signal);
       const data = await executeMessageCommand(query, port);
       return { message: query.action === "send" ? "消息已落账；业务结果以原请求查询为准" : "已查询原消息请求", data };
     } catch (error) {
@@ -2114,7 +2127,7 @@ export class AunPlugin implements Plugin {
       if (args[0] !== "remote") throw new AunCommandError(AUN_REMOTE_ABILITY_USAGE, 400, { code: "ARGUMENT_INVALID" });
       const query = parseRemoteAbilityCommand(args);
       const { aid } = this.fsConnection(query.selfAid);
-      const { port, guard } = this.cliMessagingContext(aid, signal);
+      const { port, guard } = await this.cliMessagingContext(aid, signal);
       const service = new AunRemoteAbilityService({ selfAid: aid, dataDir: this.context!.dataDir, peerMessaging: port,
         readAunFile: async (provider, path, options) => {
           guard();

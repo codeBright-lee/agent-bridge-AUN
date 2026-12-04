@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 
 const self = "bridge.agentid.cn", peer = "provider.agentid.cn";
 
-async function fixture(options: { authenticated?: boolean; sendError?: boolean } = {}) {
+async function fixture(options: { authenticated?: boolean; sendError?: boolean; bound?: boolean; disabled?: boolean; pendingRequest?: boolean; completedRequest?: boolean } = {}) {
   assert.ok(process.env.TMPDIR, "专项测试需要当前会话 TMPDIR");
   const root = await mkdtemp(join(process.env.TMPDIR, "aun-cli-discovery-"));
-  const routes = new Map<string, any>(), sends: Record<string, any>[] = [], reads: string[] = [];
+  const routes = new Map<string, any>(), sends: Record<string, any>[] = [], reads: string[] = [], dispatched: unknown[] = [];
   let receive: ((message: unknown) => unknown) | undefined;
   const sdk = {
     AIDStore: class {
@@ -35,8 +35,13 @@ async function fixture(options: { authenticated?: boolean; sendError?: boolean }
       }
     },
   } as unknown as AunSdk;
-  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => { throw new Error("CLI 请求不应派发普通会话"); } } });
-  await plugin.activate({ dataDir: root, config: { aun_path: join(root, "aids"), created_aids: [self], bindings: { [self]: "workbuddy" } },
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async input => { dispatched.push(input); throw new Error("CLI 请求不应派发普通会话"); } } });
+  if (options.pendingRequest || options.completedRequest) await writeFile(join(root, "peer-requests.json"), JSON.stringify({ version: 1, entries: [{
+    requestId: "task-persisted", selfAid: self, peerAid: peer,
+    payload: { type: "text", text: "/abhelp", thread_id: "thread-persisted", request_id: "task-persisted" },
+    status: options.completedRequest ? "completed" : "pending", createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+  }] }));
+  await plugin.activate({ dataDir: root, config: { ...(options.bound === false ? { aid: self } : {}), aun_path: join(root, "aids"), created_aids: [self], disabled_aids: options.disabled ? [self] : [], bindings: options.bound === false ? {} : { [self]: "workbuddy" } },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
     managementActor: () => options.authenticated === false ? undefined : "local",
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} } });
@@ -50,7 +55,7 @@ async function fixture(options: { authenticated?: boolean; sendError?: boolean }
       ? { schema: "aun.ability.index.v2", publisher: peer, capabilities: [{ ...definition, detail_ref: `${peer}:/ability/status.json`, devices: ["desktop-one"] }] }
       : definition);
   } });
-  return { plugin, sends, reads,
+  return { plugin, sends, reads, dispatched,
     async run(argv: string[]) {
       const request = Object.assign((async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv })); })(), { socket: { remoteAddress: "127.0.0.1" } });
       const response = Object.assign(new EventEmitter(), { statusCode: 0, writableEnded: false, body: undefined as any,
@@ -58,6 +63,9 @@ async function fixture(options: { authenticated?: boolean; sendError?: boolean }
       await routes.get("POST /api/plugins/aun/commands")(request, response);
       return response;
     },
+    receive(message: unknown) { return receive?.(message); },
+    hasReceiver() { return Boolean(receive); },
+    async drain() { await plugin.waitForPendingMessages("aun", new AbortController().signal); },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
@@ -72,6 +80,64 @@ test("AUN CLI 管理入口支持本工程桌面身份，旧个人助理端口保
     assert.equal(record.status, "pending"); assert.equal(f.sends.length, 1); assert.equal(f.sends[0].encrypt, true);
     const queried = await f.run(["message", "query", record.requestId, "--self", self, "--to", peer]);
     assert.equal(queried.body.ok, true); assert.equal(queried.body.data.record.requestId, record.requestId); assert.equal(f.sends.length, 1);
+  } finally { await f.close(); }
+});
+
+test("默认未绑定身份只收集 CLI 请求的认证回包，不接管普通入站消息", async () => {
+  const f = await fixture({ bound: false });
+  try {
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "thread-12345678-1234-1234-1234-123456789abc", "--text", "/abhelp"]);
+    assert.equal(sent.body.ok, true, sent.body.message);
+    const requestId = sent.body.data.record.requestId;
+    const reply = { from: peer, to: self, encrypted: true, payload: {
+      type: "text", text: "管理员命令帮助", thread_id: "thread-12345678-1234-1234-1234-123456789abc", request_id: requestId,
+    } };
+    f.receive(reply);
+    await f.drain();
+    const queried = await f.run(["message", "query", requestId, "--self", self, "--to", peer]);
+    assert.equal(queried.body.data.record.replies[0].payload.text, "管理员命令帮助");
+
+    f.receive({ ...reply, payload: { ...reply.payload, request_id: "unmatched-request" } });
+    await f.drain();
+    const unchanged = await f.run(["message", "query", requestId, "--self", self, "--to", peer]);
+    assert.equal(unchanged.body.data.record.replies.length, 1);
+    assert.equal(f.sends.length, 1);
+    assert.equal(f.dispatched.length, 0);
+  } finally { await f.close(); }
+});
+
+test("重启后恢复默认调用身份以收取已落账请求的原回包", async () => {
+  const f = await fixture({ bound: false, pendingRequest: true });
+  try {
+    f.receive({ from: peer, to: self, encrypted: true, payload: {
+      type: "text", text: "重启前发出的管理员帮助", thread_id: "thread-persisted", request_id: "task-persisted",
+    } });
+    await f.drain();
+    const queried = await f.run(["message", "query", "task-persisted", "--self", self, "--to", peer]);
+    assert.equal(queried.body.ok, true, queried.body.message);
+    assert.equal(queried.body.data.record.replies[0].payload.text, "重启前发出的管理员帮助");
+    assert.equal(f.sends.length, 0);
+    assert.equal(f.dispatched.length, 0);
+  } finally { await f.close(); }
+});
+
+test("已完成的默认身份请求不会触发启动回包订阅", async () => {
+  const f = await fixture({ bound: false, completedRequest: true });
+  try {
+    assert.equal(f.hasReceiver(), false);
+    assert.equal(f.sends.length, 0);
+    assert.equal(f.dispatched.length, 0);
+  } finally { await f.close(); }
+});
+
+test("显式禁用的默认调用身份不会在启动时恢复", async () => {
+  const f = await fixture({ bound: false, disabled: true, pendingRequest: true });
+  try {
+    assert.equal(f.hasReceiver(), false);
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "task-disabled", "--text", "/abhelp"]);
+    assert.equal(sent.body.ok, false);
+    assert.equal(f.sends.length, 0);
+    assert.equal(f.dispatched.length, 0);
   } finally { await f.close(); }
 });
 
