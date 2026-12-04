@@ -15,6 +15,7 @@ import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-r
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createQwenworkAbilities } from "./ability";
+import { createQwenSkillOpenAbility } from "./ability/skill";
 import type { DesktopLayoutsContext, DesktopLayoutAdapter, DesktopLayoutInspection, DesktopLayoutVersions } from "../../desktop-layouts/service";
 import type { LayoutDiagnostic, LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
 
@@ -116,7 +117,15 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     const client = this.client ?? this.injectedClient;
     const legacy = Boolean(this.relayTarget || client && (!client.complete || !client.createSession || !client.activateSession || !client.currentSessionId || !client.queryHistory));
     const task = legacy ? createTaskAbility(request => this.handle(request)) : undefined;
-    return [...createQwenworkAbilities(() => this.health()), ...(task ? [task, ...this.taskAbilities.abilities.filter(ability => ability.definition.path.startsWith("agent/task/") && ability.definition.path !== task.definition.path), ...createTaskAliases(task)] : this.taskAbilities.abilities)];
+    return [...createQwenworkAbilities(() => this.health()), ...(task ? [task, ...this.taskAbilities.abilities.filter(ability => ability.definition.path.startsWith("agent/task/") && ability.definition.path !== task.definition.path), ...createTaskAliases(task)] : this.taskAbilities.abilities),
+      createQwenSkillOpenAbility((route, signal) => this.enqueueTask(async () => {
+        signal.throwIfAborted();
+        if (this.stopped || this.relayTarget || !this.client?.openSkillRoute) throw new Error("千问当前传输不支持已保存技能导航");
+        await this.ensureConnected(signal);
+        await this.releaseStaleTask();
+        if (this.pendingAbilityTask) throw new Error("千问空白任务已绑定远程任务，未执行技能导航");
+        return this.client.openSkillRoute(route, signal);
+      }))];
   }
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;

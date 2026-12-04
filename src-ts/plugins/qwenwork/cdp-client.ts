@@ -5,6 +5,8 @@ import { AgentOperationError } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
+import { openQwenSkillRoute } from "./skill-navigation";
+import type { QwenSkillRoute, QwenSkillOpenResult } from "./skill-routes";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
@@ -189,6 +191,7 @@ export interface QwenClient {
   captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
   setLayoutProfile?(profile: LayoutProfile | undefined): void;
+  openSkillRoute?(route: QwenSkillRoute, signal?: AbortSignal): Promise<QwenSkillOpenResult>;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
@@ -480,6 +483,15 @@ export class QwenCdpClient implements QwenClient {
 
   async currentSessionId(): Promise<string | undefined> {
     return (await this.readTaskState()).chatId ?? undefined;
+  }
+
+  async openSkillRoute(route: QwenSkillRoute, signal?: AbortSignal): Promise<QwenSkillOpenResult> {
+    signal?.throwIfAborted();
+    await this.ensureVisible();
+    if ((await this.desktopIdentity())?.desktopVersion !== route.desktopVersion) throw new Error("当前千问版本尚未验证该技能链路");
+    if ((await this.readTaskState()).generating) throw new Error("千问正在生成，未执行技能导航");
+    return openQwenSkillRoute({ evaluate: expression => this.evaluate(expression), editorSelector: this.layoutInputSelector,
+      editorExpression: this.layoutVisibleEditorExpression, taskStateExpression: this.layoutTaskStateExpression, timeoutMs: this.options.timeoutMs }, route, signal);
   }
 
   async blankTaskToken(): Promise<string | undefined> {

@@ -56,7 +56,7 @@ async function fixture(blankCreation = false) {
 test("千问原生任务能力注册完整，历史读取保持只读并复用正文游标", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"]);
+    assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open"]);
     assert.equal(f.plugin.abilities[1].definition.contract_revision, "3");
     const recent = await f.call("recent", { limit: 1 });
     assert.equal(recent.sessions.length, 1); assert.ok(recent.nextCursor); assert.equal(recent.scope, "persisted");
@@ -89,6 +89,11 @@ test("千问新建空白页以临时句柄绑定，首轮返回原生 ID 后能�
   const f = await fixture(true);
   try {
     const created = await f.call("new"); assert.match(created.sessionId, /^qwenwork-pending:/); assert.equal(f.sent.length, 0);
+    let navigated = false;
+    (f.client as any).openSkillRoute = async () => { navigated = true; };
+    const skillOpen = f.plugin.abilities.find(ability => ability.definition.path === "agent/skill/open")!;
+    await assert.rejects(skillOpen.handler({ intent: "打开股票技能" }, { providerAid: "qwen.agentid.cn", callerAid: "peer.agentid.cn", path: "agent/skill/open", signal: new AbortController().signal }), /空白.*绑定/);
+    assert.equal(navigated, false);
     await assert.rejects(f.call("new", {}, "other.agentid.cn"), /空白.*绑定/);
     await assert.rejects(f.call("run", { task: "其他 Peer 不接管" }, "other.agentid.cn"), /空白.*绑定/);
     await assert.rejects(f.plugin.handle({ task: "普通通道不接管" }), /空白.*绑定/);

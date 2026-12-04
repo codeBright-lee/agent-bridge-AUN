@@ -29,7 +29,7 @@ const agents = [
 // 任务管理及具体入口按插件逐项声明，避免把名称前缀当成能力契约。
 const taskManagementAbilities: Readonly<Record<string, readonly string[]>> = {
   workbuddy: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
-  qwenwork: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
+  qwenwork: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open"],
   doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate"],
   zcode: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
   dsh: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/document/generate"],
