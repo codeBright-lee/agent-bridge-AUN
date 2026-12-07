@@ -25,7 +25,7 @@ NPM_TOKEN=在这里填写令牌
 
 ## 包划分
 
-本轮仅改名，尚未发布；下列新包名安装命令需在 registry 切换后使用。正式发布时先发布并验收 `agent-bridge-auncore`，再发布总包。
+正式发布时先发布并验收 `agent-bridge-auncore`，再发布总包 `agent-bridge-aun`。
 
 总包为 `agent-bridge-aun`；AUN 独立插件为 `agent-bridge-auncore`，其 `agentBridge.id` 和插件清单 ID 均保持 `aun`。`--only=agent-bridge-aun` 只选择总包，`--only=agent-bridge-auncore` 只选择独立插件。旧插件包名与新总包同名，不应再作为插件安装目标。
 
