@@ -950,7 +950,8 @@ export class QwenCdpClient implements QwenClient {
         await this.waitFor(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
       } catch (error) {
         // CDP 断开时清理也可能失败，保留最初的发送错误。
-        if (inserted && !submitAttempted) {
+        // 协作官方值可能与 DOM 不同，提交失败时保留草稿，避免按 DOM 误清原生内容。
+        if (inserted && !submitAttempted && !aunExecution?.chain) {
           try { if (await this.evaluate(this.taskGuard(task)) === true) await this.recoverDraft({ text, url: submitUrl }, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
         }
         try { await this.cleanupAttachments(addedIds, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }

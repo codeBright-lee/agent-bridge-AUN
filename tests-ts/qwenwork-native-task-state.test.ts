@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QwenCdpClient, inputSelector } from "../src-ts/plugins/qwenwork/cdp-client";
 
@@ -326,6 +328,46 @@ test("千问协作官方提交值的正文或空白变化均不发送，不能�
     assert.equal(page.clicks, 0);
     assert.equal(page.inserts, 1);
   }
+});
+
+for (const changed of ["5. 任务正文", "任务正文 "]) {
+  test(`千问协作发送失败保留${changed.endsWith(" ") ? "空白" : "正文"}不同而DOM相同的原生草稿`, async () => {
+    const page = collaborationSubmitPage(), text = "任务正文";
+    const dataDir = await mkdtemp(join(tmpdir(), "qwen-collaboration-draft-"));
+    page.client.options.dataDir = dataDir;
+    (page.document as any).URL = page.context.location.href;
+    let clears = 0;
+    const clear = page.controller.clear, insert = page.client.cdp;
+    page.controller.clear = () => { clears++; clear(); };
+    page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); page.setValue(changed); };
+    try {
+      assert.match((await page.complete(text)).error?.message ?? "", /输入校验失败/);
+      assert.equal(page.inserts, 1);
+      assert.equal(page.clicks, 0);
+      assert.equal(page.controller.getValue(), changed);
+      assert.equal(page.editor.innerText, text);
+      assert.equal(clears, 0);
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
+  });
+}
+
+test("千问普通任务发送失败仍清理本次插入的原生草稿", async () => {
+  const page = collaborationSubmitPage();
+  const dataDir = await mkdtemp(join(tmpdir(), "qwen-normal-draft-"));
+  page.client.options.dataDir = dataDir;
+  (page.document as any).URL = page.context.location.href;
+  let clears = 0;
+  const clear = page.controller.clear;
+  page.controller.clear = () => { clears++; clear(); };
+  page.client.waitFor = async () => { throw new Error("千问发送按钮不可用"); };
+  try {
+    await assert.rejects(page.client.complete("任务正文", 30_000, undefined, undefined, undefined, undefined, true, undefined, "native-chat"), /发送按钮不可用/);
+    assert.equal(page.inserts, 1);
+    assert.equal(page.clicks, 0);
+    assert.equal(clears, 1);
+    assert.equal(page.controller.getValue(), "");
+    assert.equal(page.editor.innerText, "");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
 test("千问协作官方controller缺失或关联歧义时不回退DOM发送", async t => {
