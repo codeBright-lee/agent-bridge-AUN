@@ -1916,7 +1916,7 @@ test("workbuddy 无法保存会话记录时不点击新建任务", async () => {
   } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改父进程环境", async () => {
+test("WorkBuddy 沿用原用户目录和官方 CDP 环境变量且不修改父进程环境", async () => {
   const cp = await import("node:child_process");
   const { mock } = await import("node:test");
   const { launchWorkbuddyDesktop } = await import("../src-ts/plugins/workbuddy/desktop-launch");
@@ -1927,9 +1927,9 @@ test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改�
     return { pid: 1234, exitCode: null, signalCode: null, unref() {} };
   });
   try {
-    launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], "bridge-profile", 19329);
+    launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], 19329);
     assert.deepEqual(launch.args, ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"]);
-    assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, "bridge-profile");
+    assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, inherited);
     assert.equal(launch.options.env.WORKBUDDY_REMOTE_DEBUGGING_PORT, "19329");
     assert.equal(launch.options.env.ELECTRON_RUN_AS_NODE, undefined);
     assert.equal(launch.options.env.PATH, process.env.PATH);
@@ -2140,12 +2140,11 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     direct: async () => { if (pageError) throw new Error("页面入口不可用"); return "恢复成功"; },
   };
   let stub;
-  try { stub = mock.method(desktop, "launchWorkbuddyDesktop", (file: string, args: string[], profile: string, port: number) => {
+  try { stub = mock.method(desktop, "launchWorkbuddyDesktop", (file: string, args: string[], port: number) => {
     launches++;
     assert.equal(file, process.execPath);
     assert.ok(Number.isSafeInteger(port) && port > 0 && port <= 65535);
     assert.ok(args.includes(`--remote-debugging-port=${port}`));
-    assert.match(profile, /desktop$/);
     connected = true;
     return { unref() {}, exitCode: 0 } as any;
   }); } catch {

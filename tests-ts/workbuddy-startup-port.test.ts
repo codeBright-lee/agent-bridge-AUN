@@ -7,6 +7,8 @@ import * as desktop from "../src-ts/plugins/desktop-launch";
 import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
+test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktop, "isWindowsExecutableRunning", async () => false); });
+
 test("WorkBuddy 多层拒绝连接后更换端口，重载继续连接实际端口", async t => {
   const dataDir = await mkdtemp(join(tmpdir(), "workbuddy-port-"));
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -28,7 +30,7 @@ test("WorkBuddy 多层拒绝连接后更换端口，重载继续连接实际端�
   t.mock.method(desktop, "launchManagedAndWait", async (...args: any[]) => {
     assert.deepEqual(args[1], ["--remote-debugging-port=19329"]);
     online = true;
-    await args[3]();
+    await args[2]();
   });
   const context = { dataDir, config: { transport: "cdp", dailyPoints: false, executablePath: process.execPath }, logger: { info() {}, warn() {}, error() {} } };
   const plugin = new WorkbuddyPlugin();

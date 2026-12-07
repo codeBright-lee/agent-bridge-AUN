@@ -97,13 +97,13 @@ test("共享恢复失败或取消时不启动新进程，成功时登记后台�
   const calls: string[] = [];
   const child = { pid: 12345, exitCode: null, signalCode: null, unref() {} };
   t.mock.method(desktop, "prepareDesktopPort", async () => { calls.push("清理旧实例"); return 19399; });
-  t.mock.method(desktop, "launchManagedAndWait", async (file: string, args: string[], profile: string | undefined, connect: () => Promise<string>, _timeout: number, onProcess: (value: typeof child) => void) => {
-    calls.push("启动"); assert.equal(file, "client.exe"); assert.deepEqual(args, ["--remote-debugging-port=19399"]); assert.equal(profile, "原登录目录"); onProcess(child); return connect();
+  t.mock.method(desktop, "launchManagedAndWait", async (file: string, args: string[], connect: () => Promise<string>, _timeout: number, onProcess: (value: typeof child) => void) => {
+    calls.push("启动"); assert.equal(file, "client.exe"); assert.deepEqual(args, ["--remote-debugging-port=19399"]); onProcess(child); return connect();
   });
   const tracked: unknown[] = [];
   const host = new DesktopProcessManager().forPlugin(new AbortController().signal, value => tracked.push(value));
   let ready = false;
-  const options = { ...request(), profileDirectory: "原登录目录", beforeLaunch: (port: number) => { assert.equal(port, 19399); calls.push("配置端口"); ready = true; }, connect: async () => { if (!ready) throw new Error("CDP 未开放"); return "已连接"; } };
+  const options = { ...request(), beforeLaunch: (port: number) => { assert.equal(port, 19399); calls.push("配置端口"); ready = true; }, connect: async () => { if (!ready) throw new Error("CDP 未开放"); return "已连接"; } };
   assert.equal(await host.recover(options), "已连接");
   assert.deepEqual(calls, ["清理旧实例", "配置端口", "启动"]);
   assert.deepEqual(tracked, [child]);

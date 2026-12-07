@@ -5,6 +5,8 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import * as desktop from "../src-ts/plugins/desktop-launch";
+import { recoverDesktop } from "../src-ts/plugins/desktop-runtime";
 import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
 
 test("安装版本扫描仅读取产品元数据，保留完整构建号并隐藏窗口", async () => {
@@ -241,22 +243,19 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   assert.doesNotMatch(script, /\$isQwen/);
 });
 
-test("管理式启动增加独立用户目录并只记录本次启动进程", async () => {
-  const root = await mkdtemp(join(tmpdir(), "desktop-profile-"));
+test("管理式启动沿用客户端默认用户目录并记录本次启动进程", async () => {
   let ownedPid: number | undefined;
   let launchArgs: string[] = [];
-  try {
-    const result = await (await import("../src-ts/plugins/desktop-launch")).launchManagedAndWait("client.exe", ["--remote-debugging-port=9229"], join(root, "profile"), async () => "connected", 1000, child => { ownedPid = child?.pid; }, (_file, args) => { launchArgs = args; return { pid: 4567, exitCode: null, signalCode: null, unref() {} }; });
-    assert.equal(result, "connected");
-    assert.equal(ownedPid, 4567);
-    assert.deepEqual(launchArgs, ["--remote-debugging-port=9229", `--user-data-dir=${join(root, "profile")}`]);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  const result = await (await import("../src-ts/plugins/desktop-launch")).launchManagedAndWait("client.exe", ["--remote-debugging-port=9229"], async () => "connected", 1000, child => { ownedPid = child?.pid; }, (_file, args) => { launchArgs = args; return { pid: 4567, exitCode: null, signalCode: null, unref() {} }; });
+  assert.equal(result, "connected");
+  assert.equal(ownedPid, 4567);
+  assert.deepEqual(launchArgs, ["--remote-debugging-port=9229"]);
 });
 
 test("管理式启动把 spawn 异步错误转成可捕获异常并清理归属", async () => {
   let owned: number | undefined;
   await assert.rejects(
-    () => import("../src-ts/plugins/desktop-launch").then(({ launchManagedAndWait }) => launchManagedAndWait(join(tmpdir(), `missing-desktop-${Date.now()}.exe`), [], undefined, async () => { throw new Error("仍在连接"); }, 400, process => { owned = process?.pid; })),
+    () => import("../src-ts/plugins/desktop-launch").then(({ launchManagedAndWait }) => launchManagedAndWait(join(tmpdir(), `missing-desktop-${Date.now()}.exe`), [], async () => { throw new Error("仍在连接"); }, 400, process => { owned = process?.pid; })),
     error => (error as NodeJS.ErrnoException).code === "ENOENT",
   );
   assert.equal(owned, undefined);
@@ -268,7 +267,7 @@ test("取消桌面启动会结束刚创建的子进程并停止 CDP 重试", asy
   const tracked: Array<number | undefined> = [];
   let connecting!: () => void;
   const entered = new Promise<void>(resolve => { connecting = resolve; });
-  const launching = (await import("../src-ts/plugins/desktop-launch")).launchManagedAndWait("unused", [], undefined, async () => {
+  const launching = (await import("../src-ts/plugins/desktop-launch")).launchManagedAndWait("unused", [], async () => {
     connecting();
     return new Promise<string>(() => {});
   }, 30_000, process => { tracked.push(process?.pid); if (process?.pid) child.ref(); }, () => child, controller.signal);
@@ -289,19 +288,36 @@ test("预先取消的桌面启动不会创建进程或执行连接", async () =>
   const signal = AbortSignal.abort(new Error("已停止"));
   let calls = 0;
   await assert.rejects(waitFor(async () => { calls++; }, 100, 1, signal), /已停止/);
-  await assert.rejects(launchManagedAndWait("unused", [], undefined, async () => { calls++; }, 100, () => { calls++; }, () => { throw new Error("不得创建进程"); }, signal), /已停止/);
+  await assert.rejects(launchManagedAndWait("unused", [], async () => { calls++; }, 100, () => { calls++; }, () => { throw new Error("不得创建进程"); }, signal), /已停止/);
   assert.equal(calls, 0);
 });
 
 test("使用客户端原有用户目录时，管理式启动不覆盖用户数据目录", async () => {
   const { launchManagedAndWait } = await import("../src-ts/plugins/desktop-launch");
   let args: string[] = [];
-  const result = await launchManagedAndWait("WorkBuddyAI.exe", ["--remote-debugging-port=9229"], undefined, async () => "connected", 1000, () => {}, (_file, argv) => {
+  const result = await launchManagedAndWait("WorkBuddyAI.exe", ["--remote-debugging-port=9229"], async () => "connected", 1000, () => {}, (_file, argv) => {
     args = argv;
     return { pid: 1234, exitCode: null, signalCode: null, unref() {} };
   });
   assert.equal(result, "connected");
   assert.deepEqual(args, ["--remote-debugging-port=9229"]);
+});
+
+test("Windows 已有客户端未开放 CDP 时不关闭它或另起进程", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  let cleaned = false, launched = false;
+  t.mock.method(desktop, "isWindowsExecutableRunning", async () => true);
+  t.mock.method(desktop, "prepareDesktopPort", async () => { cleaned = true; return 9230; });
+  t.mock.method(desktop, "launchManagedAndWait", async () => { launched = true; return "不应启动"; });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await assert.rejects(recoverDesktop({
+      executable: "client.exe", preferredPort: 9229, args: port => [`--remote-debugging-port=${port}`],
+      connect: async () => { throw new Error("CDP 未连接"); }, timeoutMs: 1000, onProcess() {},
+    }), /客户端已运行.*请关闭.*开启 CDP/);
+    assert.equal(cleaned, false);
+    assert.equal(launched, false);
+  } finally { Object.defineProperty(process, "platform", platform); }
 });
 
 for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.exe", "Doubao.exe", "ZCode.exe", "ChatGPT.exe"]) test(`Windows 清理 ${fileName} 保留有效 CDP 进程树，并拒绝无关端口归属`, { skip: process.platform !== "win32" }, async () => {

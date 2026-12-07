@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdir, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -163,11 +163,9 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
   return waitFor(connect, timeoutMs, 250);
 }
 
-export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
+export async function launchManagedAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
-  if (profileDirectory) await mkdir(profileDirectory, { recursive: true });
-  signal?.throwIfAborted();
-  const child = launch(executable, profileDirectory ? [...args, `--user-data-dir=${profileDirectory}`] : args);
+  const child = launch(executable, args);
   // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。
   const events = child as ChildProcess;
   const started = typeof events.once === "function" ? new Promise<void>((resolve, reject) => {
@@ -191,12 +189,6 @@ export async function launchManagedAndWait<T>(executable: string, args: string[]
     onProcess(undefined);
     throw error;
   } finally { if (signal && onAbort) signal.removeEventListener("abort", onAbort); }
-}
-
-export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, signal?: AbortSignal): Promise<T> {
-  await terminateOwnedProcess(child);
-  onProcess(undefined);
-  return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess, undefined, signal);
 }
 
 export async function selectDesktopPort(preferred: number, forceNew = false): Promise<number> {
