@@ -109,6 +109,18 @@ test("多身份必须有宿主核验的明确关联，未关联和无原生证�
   assert.throws(() => f.store.issue(f.instance, f.evidence));
 });
 
+test("无扩展入站请求按原请求隔离，不生成父链且保持普通会话范围", () => {
+  const f = fixture();
+  const local = f.store.read(f.store.issue(f.instance, f.evidence));
+  const first = f.store.read(f.store.issue(f.instance, f.evidence, { requestId: "incoming-one" }));
+  const second = f.store.read(f.store.issue(f.instance, f.evidence, { requestId: "incoming-two" }));
+  assert.equal(first.parent, undefined);
+  assert.equal(first.requestId, "incoming-one");
+  assert.notEqual(first.scopeId, local.scopeId);
+  assert.notEqual(first.scopeId, second.scopeId);
+  assert.equal(f.store.read(f.store.issue(f.instance, f.evidence)).scopeId, local.scopeId);
+});
+
 test("断开、绑定代次、管理员和实例变化后旧句柄失效，重核原会话可恢复原请求范围", () => {
   const f = fixture();
   const first = f.store.issue(f.instance, f.evidence), original = f.store.read(first);

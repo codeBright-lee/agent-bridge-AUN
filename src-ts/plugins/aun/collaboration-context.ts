@@ -26,6 +26,8 @@ export interface CollaborationSessionSnapshot {
   managerAid: string;
   bindingVersion: string;
   parent?: CollaborationParent;
+  /** 无协作扩展的认证入站请求仍按请求隔离，不据此生成父链。 */
+  requestId?: string;
 }
 declare const sessionHandle: unique symbol;
 export type CollaborationSessionHandle = Readonly<{ [sessionHandle]: true }>;
@@ -98,9 +100,9 @@ export class CollaborationContextStore {
   constructor(private readonly readBindings: (pluginId: string) => readonly CollaborationBindingSnapshot[]) {}
 
   /** instance、原生证据、明确 AID 和父请求均由宿主核验，不能从模型工具参数直接传入。 */
-  issue(instance: object, evidence: NativeSessionEvidence, options: { selfAid?: string; parent?: CollaborationParent } = {}): CollaborationSessionHandle {
+  issue(instance: object, evidence: NativeSessionEvidence, options: { selfAid?: string; parent?: CollaborationParent; requestId?: string } = {}): CollaborationSessionHandle {
     if (!instance || typeof instance !== "object" || !evidence || !validText(evidence.pluginId) || !validText(evidence.nativeSessionId) || !validText(evidence.toolCallId)
-      || options.selfAid !== undefined && !validAid(options.selfAid)) throw new CollaborationContextError("COLLABORATION_SESSION_UNVERIFIED", "协作需要经宿主核验的原生会话与工具调用证据");
+      || options.selfAid !== undefined && !validAid(options.selfAid) || options.requestId !== undefined && !validId(options.requestId)) throw new CollaborationContextError("COLLABORATION_SESSION_UNVERIFIED", "协作需要经宿主核验的原生会话与工具调用证据");
     const candidates = this.readBindings(evidence.pluginId).filter(binding => binding.pluginId === evidence.pluginId && binding.instance === instance
       && (options.selfAid === undefined || binding.selfAid === options.selfAid));
     if (!candidates.length) throw new CollaborationContextError("COLLABORATION_BINDING_UNAVAILABLE", "原生会话尚未关联有效的 AUN 身份");
@@ -115,9 +117,9 @@ export class CollaborationContextStore {
       if (!chain) invalidChain();
       parent = { requestId: options.parent.requestId, chain };
     }
-    const scopeId = createHash("sha256").update(JSON.stringify([binding.pluginId, evidence.nativeSessionId, binding.selfAid, binding.managerAid, binding.bindingVersion, parent?.requestId ?? null])).digest("hex");
+    const scopeId = createHash("sha256").update(JSON.stringify([binding.pluginId, evidence.nativeSessionId, binding.selfAid, binding.managerAid, binding.bindingVersion, parent?.requestId ?? options.requestId ?? null])).digest("hex");
     const snapshot: CollaborationSessionSnapshot = { scopeId, pluginId: binding.pluginId, nativeSessionId: evidence.nativeSessionId,
-      selfAid: binding.selfAid, managerAid: binding.managerAid, bindingVersion: binding.bindingVersion, ...(parent ? { parent } : {}) };
+      selfAid: binding.selfAid, managerAid: binding.managerAid, bindingVersion: binding.bindingVersion, ...(parent ? { parent } : {}), ...(options.requestId ? { requestId: options.requestId } : {}) };
     const handle = Object.freeze({}) as CollaborationSessionHandle;
     this.handles.set(handle, { binding, snapshot, generation: this.generations.get(binding.pluginId) ?? 0 });
     return handle;

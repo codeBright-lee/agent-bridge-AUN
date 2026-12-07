@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { PluginManager } from "../src-ts/plugin-manager";
+import { deriveCollaborationChain } from "../src-ts/plugins/aun/collaboration-context";
+import type { PluginContext } from "../src-ts/plugin";
+import { AunPlugin } from "../src-ts/plugins/aun";
+import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
+import { CollaborationContextStore } from "../src-ts/plugins/aun/collaboration-context";
+import { createTaskAbility } from "../src-ts/plugins/agent-task-ability";
+
+const selfAid = "desktop.agentid.cn", managerAid = "manager.agentid.cn", callerAid = "caller.agentid.cn";
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "mab-collaboration-host-")), key = `host-${randomUUID()}`;
+  const state: any = { contexts: {}, bindings: [{ pluginId: "workbuddy", selfAid, managerAid, bindingVersion: "one" }], snapshots: [] };
+  (globalThis as any)[key] = state;
+  for (const id of ["aun", "workbuddy", "qwenwork", "personal-assistant"]) {
+    const dir = join(root, "plugins", id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type: id === "aun" ? "channel" : "agent", version: "1.0.0", apiVersion: "1", entry: "index.js", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+    await writeFile(join(dir, "index.js"), `const state=globalThis[${JSON.stringify(key)}]; module.exports={activate:async context=>{state.contexts[${JSON.stringify(id)}]=context},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'完成'}),${id === "aun" ? `aunCollaboration:{bindings:async id=>state.bindings.filter(binding=>binding.pluginId===id),execute:async(snapshot,input,readContext,signal)=>{state.snapshots.push(snapshot);if(state.execute)return state.execute(snapshot,input,readContext,signal);return readContext()}}` : ""}};`);
+  }
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  await manager.discover();
+  for (const id of ["aun", "workbuddy", "qwenwork", "personal-assistant"]) await manager.start(id);
+  return { manager, state, root, context: (id = "workbuddy") => state.contexts[id] as PluginContext,
+    async close() { for (const id of ["personal-assistant", "qwenwork", "workbuddy", "aun"]) await manager.stop(id); await manager.logs.flush(); delete (globalThis as any)[key]; await rm(root, { recursive: true, force: true }); } };
+}
+const evidence = { nativeSessionId: "native-one", toolCallId: "tool-one" };
+
+test("宿主仅向两个桌面注入协作端口，未绑定和身份歧义均不派发", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration;
+    assert.ok(port);
+    assert.ok(f.context("qwenwork").desktopCollaboration);
+    assert.equal(f.context("aun").desktopCollaboration, undefined);
+    assert.equal(f.context("personal-assistant").desktopCollaboration, undefined);
+    await assert.rejects(port.execute(evidence, { action: "self" }));
+    f.state.bindings.push({ ...f.state.bindings[0], selfAid: "second.agentid.cn" });
+    await assert.rejects(port.bind(evidence.nativeSessionId), /多个|歧义/);
+    assert.equal(f.state.snapshots.length, 0);
+    f.state.bindings.pop();
+    await port.bind(evidence.nativeSessionId);
+    const result: any = await port.execute(evidence, { action: "self" });
+    assert.equal(result.selfAid, selfAid);
+    assert.equal(result.managerAid, managerAid);
+  } finally { await f.close(); }
+});
+
+test("入站执行只接受宿主引用，固定Provider身份和父链且普通绑定不能清除父链", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    const chain = deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "incoming" });
+    const input = { providerAid: selfAid, callerAid, requestId: "incoming", chain };
+    await assert.rejects(port.bind(evidence.nativeSessionId, input as any), /上下文/);
+    const execution = f.context("aun").issueAunExecutionContext!("workbuddy", input);
+    await port.bind(evidence.nativeSessionId, execution);
+    await port.bind(evidence.nativeSessionId);
+    const result: any = await port.execute(evidence, { action: "self" });
+    assert.equal(result.selfAid, selfAid);
+    assert.deepEqual(result.parent, { requestId: "incoming", chain });
+    (f.manager as any).issuedAunExecutions.get(execution).active = false;
+    await assert.rejects(port.execute(evidence, { action: "discover" }), /结束|查询/);
+    const restored: any = await port.execute(evidence, { action: "result", requestId: "old-request" });
+    assert.equal(restored.scopeId, result.scopeId);
+    const second = f.context("aun").issueAunExecutionContext!("workbuddy", { ...input, requestId: "incoming-two" });
+    await port.bind(evidence.nativeSessionId, second);
+    const other: any = await port.execute(evidence, { action: "self" });
+    assert.notEqual(other.scopeId, result.scopeId);
+  } finally { await f.close(); }
+});
+
+test("协作调用前后实时检查绑定、管理员和AUN实例，旧工具不可续接", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    await port.bind(evidence.nativeSessionId);
+    f.state.execute = async (_snapshot: unknown, _input: unknown, readContext: () => unknown) => {
+      f.state.bindings[0].bindingVersion = "two";
+      return readContext();
+    };
+    await assert.rejects(port.execute(evidence, { action: "self" }), /失效|变化|改变/);
+    f.state.execute = undefined;
+    await assert.rejects(port.execute(evidence, { action: "self" }));
+    port.invalidate(evidence.nativeSessionId);
+    await assert.rejects(port.bind(evidence.nativeSessionId), /变化/);
+    const next = { ...evidence, nativeSessionId: "native-two" };
+    await port.bind(next.nativeSessionId);
+    f.state.bindings[0].managerAid = "other-manager.agentid.cn";
+    await assert.rejects(port.execute(next, { action: "self" }));
+    const third = { ...evidence, nativeSessionId: "native-three" };
+    await port.bind(third.nativeSessionId);
+    await f.manager.stop("aun"); await f.manager.start("aun");
+    await assert.rejects(port.execute(third, { action: "self" }));
+  } finally { await f.close(); }
+});
+
+test("撤销会话立即取消在途工具，停止桌面后旧端口失效", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    await port.bind(evidence.nativeSessionId);
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    f.state.execute = async (_snapshot: unknown, _input: unknown, _readContext: unknown, signal: AbortSignal) => {
+      entered();
+      await new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    };
+    const pending = port.execute(evidence, { action: "catalog" });
+    await started;
+    port.invalidate(evidence.nativeSessionId);
+    await assert.rejects(pending);
+    f.state.execute = undefined;
+    await f.manager.stop("workbuddy");
+    await assert.rejects(port.bind(evidence.nativeSessionId));
+  } finally { await f.close(); }
+});
+
+test("桌面重新加载从可信快照恢复原父scope，只允许查询原账本", async () => {
+  const f = await fixture();
+  try {
+    const chain = deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "persisted-incoming" });
+    const execution = f.context("aun").issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId: "persisted-incoming", chain });
+    await f.context().desktopCollaboration!.bind(evidence.nativeSessionId, execution);
+    const before: any = await f.context().desktopCollaboration!.execute(evidence, { action: "self" });
+    await f.manager.stop("workbuddy"); await f.manager.start("workbuddy");
+    const port = f.context().desktopCollaboration!;
+    await port.bind(evidence.nativeSessionId);
+    await assert.rejects(port.execute(evidence, { action: "call" }), /结束|查询/);
+    const after: any = await port.execute(evidence, { action: "result", requestId: "original-call" });
+    assert.equal(after.scopeId, before.scopeId);
+    assert.deepEqual(after.parent, before.parent);
+  } finally { await f.close(); }
+});
+
+test("同原生会话的普通入站任务按请求隔离，重载后仅恢复查询", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    const issue = (requestId: string) => f.context("aun").issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId });
+    await port.bind(evidence.nativeSessionId, issue("plain-one"));
+    const first: any = await port.execute(evidence, { action: "self" });
+    await port.bind(evidence.nativeSessionId, issue("plain-two"));
+    const second: any = await port.execute(evidence, { action: "self" });
+    assert.notEqual(first.scopeId, second.scopeId);
+    assert.equal(second.parent, undefined);
+    await f.manager.stop("workbuddy"); await f.manager.start("workbuddy");
+    const restored = f.context().desktopCollaboration!;
+    await restored.bind(evidence.nativeSessionId);
+    await assert.rejects(restored.execute(evidence, { action: "discover" }), /结束|查询/);
+    assert.equal((await restored.execute(evidence, { action: "result", requestId: "old-call" }) as any).scopeId, second.scopeId);
+  } finally { await f.close(); }
+});
+
+test("同绑定连接重建使旧工具失效，重新核验仍恢复同一请求范围", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    f.state.bindings[0].runtimeVersion = "connection-one";
+    await port.bind(evidence.nativeSessionId);
+    const first: any = await port.execute(evidence, { action: "self" });
+    f.state.bindings[0].runtimeVersion = "connection-two";
+    await assert.rejects(port.execute(evidence, { action: "self" }));
+    await port.bind(evidence.nativeSessionId);
+    assert.equal((await port.execute(evidence, { action: "self" }) as any).scopeId, first.scopeId);
+  } finally { await f.close(); }
+});
+
+test("CDP断连撤销运行句柄后仍保留原父链，恢复不得变成新根任务", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    const chain = deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "disconnected-parent" });
+    const execution = f.context("aun").issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId: "disconnected-parent", chain });
+    await port.bind(evidence.nativeSessionId, execution);
+    const before: any = await port.execute(evidence, { action: "self" });
+    port.invalidate();
+    await assert.rejects(port.execute(evidence, { action: "self" }));
+    await port.bind(evidence.nativeSessionId);
+    await assert.rejects(port.execute(evidence, { action: "call" }), /查询/);
+    const result: any = await port.execute(evidence, { action: "result", requestId: "old-call" });
+    assert.equal(result.scopeId, before.scopeId);
+    assert.deepEqual(result.parent, before.parent);
+  } finally { await f.close(); }
+});
+
+test("协作账本损坏仅关闭协作端口，旧桌面任务仍可运行", async () => {
+  const f = await fixture();
+  try {
+    await f.manager.stop("workbuddy");
+    await writeFile(join(f.root, "state", "workbuddy", "desktop-collaboration.json"), "受控损坏账本");
+    await f.manager.start("workbuddy");
+    assert.equal(f.manager.get("workbuddy")?.record.status, "ready");
+    await assert.rejects(f.context().desktopCollaboration!.bind(evidence.nativeSessionId), /账本不可用/);
+    assert.equal((await f.manager.handle("workbuddy", { task: "既有任务", sessionId: "old-session" })).text, "完成");
+  } finally { await f.close(); }
+});
+
+test("同桌面另一AID的协作业务忙碌拒绝，只读工具查询不占用桌面", async () => {
+  const f = await fixture();
+  let release!: () => void;
+  try {
+    const secondAid = "second.agentid.cn", aun = f.context("aun");
+    const originalConfig = f.manager.config.bind(f.manager);
+    f.manager.config = async id => id === "aun" ? { bindings: { [selfAid]: "workbuddy", [secondAid]: "workbuddy" } } : originalConfig(id);
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    (f.manager.get("workbuddy")!.instance as any).abilities = [createTaskAbility(async () => { entered(); await gate; return { text: "完成" }; })];
+    const issue = (providerAid: string, requestId: string) => aun.issueAunExecutionContext!("workbuddy", { providerAid, callerAid, requestId,
+      chain: deriveCollaborationChain({ selfAid: callerAid, targetAid: providerAid, requestId }) });
+    const first = issue(selfAid, "busy-first");
+    const running = aun.callPluginAbility!("workbuddy", "agent/task/run", { task: "受控等待" }, { providerAid: selfAid, callerAid, aunExecution: first });
+    await started;
+    await f.context().desktopCollaboration!.bind(evidence.nativeSessionId, first);
+    assert.equal((await f.context().desktopCollaboration!.execute(evidence, { action: "self" }) as any).selfAid, selfAid);
+    const second = issue(secondAid, "busy-second");
+    await assert.rejects(aun.callPluginAbility!("workbuddy", "agent/task/run", { task: "另一个身份" }, { providerAid: secondAid, callerAid, aunExecution: second }), { code: "desktop_busy" });
+    release(); await running;
+    const third = issue(secondAid, "busy-third");
+    assert.deepEqual(await aun.callPluginAbility!("workbuddy", "agent/task/run", { task: "等待完成后" }, { providerAid: secondAid, callerAid, aunExecution: third }), { text: "完成" });
+  } finally { release?.(); await f.close(); }
+});
+
+async function aunFixture() {
+  const root = await mkdtemp(join(tmpdir(), "mab-collaboration-port-"));
+  const plugin = new AunPlugin(), state = plugin as any, sends: any[] = [];
+  const messages = await AunPeerMessagingStore.open(join(root, "messages.json"));
+  let hook: (() => void) | undefined;
+  const client = { call: async (method: string, params: any) => {
+    assert.equal(method, "message.send"); assert.equal(params.encrypt, true);
+    sends.push(params); hook?.();
+    await messages.accept(selfAid, { from: managerAid, to: selfAid, encrypted: true, payload: { type: "text", request_id: params.payload.request_id, thread_id: params.payload.thread_id,
+      text: JSON.stringify({ bridgeAid: managerAid, agents: [{ id: "qwenwork", aids: ["qwen.agentid.cn"], callable: true }] }) } });
+    return { status: "delivered" };
+  } };
+  state.acceptingMessages = true; state.context = { dataDir: root, logger: { warn() {} } }; state.store = {};
+  state.peerMessages = messages; state.clients.set(selfAid, { client }); state.clients.set(managerAid, { client: {} });
+  state.bindings = { [selfAid]: "workbuddy", [managerAid]: "manager" };
+  state.bindingTimes = { [selfAid]: "one", [managerAid]: "one" };
+  const owners: any = { [selfAid]: "desktop-owner.agentid.cn", [managerAid]: "manager-owner.agentid.cn" };
+  state.threadOwner = async (aid: string) => owners[aid] ?? "";
+  const binding = (await plugin.aunCollaboration.bindings("workbuddy"))[0], instance = {};
+  const contexts = new CollaborationContextStore(() => [{ ...binding, instance }]);
+  const handle = contexts.issue(instance, { pluginId: "workbuddy", ...evidence });
+  return { plugin, state, sends, binding, owners, readContext: () => contexts.read(handle), setHook(value: () => void) { hook = value; },
+    async close() { await rm(root, { recursive: true, force: true }); } };
+}
+
+test("AUN协作端口允许不同Owner沿原目录授权查询，保留PA消息限制", async () => {
+  const f = await aunFixture();
+  try {
+    assert.equal(f.binding.managerAid, managerAid);
+    const response: any = await f.plugin.aunCollaboration.execute(f.readContext(), { action: "catalog" }, f.readContext);
+    assert.equal(response.ok, true);
+    assert.equal(f.sends.length, 1);
+    assert.equal(f.sends[0].to, managerAid);
+    assert.equal(f.sends[0].payload.text, "/ablist --json");
+    await assert.rejects(f.plugin.aunPeerMessaging.send({ selfAid, peerAid: managerAid, payload: { type: "text", text: "只读目录" } }), /个人助理/);
+  } finally { await f.close(); }
+});
+
+test("AUN端口在读写前后重核Owner与连接，不交付旧绑定结果", async () => {
+  const f = await aunFixture();
+  try {
+    const originalRuntime = f.binding.runtimeVersion;
+    const connection = f.state.clients.get(selfAid);
+    f.state.clients.set(selfAid, { client: connection.client });
+    const changed = (await f.plugin.aunCollaboration.bindings("workbuddy"))[0];
+    assert.equal(changed.bindingVersion, f.binding.bindingVersion);
+    assert.notEqual(changed.runtimeVersion, originalRuntime);
+    f.setHook(() => { f.owners[selfAid] = "changed-owner.agentid.cn"; });
+    await assert.rejects(f.plugin.aunCollaboration.execute(f.readContext(), { action: "catalog" }, f.readContext), /改变|变化/);
+    assert.equal(f.sends.length, 1);
+    await assert.rejects(f.plugin.aunCollaboration.execute(f.readContext(), { action: "self" }, f.readContext), /改变|变化/);
+  } finally { await f.close(); }
+});
+
+test("未配置身份只关闭协作，身份歧义和Owner失效不降级成未配置", async () => {
+  const f = await aunFixture();
+  try {
+    delete f.state.bindings[selfAid];
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), { code: "COLLABORATION_NOT_CONFIGURED" });
+    f.state.bindings[selfAid] = "workbuddy";
+    delete f.state.bindings[managerAid];
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), { code: "COLLABORATION_NOT_CONFIGURED" });
+    f.state.bindings[managerAid] = "manager";
+    f.state.clients.set("other-manager.agentid.cn", { client: {} }); f.state.bindings["other-manager.agentid.cn"] = "manager";
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), error => (error as any).code !== "COLLABORATION_NOT_CONFIGURED");
+  } finally { await f.close(); }
+});

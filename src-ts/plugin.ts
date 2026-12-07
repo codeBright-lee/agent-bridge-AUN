@@ -7,6 +7,20 @@ import type { AunDesktopLayoutsPort } from "./plugins/aun/desktop-layouts";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import type { DesktopRuntime } from "./plugins/desktop-runtime";
 import type { DesktopLayoutsContext, DesktopLayoutAdapter } from "./desktop-layouts/service";
+import type { CollaborationSessionSnapshot } from "./plugins/aun/collaboration-context";
+
+/** 仅可信桌面适配器可绑定原生会话，模型工具只传入业务参数。 */
+export interface DesktopCollaborationPort {
+  bind(nativeSessionId: string, execution?: AunExecutionContext): Promise<void>;
+  execute(evidence: { nativeSessionId: string; toolCallId: string }, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  invalidate(nativeSessionId?: string): void;
+}
+export interface AunCollaborationBinding { pluginId: string; selfAid: string; managerAid: string; bindingVersion: string; runtimeVersion?: string; }
+/** 宿主与 AUN 插件之间的专用端口，不提供给模型或管理 CLI。 */
+export interface AunCollaborationPort {
+  bindings(pluginId: string): Promise<AunCollaborationBinding[]>;
+  execute(snapshot: Readonly<CollaborationSessionSnapshot>, input: unknown, readContext: () => Readonly<CollaborationSessionSnapshot>, signal?: AbortSignal): Promise<unknown>;
+}
 
 export interface AgentAbility {
   id: string;
@@ -98,6 +112,7 @@ export interface PluginContext {
   readonly desktop?: DesktopRuntime;
   /** 仅对明确声明 desktop-layouts 能力的桌面插件注入。 */
   readonly desktopLayouts?: DesktopLayoutsContext;
+  readonly desktopCollaboration?: DesktopCollaborationPort;
   readonly desktopLayoutPublication?: import("./desktop-layouts/service").DesktopLayoutPublicationHost;
   readonly logger: PluginLogger;
   readonly config: Readonly<Record<string, unknown>>;
@@ -147,6 +162,7 @@ export interface PluginDeactivateOptions {
   preserveDesktop?: boolean;
 }
 export interface Plugin {
+  readonly aunCollaboration?: AunCollaborationPort;
   /** 升级等待指定 Agent 的入站消息及回包；不取消仍在运行的会话。 */
   waitForPendingMessages?(agentPlugin: string, signal: AbortSignal): Promise<void>;
   readonly manifest: import("./plugin-manifest").PluginManifest;

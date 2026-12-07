@@ -11,7 +11,7 @@ import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse, AgentToolCall } from "../../agent";
 import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
-import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
+import type { AunCollaborationPort, AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { assertIndependentAunPath, assertIndependentAunStore, isEvolcorePath, resolveAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
@@ -26,6 +26,8 @@ import { AunDesktopLayouts, type AunDesktopLayoutsPort } from "./desktop-layouts
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
+import { AunCollaborationService } from "./collaboration-service";
+import type { CollaborationSessionSnapshot } from "./collaboration-context";
 import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
 import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
@@ -211,6 +213,9 @@ export class AunPlugin implements Plugin {
   private readonly abilityOwnerVerificationWrites = new Map<string, Promise<void>>();
   private abilityOperations?: AbilityOperationStore;
   private peerMessages?: AunPeerMessagingStore;
+  private readonly collaborationServices = new Map<string, { service: AunCollaborationService; context: PluginContext; store: object; messages: object; connection: object; manager: object }>();
+  private readonly collaborationCalls = new AsyncLocalStorage<{ readContext: () => Readonly<CollaborationSessionSnapshot>; signal?: AbortSignal }>();
+  private readonly collaborationConnections = new WeakMap<object, string>();
   private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown }>();
   private abilityAuditUnavailable = false;
   private bridgeBindings?: BridgeBindingStore;
@@ -377,6 +382,102 @@ export class AunPlugin implements Plugin {
 
   readonly aunPeerMessaging: AunPeerMessagingPort = this.createPeerMessagingPort();
   private readonly cliPeerMessaging: AunPeerMessagingPort = this.createPeerMessagingPort(true);
+
+  readonly aunCollaboration: AunCollaborationPort = {
+    bindings: async pluginId => {
+      if (!["workbuddy", "qwenwork"].includes(pluginId) || !this.acceptingMessages || !this.store || !this.peerMessages) return [];
+      if (![...this.clients.keys()].some(aid => this.bindings[aid] === pluginId)) throw Object.assign(new Error("当前桌面尚未配置已连接的 AUN 身份"), { code: "COLLABORATION_NOT_CONFIGURED" });
+      const managers = [...this.clients.keys()].filter(aid => this.bindings[aid] === "manager");
+      if (!managers.length) throw Object.assign(new Error("桌面协作尚未配置已连接的管理员 AID"), { code: "COLLABORATION_NOT_CONFIGURED" });
+      if (managers.length !== 1) throw new Error("桌面协作存在多个管理员 AID，身份无法唯一确定");
+      const managerAid = managers[0], manager = this.clients.get(managerAid)!, managerTime = this.bindingTimes[managerAid];
+      const context = this.context, store = this.store, messages = this.peerMessages;
+      const managerOwner = await this.threadOwner(managerAid);
+      if (!managerOwner) throw new Error("管理员 AID 的新鲜 Owner 共识不可用");
+      const candidates = [...this.clients.entries()].filter(([aid]) => this.bindings[aid] === pluginId);
+      const result = [];
+      for (const [selfAid, connection] of candidates) {
+        const bindingTime = this.bindingTimes[selfAid], selfOwner = await this.threadOwner(selfAid);
+        if (!selfOwner) throw new Error("桌面 AID 的新鲜 Owner 共识不可用");
+        if (!this.acceptingMessages || this.context !== context || this.store !== store || this.peerMessages !== messages
+          || this.clients.get(selfAid) !== connection || this.bindings[selfAid] !== pluginId || this.bindingTimes[selfAid] !== bindingTime
+          || this.clients.get(managerAid) !== manager || this.bindings[managerAid] !== "manager" || this.bindingTimes[managerAid] !== managerTime
+          || [...this.clients.keys()].filter(aid => this.bindings[aid] === "manager").length !== 1) throw new Error("协作身份连接或绑定已改变");
+        // Owner 可以不同，目录准入仍由管理员原有 allowedPeers 或同 Owner 规则决定。
+        const bindingVersion = createHash("sha256").update(JSON.stringify([pluginId, bindingTime ?? "", selfOwner, managerAid, managerTime ?? "", managerOwner])).digest("hex");
+        const runtimeVersion = [connection, manager, store, messages].map(value => {
+          let version = this.collaborationConnections.get(value);
+          if (!version) { version = randomUUID(); this.collaborationConnections.set(value, version); }
+          return version;
+        }).join(":");
+        result.push({ pluginId, selfAid, managerAid, bindingVersion, runtimeVersion });
+      }
+      return result;
+    },
+    execute: async (snapshot, input, readContext, signal) => {
+      const context = this.context, store = this.store, messages = this.peerMessages;
+      const connection = this.clients.get(snapshot.selfAid), manager = this.clients.get(snapshot.managerAid);
+      if (!context || !store || !messages || !connection || !manager) throw new Error("AUN 协作身份尚未连接");
+      const guard = async () => {
+        const call = this.collaborationCalls.getStore();
+        if (!call) throw new Error("AUN 协作调用上下文已结束");
+        call.signal?.throwIfAborted();
+        const current = call.readContext();
+        if (current.scopeId !== snapshot.scopeId || current.selfAid !== snapshot.selfAid || current.managerAid !== snapshot.managerAid || current.bindingVersion !== snapshot.bindingVersion) throw new Error("AUN 协作会话范围已改变");
+        const bindings = await this.aunCollaboration.bindings(snapshot.pluginId);
+        call.signal?.throwIfAborted(); call.readContext();
+        if (!this.acceptingMessages || this.context !== context || this.store !== store || this.peerMessages !== messages
+          || this.clients.get(snapshot.selfAid) !== connection || this.clients.get(snapshot.managerAid) !== manager
+          || !bindings.some(binding => binding.selfAid === snapshot.selfAid && binding.managerAid === snapshot.managerAid && binding.bindingVersion === snapshot.bindingVersion)) throw new Error("AUN 协作身份归属、连接或绑定已改变");
+      };
+      return this.collaborationCalls.run({ readContext, signal }, async () => {
+        await guard();
+        const cached = this.collaborationServices.get(snapshot.scopeId);
+        let service = cached?.context === context && cached.store === store && cached.messages === messages && cached.connection === connection && cached.manager === manager ? cached.service : undefined;
+        if (!service) {
+          const fixedSelf = (selfAid: string) => { if (selfAid !== snapshot.selfAid) throw new Error("协作发件身份必须为当前桌面 AID"); };
+          const port: AunPeerMessagingPort = {
+            send: async request => {
+              fixedSelf(request.selfAid); await guard();
+              const result = await messages.send(request, async params => { await guard(); return connection.client.call("message.send", params); });
+              await guard(); return result;
+            },
+            query: async request => {
+              fixedSelf(request.selfAid); await guard();
+              const record = await messages.query(request);
+              if (request.attachmentOutput === true) {
+                const response = record.response;
+                if (record.selfAid !== snapshot.selfAid || record.peerAid !== request.peerAid || record.payload.type !== "ability" || record.payload.role !== "call"
+                  || record.payload.call_id !== request.requestId || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true
+                  || !["completed", "succeeded"].includes(String(response.execution_state))) throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
+                for (const field of ["call_id", "operation_id", "ability_path", "definition_id"]) if (typeof record.payload[field] !== "string" || response[field] !== record.payload[field]) throw new Error("Ability 结果与原请求不匹配，不能读取附件");
+                const refs = (response.result as { attachments?: unknown } | undefined)?.attachments ?? [];
+                if (!Array.isArray(refs)) throw new Error("Ability 结果附件列表无效");
+                const parsed = refs.map(parseAunAttachment);
+                if (parsed.some(ref => ref.ownerAid !== request.peerAid) || !connection.client.storage) throw new Error("Ability 附件归属或文件读取服务不可用");
+                record.attachments = await downloadAunAttachments({ storage: connection.client.storage }, parsed);
+              }
+              await guard(); return record;
+            },
+          };
+          service = new AunCollaborationService({ dataDir: context.dataDir,
+            readContext: () => {
+              const call = this.collaborationCalls.getStore();
+              if (!call) throw new Error("AUN 协作调用上下文已结束");
+              call.signal?.throwIfAborted(); return call.readContext();
+            },
+            readAunFile: async (provider, path, options) => {
+              await guard();
+              const result = await this.readAunFile(provider, path, { ...options, sourceAid: snapshot.selfAid });
+              await guard(); return result;
+            }, peerMessaging: port });
+          this.collaborationServices.set(snapshot.scopeId, { service, context, store, messages, connection, manager });
+        }
+        const result = await service.execute(input, signal);
+        await guard(); return result;
+      });
+    },
+  };
 
   readonly aunManagement: AunManagement = {
     list: async () => {
@@ -1249,6 +1350,7 @@ export class AunPlugin implements Plugin {
     this.bridgeBindings = undefined;
     this.bridgeBindingUnavailable = false;
     this.peerMessages = undefined;
+    this.collaborationServices.clear();
     this.abilityAuditUnavailable = false;
     for (const dispose of this.unregister.splice(0)) dispose();
     this.context?.http.unregister("aun");
