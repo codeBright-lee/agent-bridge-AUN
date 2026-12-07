@@ -104,6 +104,8 @@ WorkBuddy 反向真机调用暴露旧底层工具注册旁路了原生 runtime �
 
 `ab1c4673` 修正模块定位：真实窗口的 `performance` 精确资源记录为零，DOM、静态导入链和只读 import 则确认官方模块存在且导出正确。现在限定 `file:`、无主机名及精确安装目录，从已核验静态链解析模块；原身份、任务、取消和目标读回保护不变。两项新增边界先红后绿，关联专项 259/259；固定提交独立需求审查 99/99、质量审查 79/79，未发现确定缺陷。
 
+真机导航通过后暴露富文本 DOM 展示与原生输入序列化不同，`1e227fa7` 改用唯一关联 controller 的官方 `getValue()`，仍严格比较原任务。独立需求审查随后复现失败恢复会误清已变化原生草稿的 P1；该候选未部署。`096fa2e1` 最小修正为协作失败保留草稿，普通任务恢复不变。关联专项 271/271，固定提交需求复审 111/111、质量复审 91/91，无跳过、未发现确定缺陷，原 P1 复现已关闭。真实反向、多级及管理员业务继续单独验收。
+
 ## 任务五：构建、回归与使用文档
 
 **文件：**按实际模块依赖修改 `scripts/build-packages.mjs`；更新两份需求/审阅文档的状态及版本指纹，新增 `docs/desktop-agent-collaboration.md`；新增包加载与协作集成测试。
@@ -124,6 +126,8 @@ WorkBuddy 反向真机调用暴露旧底层工具注册旁路了原生 runtime �
 千问导航修复候选 `61655271bc1ead6d2582804282255ab9494a8d43` 的完整复跑通过：3072 项，3041 通过、0 失败、31 项既有跳过，包含构建。实际命令为 `TMPDIR=/tmp/agent-aid-collaboration-session-tmp npm test -- --test-timeout=60000`，日志 `/tmp/agent-aid-collaboration-61655271-gate-02.log`。首次全量出现既有终端夹具次序断言失败，另一个既有隧道测试长时间未结束后由主控终止；该失败日志保留，两个专项分别复跑通过，未修改无关测试。四包实际打包、隔离安装加载和差异检查通过，构建来源固定且 `dirty=false`；报告 `/tmp/desktop-collaboration-pack-MGKJwx/report.json`。
 
 模块定位修复候选 `ab1c4673c9a81cc81328706ee90f67cebdf01050` 完整测试 3073 项，3042 通过、0 失败、31 项既有跳过；使用同一带单项时限的命令，日志 `/tmp/agent-aid-collaboration-ab1c4673-gate.log`。构建、四包实际打包、隔离安装加载和差异检查通过，来源固定且 `dirty=false`；报告 `/tmp/desktop-collaboration-pack-MXQXVc/report.json`。真机业务结果另记。
+
+官方输入与草稿保护候选 `096fa2e1498d6af078ce97ff5b7c4b580bc2e871` 完整测试 3085 项，3054 通过、0 失败、31 项既有跳过，包含构建；日志 `/tmp/agent-aid-collaboration-096fa2e1-gate.log`。四包实际打包、隔离安装加载和差异检查通过，固定构建且 `dirty=false`；报告 `/tmp/desktop-collaboration-pack-rymB1L/report.json`。后续文档提交不改变该待测产物，未发布 npm。
 
 ## 任务六：`.246` 真机闭环
 
