@@ -57,6 +57,29 @@ test("按可执行文件完整路径检查 Windows 桌面进程", async () => {
   assert.equal(await isWindowsExecutableRunning("DeepSeek Harness.exe", "linux", run), false);
 });
 
+test("Windows 的 WorkBuddy 启动器退出后仍识别同安装目录的版本进程", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "workbuddy-launcher-"));
+  const directory = join(root, "installed", "versions", "5.12.3");
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    await mkdir(directory, { recursive: true });
+    const executable = join(directory, "WorkBuddy-app.exe");
+    await copyFile(process.execPath, executable);
+    child = spawn(executable, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => { child!.once("spawn", resolve); child!.once("error", reject); });
+    assert.equal(await isWindowsExecutableRunning(join(root, "installed", "WorkBuddy.exe")), true);
+    assert.equal(await isWindowsExecutableRunning(join(root, "installed", "WorkBuddyAI.exe")), true);
+    assert.equal(await isWindowsExecutableRunning(join(root, "other", "WorkBuddy.exe")), false);
+  } finally {
+    if (child) {
+      const exited = new Promise<void>(resolve => child!.once("exit", () => resolve()));
+      child.kill();
+      if (child.exitCode === null && child.signalCode === null) await exited;
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("桌面程序发现支持版本子目录和安装器子目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-"));
   try {
@@ -303,7 +326,7 @@ test("使用客户端原有用户目录时，管理式启动不覆盖用户数�
   assert.deepEqual(args, ["--remote-debugging-port=9229"]);
 });
 
-test("Windows 已有客户端未开放 CDP 时不关闭它或另起进程", async t => {
+for (const exitedLauncher of [false, true]) test(`Windows ${exitedLauncher ? "启动器已退出但" : ""}已有客户端未开放 CDP 时不关闭它或另起进程`, async t => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   let cleaned = false, launched = false;
   t.mock.method(desktop, "isWindowsExecutableRunning", async () => true);
@@ -313,6 +336,7 @@ test("Windows 已有客户端未开放 CDP 时不关闭它或另起进程", asyn
   try {
     await assert.rejects(recoverDesktop({
       executable: "client.exe", preferredPort: 9229, args: port => [`--remote-debugging-port=${port}`],
+      ownedProcess: exitedLauncher ? { pid: 1234, exitCode: 0, signalCode: null, unref() {} } : undefined,
       connect: async () => { throw new Error("CDP 未连接"); }, timeoutMs: 1000, onProcess() {},
     }), /客户端已运行.*请关闭.*开启 CDP/);
     assert.equal(cleaned, false);

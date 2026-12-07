@@ -24,7 +24,8 @@ export interface DesktopRuntime {
 export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Promise<T> {
   const { signal } = request;
   signal?.throwIfAborted();
-  if (!request.ownedProcess && !request.forceRestart && await isWindowsExecutableRunning(request.executable)) {
+  const ownsRunningProcess = request.ownedProcess && request.ownedProcess.exitCode == null && !request.ownedProcess.signalCode;
+  if (!ownsRunningProcess && !request.forceRestart && await isWindowsExecutableRunning(request.executable)) {
     throw new Error(`客户端已运行但 CDP 不可用，请关闭客户端后重试以开启 CDP；已保留原窗口和用户数据：${request.executable}`);
   }
   if (request.ownedProcess) {

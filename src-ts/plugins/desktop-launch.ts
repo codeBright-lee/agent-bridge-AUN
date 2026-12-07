@@ -78,7 +78,8 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
 export async function isWindowsExecutableRunning(executable: string, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<boolean> {
   if (platform !== "win32") return false;
   const target = resolve(executable).replace(/'/g, "''");
-  const script = `$ErrorActionPreference='Stop';$target='${target}';$running=Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target } | Select-Object -First 1;if($running){'true'}else{'false'}`;
+  // WorkBuddy 启动器转交版本进程后退出，仍需保护同一安装目录中的窗口。
+  const script = `$ErrorActionPreference='Stop';$target='${target}';$versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null};$running=Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1;if($running){'true'}else{'false'}`;
   const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
   const result = stdout.trim().toLowerCase();
   if (result !== "true" && result !== "false") throw new Error("无法确认桌面进程状态，已跳过自动启动");
