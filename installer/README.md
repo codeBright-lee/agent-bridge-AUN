@@ -65,12 +65,12 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 卸载时，在 Windows 构建机生成独立清理 EXE：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-uninstall-exe.ps1 -OutputPath <输出目录>\WorkBuddy-Uninstall.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-uninstall-exe.ps1 -OutputPath <输出目录>\AgentBridge-Uninstall.exe
 ```
 
-构建产物是可双击运行的 Windows 图形程序，不需要 WorkBuddy、Node.js 命令行或大模型参与执行。它会核验 `%LOCALAPPDATA%\mu-agent-bridge` 的 MSI 清单或 `packaging=script` 标记、后台包名及版本，再调用安装目录自带的卸载实现。确认窗口默认保留用户配置、会话和 AID 私钥；可勾选清除 Bridge 创建的办公 Agent 关联、清除本工程用户数据及本工程创建的 AID 私钥，或删除 EXE 同目录下与安装载荷版本相同的 WorkBuddy 安装脚本和载荷 ZIP。卸载日志保留在 `%LOCALAPPDATA%\workbuddy-uninstall.log`。
+构建产物是可双击运行的 Windows 图形程序，内嵌本工程卸载脚本，由 Windows 自带的 PowerShell 执行，不需要安装目录保留 Node.js 或卸载入口。它会扫描 npm 全局目录、实际 npm 前缀、后台进程、启动任务、`.mab/paths.json`、本地载荷和状态目录中的插件。即使没有 `bundle.json`，也能列出并清理核验包名后的本工程后台和插件；`.mab`、`.agent-bridge` 和当前状态目录同时列入数据预览。默认保留用户配置、会话和 AID 私钥，可勾选清除办公 Agent 关联及本工程用户数据和创建的 AID 私钥。只有载荷清单与包名、版本核验通过时，才删除整套载荷目录，并允许勾选删除同版本离线安装脚本和 ZIP。其它 npm 工具和办公应用保留。卸载日志位于 `%LOCALAPPDATA%\agent-bridge-uninstall.log`。
 
-将生成的 `WorkBuddy-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除同版本安装脚本和载荷 ZIP 时，再把它们放在 EXE 同一目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启 WorkBuddy。
+将生成的 `AgentBridge-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除同版本安装脚本和载荷 ZIP 时，再把它们放在 EXE 同一目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启办公 AI 应用。命令行参数 `--verify-install` 仅输出扫描预览，不执行卸载。
 
 ## 用户流程与诊断
 

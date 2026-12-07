@@ -29,6 +29,8 @@ try {
         [IO.File]::WriteAllText((Join-Path $state 'installer-onboarding.json'), (@{ agents = @{ workbuddy = @{ aid = 'created.agentid.cn'; status = 'bound' } } } | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'daemon-address.json'), '{}', [Text.Encoding]::UTF8)
         New-Item -ItemType Directory -Force (Join-Path $profile '.mab') | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $profile '.agent-bridge') | Out-Null
+        [IO.File]::WriteAllText((Join-Path $profile '.agent-bridge\keep.txt'), '保留的插件配置', [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $profile '.mab\token.txt'), 'keep-me', [Text.Encoding]::UTF8)
         $script:prefix = Join-Path $appData 'npm'
         $script:customPrefix = Join-Path $root 'custom-npm'
@@ -60,6 +62,7 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\created.agentid.cn'))) { throw '默认卸载错误删除了 AID 私钥。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn'))) { throw '默认卸载错误删除了旧清单 AID 私钥。' }
     if (-not (Test-Path -LiteralPath (Join-Path $profile '.mab\token.txt'))) { throw '默认卸载错误删除了用户凭据。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge\keep.txt'))) { throw '默认卸载错误删除了插件配置。' }
     if (Test-Path -LiteralPath (Join-Path $state 'npm')) { throw '默认卸载没有删除插件缓存。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\nodejs')) { throw '默认卸载没有删除安装器下载的便携 Node.js。' }
     if (-not (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log'))) { throw '默认保留数据卸载误删了安装日志。' }
@@ -93,6 +96,7 @@ try {
     if (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn')) { throw '清除个人数据后仍保留旧清单中的 AID。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\unrelated.agentid.cn'))) { throw '清除个人数据误删了其它 AID。' }
     if (Test-Path -LiteralPath (Join-Path $profile '.mab')) { throw '清除个人数据后仍保留 .mab 用户目录。' }
+    if (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge')) { throw '清除个人数据后仍保留 .agent-bridge 用户目录。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log')) { throw '清除个人数据后仍保留旧安装日志。' }
     'Windows 卸载数据、关联保留与清除选项验证通过。'
 } finally {

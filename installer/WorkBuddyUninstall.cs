@@ -34,7 +34,7 @@ internal static class WorkBuddyUninstall
 {
     private static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static readonly string InstallRoot = Path.GetFullPath(Path.Combine(Local, "mu-agent-bridge"));
-    private static readonly string LogFile = Path.Combine(Local, "workbuddy-uninstall.log");
+    private static readonly string LogFile = Path.Combine(Local, "agent-bridge-uninstall.log");
     private static readonly object LogLock = new object();
     private static Form form;
     private static Label status;
@@ -50,12 +50,14 @@ internal static class WorkBuddyUninstall
         if (args.Length == 1 && args[0] == "--self-test") return RunSelfTest();
         if (args.Length == 1 && args[0] == "--verify-install")
         {
-            try { VerifyInstall(); return 0; }
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+            Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
+            try { Console.Write(RunMaintenance(true, false, false)); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        form = new Form { Text = "Agent Bridge WorkBuddy 卸载", StartPosition = FormStartPosition.CenterScreen, MinimumSize = new Size(620, 510), Size = new Size(700, 580), Font = new Font("Microsoft YaHei UI", 9F) };
+        form = new Form { Text = "Agent Bridge 卸载", StartPosition = FormStartPosition.CenterScreen, MinimumSize = new Size(620, 510), Size = new Size(700, 580), Font = new Font("Microsoft YaHei UI", 9F) };
         BuildWindow();
         RefreshPreview();
         Application.Run(form);
@@ -76,7 +78,7 @@ internal static class WorkBuddyUninstall
         preview = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true };
         removeBindings = new CheckBox { Text = "清除 Bridge 创建的办公 Agent 关联", AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
         removeData = new CheckBox { Text = "同时清除本工程用户数据及本工程创建的 AID 本地密钥", AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
-        removeInstallFiles = new CheckBox { Text = "删除同目录下同版本的 WorkBuddy 安装脚本和载荷 ZIP", AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+        removeInstallFiles = new CheckBox { Text = "删除同目录下同版本的 Agent Bridge 离线安装脚本和 ZIP", AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
         status = new Label { Text = "", AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 16, 0, 0) };
         var closeButton = new Button { Text = "关闭", AutoSize = true };
@@ -115,7 +117,7 @@ internal static class WorkBuddyUninstall
             !Regex.IsMatch(bundle.installerVersion ?? "", @"^\d+\.\d+\.\d+$") ||
             !Regex.IsMatch(bundle.version ?? "", @"^\d+\.\d+\.\d+$") ||
             !Regex.IsMatch(bundle.sourceCommit ?? "", @"^[a-fA-F0-9]{40}$") ||
-            package.name != "agent-bridge-aun" ||
+            (package.name != "agent-bridge-aun" && package.name != "mu-agent-daemon" && package.name != "mu-agent-bridge") ||
             !Regex.IsMatch(package.version ?? "", @"^\d+\.\d+\.\d+$") ||
             package.version != bundle.version)
             throw new InvalidOperationException("安装清单与后台包名、版本或源码提交不匹配。");
@@ -130,7 +132,7 @@ internal static class WorkBuddyUninstall
             !Regex.IsMatch(bundle.nodeArchiveSha256 ?? "", @"^[a-fA-F0-9]{64}$") ||
             !Regex.IsMatch(bundle.nativeSourceSha256 ?? "", @"^[a-fA-F0-9]{64}$") ||
             !Regex.IsMatch(bundle.nativeSha256 ?? "", @"^[a-fA-F0-9]{64}$"))
-            throw new InvalidOperationException("安装清单既不是 WorkBuddy 脚本载荷，也不符合 MSI 载荷格式。");
+            throw new InvalidOperationException("安装清单既不是离线脚本载荷，也不符合 MSI 载荷格式。");
     }
 
     private static BundleInfo CreateSelfTestBundle(bool script)
@@ -179,13 +181,16 @@ internal static class WorkBuddyUninstall
     private static BundleInfo VerifyInstall()
     {
         if (String.IsNullOrWhiteSpace(Local) || !Path.IsPathRooted(Local)) throw new InvalidOperationException("无法确认当前用户的 LOCALAPPDATA 路径。");
-        if (!Directory.Exists(InstallRoot)) throw new DirectoryNotFoundException("未找到本机 Agent Bridge 安装目录：" + InstallRoot);
+        if (!File.Exists(Path.Combine(InstallRoot, "bundle.json"))) return null;
         if ((File.GetAttributes(InstallRoot) & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("安装目录是链接或重解析点，已停止清理。");
         var bundle = ReadBundle();
-        var package = ReadJson<PackageInfo>(Path.Combine(InstallRoot, "app", "node_modules", "agent-bridge-aun", "package.json"));
+        PackageInfo package = null;
+        foreach (var name in new[] { "agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge" })
+        {
+            var path = Path.Combine(InstallRoot, "app", "node_modules", name, "package.json");
+            if (File.Exists(path)) { package = ReadJson<PackageInfo>(path); break; }
+        }
         ValidateBundle(bundle, package);
-        if (!File.Exists(Path.Combine(InstallRoot, "runtime", "node.exe")) || !File.Exists(Path.Combine(InstallRoot, "node", "entry.js")))
-            throw new InvalidOperationException("安装目录缺少卸载所需的运行环境，未删除任何文件。");
         return bundle;
     }
 
@@ -193,11 +198,13 @@ internal static class WorkBuddyUninstall
     {
         try
         {
-            var bundle = VerifyInstall();
-            preview.Text = "已核验安装目录：" + InstallRoot + Environment.NewLine +
-                "安装器版本：" + bundle.installerVersion + Environment.NewLine +
-                "后台版本：" + bundle.version + Environment.NewLine + Environment.NewLine +
-                "清理范围：停止 Bridge，移除其启动项、命令入口、项目插件和安装文件。" + Environment.NewLine +
+            var discovered = RunMaintenance(true, false, false);
+            BundleInfo bundle = null;
+            try { bundle = VerifyInstall(); }
+            catch (Exception) { discovered += "未能确认完整的离线安装，仅清理扫描确认的项目包和入口。" + Environment.NewLine; }
+            removeInstallFiles.Enabled = bundle != null;
+            if (bundle == null) removeInstallFiles.Checked = false;
+            preview.Text = discovered + Environment.NewLine +
                 (removeBindings.Checked ? "将清除 Bridge 创建的办公 Agent 关联。" : "保留办公 Agent 关联。") + Environment.NewLine +
                 (removeData.Checked ? "将清除本工程用户数据和本工程创建的 AID 本地密钥。" : "保留用户配置、会话和 AID 私钥。") + Environment.NewLine +
                 (removeInstallFiles.Checked ? "将删除同目录下同版本安装脚本与载荷 ZIP。" : "保留同目录下的安装脚本与载荷 ZIP。") + Environment.NewLine + Environment.NewLine +
@@ -216,21 +223,6 @@ internal static class WorkBuddyUninstall
         }
     }
 
-    private static string Quote(string value)
-    {
-        var result = new StringBuilder("\"");
-        int slashes = 0;
-        foreach (char c in value)
-        {
-            if (c == '\\') { slashes++; continue; }
-            if (c == '"') { result.Append('\\', slashes * 2 + 1).Append(c); slashes = 0; continue; }
-            result.Append('\\', slashes).Append(c);
-            slashes = 0;
-        }
-        result.Append('\\', slashes * 2).Append('"');
-        return result.ToString();
-    }
-
     private static void AppendLog(string message)
     {
         try { lock (LogLock) File.AppendAllText(LogFile, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + Environment.NewLine, new UTF8Encoding(false)); } catch { }
@@ -241,6 +233,7 @@ internal static class WorkBuddyUninstall
         if (!uninstallButton.Enabled) return;
         if (removeData.Checked) removeBindings.Checked = true;
         RefreshPreview();
+        if (!uninstallButton.Enabled) return;
         var answer = MessageBox.Show(form, preview.Text + Environment.NewLine + Environment.NewLine + "确认卸载并执行以上清理？", "确认卸载", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes) return;
 
@@ -248,13 +241,17 @@ internal static class WorkBuddyUninstall
         status.Text = "正在停止 Bridge 并清理文件，请稍候。";
         try
         {
-            var bundle = VerifyInstall();
-            var args = " uninstall" + (removeBindings.Checked ? " --remove-bindings=1" : "") + (removeData.Checked ? " --remove-data=1" : "");
-            var result = await Task.Run(() => RunNodeUninstall(args));
-            if (result != 0) throw new InvalidOperationException("卸载程序退出代码为 " + result + "；安装目录已保留，请查看维护日志后重试。");
-            DeleteTree(InstallRoot);
-            if (removeInstallFiles.Checked) RemoveInstallFiles(bundle.installerVersion);
-            AppendLog("卸载完成；安装器版本 " + bundle.installerVersion + "，后台版本 " + bundle.version + "。");
+            BundleInfo bundle = null;
+            try { bundle = VerifyInstall(); } catch (Exception) { }
+            var clearData = removeData.Checked;
+            var clearBindings = removeBindings.Checked;
+            await Task.Run(() => RunMaintenance(false, clearData, clearBindings));
+            if (bundle != null)
+            {
+                DeleteTree(InstallRoot);
+                if (removeInstallFiles.Checked) RemoveInstallFiles(bundle.installerVersion);
+            }
+            AppendLog("Agent Bridge 卸载完成。");
             status.Text = "卸载与清理完成。日志位于：" + LogFile;
             MessageBox.Show(form, status.Text, "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
             uninstallButton.Enabled = false;
@@ -268,23 +265,38 @@ internal static class WorkBuddyUninstall
         }
     }
 
-    private static int RunNodeUninstall(string arguments)
+    private static string RunMaintenance(bool previewOnly, bool clearData, bool clearBindings)
     {
-        var node = Path.Combine(InstallRoot, "runtime", "node.exe");
-        var entry = Path.Combine(InstallRoot, "node", "entry.js");
-        var start = new ProcessStartInfo(node, Quote(entry) + arguments) { WorkingDirectory = InstallRoot, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        using (var process = new Process { StartInfo = start })
+        var work = Path.Combine(Path.GetTempPath(), "agent-bridge-uninstall-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
         {
-            process.OutputDataReceived += (sender, eventArgs) => { if (eventArgs.Data != null) AppendLog(eventArgs.Data); };
-            process.ErrorDataReceived += (sender, eventArgs) => { if (eventArgs.Data != null) AppendLog(eventArgs.Data); };
-            AppendLog("开始调用安装目录内的卸载器。");
-            if (!process.Start()) throw new InvalidOperationException("无法启动安装目录内的卸载器。");
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            process.WaitForExit();
-            process.WaitForExit();
-            return process.ExitCode;
+            var script = Path.Combine(work, "uninstall.ps1");
+            using (var resource = typeof(WorkBuddyUninstall).Assembly.GetManifestResourceStream("BridgeUninstall"))
+            using (var file = File.Create(script))
+            {
+                if (resource == null) throw new InvalidOperationException("卸载程序缺少内嵌清理脚本。");
+                resource.CopyTo(file);
+            }
+            var powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+            var command = "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';& '" + script.Replace("'", "''") + "'" +
+                (previewOnly ? " -Preview" : (clearData ? " -RemoveUserData" : "") + (clearBindings ? " -RemoveBindings" : ""));
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
+            var start = new ProcessStartInfo(powershell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + encoded) { WorkingDirectory = work, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+            using (var process = new Process { StartInfo = start })
+            {
+                if (!process.Start()) throw new InvalidOperationException("无法启动内嵌卸载器。");
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+                process.WaitForExit();
+                var result = output.GetAwaiter().GetResult();
+                var error = errors.GetAwaiter().GetResult();
+                if (!previewOnly) AppendLog(result + error);
+                if (process.ExitCode != 0) throw new InvalidOperationException("目录扫描或清理失败：" + error + result);
+                return result;
+            }
         }
+        finally { Directory.Delete(work, true); }
     }
 
     private static void DeleteTree(string path)
