@@ -85,12 +85,57 @@ test("千问无链管理员空白任务保留旧发送，原生身份确认前�
   const bound: any[] = [];
   client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
   client.evaluate = async () => true;
-  await client.prepareCollaborationSession({ chatId: null, subChatId: null }, execution);
-  assert.equal(client.collaborationBindingPending, true);
+  const reservation = await client.prepareCollaborationSession({ chatId: null, subChatId: null }, execution);
+  assert.equal(client.collaborationReservations.size, 1);
   assert.equal(bound.length, 0);
-  await client.prepareCollaborationSession({ chatId: "native-chat", subChatId: "native-sub" }, execution);
-  assert.equal(client.collaborationBindingPending, false);
+  await client.prepareCollaborationSession({ chatId: "native-chat", subChatId: "native-sub" }, execution, reservation);
+  assert.equal(client.collaborationReservations.size, 0);
   assert.equal(bound[0][1], execution);
+});
+
+function blankCollaborationClient() {
+  const client = new QwenCdpClient() as any, bound: any[] = [];
+  const blank = { url: "file:///index.html", editor: 1, chatId: null, subChatId: null, input: "", messages: 0, generating: false };
+  client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  client.ensureVisible = client.waitForInputReady = client.waitFor = client.cleanupAttachments = async () => undefined;
+  client.readTaskState = async () => blank;
+  client.blankTaskToken = async () => "本次空白页";
+  client.cdp = async () => undefined;
+  client.evaluate = async (expression: string) => expression === "location.href" ? blank.url : expression.includes("JSON.stringify([...document.querySelectorAll") ? "[]" : true;
+  return { client, bound, blank, execution: { providerAid: "qwen.agentid.cn", requestId: "管理员本次请求" } };
+}
+
+test("千问首轮发送前 ready 失败或取消只释放本次保留，其他会话仍可协作", async () => {
+  for (const failure of ["ready", "cancel"]) {
+    const f = blankCollaborationClient(), controller = new AbortController(), evaluate = f.client.evaluate;
+    f.client.evaluate = async (expression: string) => {
+      if (expression.includes("return Boolean(input && !input.innerText.trim()")) {
+        if (failure === "ready") return false;
+        controller.abort(new Error("本次取消"));
+      }
+      return evaluate(expression);
+    };
+    await assert.rejects(f.client.complete("首轮", 0, controller.signal, undefined, undefined, undefined, true, "本次空白页", undefined, f.execution), failure === "ready" ? /未发送内容/ : /本次取消/);
+    assert.equal(f.client.collaborationReservations.size, 0);
+    await f.client.bindCollaborationToolSession("无关原生子会话");
+    assert.deepEqual(f.bound, [["无关原生子会话"]]);
+  }
+});
+
+test("千问首轮提交结果未知时保留原执行，已核验无关会话不被全局阻断", async () => {
+  const f = blankCollaborationClient();
+  await f.client.prepareCollaborationSession({ ...f.blank, chatId: "other-chat", subChatId: "other-sub" });
+  f.client.waitForAssignedTask = async () => { throw new Error("本轮提交结果未知"); };
+  await assert.rejects(f.client.complete("首轮", 0, undefined, undefined, undefined, undefined, true, "本次空白页", undefined, f.execution), /提交结果未知/);
+  const [reservation] = f.client.collaborationReservations;
+  assert.equal(reservation.execution, f.execution);
+  assert.equal(reservation.submitted, true);
+  await f.client.bindCollaborationToolSession("other-sub");
+  await assert.rejects(f.client.bindCollaborationToolSession("unknown-original-sub"), /首轮.*尚未确认/);
+  await assert.rejects(f.client.prepareCollaborationSession({ ...f.blank, chatId: "unknown-original-chat", subChatId: "unknown-original-sub" }), /首轮.*尚未确认/);
+  await assert.rejects(f.client.prepareCollaborationSession({ ...f.blank, chatId: "unknown-original-chat", subChatId: "unknown-original-sub" }, { ...f.execution, requestId: "另一无链请求" }), /首轮.*尚未确认/);
+  assert.equal(f.bound.some(args => args[0] === "unknown-original-sub"), false);
+  assert.equal(f.client.collaborationReservations.size, 1);
 });
 
 test("千问协作入站先创建无首条消息的原生任务，精确切换后绑定原执行引用", async () => {

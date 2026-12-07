@@ -162,6 +162,7 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
 type LocalIdentityScope = { identityKey: string; identityVersion: number; activationId: string };
 type QwenIdentityMode = "shared" | "isolated";
 type TaskState = { url: string; editor: number; chatId: string | null; subChatId: string | null; messages: number; input: string; generating: boolean };
+type CollaborationReservation = { execution: AunExecutionContext; submitted: boolean; nativeSessionId?: string };
 
 export interface QwenCdpClientOptions {
   port?: number;
@@ -221,7 +222,8 @@ export class QwenCdpClient implements QwenClient {
   private historyIdentityMode?: Promise<QwenIdentityMode>;
   private collaboration?: QwenCollaborationTools;
   private collaborationHost?: DesktopCollaborationPort;
-  private collaborationBindingPending = false;
+  private readonly collaborationReservations = new Set<CollaborationReservation>();
+  private readonly collaborationVerifiedSessions = new Set<string>();
   private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
@@ -249,10 +251,7 @@ export class QwenCdpClient implements QwenClient {
     if (this.collaboration) { await this.collaboration.stop().catch(() => undefined); this.collaboration = undefined; }
     const host = this.collaborationHost;
     const bridge = new QwenCollaborationTools((path, type, input) => this.collaborationRequest(path, type, input), {
-      bind: async id => {
-        if (this.collaborationBindingPending) throw new Error("千问入站首轮原生会话尚未确认，协作请求未发送");
-        await host.bind(id);
-      },
+      bind: id => this.bindCollaborationToolSession(id),
       execute: (evidence, input, signal) => host.execute(evidence, input, signal), invalidate: id => host.invalidate(id),
     });
     try { await bridge.start(); this.collaboration = bridge; }
@@ -261,7 +260,7 @@ export class QwenCdpClient implements QwenClient {
 
   async stopCollaboration(): Promise<void> {
     const bridge = this.collaboration; this.collaboration = undefined;
-    try { await bridge?.stop(); } finally { this.collaborationHost?.invalidate(); this.collaborationHost = undefined; this.collaborationBindingPending = false; }
+    try { await bridge?.stop(); } finally { this.collaborationHost?.invalidate(); this.collaborationHost = undefined; this.collaborationReservations.clear(); this.collaborationVerifiedSessions.clear(); }
   }
 
   private async collaborationRequest(path: string, type: "query" | "mutation", input: Record<string, unknown>): Promise<{ value: unknown; identityScope: unknown }> {
@@ -281,20 +280,42 @@ export class QwenCdpClient implements QwenClient {
     }
   }
 
-  private async prepareCollaborationSession(task: TaskState, execution?: AunExecutionContext): Promise<void> {
+  private checkCollaborationReservation(id: string, newChain = false): void {
+    for (const reservation of this.collaborationReservations) {
+      if (reservation.nativeSessionId === id || (!reservation.nativeSessionId && !newChain && !this.collaborationVerifiedSessions.has(id))) {
+        throw new Error("千问入站首轮原生会话尚未确认，协作请求未发送；请查询原请求");
+      }
+    }
+  }
+
+  private async bindCollaborationToolSession(id: string): Promise<void> {
+    this.checkCollaborationReservation(id);
+    await this.collaborationHost?.bind(id);
+    this.collaborationVerifiedSessions.add(id);
+  }
+
+  private async prepareCollaborationSession(task: TaskState, execution?: AunExecutionContext, reservation?: CollaborationReservation): Promise<CollaborationReservation | undefined> {
     const host = this.collaborationHost;
     if (!host) { if (execution?.chain) throw new Error("千问当前客户端未配置可信协作入口，未发送入站任务"); return; }
+    const reserve = () => {
+      if (!execution) return;
+      const pending = { execution, submitted: false, ...(task.subChatId ? { nativeSessionId: task.subChatId } : {}) };
+      this.collaborationReservations.add(pending);
+      return pending;
+    };
     if (!task.chatId || !task.subChatId) {
       if (execution?.chain) throw new Error("千问空白任务尚无已核验的原生会话 ID，未发送入站任务");
-      if (execution) this.collaborationBindingPending = true;
-      return;
+      return reserve();
     }
+    // 未知首轮不能通过随后打开原生任务被重绑为根任务；此前核验过的其他会话仍可使用。
+    if (!reservation) this.checkCollaborationReservation(task.subChatId, !!execution?.chain);
     try {
       await host.bind(task.subChatId, execution);
       if (await this.evaluate(this.taskGuard(task)) !== true) { host.invalidate(task.subChatId); throw new Error("千问协作绑定期间原生任务已变化，未发送消息"); }
-      if (execution) this.collaborationBindingPending = false;
+      this.collaborationVerifiedSessions.add(task.subChatId);
+      if (reservation && reservation.execution === execution) this.collaborationReservations.delete(reservation);
     } catch (error) {
-      if (!execution?.chain && (error as { code?: unknown })?.code === "COLLABORATION_NOT_CONFIGURED") { if (execution) this.collaborationBindingPending = true; return; }
+      if (!execution?.chain && (error as { code?: unknown })?.code === "COLLABORATION_NOT_CONFIGURED") return reservation ?? reserve();
       throw error;
     }
   }
@@ -701,6 +722,7 @@ export class QwenCdpClient implements QwenClient {
   async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext): Promise<AgentResponse> {
     let stage = "准备千问办公桌面任务";
     let code = "QWEN_TASK_FAILED";
+    let collaborationReservation: CollaborationReservation | undefined;
     try {
       validateAttachments(attachments);
       if (expectedReply) {
@@ -722,7 +744,7 @@ export class QwenCdpClient implements QwenClient {
       if (expectedSessionId && task.chatId !== expectedSessionId) throw new Error("千问发送前任务身份不一致，未发送消息");
       if (!task.chatId && !expectedBlankTaskToken) expectedBlankTaskToken = await this.blankTaskToken();
       if (!task.chatId && !expectedBlankTaskToken) throw new Error("千问空白任务身份未确认，未发送消息");
-      await this.prepareCollaborationSession(task, aunExecution);
+      collaborationReservation = await this.prepareCollaborationSession(task, aunExecution);
       const ready = await this.evaluate(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim() && !document.querySelector(${JSON.stringify(this.layoutStopSelector)})); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
       const snapshot = await this.evaluate(`(() => {
@@ -793,6 +815,7 @@ export class QwenCdpClient implements QwenClient {
           if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交瞬间任务身份已变化，未发送消息");
           signal?.throwIfAborted();
           submitAttempted = true;
+          if (collaborationReservation) collaborationReservation.submitted = true;
           const sent = await this.evaluate(`(() => {
             if (!${readyToSubmit}) return false;
             const reservation = ${expectedBlankTaskToken ? "globalThis.__agentBridgeQwenBlankTask" : "undefined"};
@@ -806,7 +829,9 @@ export class QwenCdpClient implements QwenClient {
             code = "QWEN_SESSION_BIND_FAILED";
             break;
           }
+          if (sent !== false) throw new Error("千问发送结果尚未确认，任务可能已提交，请查询原请求，不要重复发送");
           submitAttempted = false;
+          if (collaborationReservation) collaborationReservation.submitted = false;
           if (attempt === 1) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
         }
         await this.waitFor(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
@@ -832,7 +857,10 @@ export class QwenCdpClient implements QwenClient {
         throw new Error("千问提交后任务身份变化，任务可能已提交，请勿重复发送");
       }
       if (!session.chatId) throw new Error("千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送");
-      if (!task.chatId && aunExecution) await this.prepareCollaborationSession(session, aunExecution);
+      if (!task.chatId && aunExecution) {
+        if (collaborationReservation) collaborationReservation.nativeSessionId = session.subChatId ?? undefined;
+        await this.prepareCollaborationSession(session, aunExecution, collaborationReservation);
+      }
       stage = "等待千问办公回复（任务已提交，桌面未被停止）";
       code = "QWEN_REPLY_FAILED";
       let previousReply = "";
@@ -889,6 +917,7 @@ export class QwenCdpClient implements QwenClient {
       const permission = await this.permissionStatus(sessionUrl, session.chatId);
       throw new Error(permission ?? `QWEN_REPLY_TIMEOUT：千问办公 UI 超时未返回回复（已等待 ${Math.round(timeoutMs / 1000)} 秒）；桌面任务未被停止`);
     } catch (error) {
+      if (collaborationReservation && !collaborationReservation.submitted) this.collaborationReservations.delete(collaborationReservation);
       if (error instanceof AgentOperationError) throw error;
       throw new AgentOperationError(code, stage, error);
     }

@@ -6,7 +6,7 @@ import type { DesktopCollaborationPort } from "../src-ts/plugin";
 const scope = { identityKey: "本地身份", identityVersion: 1, activationId: "原生激活" };
 async function fixture(overrides: Partial<DesktopCollaborationPort> = {}) {
   let config: any, name = "", revision = 1, registered = false;
-  let states: any[] = [], currentScope = scope;
+  let states: any[] = [], currentScope = scope, metaOverride: any;
   const requests: any[] = [], tools: any[] = [], sessions: any[] = [], invalidated: any[] = [];
   const native: QwenNativeRequest = async (path, type, input) => {
     requests.push({ path, type, input });
@@ -19,7 +19,7 @@ async function fixture(overrides: Partial<DesktopCollaborationPort> = {}) {
       ...(registered ? [{ name, source: "custom", connectorId: "owned", configRevision: revision, enabled: true, hasCredentials: true }] : []),
     ] }] };
     else if (path === "mcp.getMcpStatusSnapshot") value = { servers: [{ name, status: "connected", tools: ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result"] }], version: 1 };
-    else if (path === "mcp.getToolMeta") value = { upstreamName: name, toolName: String(input.adaptorToolName).split("__").at(-1) };
+    else if (path === "mcp.getToolMeta") value = metaOverride ?? { upstreamName: name, toolName: String(input.adaptorToolName).split("__").at(-1) };
     else if (path === "agent.getAllStreamingStates") value = states;
     else if (path === "agent.getStreamingState") value = states.find(state => state.subChatId === input.subChatId) ?? null;
     else throw new Error(`未预期接口：${path}`);
@@ -39,8 +39,42 @@ async function fixture(overrides: Partial<DesktopCollaborationPort> = {}) {
     { type: `tool-mcp__${name}__${tool}`, toolName: `mcp__${name}__${tool}`, toolCallId: "tool-a", input: args, state: "call" },
   ], ...extra });
   return { adapter, requests, tools, sessions, invalidated, call, part, config: () => config, name: () => name,
-    states: (value: any[]) => { states = value; }, revision: () => { revision++; }, scope: () => { currentScope = { ...scope, activationId: "已切换" }; }, registered: () => registered };
+    states: (value: any[]) => { states = value; }, meta: (value: any) => { metaOverride = value; }, revision: () => { revision++; }, scope: () => { currentScope = { ...scope, activationId: "已切换" }; }, registered: () => registered };
 }
+
+test("千问原生目录的服务名或工具名错配均拒绝，失败 claimed 调用不可重放", async () => {
+  for (const field of ["upstreamName", "toolName"]) {
+    const f = await fixture();
+    try {
+      f.states([f.part()]);
+      f.meta({ upstreamName: f.name(), toolName: "aun_self", [field]: "不匹配" });
+      const failed = await f.call("tools/call", { name: "aun_self", arguments: {} });
+      assert.equal(failed.body.result.isError, true);
+      assert.match(failed.body.result.content[0].text, /目录.*不一致/);
+      f.meta(undefined);
+      const replay = await f.call("tools/call", { name: "aun_self", arguments: {} });
+      assert.equal(replay.body.result.isError, true);
+      assert.match(replay.body.result.content[0].text, /已处理/);
+      assert.equal(f.sessions.length, 0); assert.equal(f.tools.length, 0);
+    } finally { await f.adapter.stop(); }
+  }
+});
+
+test("千问绑定宿主期间原生调用变化时不执行，失败调用仍不可重放", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({ bind: async () => { f.states([f.part({}, "aun_self", { turnId: "changed-turn" })]); } });
+  try {
+    f.states([f.part()]);
+    const failed = await f.call("tools/call", { name: "aun_self", arguments: {} });
+    assert.equal(failed.body.result.isError, true);
+    assert.match(failed.body.result.content[0].text, /绑定.*调用已变化/);
+    assert.equal(f.tools.length, 0);
+    f.states([f.part()]);
+    const replay = await f.call("tools/call", { name: "aun_self", arguments: {} });
+    assert.match(replay.body.result.content[0].text, /已处理/);
+    assert.equal(f.tools.length, 0);
+  } finally { await f.adapter.stop(); }
+});
 
 test("千问只注册本地专属 MCP 并声明六工具，停用保留用户配置", async () => {
   const f = await fixture();
