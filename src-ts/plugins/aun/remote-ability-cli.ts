@@ -428,10 +428,10 @@ export class AunRemoteAbilityService {
       }
       const started = Date.now();
       try {
-        const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: ttl, waitMs: Math.min(timeoutMs, 30_000) });
+        const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: ttl, waitMs: Math.min(timeoutMs, this.options.collaboration ? 5_000 : 30_000) });
         call.sent = true;
         await this.saveCall(call);
-        if (record.status === "pending" && (call.collection || !record.response)) return await this.query(call, Math.max(0, timeoutMs - (Date.now() - started)), signal);
+        if (!this.options.collaboration && record.status === "pending" && (call.collection || !record.response)) return await this.query(call, Math.max(0, timeoutMs - (Date.now() - started)), signal);
         return this.interpret(call, record);
       } catch (error) {
         call.error = { code: "EXECUTION_UNKNOWN", message: error instanceof Error ? error.message : "消息发送状态未知" };

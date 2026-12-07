@@ -30,7 +30,7 @@ function result(input: AunPeerMessageRequest, overrides: ObjectValue = {}): Obje
     ability_path: input.payload.ability_path, definition_id: input.payload.definition_id,
     ok: true, execution_state: "completed", result: { online: true }, ...overrides };
 }
-async function fixture(options: { collaboration?: { parent?: CollaborationParent }; rows?: ObjectValue[]; files?: Record<string, unknown>; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void } = {}) {
+async function fixture(options: { collaboration?: { parent?: CollaborationParent }; rows?: ObjectValue[]; files?: Record<string, unknown>; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void; onQuery?: (record: AunPeerMessageRecord) => void } = {}) {
   assert.ok(process.env.TMPDIR, "专项测试须设置当前会话 TMPDIR");
   const dataDir = await mkdtemp(join(process.env.TMPDIR, "aun-remote-ability-"));
   let now = 1_800_000_000_000;
@@ -58,6 +58,7 @@ async function fixture(options: { collaboration?: { parent?: CollaborationParent
       queries.push(input.requestId);
       const record = records.get(input.requestId);
       if (!record || record.selfAid !== input.selfAid || record.peerAid !== input.peerAid) throw new Error("请求不存在");
+      options.onQuery?.(record);
       return structuredClone(record);
     },
   };
@@ -481,4 +482,49 @@ for (const sendFails of [false, true]) test(`协作派发${sendFails ? "发送�
     assert.equal(reply.ok, !sendFails);
     assert.equal(timers.size, 0, "派发返回后不能保留十分钟计时器");
   } finally { for (const timer of timers) originalClear(timer); await f.cleanup(); }
+});
+
+
+test("可信协作首次调用最多等待五秒，pending直接返回原请求并通过result继续查询", async () => {
+  const f = await fixture({ collaboration: {}, onSend(input, record) {
+    if (input.payload.ability_path === "protocol/discover") {
+      (record.replies![0].payload.result as ObjectValue).protocol.agent_bridge_collaboration = { versions: [1] };
+      return;
+    }
+    assert.ok(input.waitMs! <= 5_000, "首次协作调用必须在原生工具窗口内返回");
+    assert.equal(input.ttlSeconds, 60);
+    assert.equal(input.payload.ttl, 60);
+    assert.equal((input.payload.agent_bridge_collaboration as ObjectValue).deadlineAt, record.createdAt + 600_000);
+    record.status = "pending"; record.response = undefined; record.replies = [];
+  }, onQuery(record) {
+    record.status = "completed";
+    record.response = result({ selfAid: record.selfAid, peerAid: record.peerAid, payload: record.payload });
+    record.replies = [{ senderDeviceId: record.targetDeviceId, receivedAt: record.createdAt, payload: record.response }];
+  } });
+  try {
+    const discovered = await f.service.execute(command("discover", provider));
+    const called = await f.service.execute(command("call", provider, abilityPath, "--discovery", String(discovered.data.discovery_id), "--params", '{"action":"read"}'));
+    assert.equal(called.ok, false); assert.equal(called.data.code, "RESULT_PENDING");
+    assert.equal(called.data.sent, true); assert.equal(called.data.request_id, f.sends[1].requestId);
+    assert.equal((called.data.next_action as ObjectValue).resend_allowed, false);
+    assert.equal(f.queries.length, 0, "首次返回pending后不能继续轮询业务结果");
+    const queried = await f.create().execute(command("result", String(called.data.request_id), "--wait", "1s"));
+    assert.equal(queried.ok, true); assert.equal(queried.data.request_id, called.data.request_id);
+    assert.deepEqual(queried.data.result, { online: true }); assert.equal(f.sends.length, 2);
+  } finally { await f.cleanup(); }
+});
+
+test("普通CLI首次调用保留三十秒发送等待及后续结果查询", async () => {
+  const f = await fixture({ rows: [capability({ devices: ["desktop-one"] })], onSend(input, record) {
+    assert.equal(input.waitMs, 30_000);
+    record.status = "pending"; record.response = undefined; record.replies = [];
+  }, onQuery(record) {
+    record.status = "completed";
+    record.response = result({ selfAid: record.selfAid, peerAid: record.peerAid, payload: record.payload });
+    record.replies = [{ senderDeviceId: record.targetDeviceId, receivedAt: record.createdAt, payload: record.response }];
+  } });
+  try {
+    const called = await f.service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}'));
+    assert.equal(called.ok, true); assert.equal(f.queries.length, 1); assert.equal(f.sends.length, 1);
+  } finally { await f.cleanup(); }
 });
