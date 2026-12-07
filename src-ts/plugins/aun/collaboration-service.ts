@@ -7,6 +7,8 @@ import { parseAunAttachment } from "./attachments";
 import { AID_PATTERN } from "../../aid-pattern";
 import type { AunFsReader } from "../../plugin";
 import { CollaborationContextError, type CollaborationSessionSnapshot } from "./collaboration-context";
+import { maskInvalidatedCollaborationResponse } from "./collaboration-mcp";
+export { maskInvalidatedCollaborationResponse } from "./collaboration-mcp";
 import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messaging";
 import { AunRemoteAbilityService, type RemoteAbilityCommand, type RemoteAbilityResponse } from "./remote-ability-cli";
 
@@ -35,13 +37,6 @@ const aid = (value: unknown): value is string => typeof value === "string" && va
 const path = (value: unknown): value is string => typeof value === "string" && value.length <= 256 && /^[a-z][a-z0-9._-]*(?:\/[a-z][a-z0-9._-]*)+$/.test(value);
 const pick = (value: JsonObject, keys: readonly string[]): JsonObject => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
 function fail(code: string, message: string, data: JsonObject = {}): RemoteAbilityResponse { return { ok: false, message, data: { code, sent: false, ...data } }; }
-/** 身份失效后只保留定位原请求所需的发送状态，不再交付旧业务内容。 */
-export function maskInvalidatedCollaborationResponse(result?: RemoteAbilityResponse, code = "COLLABORATION_CONTEXT_EXPIRED"): CollaborationResponse {
-  const requestId = id(result?.data.request_id) ? result.data.request_id : undefined;
-  const sent = requestId ? result?.data.sent === true ? true : result?.data.sent === false ? false : null : false;
-  return fail(code, "协作会话上下文已失效，请恢复同一原绑定及原会话范围后查询原请求；已解绑或改绑时由运维按原身份账本核对，勿重新派发", { sent, may_have_executed: sent !== false,
-    ...(requestId ? { request_id: requestId, next_action: { action: "result", requestId, resend_allowed: false } } : {}) });
-}
 function checkInput(value: unknown): asserts value is CollaborationInput {
   const invalid = () => { throw new CollaborationContextError("COLLABORATION_INPUT_INVALID", "协作工具参数无效，请使用该动作声明的字段"); };
   if (!object(value) || typeof value.action !== "string" || !Object.hasOwn(fields, value.action)

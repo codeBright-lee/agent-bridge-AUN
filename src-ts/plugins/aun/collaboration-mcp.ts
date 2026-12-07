@@ -3,6 +3,15 @@ export interface CollaborationToolDefinition {
   description: string;
   inputSchema: { type: "object"; properties: Record<string, { type: string; minLength?: number; minimum?: number; maximum?: number }>; required: string[]; additionalProperties: false };
 }
+
+/** 身份失效后只保留定位原请求所需的发送状态，不再交付旧业务内容。 */
+export function maskInvalidatedCollaborationResponse(result?: { ok: boolean; message: string; data: Record<string, unknown> }, code = "COLLABORATION_CONTEXT_EXPIRED"): { ok: boolean; message: string; data: Record<string, unknown> } {
+  const requestId = typeof result?.data.request_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(result.data.request_id) ? result.data.request_id : undefined;
+  const sent = requestId ? result?.data.sent === true ? true : result?.data.sent === false ? false : null : false;
+  return { ok: false, message: "协作会话上下文已失效，请恢复同一原绑定及原会话范围后查询原请求；已解绑或改绑时由运维按原身份账本核对，勿重新派发", data: { code, sent, may_have_executed: sent !== false,
+    ...(requestId ? { request_id: requestId, next_action: { action: "result", requestId, resend_allowed: false } } : {}) } };
+}
+
 const text = { type: "string", minLength: 1 };
 const fields = {
   providerAid: text, abilityPath: text, discoveryId: text, deviceId: text, definitionId: text, requestId: text,
