@@ -110,6 +110,107 @@ test("WorkBuddy 原生工具结果只完成原请求，重复请求和其他 pro
   await f.adapter.stop();
 });
 
+for (const scenario of ["正文", "目录", "附件", "会话编号", "非本地会话"] as const) test(`WorkBuddy ${scenario}返回前原会话失效时撤销上下文并剥离旧内容`, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "workbuddy-stale-result-"));
+  let f!: Awaited<ReturnType<typeof fixture>>, executions = 0;
+  f = await fixture({ onTool: async () => {
+    executions++;
+    f.snapshot(scenario === "会话编号" || scenario === "非本地会话" ? "instance-a" : "instance-b", scenario === "非本地会话" ? "remote" : "local", scenario === "会话编号" ? "conversation-b" : undefined);
+    return { ok: true, message: "仅原实例可见消息", data: { request_id: "original-one", sent: true, provider_aid: "peer.agentid.cn", result: { text: "仅原实例可见正文" }, agents: [{ aid: "仅原实例可见目录" }] },
+      ...(scenario === "附件" ? { attachments: [{ kind: "file", filename: "原实例附件.txt", contentType: "text/plain", data: new Uint8Array([7, 8]) }] } : {}) };
+  } }, { cwd });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    const request = { requestId: "native-one", conversationId: "conversation-a", providerId, toolId: scenario === "目录" ? "aun_catalog" : "aun_result", input: scenario === "目录" ? {} : { requestId: "original-one" }, context: { conversationId: "conversation-a", toolCallId: "tool-one" } };
+    f.event(request);
+    await f.flush();
+    const completed = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0];
+    assert.equal(completed.requestId, "native-one");
+    assert.equal(completed.result.output.ok, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(completed.result.output.data)), { code: "COLLABORATION_CONTEXT_EXPIRED", sent: true, may_have_executed: true,
+      request_id: "original-one", next_action: { action: "result", requestId: "original-one", resend_allowed: false } });
+    assert.doesNotMatch(JSON.stringify(completed), /仅原实例|peer\.agentid\.cn|原实例附件|delivered_attachments/);
+    assert.ok(f.invalidated.includes("conversation-a"));
+    assert.equal(f.calls.some(call => call.command === "localDocs:registerMediaArtifact"), false);
+    assert.deepEqual(await readdir(cwd), []);
+    f.snapshot("instance-a");
+    f.event({ ...request, requestId: "native-two" });
+    await f.flush();
+    assert.equal(executions, 1);
+  } finally { await f.adapter.stop(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 宿主在取消后返回成功内容时仅保留原请求未知状态", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal: AbortSignal | undefined;
+  const f = await fixture({ onTool: async (_evidence, _input, current) => {
+    signal = current;
+    await new Promise<void>(resolve => current.addEventListener("abort", () => resolve(), { once: true }));
+    return { ok: true, message: "取消后的旧消息", data: { request_id: "cancelled-one", result: { text: "取消后的旧正文" }, agents: [{ aid: "旧目录" }] } };
+  } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "native-cancelled", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "cancelled-one" }, context: { conversationId: "conversation-a", toolCallId: "tool-one", timeout: 5000 } });
+    for (let index = 0; index < 20 && !signal; index++) await Promise.resolve();
+    assert.ok(signal);
+    t.mock.timers.tick(4000);
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.ok, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(output.data)), { code: "COLLABORATION_CONTEXT_EXPIRED", sent: null, may_have_executed: true,
+      request_id: "cancelled-one", next_action: { action: "result", requestId: "cancelled-one", resend_allowed: false } });
+    assert.doesNotMatch(JSON.stringify(output), /取消后的旧|旧目录/);
+    assert.ok(f.invalidated.includes("conversation-a"));
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 宿主抛错前原实例失效时剥离错误正文并保留查询原号", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({ onTool: async () => { f.snapshot("instance-b"); throw new Error("仅原实例可见错误正文"); } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "native-error", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "original-one" }, context: { conversationId: "conversation-a", toolCallId: "tool-one" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.data.code, "COLLABORATION_CONTEXT_EXPIRED");
+    assert.equal(output.data.request_id, "original-one");
+    assert.equal(output.data.sent, null);
+    assert.doesNotMatch(JSON.stringify(output), /仅原实例/);
+    assert.ok(f.invalidated.includes("conversation-a"));
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 失效响应未带原请求号时保留输入中已核验的查询原号", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({ onTool: async () => { f.snapshot("instance-b"); return { ok: true, message: "旧正文", data: {} }; } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "native-result", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "original-one" }, context: { conversationId: "conversation-a", toolCallId: "tool-one" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.data.request_id, "original-one");
+    assert.equal(output.data.sent, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(output.data.next_action)), { action: "result", requestId: "original-one", resend_allowed: false });
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 已进入宿主但无安全原号时不误报未发送并禁止重发", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({ onTool: async () => { f.snapshot("instance-b"); return { ok: true, message: "旧正文", data: {} }; } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "native-catalog", conversationId: "conversation-a", providerId, toolId: "aun_catalog", input: {}, context: { conversationId: "conversation-a", toolCallId: "tool-one" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.deepEqual(JSON.parse(JSON.stringify(output.data)), { code: "COLLABORATION_CONTEXT_EXPIRED", sent: null, may_have_executed: true, next_action: { action: "stop", resend_allowed: false } });
+  } finally { await f.adapter.stop(); }
+});
+
 test("WorkBuddy 丢弃其他执行上下文及旧代次，停用注销原生工具与监听", async () => {
   const f = await fixture(); await f.beforeSend("conversation-a");
   const name = f.protocol.find(call => call.method === "Runtime.addBinding")!.params.name;
@@ -312,7 +413,8 @@ test("WorkBuddy 附件交付前会话实例变化时不落盘也不登记", asyn
     await f.flush();
     const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
     assert.equal(output.ok, false);
-    assert.equal(output.data.attachment_delivery, "failed");
+    assert.equal(output.data.code, "COLLABORATION_CONTEXT_EXPIRED");
+    assert.equal(output.data.attachment_delivery, undefined);
     assert.equal(f.calls.some(call => call.command === "localDocs:registerMediaArtifact"), false);
     assert.deepEqual(await readdir(cwd), []);
   } finally { await f.adapter.stop(); await rm(cwd, { recursive: true, force: true }); }

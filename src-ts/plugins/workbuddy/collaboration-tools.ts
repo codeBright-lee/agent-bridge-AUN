@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { abortable, type AgentAttachment } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
-import { COLLABORATION_TOOLS, collaborationToolInput } from "../aun/collaboration-mcp";
+import { COLLABORATION_TOOLS, collaborationToolInput, maskInvalidatedCollaborationResponse } from "../aun/collaboration-mcp";
 
 export interface WorkbuddySessionEvidence { nativeSessionId: string; sourceInstanceId: string; }
 export interface WorkbuddyCollaborationCallbacks {
@@ -243,13 +243,26 @@ export class WorkbuddyCollaborationTools {
     let result: Record<string, unknown>;
     let businessStarted = false;
     let queryRequestId: string | undefined;
+    let response: { ok: boolean; message: string; data: Record<string, unknown>; attachments?: AgentAttachment[] } | undefined;
+    let invalidated = false;
     const controller = new AbortController(); this.controllers.set(controller, message.nativeSessionId);
     const timeoutMs = Number.isFinite(message.timeout) && Number(message.timeout) > 0 ? Number(message.timeout) : 30_000;
     const timeout = setTimeout(() => controller.abort(new Error("WorkBuddy 原生工具调用即将超时，请查询原请求，勿重新派发")), Math.max(1, Math.min(timeoutMs, 600_000) - 1_000)); timeout.unref();
+    const verify = async () => {
+      try {
+        const live = () => {
+          controller.signal.throwIfAborted();
+          if (!this.active || !this.ready || epoch !== this.epoch || contextId !== this.contextId
+            || message.kind === "tool" && this.sessions.get(message.nativeSessionId) !== message.sourceInstanceId) throw new Error("WorkBuddy 原生协作上下文已失效");
+        };
+        live();
+        const snapshot = await this.evaluate(`globalThis[${JSON.stringify(slot)}]?.snapshot(${JSON.stringify(message.nativeSessionId)})`, contextId) as any;
+        live();
+        if (snapshot?.info?.id !== message.nativeSessionId || snapshot.info.transport !== "local" || snapshot.sourceInstanceId !== message.sourceInstanceId) throw new Error("WorkBuddy 原生会话实例已变化");
+      } catch (error) { invalidated = true; throw error; }
+    };
     try {
-      const snapshot = await this.evaluate(`globalThis[${JSON.stringify(slot)}]?.snapshot(${JSON.stringify(message.nativeSessionId)})`, contextId) as any;
-      controller.signal.throwIfAborted();
-      if (snapshot?.info?.id !== message.nativeSessionId || snapshot.info.transport !== "local" || snapshot.sourceInstanceId !== message.sourceInstanceId) throw new Error("WorkBuddy 原生会话实例已变化");
+      await verify();
       const evidence = { nativeSessionId: message.nativeSessionId, sourceInstanceId: message.sourceInstanceId };
       if (message.kind === "session") {
         if (this.sessions.has(message.nativeSessionId) && this.sessions.get(message.nativeSessionId) !== message.sourceInstanceId) {
@@ -273,23 +286,34 @@ export class WorkbuddyCollaborationTools {
         // 宿主处理取消后会返回原请求号；外层竞速会把该结果提前丢弃。
         const output = await this.callbacks.onTool({ ...evidence, toolCallId: message.toolCallId }, input, controller.signal);
         if (!output || typeof output !== "object" || !("ok" in output) || !("data" in output)) throw new Error("WorkBuddy 协作宿主返回格式无效");
-        const response = output as { ok: boolean; message: string; data: Record<string, unknown>; attachments?: AgentAttachment[] };
-        const attachments = response.attachments?.length ? response.attachments : undefined;
+        const current = response = output as NonNullable<typeof response>;
+        await verify();
+        const attachments = current.attachments?.length ? current.attachments : undefined;
         let delivered: Record<string, unknown>[] | undefined, deliveryFailed = false;
         if (attachments) {
-          try { delivered = await this.deliverAttachments(attachments, message, response.data, epoch, contextId, slot, controller.signal); }
+          try { delivered = await this.deliverAttachments(attachments, message, current.data, epoch, contextId, slot, controller.signal); }
           catch { deliveryFailed = true; }
+          await verify();
         }
-        result = { status: "success", output: { ok: response.ok === true && !deliveryFailed,
-          message: deliveryFailed ? "业务结果已取得，但附件交付未获原会话确认，请查询原请求，勿重新生成" : response.message,
-          data: { ...response.data, ...(attachments ? deliveryFailed
-            ? { code: "WORKBUDDY_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: response.data.request_id, resend_allowed: false } }
+        result = { status: "success", output: { ok: current.ok === true && !deliveryFailed,
+          message: deliveryFailed ? "业务结果已取得，但附件交付未获原会话确认，请查询原请求，勿重新生成" : current.message,
+          data: { ...current.data, ...(attachments ? deliveryFailed
+            ? { code: "WORKBUDDY_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: current.data.request_id, resend_allowed: false } }
             : { attachment_delivery: "delivered", delivered_attachments: delivered } : {}) },
         } };
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      result = businessStarted && queryRequestId ? { status: "success", output: { ok: false, message: "原请求查询未完成，请继续查询同一请求，勿重新派发", data: {
+      if (message.kind === "tool" && businessStarted && !invalidated) await verify().catch(() => undefined);
+      if (message.kind === "tool" && (invalidated || controller.signal.aborted)) {
+        if (epoch === this.epoch && this.sessions.get(message.nativeSessionId) === message.sourceInstanceId) {
+          this.sessions.delete(message.nativeSessionId); this.callbacks.onInvalidate(message.nativeSessionId);
+          for (const [pending, id] of this.controllers) if (id === message.nativeSessionId) pending.abort(new Error("WorkBuddy 原生协作上下文已失效"));
+        }
+        const masked = maskInvalidatedCollaborationResponse(queryRequestId ? { ok: false, message: "", data: { ...response?.data, request_id: queryRequestId } } : response);
+        if (businessStarted && !masked.data.request_id && response?.data?.sent !== false) Object.assign(masked.data, { sent: null, may_have_executed: true, next_action: { action: "stop", resend_allowed: false } });
+        result = { status: "success", output: masked };
+      } else result = businessStarted && queryRequestId ? { status: "success", output: { ok: false, message: "原请求查询未完成，请继续查询同一请求，勿重新派发", data: {
         code: "WORKBUDDY_COLLABORATION_FAILED", request_id: queryRequestId, may_have_executed: true,
         next_action: { action: "result", requestId: queryRequestId, resend_allowed: false },
       } } } : { status: "error", error: { message: `${detail}${businessStarted ? "；业务可能已执行（may_have_executed=true），请查询原请求，勿重新派发。" : ""}`, code: typeof (error as any)?.code === "string" ? (error as any).code : "WORKBUDDY_COLLABORATION_FAILED" } };
