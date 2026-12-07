@@ -35,6 +35,13 @@ const aid = (value: unknown): value is string => typeof value === "string" && va
 const path = (value: unknown): value is string => typeof value === "string" && value.length <= 256 && /^[a-z][a-z0-9._-]*(?:\/[a-z][a-z0-9._-]*)+$/.test(value);
 const pick = (value: JsonObject, keys: readonly string[]): JsonObject => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
 function fail(code: string, message: string, data: JsonObject = {}): RemoteAbilityResponse { return { ok: false, message, data: { code, sent: false, ...data } }; }
+/** 身份失效后只保留定位原请求所需的发送状态，不再交付旧业务内容。 */
+export function maskInvalidatedCollaborationResponse(result?: RemoteAbilityResponse, code = "COLLABORATION_CONTEXT_EXPIRED"): CollaborationResponse {
+  const requestId = id(result?.data.request_id) ? result.data.request_id : undefined;
+  const sent = requestId ? result?.data.sent === true ? true : result?.data.sent === false ? false : null : false;
+  return fail(code, "协作会话上下文已失效，请重新核验原会话后查询原请求，勿重新派发", { sent, may_have_executed: sent !== false,
+    ...(requestId ? { request_id: requestId, next_action: { action: "result", requestId, resend_allowed: false } } : {}) });
+}
 function checkInput(value: unknown): asserts value is CollaborationInput {
   const invalid = () => { throw new CollaborationContextError("COLLABORATION_INPUT_INVALID", "协作工具参数无效，请使用该动作声明的字段"); };
   if (!object(value) || typeof value.action !== "string" || !Object.hasOwn(fields, value.action)
@@ -73,12 +80,15 @@ export class AunCollaborationService {
       readAunFile: async (...args) => { this.guard(); const text = await options.readAunFile(...args); this.guard(); return text; } });
   }
   private guard(): void {
-    if (!isDeepStrictEqual(this.options.readContext(), this.context)) throw new CollaborationContextError("COLLABORATION_CONTEXT_EXPIRED", "协作会话上下文已改变，请重新核验原生会话");
+    let current: Readonly<CollaborationSessionSnapshot>;
+    try { current = this.options.readContext(); }
+    catch { throw new CollaborationContextError("COLLABORATION_CONTEXT_EXPIRED", "协作会话上下文已失效，请重新核验原生会话"); }
+    if (!isDeepStrictEqual(current, this.context)) throw new CollaborationContextError("COLLABORATION_CONTEXT_EXPIRED", "协作会话上下文已改变，请重新核验原生会话");
   }
   async execute(value: unknown, signal?: AbortSignal): Promise<CollaborationResponse> {
+    let result: CollaborationResponse | undefined;
     try {
       this.guard(); checkInput(value); signal?.throwIfAborted();
-      let result: CollaborationResponse;
       if (value.action === "self") result = { ok: true, message: "已核验当前会话身份", data: { selfAid: this.context.selfAid, managerAid: this.context.managerAid, pluginId: this.context.pluginId, bindingVersion: this.context.bindingVersion } };
       else if (value.action === "catalog") result = await this.catalog(signal);
       else if (value.action === "result" && value.requestId.startsWith(this.catalogPrefix)) {
@@ -107,19 +117,21 @@ export class AunCollaborationService {
       }
       this.guard(); return result;
     } catch (error) {
-      return fail(error instanceof CollaborationContextError ? error.code : signal?.aborted ? "COLLABORATION_ABORTED" : "COLLABORATION_FAILED",
-        error instanceof CollaborationContextError ? error.message : "协作工具处理失败，请核对当前身份和目标状态");
+      if (error instanceof CollaborationContextError) return error.code === "COLLABORATION_INPUT_INVALID" ? fail(error.code, error.message) : maskInvalidatedCollaborationResponse(result, error.code);
+      return fail(signal?.aborted ? "COLLABORATION_ABORTED" : "COLLABORATION_FAILED", "协作工具处理失败，请核对当前身份和目标状态");
     }
   }
   private async catalog(signal?: AbortSignal): Promise<RemoteAbilityResponse> {
     const requestId = `${this.catalogPrefix}${randomUUID()}`;
+    let sent: boolean | null = false;
     try {
       this.guard(); signal?.throwIfAborted();
+      sent = null;
       const record = await this.options.peerMessaging.send({ selfAid: this.context.selfAid, peerAid: this.context.managerAid, requestId,
         payload: { type: "text", text: "/ablist --json", request_id: requestId, thread_id: requestId }, ttlSeconds: 60, waitMs: 5_000 });
-      this.guard(); return this.catalogResult(record, requestId);
+      sent = true; this.guard(); return this.catalogResult(record, requestId);
     } catch (error) {
-      if (error instanceof CollaborationContextError) throw error;
+      if (error instanceof CollaborationContextError) return maskInvalidatedCollaborationResponse({ ok: false, message: "", data: { request_id: requestId, sent } }, error.code);
       return fail("EXECUTION_UNKNOWN", "目录查询发送状态未知，请查询原请求", { request_id: requestId, sent: null, next_action: { action: "result", requestId, resend_allowed: false } });
     }
   }

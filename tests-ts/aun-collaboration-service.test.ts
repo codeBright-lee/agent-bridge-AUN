@@ -15,7 +15,7 @@ const definition = { path: abilityPath, definition_id: "task-v1", name: "文字�
 const capability = { ...definition, detail_ref: `${provider}:/ability/task.json` };
 const catalog = { bridgeAid: managerAid, taskCommand: "管理命令", commands: ["管理说明"], agents: [{ id: "workbuddy", displayName: "工作助理", status: "ready", callable: true,
   aids: [provider, "other.agentid.cn"], abilities: [{ path: abilityPath, name: "文字任务", summary: "处理文字", detail: "内部说明" }], abilityStatus: "known", reason: "已就绪", internal: "内部资料" }] };
-async function fixture(options: { attachments?: Json[]; attachmentError?: boolean; contractError?: boolean; catalogText?: string; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void; unknown?: boolean } = {}) {
+async function fixture(options: { attachments?: Json[]; attachmentError?: boolean; contractError?: boolean; catalogText?: string; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void; onQuery?: (input: { requestId: string; attachmentOutput?: boolean }) => void; unknown?: boolean } = {}) {
   assert.ok(process.env.TMPDIR, "专项测试须设置当前会话 TMPDIR");
   const dataDir = await mkdtemp(join(process.env.TMPDIR, "aun-collaboration-")), instance = {};
   const bindings = [{ pluginId: "workbuddy", instance, selfAid, managerAid, bindingVersion: "one" }];
@@ -53,6 +53,7 @@ async function fixture(options: { attachments?: Json[]; attachmentError?: boolea
         if (options.attachmentError) throw new Error("受控附件下载失败");
         record.attachments = [{ kind: "file", filename: "result.txt", contentType: "text/plain", data: Buffer.from("受控文件内容") }];
       }
+      options.onQuery?.(input);
       return record;
     },
   };
@@ -154,7 +155,14 @@ test("绑定变化撤销旧上下文，操作开始及返回前均核验", async
   try {
     const catalogReply = await f.service.execute({ action: "catalog" });
     assert.equal(catalogReply.ok, false); assert.equal(catalogReply.data.code, "COLLABORATION_CONTEXT_EXPIRED");
+    assert.equal(catalogReply.data.request_id, f.sends[0].requestId);
+    assert.notEqual(catalogReply.data.sent, false);
+    assert.equal(catalogReply.data.may_have_executed, true);
+    assert.deepEqual(catalogReply.data.next_action, { action: "result", requestId: f.sends[0].requestId, resend_allowed: false });
+    assert.equal(catalogReply.data.agents, undefined); assert.equal(catalogReply.attachments, undefined);
     assert.equal((await f.service.execute({ action: "self" })).ok, false);
+    const beforeSend = await f.service.execute({ action: "discover", providerAid: provider });
+    assert.equal(beforeSend.data.sent, false); assert.equal(beforeSend.data.request_id, undefined); assert.equal(f.sends.length, 1);
     assert.equal(f.sends.length, 1);
   } finally { await f.cleanup(); }
 });
@@ -221,4 +229,51 @@ test("新建可信上下文服务可恢复原会话范围，发现后契约失�
     assert.equal(found.data.request_id, broken.sends[0].requestId); assert.equal(found.data.sent, true);
     assert.equal(found.data.stage, "contract"); assert.equal(broken.sends.length, 1);
   } finally { await broken.cleanup(); }
+});
+
+
+test("业务发送后绑定失效仍保留原请求且隐藏业务内容，不会误报未发送或重发", async () => {
+  const f = await fixture({ onSend(input) { if (input.payload.ability_path === abilityPath) f.bindings[0].bindingVersion = "changed"; } });
+  try {
+    const found = await f.service.execute({ action: "discover", providerAid: provider });
+    const called = await f.service.execute({ action: "call", providerAid: provider, abilityPath, discoveryId: found.data.discovery_id, params: { text: "受控文字任务" } });
+    assert.equal(called.ok, false); assert.equal(called.data.code, "COLLABORATION_CONTEXT_EXPIRED");
+    assert.equal(called.data.request_id, f.sends[1].requestId); assert.notEqual(called.data.sent, false); assert.equal(called.data.may_have_executed, true);
+    assert.deepEqual(called.data.next_action, { action: "result", requestId: f.sends[1].requestId, resend_allowed: false });
+    assert.equal(called.data.result, undefined); assert.equal(called.data.business_ok, undefined); assert.equal(called.attachments, undefined);
+    const retry = await f.service.execute({ action: "result", requestId: called.data.request_id });
+    assert.equal(retry.data.sent, false); assert.equal(f.sends.length, 2);
+    f.bindings[0].bindingVersion = "one";
+    const freshContexts = new CollaborationContextStore(() => f.bindings);
+    const restoredHandle = freshContexts.issue(f.bindings[0].instance, { pluginId: "workbuddy", nativeSessionId: "first", toolCallId: "restored-tool" });
+    const restored = f.create(restoredHandle, () => freshContexts.read(restoredHandle));
+    const queried = await restored.execute({ action: "result", requestId: called.data.request_id });
+    assert.equal(queried.data.request_id, called.data.request_id); assert.equal(f.sends.length, 2);
+  } finally { await f.cleanup(); }
+});
+
+test("附件读取后绑定失效只返回安全原请求状态，不返回业务结果和附件", async () => {
+  const f = await fixture({ attachments: [{ owner_aid: provider, object_key: "collaboration/result.txt", filename: "result.txt" }],
+    onQuery(input) { if (input.attachmentOutput) f.bindings[0].bindingVersion = "changed"; } });
+  try {
+    const found = await f.service.execute({ action: "discover", providerAid: provider });
+    const called = await f.service.execute({ action: "call", providerAid: provider, abilityPath, discoveryId: found.data.discovery_id, params: { text: "受控文件任务" } });
+    assert.equal(called.data.code, "COLLABORATION_CONTEXT_EXPIRED"); assert.equal(called.data.request_id, f.sends[1].requestId);
+    assert.equal(called.data.sent, true); assert.equal(called.data.may_have_executed, true);
+    assert.equal(called.data.result, undefined); assert.equal(called.attachments, undefined); assert.equal(f.sends.length, 2);
+  } finally { await f.cleanup(); }
+});
+
+test("宿主上下文读取失败同样保留已发送请求，不依赖异常携带字段", async () => {
+  const f = await fixture({ onSend(input) { if (input.payload.ability_path === abilityPath) f.bindings[0].bindingVersion = "changed"; } });
+  try {
+    const service = f.create(f.handle, () => {
+      if (f.bindings[0].bindingVersion !== "one") throw new Error("宿主原生会话已结束");
+      return f.contexts.read(f.handle);
+    });
+    const found = await service.execute({ action: "discover", providerAid: provider });
+    const called = await service.execute({ action: "call", providerAid: provider, abilityPath, discoveryId: found.data.discovery_id, params: { text: "受控文字任务" } });
+    assert.equal(called.data.code, "COLLABORATION_CONTEXT_EXPIRED"); assert.equal(called.data.request_id, f.sends[1].requestId);
+    assert.notEqual(called.data.sent, false); assert.equal(called.data.result, undefined); assert.equal(called.attachments, undefined);
+  } finally { await f.cleanup(); }
 });
