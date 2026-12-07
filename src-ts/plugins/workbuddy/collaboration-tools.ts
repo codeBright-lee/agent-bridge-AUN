@@ -16,17 +16,18 @@ type Cdp = (method: string, params?: Record<string, unknown>) => Promise<any>;
 type NativeMessage = { epoch: string; kind: string; requestId: string; nativeSessionId: string; sourceInstanceId: string; toolCallId?: string; toolName?: string; input?: unknown; timeout?: number };
 const validId = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 512;
 
-// 此函数整体注入主 renderer；工具调用入口只捕获 preload 的原生事件闭包。
+// 此函数整体注入主 renderer；工具执行和完成复用既有会话的原生 runtime。
 function installNativeBridge(config: { binding: string; slot: string; epoch: string; providerId: string; previousProviders: string[]; definitions: unknown[] }): Promise<boolean> {
   const page = globalThis as any;
   return (async () => {
     await page.__agentBridgeWorkbuddyCollaboration?.dispose();
-    const policies = page.wb?.conversations?.extensions?.sendPolicies;
-    if (typeof page.__wbInvoke !== "function" || typeof page.__wbEventBridge !== "function" || typeof policies?.register !== "function") return false;
+    const conversations = page.wb?.conversations, policies = conversations?.extensions?.sendPolicies;
+    if (typeof page.__wbInvoke !== "function" || typeof conversations?.get !== "function" || typeof policies?.register !== "function") return false;
     const invoke = page.__wbInvoke.bind(page), notify = page[config.binding];
     if (typeof notify !== "function") return false;
     delete page[config.binding];
-    const sessions = new Map<string, string>(), registrations = new Map<string, Promise<void>>(), requests = new Set<string>(), seenRequests = new Set<string>(), pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+    const sessions = new Map<string, string>(), registered = new Map<string, any>(), registrations = new Map<string, Promise<void>>(), executions = new Map<string, Promise<unknown>>();
+    const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout>; cancelled?: unknown }>();
     let disposed = false;
     const snapshot = async (id: string) => {
       const value = await invoke("wb:conversations:get", {}, id);
@@ -34,6 +35,7 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
       return value;
     };
     const request = (message: Record<string, unknown>) => new Promise((resolve, reject) => {
+      if (disposed) { reject(new Error("WorkBuddy 协作连接已停用")); return; }
       const requestId = String(message.requestId);
       const timer = setTimeout(() => { pending.delete(requestId); reject(new Error("WorkBuddy 协作宿主连接已失效")); }, 10_000);
       pending.set(requestId, { resolve, reject, timer });
@@ -45,36 +47,54 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
       const sourceInstanceId = (await snapshot(id)).sourceInstanceId as string;
       if (registrations.has(id)) return registrations.get(id);
       const work = (async () => {
-        for (const providerId of config.previousProviders) await invoke("wb:conversations:unregisterClientTools", {}, id, providerId);
+        const conversation = await conversations.get(id);
+        if (disposed || conversation?.info?.id !== id || conversation.info.transport !== "local"
+          || typeof conversation.registerClientTools !== "function" || typeof conversation.unregisterClientTools !== "function"
+          || (await snapshot(id)).sourceInstanceId !== sourceInstanceId) throw new Error("WorkBuddy 原生协作会话或工具入口无法核验");
+        for (const providerId of config.previousProviders) await conversation.unregisterClientTools(providerId);
         try { await request({ kind: "session", requestId: `session-${page.crypto.randomUUID()}`, nativeSessionId: id, sourceInstanceId }); }
         catch (error) {
           if ((error as any)?.code !== "COLLABORATION_NOT_CONFIGURED") throw error;
-          await invoke("wb:conversations:unregisterClientTools", {}, id, config.providerId);
-          sessions.delete(id); return;
+          await conversation.unregisterClientTools(config.providerId);
+          registered.delete(id); sessions.delete(id); return;
         }
         if (disposed) throw new Error("WorkBuddy 协作连接已停用");
-        if (sessions.get(id) === sourceInstanceId) return;
-        if (sessions.has(id)) await invoke("wb:conversations:unregisterClientTools", {}, id, config.providerId);
-        await invoke("wb:conversations:registerClientTools", {}, id, config.providerId, config.definitions);
-        if (disposed) { await invoke("wb:conversations:unregisterClientTools", {}, id, config.providerId); throw new Error("WorkBuddy 协作连接已停用"); }
+        if (sessions.get(id) === sourceInstanceId && registered.get(id) === conversation) return;
+        if (registered.has(id)) { await registered.get(id).unregisterClientTools(config.providerId); registered.delete(id); sessions.delete(id); }
+        try {
+          await conversation.registerClientTools(config.providerId, config.definitions.map((definition: any) => ({ ...definition,
+          execute(input: unknown, context: any) {
+            if (disposed || context?.conversationId !== id || typeof context.toolCallId !== "string" || !context.toolCallId) return Promise.resolve({ status: "error", error: { code: "WORKBUDDY_COLLABORATION_FAILED", message: "WorkBuddy 原生工具调用身份无法核验" } });
+            const key = JSON.stringify([id, sourceInstanceId, context.toolCallId]), previous = executions.get(key);
+            if (previous) return previous;
+            const execution = (async () => {
+              if ((await snapshot(id)).sourceInstanceId !== sourceInstanceId || disposed) throw new Error("WorkBuddy 原生工具会话已失效");
+              const requestId = `tool-${page.crypto.randomUUID()}`;
+              return new Promise((resolve, reject) => {
+                const originalRequestId = definition.id === "aun_result" && typeof (input as any)?.requestId === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test((input as any).requestId) ? (input as any).requestId : undefined;
+                pending.set(requestId, { resolve, reject, cancelled: { status: "success", output: { ok: false,
+                  message: "WorkBuddy 协作连接已停用；业务可能已执行，请查询原请求，勿重新派发", data: {
+                    code: "COLLABORATION_CONTEXT_EXPIRED", sent: null, may_have_executed: true,
+                    ...(originalRequestId ? { request_id: originalRequestId, next_action: { action: "result", requestId: originalRequestId, resend_allowed: false } }
+                      : { next_action: { action: "stop", resend_allowed: false } }),
+                  } } } });
+                try { notify(JSON.stringify({ epoch: config.epoch, kind: "tool", requestId, nativeSessionId: id,
+                  sourceInstanceId, toolCallId: context.toolCallId, toolName: definition.id, input, timeout: context.timeout })); }
+                catch (error) { pending.delete(requestId); reject(error); }
+              });
+            })();
+            executions.set(key, execution); return execution;
+          },
+          })));
+          if (disposed || (await snapshot(id)).sourceInstanceId !== sourceInstanceId) throw new Error("WorkBuddy 原生协作会话已失效");
+        }
+        catch (error) { await conversation.unregisterClientTools(config.providerId); throw error; }
+        registered.set(id, conversation);
         sessions.set(id, sourceInstanceId);
       })();
       registrations.set(id, work);
       try { await work; } finally { registrations.delete(id); }
     };
-    const off = page.__wbEventBridge((event: string, payload: any) => {
-      if (disposed || event !== "wb:conversation:clientToolInvoke" || payload?.providerId !== config.providerId
-        || !sessions.has(payload.conversationId) || payload.context?.conversationId !== payload.conversationId
-        || typeof payload.context?.toolCallId !== "string" || typeof payload.requestId !== "string" || seenRequests.has(payload.requestId)) return;
-      seenRequests.add(payload.requestId);
-      requests.add(payload.requestId);
-      const sourceInstanceId = sessions.get(payload.conversationId)!;
-      void (async () => {
-        if ((await snapshot(payload.conversationId)).sourceInstanceId !== sourceInstanceId || disposed) return;
-        notify(JSON.stringify({ epoch: config.epoch, kind: "tool", requestId: payload.requestId, nativeSessionId: payload.conversationId,
-          sourceInstanceId, toolCallId: payload.context.toolCallId, toolName: payload.toolId, input: payload.input, timeout: payload.context.timeout }));
-      })().catch(() => undefined);
-    });
     const unregisterPolicy = policies.register({ id: "agent-bridge-aun-collaboration", order: 20, async beforeSend(context: any) {
       try { await ensure(context?.conversationId); return true; }
       catch (error) { return { allow: false, message: error instanceof Error ? error.message : String(error) }; }
@@ -88,9 +108,9 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
         return { registered: registered?.success === true, artifacts: await invoke("wb:artifacts:getSessionArtifacts", {}, id) };
       },
       async complete(requestId: string, result: unknown) {
-        if (disposed || !requests.has(requestId)) return;
-        requests.delete(requestId);
-        await invoke("wb:clientTools:complete", {}, { requestId, result });
+        const item = pending.get(requestId);
+        if (disposed || !item || item.timer) return;
+        pending.delete(requestId); item.resolve(result);
       },
       settle(requestId: string, result: any) {
         const item = pending.get(requestId);
@@ -101,11 +121,15 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
       },
       async dispose() {
         if (disposed) return;
-        disposed = true; unregisterPolicy(); off();
-        for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("WorkBuddy 协作连接已停用")); }
+        disposed = true; unregisterPolicy();
+        for (const item of pending.values()) {
+          if (item.timer) { clearTimeout(item.timer); item.reject(new Error("WorkBuddy 协作连接已停用")); }
+          else item.resolve(item.cancelled);
+        }
         pending.clear();
-        await Promise.allSettled([...sessions.keys()].map(id => invoke("wb:conversations:unregisterClientTools", {}, id, config.providerId)));
-        sessions.clear(); requests.clear(); seenRequests.clear(); delete page[config.slot];
+        await Promise.allSettled([...registrations.values()]);
+        await Promise.allSettled([...registered.values()].map(conversation => conversation.unregisterClientTools(config.providerId)));
+        registered.clear(); sessions.clear(); executions.clear(); delete page[config.slot];
         if (page.__agentBridgeWorkbuddyCollaboration === state) delete page.__agentBridgeWorkbuddyCollaboration;
       },
     };

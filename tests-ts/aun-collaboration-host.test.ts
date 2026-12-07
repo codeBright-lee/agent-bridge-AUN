@@ -36,12 +36,26 @@ const evidence = { nativeSessionId: "native-one", toolCallId: "tool-one" };
 
 async function workbuddyBridge(callbacks: WorkbuddyCollaborationCallbacks) {
   const calls: Array<{ command: string; args: any[] }> = [], pending = new Set<Promise<void>>();
-  let beforeSend!: (input: { conversationId: string }) => Promise<unknown>, nativeEvent!: (event: string, payload: unknown) => void;
+  let beforeSend!: (input: { conversationId: string }) => Promise<unknown>;
   let adapter!: WorkbuddyCollaborationTools, serial = 0;
+  const runtimes = new Map<string, any>();
   const sandbox: any = { setTimeout, clearTimeout, crypto: { randomUUID: () => `native-${++serial}` } };
   sandbox.window = sandbox;
-  sandbox.wb = { conversations: { extensions: { sendPolicies: { register(policy: any) { beforeSend = policy.beforeSend; return () => undefined; } } } } };
-  sandbox.__wbEventBridge = (handler: typeof nativeEvent) => { nativeEvent = handler; return () => undefined; };
+  sandbox.wb = { conversations: { get: async (id: string) => {
+    if (!runtimes.has(id)) {
+      const tools = new Map<string, Map<string, any>>();
+      runtimes.set(id, { info: { id, transport: "local" }, async registerClientTools(providerId: string, definitions: any[]) {
+        const wireId = `renderer-existing:${providerId}`;
+        await sandbox.__wbInvoke("wb:conversations:registerClientTools", undefined, id, wireId, definitions.map(({ execute, ...definition }) => definition));
+        tools.set(wireId, new Map(definitions.map((tool: any) => [tool.id, tool])));
+      }, async unregisterClientTools(providerId: string) {
+        const wireId = `renderer-existing:${providerId}`;
+        await sandbox.__wbInvoke("wb:conversations:unregisterClientTools", undefined, id, wireId);
+        tools.delete(wireId);
+      }, tools });
+    }
+    return runtimes.get(id);
+  }, extensions: { sendPolicies: { register(policy: any) { beforeSend = policy.beforeSend; return () => undefined; } } } } };
   sandbox.__wbInvoke = async (command: string, _metadata: unknown, ...args: any[]) => {
     calls.push({ command, args });
     if (command === "wb:conversations:get") return { info: { id: args[0], transport: "local" }, sourceInstanceId: "instance-one" };
@@ -59,7 +73,14 @@ async function workbuddyBridge(callbacks: WorkbuddyCollaborationCallbacks) {
   }, callbacks);
   await adapter.start();
   return { adapter, calls, beforeSend: (id: string) => beforeSend({ conversationId: id }),
-    event: (payload: unknown) => nativeEvent("wb:conversation:clientToolInvoke", payload),
+    event: (payload: any) => {
+      const runtime = runtimes.get(payload.conversationId), tool = runtime?.tools.get(payload.providerId)?.get(payload.toolId);
+      if (!tool) return;
+      const work = Promise.resolve(tool.execute(payload.input, { conversationId: payload.conversationId,
+        toolCallId: payload.toolCallId ?? payload.context?.toolCallId, timeout: payload.timeout ?? payload.context?.timeout }))
+        .then((result: unknown) => { calls.push({ command: "wb:clientTools:complete", args: [{ requestId: payload.requestId, result }] }); });
+      pending.add(work); void work.finally(() => pending.delete(work));
+    },
     flush: async () => { for (let index = 0; index < 10; index++) { await Promise.resolve(); await Promise.all([...pending]); } },
   };
 }

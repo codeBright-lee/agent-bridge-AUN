@@ -9,21 +9,44 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { WorkbuddyCollaborationTools, type WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
-async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {}, options: { cwd?: string; artifactVisible?: boolean; registerFails?: boolean } = {}) {
+async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {}, options: { cwd?: string; artifactVisible?: boolean; registerFails?: boolean; getConversation?: (id: string, value: any) => unknown; beforeRegister?: () => Promise<void> } = {}) {
   const calls: Array<{ command: string; args: any[] }> = [], protocol: Array<{ method: string; params: any }> = [];
   const sessions: string[] = [], tools: any[] = [], invalidated: Array<string | undefined> = [];
   let beforeSend: (input: { conversationId: string }) => Promise<unknown>;
-  let nativeEvent: (event: string, payload: unknown) => void;
+  let nativeEvent: ((event: string, payload: unknown) => void) | undefined;
   let sourceInstanceId = "instance-a", transport = "local", returnedId: string | undefined;
   let policyDisposed = 0, eventDisposed = 0;
   const artifacts = new Map<string, any[]>();
+  const runtimes = new Map<string, any>(), nativePending = new Set<string>(), completed = new Map<string, any>();
   const sandbox: any = { console, setTimeout, clearTimeout, crypto: { randomUUID: () => `native-${++serial}` } };
   let serial = 0;
   sandbox.window = sandbox;
-  sandbox.wb = { conversations: { extensions: { sendPolicies: { register(policy: any) { beforeSend = policy.beforeSend; return () => { policyDisposed++; }; } } } } };
+  const conversation = (id: string) => {
+    if (!runtimes.has(id)) {
+      const providers = new Map<string, Map<string, any>>();
+      const runtime = { info: { id, transport }, providers,
+        async registerClientTools(providerId: string, definitions: any[]) {
+          const wireId = `renderer-existing:${providerId}`;
+          assert.equal(providers.has(wireId), false);
+          await options.beforeRegister?.();
+          await sandbox.__wbInvoke("wb:conversations:registerClientTools", undefined, id, wireId, definitions.map(({ execute, ...definition }) => definition));
+          providers.set(wireId, new Map(definitions.map(item => [item.id, item])));
+        },
+        async unregisterClientTools(providerId: string) {
+          const wireId = `renderer-existing:${providerId}`;
+          await sandbox.__wbInvoke("wb:conversations:unregisterClientTools", undefined, id, wireId);
+          providers.delete(wireId);
+        },
+      };
+      runtimes.set(id, runtime);
+    }
+    return runtimes.get(id);
+  };
+  sandbox.wb = { conversations: { get: async (id: string) => options.getConversation ? options.getConversation(id, conversation(id)) : conversation(id), extensions: { sendPolicies: { register(policy: any) { beforeSend = policy.beforeSend; return () => { policyDisposed++; }; } } } } };
   sandbox.__wbEventBridge = (handler: typeof nativeEvent) => { nativeEvent = handler; return () => { eventDisposed++; }; };
   sandbox.__wbInvoke = async (command: string, _metadata: unknown, ...args: any[]) => {
     calls.push({ command, args });
+    if (command === "wb:clientTools:complete" && nativePending.delete(args[0].requestId)) completed.set(args[0].requestId, args[0].result);
     if (command === "wb:conversations:get") return { info: { id: returnedId ?? args[0], transport, cwd: options.cwd }, sourceInstanceId };
     if (command === "localDocs:registerMediaArtifact") {
       if (options.registerFails) return { success: false };
@@ -58,11 +81,128 @@ async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {},
   await adapter.start();
   const flush = async () => { for (let index = 0; index < 10; index++) { await Promise.resolve(); await Promise.all([...pending]); } };
   return { adapter, calls, protocol, sessions, tools, invalidated, beforeSend: (id: string) => beforeSend!({ conversationId: id }),
-    event: (payload: any) => nativeEvent!("wb:conversation:clientToolInvoke", payload), flush,
+    event: (payload: any) => {
+      if (completed.has(payload.requestId) || nativePending.has(payload.requestId)) return;
+      nativePending.add(payload.requestId);
+      // 真实 SDK 对同会话内未登记的 provider 也会立即完成错误，主进程只接受首次完成。
+      const tool = conversation(payload.conversationId).providers.get(payload.providerId)?.get(payload.toolId);
+      const work = (tool ? Promise.resolve().then(() => tool.execute(payload.input, { conversationId: payload.conversationId, toolCallId: payload.toolCallId ?? payload.context?.toolCallId, timeout: payload.timeout ?? payload.context?.timeout }))
+        : Promise.resolve({ status: "error", error: { code: "CLIENT_TOOL_NOT_FOUND" } }))
+        .catch(error => ({ status: "error", error: { code: "CLIENT_TOOL_EXECUTION_FAILED", message: String(error) } }))
+        .then(result => sandbox.__wbInvoke("wb:clientTools:complete", undefined, { requestId: payload.requestId, result }));
+      void work;
+      nativeEvent?.("wb:conversation:clientToolInvoke", payload);
+    }, flush, completed, conversation,
     snapshot: (source: string, mode = "local", id?: string) => { sourceInstanceId = source; transport = mode; returnedId = id; },
     disposed: () => ({ policyDisposed, eventDisposed }),
   };
 }
+
+test("WorkBuddy 复用既有原生 runtime 注册及完成，模型不会被未登记错误抢先覆盖", async () => {
+  const f = await fixture();
+  try {
+    const existing = f.conversation("conversation-a");
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "race-a", conversationId: "conversation-a", providerId, toolId: "aun_self", input: {}, context: { conversationId: "conversation-a", toolCallId: "tool-a", timeout: 1000 } });
+    await f.flush();
+    assert.equal(f.conversation("conversation-a"), existing);
+    assert.equal(f.tools.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(f.completed.get("race-a"))), { status: "success", output: { ok: true, message: "成功", data: { value: "原生结果" } } });
+    assert.equal(f.calls.filter(call => call.command === "wb:clientTools:complete").length, 1);
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 官方会话获取失败或返回其他身份时阻止发送和工具注册", async () => {
+  for (const getConversation of [() => undefined, () => { throw new Error("原生会话读取失败"); }, () => ({ info: { id: "conversation-b", transport: "local" } })]) {
+    const f = await fixture({}, { getConversation });
+    try {
+      assert.equal((await f.beforeSend("conversation-a") as any).allow, false);
+      assert.equal(f.sessions.length, 0);
+      assert.equal(f.calls.some(call => call.command === "wb:conversations:registerClientTools"), false);
+    } finally { await f.adapter.stop(); }
+  }
+});
+
+test("WorkBuddy 官方会话获取期间实例变化时拒绝绑定旧实例", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({}, { getConversation: (_id, value) => { f.snapshot("instance-b"); return value; } });
+  try {
+    assert.equal((await f.beforeSend("conversation-a") as any).allow, false);
+    assert.equal(f.sessions.length, 0);
+    assert.equal(f.calls.some(call => call.command === "wb:conversations:registerClientTools"), false);
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 官方执行闭包只接受原生上下文且同一 toolCallId 只执行一次", async () => {
+  const f = await fixture();
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    const tool = f.conversation("conversation-a").providers.get(providerId).get("aun_self");
+    const invalid = await tool.execute({}, { conversationId: "conversation-b", toolCallId: "wrong-a" });
+    assert.equal(invalid.status, "error");
+    assert.equal(f.tools.length, 0);
+    const request = { conversationId: "conversation-a", providerId, toolId: "aun_self", input: {}, toolCallId: "official-a", context: { conversationId: "other-session", toolCallId: "other-tool" } };
+    f.event({ ...request, requestId: "native-a" }); f.event({ ...request, requestId: "native-b" });
+    await f.flush();
+    assert.equal(f.tools.length, 1);
+    assert.deepEqual(f.tools[0].evidence, { nativeSessionId: "conversation-a", sourceInstanceId: "instance-a", toolCallId: "official-a" });
+    assert.deepEqual(f.completed.get("native-a"), f.completed.get("native-b"));
+    assert.equal(f.completed.get("native-a").status, "success");
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 停用等待中的原生工具时保留查询原号且迟到结果不会二次完成", async () => {
+  let signal: AbortSignal | undefined, finish!: () => void;
+  const f = await fixture({ onTool: async (_evidence, _input, current) => {
+    signal = current; await new Promise<void>(resolve => { finish = resolve; });
+    return { ok: true, message: "迟到正文", data: { request_id: "original-a", result: { text: "迟到正文" } } };
+  } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "native-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "original-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+    for (let index = 0; index < 30 && !signal; index++) await Promise.resolve();
+    assert.ok(signal);
+    await f.adapter.stop();
+    assert.equal(signal.aborted, true);
+    const result = f.completed.get("native-a");
+    assert.equal(result.output.data.request_id, "original-a");
+    assert.equal(result.output.data.sent, null);
+    assert.equal(result.output.data.may_have_executed, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.output.data.next_action)), { action: "result", requestId: "original-a", resend_allowed: false });
+    finish(); await f.flush();
+    assert.equal(f.calls.filter(call => call.command === "wb:clientTools:complete").length, 1);
+    assert.doesNotMatch(JSON.stringify(result), /迟到正文/);
+  } finally { finish?.(); await f.adapter.stop(); }
+});
+
+test("WorkBuddy 停用会等待未完成的官方注册并主动注销本次 provider", async () => {
+  let release!: () => void, entered!: () => void;
+  const registering = new Promise<void>(resolve => { entered = resolve; });
+  const f = await fixture({}, { beforeRegister: async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); } });
+  const send = f.beforeSend("conversation-a");
+  await registering;
+  const stop = f.adapter.stop();
+  for (let index = 0; index < 10; index++) await Promise.resolve();
+  release();
+  await stop;
+  assert.equal((await send as any).allow, false);
+  assert.equal(f.conversation("conversation-a").providers.size, 0);
+  assert.equal(f.calls.filter(call => call.command === "wb:conversations:registerClientTools").length, 1);
+  assert.equal(f.calls.filter(call => call.command === "wb:conversations:unregisterClientTools").length, 1);
+});
+
+test("WorkBuddy 官方注册期间实例变化时立即撤销刚登记的工具", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({}, { beforeRegister: async () => { f.snapshot("instance-b"); } });
+  try {
+    assert.equal((await f.beforeSend("conversation-a") as any).allow, false);
+    assert.equal(f.conversation("conversation-a").providers.size, 0);
+    assert.equal(f.calls.filter(call => call.command === "wb:conversations:unregisterClientTools").length, 1);
+  } finally { await f.adapter.stop(); }
+});
 
 test("WorkBuddy 只在真实 beforeSend 注册六工具，同会话复用且实例变化重新绑定", async () => {
   const f = await fixture();
@@ -98,16 +238,22 @@ test("WorkBuddy 快照身份或本地关联校验失败阻止发送，保留中�
 test("WorkBuddy 原生工具结果只完成原请求，重复请求和其他 provider 不派发", async () => {
   const f = await fixture(); await f.beforeSend("conversation-a");
   const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+  let otherCalls = 0;
+  await f.conversation("conversation-a").registerClientTools("user-tools", [{ id: "aun_self", execute: async () => { otherCalls++; return { status: "success", output: "用户工具结果" }; } }]);
   const request = { requestId: "request-a", conversationId: "conversation-a", providerId, toolId: "aun_self", input: {}, context: { conversationId: "conversation-a", toolCallId: "tool-a", timeout: 1000 } };
-  f.event(request); f.event(request); f.event({ ...request, requestId: "other", providerId: "other" });
+  f.event(request); f.event(request); f.event({ ...request, requestId: "other", providerId: "renderer-existing:user-tools" });
   await f.flush();
   assert.equal(f.tools.length, 1);
   assert.deepEqual(f.tools[0].evidence, { nativeSessionId: "conversation-a", sourceInstanceId: "instance-a", toolCallId: "tool-a" });
   assert.deepEqual(f.tools[0].input, { action: "self" });
-  const completed = f.calls.filter(call => call.command === "wb:clientTools:complete");
+  const completed = f.calls.filter(call => call.command === "wb:clientTools:complete" && call.args[0].requestId === "request-a");
   assert.equal(completed.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(completed[0].args[0])), { requestId: "request-a", result: { status: "success", output: { ok: true, message: "成功", data: { value: "原生结果" } } } });
   await f.adapter.stop();
+  assert.equal(otherCalls, 1);
+  assert.deepEqual(f.completed.get("other"), { status: "success", output: "用户工具结果" });
+  assert.equal(f.conversation("conversation-a").providers.has("renderer-existing:user-tools"), true);
+  assert.equal(f.calls.some(call => call.command === "wb:conversations:unregisterClientTools" && call.args[1] === "renderer-existing:user-tools"), false);
 });
 
 for (const scenario of ["正文", "目录", "附件", "会话编号", "非本地会话"] as const) test(`WorkBuddy ${scenario}返回前原会话失效时撤销上下文并剥离旧内容`, async () => {
@@ -218,7 +364,7 @@ test("WorkBuddy 丢弃其他执行上下文及旧代次，停用注销原生工�
   await f.adapter.stop();
   await f.adapter.event("Runtime.bindingCalled", { name, executionContextId: 17, payload: "{}" });
   assert.equal(f.tools.length, 0);
-  assert.deepEqual(f.disposed(), { policyDisposed: 1, eventDisposed: 1 });
+  assert.deepEqual(f.disposed(), { policyDisposed: 1, eventDisposed: 0 });
   assert.equal(f.calls.filter(call => call.command === "wb:conversations:unregisterClientTools").length, 1);
 });
 
