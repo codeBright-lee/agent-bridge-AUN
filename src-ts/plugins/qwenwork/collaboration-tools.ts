@@ -146,7 +146,7 @@ export class QwenCollaborationTools {
     if (!validId(data.request_id) || !validId(data.provider_aid)) throw new Error("千问附件缺少原请求或来源标识");
     signal.throwIfAborted();
     const context = await this.request("files.taskBrowserContext", "query", { chatId: evidence.chatId, subChatId: evidence.nativeSessionId });
-    if (!validId(context?.scopeId) || context.backend !== "host" || context.executionEnv !== "local" || !Array.isArray(context.roots)) throw new Error("千问附件任务不是已核验的本机会话");
+    if (!validId(context?.scopeId) || context.backend !== "host" || !["local", "qxc"].includes(context.executionEnv) || !Array.isArray(context.roots)) throw new Error("千问附件任务不是已核验的本机会话");
     const root = context.roots.find((item: any) => item?.type === "output" && isAbsolute(item.path ?? ""))
       ?? context.roots.find((item: any) => item?.type === "project" && isAbsolute(item.path ?? ""));
     if (!root || await realpath(root.path) !== root.path) throw new Error("千问附件任务目录无法核验");
@@ -161,11 +161,17 @@ export class QwenCollaborationTools {
         try { await file.writeFile(item.data); } finally { await file.close(); }
         const sha256 = createHash("sha256").update(item.data).digest("hex");
         const resolved = await this.request("files.taskBrowserResolve", "query", { chatId: evidence.chatId, subChatId: evidence.nativeSessionId, scopeId: context.scopeId, target: { type: "artifact", filePath } });
-        if (resolved?.scopeId !== context.scopeId || resolved.backend !== "host" || resolved.executionEnv !== "local" || resolved.filePath !== filePath || resolved.rootId !== root.id) throw new Error("千问附件路径不属于原任务目录");
+        if (resolved?.scopeId !== context.scopeId || resolved.backend !== "host" || resolved.executionEnv !== context.executionEnv || resolved.filePath !== filePath || resolved.rootId !== root.id) throw new Error("千问附件路径不属于原任务目录");
         const facts = await this.request("files.inspectFile", "query", { subChatId: evidence.nativeSessionId, filePath });
         if (facts?.state !== "ready" || facts.isFile !== true || facts.sizeBytes !== item.data.byteLength) throw new Error("千问附件原生长度校验失败");
-        const opened = await this.request("files.resolveLocalArtifactOpen", "query", { subChatId: evidence.nativeSessionId, filePath });
-        if (opened?.success !== true || opened.outsideAllowedRoots !== false || opened.filePath !== filePath) throw new Error("千问附件未通过原生打开路径校验");
+        if (context.executionEnv === "qxc") {
+          // qxc 是受管本机环境；原生本地打开解析仅支持 local，导航接口另行校验 qxc 读取授权。
+          const navigation = await this.request("files.getArtifactNavigation", "query", { subChatId: evidence.nativeSessionId, filePath });
+          if (navigation?.success !== true || navigation.filePath !== filePath || navigation.canonicalFilePath !== filePath || navigation.rootPath !== root.path) throw new Error("千问附件未通过原生任务导航校验");
+        } else {
+          const opened = await this.request("files.resolveLocalArtifactOpen", "query", { subChatId: evidence.nativeSessionId, filePath });
+          if (opened?.success !== true || opened.outsideAllowedRoots !== false || opened.filePath !== filePath) throw new Error("千问附件未通过原生打开路径校验");
+        }
         const written = await readFile(filePath);
         if (written.byteLength !== item.data.byteLength || createHash("sha256").update(written).digest("hex") !== sha256) throw new Error("千问附件完整性校验失败");
         artifacts.push({ uri: filePath, mediaType: item.kind === "image" ? "image" : "file", mimeType: item.contentType, fileName,

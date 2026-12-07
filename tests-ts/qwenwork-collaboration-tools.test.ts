@@ -219,17 +219,18 @@ test("千问业务执行后原身份或唯一调用失效只回安全原号，�
   }
 });
 
-function nativeFileQueries(root: string, override?: (path: string, input: any) => unknown) {
+function nativeFileQueries(root: string, override?: (path: string, input: any) => unknown, executionEnv = "local") {
   return async (path: string, input: any) => {
     const changed = await override?.(path, input);
     if (changed !== undefined) return changed;
     if (path === "files.taskBrowserContext") {
       assert.deepEqual(input, { chatId: "chat-a", subChatId: "sub-a" });
-      return { scopeId: "files-scope", backend: "host", executionEnv: "local", roots: [{ id: "project", type: "project", path: root }] };
+      return { scopeId: "files-scope", backend: "host", executionEnv, roots: [{ id: "project", type: "project", path: root }], changes: "directory-observation-and-agent-events" };
     }
-    if (path === "files.taskBrowserResolve") return { scopeId: "files-scope", backend: "host", executionEnv: "local", rootId: "project", relativePath: relative(root, input.target.filePath).split("\\").join("/"), filePath: await realpath(input.target.filePath), fileName: basename(input.target.filePath), identity: createHash("sha256").update(`files-scope:${input.target.filePath}`).digest("hex"), revision: "native-file-revision" };
+    if (path === "files.taskBrowserResolve") return { scopeId: "files-scope", backend: "host", executionEnv, rootId: "project", relativePath: relative(root, input.target.filePath).split("\\").join("/"), filePath: await realpath(input.target.filePath), fileName: basename(input.target.filePath), identity: createHash("sha256").update(`files-scope:${input.target.filePath}`).digest("hex"), revision: "native-file-revision" };
     if (path === "files.inspectFile") return { state: "ready", isFile: true, sizeBytes: (await stat(input.filePath)).size };
-    if (path === "files.resolveLocalArtifactOpen") return { success: true, filePath: await realpath(input.filePath), outsideAllowedRoots: false, allowSystemDefaultFallback: false };
+    if (path === "files.resolveLocalArtifactOpen") return executionEnv === "local" ? { success: true, filePath: await realpath(input.filePath), outsideAllowedRoots: false, allowSystemDefaultFallback: false } : { success: false, reason: "not-supported" };
+    if (path === "files.getArtifactNavigation") return { success: true, filePath: input.filePath, canonicalFilePath: await realpath(input.filePath), rootPath: root, isWorktreeRoot: true, relativeSegments: relative(root, input.filePath).split(/[\\/]/) };
     if (path === "chats.listBySubChat") return { messages: [], hasMoreBefore: false };
     throw new Error(`未预期文件接口：${path}`);
   };
@@ -269,6 +270,77 @@ test("千问 MCP 将完整附件发布到原工具消息，正文只返回状态
     assert.equal(confirmed.body.result.structuredContent, undefined);
     assert.equal((await readdir(root)).length, 1);
   } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("千问 qxc 本机附件经原生导航授权后发布完整文件", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-qxc-publication-"))), bytes = Buffer.from("完整修订需求与已采纳建议");
+  const f = await fixture({ execute: async () => ({ ok: true, message: "文档已生成", data: { request_id: "qxc-original", provider_aid: "peer.agentid.cn" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "需求.md", data: bytes }] }) }, nativeFileQueries(root, undefined, "qxc"));
+  try {
+    f.states([f.part({ requestId: "qxc-original" }, "aun_result")]);
+    const response = await f.call("tools/call", { name: "aun_result", arguments: { requestId: "qxc-original" } });
+    const result = JSON.parse(response.body.result.content[0].text);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.data.attachment_delivery, "publication_pending");
+    const artifact = response.body.result.structuredContent.artifactPublication.artifacts[0];
+    assert.deepEqual(await readFile(artifact.uri), bytes);
+    assert.equal(artifact.metadata.request_id, "qxc-original");
+    assert.equal(artifact.metadata.sha256, createHash("sha256").update(bytes).digest("hex"));
+    assert.deepEqual(f.requests.filter(item => item.path.startsWith("files.")).map(item => item.path), ["files.taskBrowserContext", "files.taskBrowserResolve", "files.inspectFile", "files.getArtifactNavigation", "files.taskBrowserContext"]);
+    assert.deepEqual(f.requests.find(item => item.path === "files.getArtifactNavigation").input, { subChatId: "sub-a", filePath: artifact.uri });
+  } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("千问 qxc 附件拒绝路径、环境或原生导航不一致并清理未发布文件", async () => {
+  for (const failure of ["resolved-environment", "resolved-root", "resolved-path", "inspect", "navigation-denied", "navigation-path", "navigation-canonical", "navigation-root", "context-changed"]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-qxc-rejected-")));
+    let contexts = 0;
+    const f = await fixture({ execute: async () => ({ ok: true, message: "原文档已完成", data: { request_id: "qxc-original", provider_aid: "peer.agentid.cn", sent: true }, attachments: [{ kind: "file", contentType: "text/plain", filename: "需求.md", data: Buffer.from("原文件") }] }) }, nativeFileQueries(root, async (path, input) => {
+      if (path === "files.taskBrowserContext" && ++contexts > 1 && failure === "context-changed") return { scopeId: "changed", backend: "host", executionEnv: "qxc", roots: [{ id: "project", type: "project", path: root }], changes: "directory-observation-and-agent-events" };
+      if (path === "files.taskBrowserResolve" && failure.startsWith("resolved-")) return { scopeId: "files-scope", backend: "host", executionEnv: failure === "resolved-environment" ? "local" : "qxc", rootId: failure === "resolved-root" ? "other" : "project", filePath: failure === "resolved-path" ? join(root, "other.md") : input.target.filePath };
+      if (path === "files.inspectFile" && failure === "inspect") return { state: "failed", reason: "access-denied" };
+      if (path === "files.getArtifactNavigation") {
+        if (failure === "navigation-denied") return { success: false, reason: "access-denied" };
+        return { success: true, filePath: failure === "navigation-path" ? join(root, "other.md") : input.filePath, canonicalFilePath: failure === "navigation-canonical" ? join(root, "other.md") : await realpath(input.filePath), rootPath: failure === "navigation-root" ? join(root, "other") : root };
+      }
+      return undefined;
+    }, "qxc"));
+    try {
+      f.states([f.part({ requestId: "qxc-original" }, "aun_result")]);
+      const response = await f.call("tools/call", { name: "aun_result", arguments: { requestId: "qxc-original" } });
+      const result = JSON.parse(response.body.result.content[0].text);
+      assert.equal(result.ok, false, failure);
+      assert.equal(result.data.business_ok, true, failure);
+      assert.equal(result.data.code, "QWEN_ATTACHMENT_DELIVERY_FAILED", failure);
+      assert.equal(result.data.request_id, "qxc-original", failure);
+      assert.deepEqual(result.data.next_action, { action: "result", requestId: "qxc-original", resend_allowed: false }, failure);
+      assert.equal(response.body.result.structuredContent, undefined, failure);
+      assert.equal(f.requests.some(item => item.path === "files.resolveLocalArtifactOpen"), false, failure);
+      assert.deepEqual(await readdir(root), [], failure);
+    } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("千问附件拒绝未支持执行环境，local 仍使用原生本地打开校验", async () => {
+  for (const executionEnv of ["local", "vm", "unknown"]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-environment-")));
+    const f = await fixture({ execute: async () => ({ ok: true, message: "已生成", data: { request_id: "environment-original", provider_aid: "peer.agentid.cn" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "需求.md", data: Buffer.from("完整文件") }] }) }, nativeFileQueries(root, undefined, executionEnv));
+    try {
+      f.states([f.part()]);
+      const response = await f.call("tools/call", { name: "aun_self", arguments: {} });
+      const result = JSON.parse(response.body.result.content[0].text);
+      if (executionEnv === "local") {
+        assert.equal(result.ok, true);
+        assert.ok(response.body.result.structuredContent);
+        assert.equal(f.requests.some(item => item.path === "files.resolveLocalArtifactOpen"), true);
+      } else {
+        assert.equal(result.ok, false);
+        assert.equal(result.data.code, "QWEN_ATTACHMENT_DELIVERY_FAILED");
+        assert.equal(response.body.result.structuredContent, undefined);
+        assert.deepEqual(await readdir(root), []);
+      }
+      assert.equal(f.requests.some(item => item.path === "files.getArtifactNavigation"), false);
+    } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+  }
 });
 
 test("千问附件目录、长度或打开校验失败保留原请求，不重新派发业务", async () => {

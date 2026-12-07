@@ -264,7 +264,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async collaborationRequest(path: string, type: "query" | "mutation", input: Record<string, unknown>): Promise<{ value: unknown; identityScope: unknown }> {
-    const allowed = type === "query" ? ["agent.getAllStreamingStates", "agent.getStreamingState", "mcp.getAllMcpConfig", "mcp.getMcpStatusSnapshot", "mcp.getCustomMcpEditConfig", "mcp.getToolMeta", "files.taskBrowserContext", "files.taskBrowserResolve", "files.inspectFile", "files.resolveLocalArtifactOpen", "chats.listBySubChat"]
+    const allowed = type === "query" ? ["agent.getAllStreamingStates", "agent.getStreamingState", "mcp.getAllMcpConfig", "mcp.getMcpStatusSnapshot", "mcp.getCustomMcpEditConfig", "mcp.getToolMeta", "files.taskBrowserContext", "files.taskBrowserResolve", "files.inspectFile", "files.getArtifactNavigation", "files.resolveLocalArtifactOpen", "chats.listBySubChat"]
       : ["mcp.createCustomMcpServer", "mcp.removeServer", "projects.getOrCreateDefaultWorkspace", "chats.create"];
     if (!allowed.includes(path)) throw new Error("千问协作不支持此原生接口");
     try {

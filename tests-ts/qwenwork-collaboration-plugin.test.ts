@@ -23,6 +23,22 @@ test("千问原生协作接口复用固定身份 scope，并在原生返回后�
   assert.deepEqual(checks, [scope, scope]);
 });
 
+test("千问协作原生导航查询保留固定身份边界，拒绝扩大文件接口权限", async () => {
+  const client = new QwenCdpClient() as any;
+  const scope = { identityKey: "身份", identityVersion: 1, activationId: "激活" };
+  const input = { subChatId: "sub-a", filePath: "/原任务/需求.md" }, navigation = { success: true, filePath: input.filePath, canonicalFilePath: input.filePath, rootPath: "/原任务" };
+  const requests: any[] = [], checks: unknown[] = [];
+  client.taskIdentityScope = async () => scope;
+  client.checkTaskIdentityScope = async (value: unknown) => { checks.push(value); };
+  client.trpc = async (...args: any[]) => { requests.push(args); return { result: { type: "data", data: { json: navigation } } }; };
+  assert.deepEqual(await client.collaborationRequest("files.getArtifactNavigation", "query", input), { value: navigation, identityScope: scope });
+  assert.deepEqual(requests, [["files.getArtifactNavigation", "query", { ...input, expectedScope: scope }]]);
+  assert.deepEqual(checks, [scope, scope]);
+  await assert.rejects(client.collaborationRequest("files.getArtifactNavigation", "mutation", input), /不支持此原生接口/);
+  await assert.rejects(client.collaborationRequest("files.openWithDefault", "query", input), /不支持此原生接口/);
+  assert.equal(requests.length, 1);
+});
+
 test("千问可信上下文只绑定已核验子会话，原引用进入宿主，空白页不降级", async () => {
   const client = new QwenCdpClient() as any;
   const bound: any[] = [], execution = { providerAid: "qwen.agentid.cn", requestId: "入站原请求", chain: { version: 1 } };
