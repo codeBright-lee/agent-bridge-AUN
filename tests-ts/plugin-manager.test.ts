@@ -3,6 +3,7 @@ import { chmod, mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { PluginManager } from "../src-ts/plugin-manager";
@@ -350,6 +351,22 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
       ability.handler = async (_params: any, invocation: any) => { captured = invocation; return { status: "ready" }; };
       await context.callPluginAbility("sample", "agent/status/readiness", {}, { ...input, aunExecution: issued });
       assert.equal(captured.aunExecution, issued);
+      const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+      const timers = new Set<ReturnType<typeof setTimeout>>();
+      let created = 0;
+      t.mock.method(globalThis, "setTimeout", ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+        const timer = originalSet(callback, ms, ...args); if (ms && ms >= 60_000 - 10_000 && ms <= 60_000) { timers.add(timer); created++; } return timer;
+      }) as typeof setTimeout);
+      t.mock.method(globalThis, "clearTimeout", ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); originalClear(timer); }) as typeof clearTimeout);
+      const parentChain = { version: 1, rootRequestId: "root-success", parentRequestId: "parent-success", ancestors: [input.callerAid], deadlineAt: Date.now() + 60_000, maxDepth: 3 };
+      const successExecution = context.issueAunExecutionContext("sample", { ...input, requestId: "success-dispose", chain: parentChain });
+      const upstream = new AbortController();
+      const listenerCount = getEventListeners(upstream.signal, "abort").length;
+      await context.callPluginAbility("sample", "agent/status/readiness", {}, { ...input, signal: upstream.signal, aunExecution: successExecution });
+      assert.ok(created > 0, "必须实际创建过截止计时器");
+      assert.equal(timers.size, 0);
+      assert.equal(getEventListeners(upstream.signal, "abort").length, listenerCount);
+      assert.equal(upstream.signal.aborted, false);
       await assert.rejects(manager.handle("sample", { task: "已结束", aunExecution: issued } as any), /执行上下文无效/);
       const chain = { version: 1, rootRequestId: "root", parentRequestId: "parent", ancestors: [input.callerAid], deadlineAt: Date.now() + 200, maxDepth: 3 };
       const timed = context.issueAunExecutionContext("sample", { ...input, chain });
@@ -357,7 +374,7 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
       ability.handler = async (_params: any, invocation: any) => { observed = invocation.signal; return new Promise((_, reject) => invocation.signal.addEventListener("abort", () => reject(invocation.signal.reason), { once: true })); };
       const keepAlive = setTimeout(() => {}, 1000);
       try { await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, { ...input, aunExecution: timed }), /总时限/); }
-      finally { clearTimeout(keepAlive); ability.handler = original; }
+      finally { clearTimeout(keepAlive); ability.handler = original; for (const timer of timers) originalClear(timer); }
       assert.equal(observed?.aborted, true);
       const rejected = context.issueAunExecutionContext("sample", { ...input, requestId: "invalid-params" });
       await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", { unknown: true }, { ...input, aunExecution: rejected }), /参数无效/);

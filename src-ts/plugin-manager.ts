@@ -1248,18 +1248,21 @@ export class PluginManager {
           catch (error) { if (!isResult) throw error; }
         } else if ((snapshot.parent || snapshot.requestId) && !isResult) throw new AgentError("原父任务已结束，恢复会话只能查询原请求结果");
         let signal = AbortSignal.any([lifecycle, session.controller.signal, ...(upstream ? [upstream] : []), ...(!isResult && executionSignal ? [executionSignal] : [])]);
-        if (!isResult && snapshot.parent) signal = collaborationDeadlineSignal(snapshot.parent.chain, signal);
-        const readContext = () => {
-          current(); signal.throwIfAborted();
-          if (sessions.get(evidence.nativeSessionId) !== session || this.plugins.get("aun")?.instance !== source || aun.record.status !== "ready" || source.aunCollaboration !== port) throw new AgentError("协作会话或 AUN 实例已改变");
-          if (!isResult && session.execution) this.requireAunExecution(session.execution, id);
-          return contexts.read(session.handle);
-        };
-        readContext();
-        const execute = () => this.runPluginTask(aun, signal, () => port.execute(snapshot, input, readContext, signal));
-        const result = (input as { action?: unknown } | null)?.action === "call" ? await this.runDesktopExecution(id, false, execute) : await execute();
-        await refresh(); readContext();
-        return result;
+        const deadline = !isResult && snapshot.parent ? collaborationDeadlineSignal(snapshot.parent.chain, signal) : undefined;
+        if (deadline) signal = deadline.signal;
+        try {
+          const readContext = () => {
+            current(); signal.throwIfAborted();
+            if (sessions.get(evidence.nativeSessionId) !== session || this.plugins.get("aun")?.instance !== source || aun.record.status !== "ready" || source.aunCollaboration !== port) throw new AgentError("协作会话或 AUN 实例已改变");
+            if (!isResult && session.execution) this.requireAunExecution(session.execution, id);
+            return contexts.read(session.handle);
+          };
+          readContext();
+          const execute = () => this.runPluginTask(aun, signal, () => port.execute(snapshot, input, readContext, signal));
+          const result = (input as { action?: unknown } | null)?.action === "call" ? await this.runDesktopExecution(id, false, execute) : await execute();
+          await refresh(); readContext();
+          return result;
+        } finally { deadline?.dispose(); }
       },
       invalidate,
     };
@@ -1357,9 +1360,10 @@ export class PluginManager {
   }
   private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {
     const issued = aunExecution ? this.requireAunExecution(aunExecution, targetId) : undefined;
+    let deadline: ReturnType<typeof collaborationDeadlineSignal> | undefined;
     try {
       if (aunExecution && (callerId !== "aun" || aunExecution.providerAid !== providerAid || aunExecution.callerAid !== callerAid)) throw new AgentError("AUN 执行上下文无效或身份不匹配");
-      if (aunExecution?.chain) signal = collaborationDeadlineSignal(aunExecution.chain, signal);
+      if (aunExecution?.chain) { deadline = collaborationDeadlineSignal(aunExecution.chain, signal); signal = deadline.signal; }
       if (issued) issued.signal = signal;
       const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
       abilitySignal.throwIfAborted();
@@ -1408,7 +1412,7 @@ export class PluginManager {
       }));
       if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
       return structuredClone(result);
-    } finally { if (issued) issued.active = false; }
+    } finally { deadline?.dispose(); if (issued) issued.active = false; }
   }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);

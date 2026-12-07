@@ -408,34 +408,37 @@ export class AunRemoteAbilityService {
     const requestId = `call-${randomUUID()}`;
     const chain = this.options.collaboration ? deriveCollaborationChain({ selfAid: this.options.selfAid, targetAid: plan.provider, requestId,
       parent: this.options.collaboration.parent, now: this.now() }) : undefined;
-    if (chain) signal = collaborationDeadlineSignal(chain, signal, this.now());
-    const ttl = chain ? Math.min(plan.ttl, Math.ceil((chain.deadlineAt - this.now()) / 1000)) : plan.ttl;
-    const timeoutMs = chain ? Math.min(plan.timeout * 1000, chain.deadlineAt - this.now()) : plan.timeout * 1000;
-    const call: Call = { requestId, selfAid: this.options.selfAid, provider: plan.provider, path: plan.path, operationId: plan.operationId, contract: plan.contract, deviceId: plan.deviceId, collection: plan.collection,
-      fingerprint: plan.fingerprint, sent: null, createdAt: this.now(), payload: { type: "ability", role: "call", call_id: requestId, operation_id: plan.operationId, ability_path: plan.path, definition_id: plan.contract.definition.definition_id, params: plan.params, sent_at: this.now(), ttl, async: false, ...(chain ? { agent_bridge_collaboration: chain } : {}) } };
-    // 在首次发送前绑定原请求；中断或发送异常后只能查询原请求，不自动重新派发。
-    const claimed = await this.update(state => {
-      const existing = state.calls.find(row => row.provider === call.provider && row.operationId === call.operationId);
-      if (existing) { ensure(existing.fingerprint === call.fingerprint, "OPERATION_ID_CONFLICT", "operation_id 已绑定其他调用内容"); return existing; }
-      state.calls.push(call); return call;
-    });
-    if (claimed.requestId !== requestId) return this.query(claimed, 0, signal);
-    if (signal?.aborted) {
-      call.sent = false; await this.saveCall(call);
-      return response({ ...this.base(call), code: "ABORTED", stage: "send", next_action: { action: "stop", resend_allowed: false } }, false, "调用已取消，未发送请求");
-    }
-    const started = Date.now();
+    const deadline = chain ? collaborationDeadlineSignal(chain, signal, this.now()) : undefined;
+    if (deadline) signal = deadline.signal;
     try {
-      const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: ttl, waitMs: Math.min(timeoutMs, 30_000) });
-      call.sent = true;
-      await this.saveCall(call);
-      if (record.status === "pending" && (call.collection || !record.response)) return this.query(call, Math.max(0, timeoutMs - (Date.now() - started)), signal);
-      return this.interpret(call, record);
-    } catch (error) {
-      call.error = { code: "EXECUTION_UNKNOWN", message: error instanceof Error ? error.message : "消息发送状态未知" };
-      await this.saveCall(call);
-      return this.pending(call, undefined, "EXECUTION_UNKNOWN", "发送状态未知，请查询原请求");
-    }
+      const ttl = chain ? Math.min(plan.ttl, Math.ceil((chain.deadlineAt - this.now()) / 1000)) : plan.ttl;
+      const timeoutMs = chain ? Math.min(plan.timeout * 1000, chain.deadlineAt - this.now()) : plan.timeout * 1000;
+      const call: Call = { requestId, selfAid: this.options.selfAid, provider: plan.provider, path: plan.path, operationId: plan.operationId, contract: plan.contract, deviceId: plan.deviceId, collection: plan.collection,
+        fingerprint: plan.fingerprint, sent: null, createdAt: this.now(), payload: { type: "ability", role: "call", call_id: requestId, operation_id: plan.operationId, ability_path: plan.path, definition_id: plan.contract.definition.definition_id, params: plan.params, sent_at: this.now(), ttl, async: false, ...(chain ? { agent_bridge_collaboration: chain } : {}) } };
+      // 在首次发送前绑定原请求；中断或发送异常后只能查询原请求，不自动重新派发。
+      const claimed = await this.update(state => {
+        const existing = state.calls.find(row => row.provider === call.provider && row.operationId === call.operationId);
+        if (existing) { ensure(existing.fingerprint === call.fingerprint, "OPERATION_ID_CONFLICT", "operation_id 已绑定其他调用内容"); return existing; }
+        state.calls.push(call); return call;
+      });
+      if (claimed.requestId !== requestId) return await this.query(claimed, 0, signal);
+      if (signal?.aborted) {
+        call.sent = false; await this.saveCall(call);
+        return response({ ...this.base(call), code: "ABORTED", stage: "send", next_action: { action: "stop", resend_allowed: false } }, false, "调用已取消，未发送请求");
+      }
+      const started = Date.now();
+      try {
+        const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: ttl, waitMs: Math.min(timeoutMs, 30_000) });
+        call.sent = true;
+        await this.saveCall(call);
+        if (record.status === "pending" && (call.collection || !record.response)) return await this.query(call, Math.max(0, timeoutMs - (Date.now() - started)), signal);
+        return this.interpret(call, record);
+      } catch (error) {
+        call.error = { code: "EXECUTION_UNKNOWN", message: error instanceof Error ? error.message : "消息发送状态未知" };
+        await this.saveCall(call);
+        return this.pending(call, undefined, "EXECUTION_UNKNOWN", "发送状态未知，请查询原请求");
+      }
+    } finally { deadline?.dispose(); }
   }
   private async saveCall(call: Call): Promise<void> {
     await this.update(state => { const index = state.calls.findIndex(row => row.requestId === call.requestId); ensure(index >= 0, "REQUEST_NOT_FOUND", "原请求记录不存在"); state.calls[index] = call; });

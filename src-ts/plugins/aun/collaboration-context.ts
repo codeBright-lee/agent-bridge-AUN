@@ -77,17 +77,18 @@ export function deriveCollaborationChain(options: { selfAid: string; targetAid: 
   return { ...previous, parentRequestId: parent.requestId, ancestors: [...previous.ancestors, selfAid] };
 }
 
-export function collaborationDeadlineSignal(chain: CollaborationChain, signal?: AbortSignal, now = Date.now()): AbortSignal {
+export function collaborationDeadlineSignal(chain: CollaborationChain, signal?: AbortSignal, now = Date.now()): { signal: AbortSignal; dispose(): void } {
   const remaining = chain.deadlineAt - now;
   if (!Number.isSafeInteger(chain.deadlineAt) || !Number.isSafeInteger(now) || remaining > COLLABORATION_MAX_DURATION_MS) invalidChain();
-  if (signal?.aborted) return signal;
-  if (remaining <= 0) return AbortSignal.abort(expired());
+  if (signal?.aborted) return { signal, dispose() {} };
+  if (remaining <= 0) return { signal: AbortSignal.abort(expired()), dispose() {} };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(expired()), remaining);
+  const dispose = () => { clearTimeout(timer); signal?.removeEventListener("abort", cancel); };
+  const cancel = () => { dispose(); controller.abort(signal!.reason); };
+  const timer = setTimeout(() => { dispose(); controller.abort(expired()); }, remaining);
   timer.unref();
-  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  combined.addEventListener("abort", () => clearTimeout(timer), { once: true });
-  return combined;
+  signal?.addEventListener("abort", cancel, { once: true });
+  return { signal: controller.signal, dispose };
 }
 
 interface IssuedSession { binding: CollaborationBindingSnapshot; snapshot: CollaborationSessionSnapshot; generation: number; }

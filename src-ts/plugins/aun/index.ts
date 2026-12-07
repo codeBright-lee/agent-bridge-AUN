@@ -3955,20 +3955,22 @@ export class AunPlugin implements Plugin {
     if (!context?.callPluginAbility) throw new Error("宿主不支持调用 Agent 能力");
     if (invocation.chain && (context.aunCollaborationVersion !== 1 || !context.issueAunExecutionContext)) throw Object.assign(new Error("当前宿主不支持协作调用链，请先升级宿主"), { code: "collaboration_unsupported" });
     const chain = parseCollaborationChain(invocation.chain, invocation.callerAid, invocation.providerAid);
-    const signal = chain ? collaborationDeadlineSignal(chain, context.signal) : context.signal ?? new AbortController().signal;
-    const aunExecution = context.issueAunExecutionContext?.(pluginId, { providerAid: invocation.providerAid, callerAid: invocation.callerAid, requestId: invocation.requestId, ...(chain ? { chain } : {}) });
-    const forwarded = { ...invocation, signal, ...(aunExecution ? { aunExecution } : {}) };
-    const association = this.bindingTimes[invocation.providerAid] ?? "";
-    const nativeTopics = this.nativeTopics;
-    if (!nativeTopics) return abortable(context.callPluginAbility(pluginId, path, params, forwarded), signal);
-    const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association, ...(aunExecution ? { aunExecution } : {}) };
-    const guard = () => {
-      if (this.context !== context || !this.acceptingMessages || this.bindings[invocation.providerAid] !== pluginId
-        || (this.bindingTimes[invocation.providerAid] ?? "") !== association || context.pluginStatus(pluginId) !== "ready") throw Object.assign(new Error("Agent 能力调用期间绑定或通道状态已变化"), { code: "provider_invalidated" });
-    };
-    return nativeTopics.call(nativeContext, path, params, signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
+    const deadline = chain ? collaborationDeadlineSignal(chain, context.signal) : undefined;
+    const signal = deadline?.signal ?? context.signal ?? new AbortController().signal;
+    try {
+      const aunExecution = context.issueAunExecutionContext?.(pluginId, { providerAid: invocation.providerAid, callerAid: invocation.callerAid, requestId: invocation.requestId, ...(chain ? { chain } : {}) });
+      const forwarded = { ...invocation, signal, ...(aunExecution ? { aunExecution } : {}) };
+      const association = this.bindingTimes[invocation.providerAid] ?? "";
+      const nativeTopics = this.nativeTopics;
+      if (!nativeTopics) return await abortable(context.callPluginAbility(pluginId, path, params, forwarded), signal);
+      const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association, ...(aunExecution ? { aunExecution } : {}) };
+      const guard = () => {
+        if (this.context !== context || !this.acceptingMessages || this.bindings[invocation.providerAid] !== pluginId
+          || (this.bindingTimes[invocation.providerAid] ?? "") !== association || context.pluginStatus(pluginId) !== "ready") throw Object.assign(new Error("Agent 能力调用期间绑定或通道状态已变化"), { code: "provider_invalidated" });
+      };
+      return await nativeTopics.call(nativeContext, path, params, signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
+    } finally { deadline?.dispose(); }
   }
-
   private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
     if (!/^(?:\/thread|ec[ \t]+thread|mab[ \t]+aun[ \t]+thread)(?:\s|$)/.test(message.text.trim())) return false;
     try {

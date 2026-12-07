@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { deriveCollaborationChain } from "../src-ts/plugins/aun/collaboration-context";
 import type { PluginContext } from "../src-ts/plugin";
@@ -320,4 +321,28 @@ test("未配置身份只关闭协作，身份歧义和Owner失效不降级成未
     f.state.clients.set("other-manager.agentid.cn", { client: {} }); f.state.bindings["other-manager.agentid.cn"] = "manager";
     await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), error => (error as any).code !== "COLLABORATION_NOT_CONFIGURED");
   } finally { await f.close(); }
+});
+
+
+test("宿主桌面查询完成后释放整链 deadline 计时器和上游监听", async t => {
+  const f = await fixture();
+  const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let created = 0;
+  t.mock.method(globalThis, "setTimeout", ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+    const timer = originalSet(callback, ms, ...args); if (ms && ms >= 600_000 - 10_000 && ms <= 600_000) { timers.add(timer); created++; } return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); originalClear(timer); }) as typeof clearTimeout);
+  try {
+    const chain = deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "desktop-deadline" });
+    const execution = f.context("aun").issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId: "desktop-deadline", chain });
+    await f.context().desktopCollaboration!.bind(evidence.nativeSessionId, execution);
+    const upstream = new AbortController();
+    const before = getEventListeners(upstream.signal, "abort").length;
+    await f.context().desktopCollaboration!.execute(evidence, { action: "self" }, upstream.signal);
+    assert.ok(created > 0, "必须实际创建过截止计时器");
+    assert.equal(timers.size, 0);
+    assert.equal(getEventListeners(upstream.signal, "abort").length, before);
+    assert.equal(upstream.signal.aborted, false);
+  } finally { for (const timer of timers) originalClear(timer); await f.close(); }
 });

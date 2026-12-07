@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 import { CollaborationContextStore, collaborationDeadlineSignal, deriveCollaborationChain, parseCollaborationChain,
   type CollaborationBindingSnapshot, type CollaborationChain, type CollaborationSessionHandle } from "../src-ts/plugins/aun/collaboration-context";
 
@@ -55,14 +56,14 @@ test("链快照不保留输入数组，较小深度和较短时限不能被下�
 
 test("截止信号在整链剩余期限实际取消，也保留上游取消", async () => {
   const chain: CollaborationChain = { version: 1, rootRequestId: "root", parentRequestId: "root", ancestors: [a], maxDepth: 3, deadlineAt: Date.now() + 25 };
-  const signal = collaborationDeadlineSignal(chain);
+  const deadline = collaborationDeadlineSignal(chain), signal = deadline.signal;
   assert.equal(signal.aborted, false);
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(signal.aborted, true);
   assert.equal(signal.reason.code, "COLLABORATION_EXPIRED");
-  assert.equal(collaborationDeadlineSignal(chain).aborted, true);
+  assert.equal(collaborationDeadlineSignal(chain).signal.aborted, true);
   const upstream = new AbortController(), reason = new Error("用户取消");
-  const cancelled = collaborationDeadlineSignal({ ...chain, deadlineAt: Date.now() + 60_000 }, upstream.signal);
+  const cancelled = collaborationDeadlineSignal({ ...chain, deadlineAt: Date.now() + 60_000 }, upstream.signal).signal;
   upstream.abort(reason);
   assert.equal(cancelled.aborted, true);
   assert.equal(cancelled.reason, reason);
@@ -156,4 +157,28 @@ test("入站父请求按原生执行会话隔离，读取和结果查询不产�
   assert.deepEqual(f.store.read(first).parent!.chain.ancestors, [a]);
   const other = f.store.issue(f.instance, f.evidence, { parent: { requestId: "incoming-other", chain: snapshot.parent!.chain } });
   assert.notEqual(f.store.read(other).scopeId, snapshot.scopeId);
+});
+
+
+test("截止控制正常释放会清理计时器和上游监听，不触发业务取消", async t => {
+  const upstream = new AbortController();
+  const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  t.mock.method(globalThis, "setTimeout", ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+    const timer = originalSet(callback, ms, ...args); timers.add(timer); return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); originalClear(timer); }) as typeof clearTimeout);
+  try {
+    const chain = deriveCollaborationChain({ selfAid: a, targetAid: b, requestId: "cleanup", now: Date.now() });
+    const deadline = collaborationDeadlineSignal(chain, upstream.signal);
+    assert.equal(typeof deadline.dispose, "function");
+    assert.equal(timers.size, 1);
+    assert.equal(getEventListeners(upstream.signal, "abort").length, 1);
+    deadline.dispose(); deadline.dispose();
+    assert.equal(timers.size, 0);
+    assert.equal(getEventListeners(upstream.signal, "abort").length, 0);
+    assert.equal(deadline.signal.aborted, false);
+    upstream.abort(new Error("已完成后的上游取消"));
+    assert.equal(deadline.signal.aborted, false);
+  } finally { for (const timer of timers) originalClear(timer); }
 });

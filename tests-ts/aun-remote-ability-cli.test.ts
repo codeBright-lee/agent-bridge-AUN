@@ -461,3 +461,24 @@ test("协作执行不能复用普通调用计划来绕过在线设备支持证�
     assert.equal(f.sends.length, 0);
   } finally { await f.cleanup(); }
 });
+
+
+for (const sendFails of [false, true]) test(`协作派发${sendFails ? "发送失败" : "正常完成"}后释放整链计时器`, async t => {
+  const f = await fixture({ collaboration: {}, onSend(input, record) {
+    if (input.payload.ability_path === "protocol/discover") {
+      (record.replies![0].payload.result as ObjectValue).protocol.agent_bridge_collaboration = { versions: [1] };
+    } else if (sendFails) throw new Error("测试发送失败");
+  } });
+  const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  t.mock.method(globalThis, "setTimeout", ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+    const timer = originalSet(callback, ms, ...args); if (ms === 600_000) timers.add(timer); return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); originalClear(timer); }) as typeof clearTimeout);
+  try {
+    const discovered = await f.service.execute(command("discover", provider));
+    const reply = await f.service.execute(command("call", provider, abilityPath, "--discovery", String(discovered.data.discovery_id), "--device-id", "desktop-one", "--params", '{"action":"read"}'));
+    assert.equal(reply.ok, !sendFails);
+    assert.equal(timers.size, 0, "派发返回后不能保留十分钟计时器");
+  } finally { for (const timer of timers) originalClear(timer); await f.cleanup(); }
+});

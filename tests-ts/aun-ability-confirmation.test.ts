@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -162,6 +163,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     },
     async pending() { const response = await http("GET", "/pending"); assert.equal(response.statusCode, 200); return response.body.operations as Array<Record<string, any>>; },
     confirm: (entry: Record<string, unknown>, approved = true) => http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved }),
+    confirmWithSignal: async (entry: Record<string, unknown>, signal: AbortSignal) => { (plugin as any).context.signal = signal; try { return await http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true }); } finally { (plugin as any).context.signal = undefined; } },
     setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
     setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: (invocation?: any) => Promise<unknown>) { handler = value; },
     setOwnerNoticeStatus(value: string) { ownerNoticeStatus = value; },
@@ -1563,4 +1565,29 @@ test("宿主在 handler 之前拒绝调用时记录未执行", async () => {
     assert.equal(result.body.result.execution_state, "not_executed");
     assert.equal(state.executions(), 0);
   } finally { await state.close(); }
+});
+
+
+test("AUN Ability 正常 handler 完成后释放 deadline 计时器和上游监听", async t => {
+  const state = await fixture(false, true, [definition], true);
+  const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let created = 0;
+  t.mock.method(globalThis, "setTimeout", ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+    const timer = originalSet(callback, ms, ...args); if (ms && ms >= 60_000 - 10_000 && ms <= 60_000) { timers.add(timer); created++; } return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); originalClear(timer); }) as typeof clearTimeout);
+  try {
+    await state.proveOwner();
+    const chain = collaborationChain(Date.now() + 60_000);
+    await state.call("dispose-deadline", "dispose-call", { agent_bridge_collaboration: chain });
+    const [entry] = await state.pending();
+    const upstream = new AbortController();
+    const listeners = getEventListeners(upstream.signal, "abort").length;
+    await state.confirmWithSignal(entry, upstream.signal);
+    assert.ok(created > 0, "必须实际创建过截止计时器");
+    assert.equal(timers.size, 0);
+    assert.equal(getEventListeners(upstream.signal, "abort").length, listeners);
+    assert.equal(upstream.signal.aborted, false);
+  } finally { for (const timer of timers) originalClear(timer); await state.close(); }
 });
