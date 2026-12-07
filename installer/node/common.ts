@@ -14,7 +14,7 @@ export function paths(install = resolve(__dirname, ".."), env = process.env): Pa
   const home = env.USERPROFILE ?? homedir();
   const local = env.LOCALAPPDATA ?? join(home, "AppData", "Local");
   const temp = env.TMPDIR ?? join(local, "mu-agent-bridge", "temporary", randomUUID());
-  return { install, home, local, temp, user: join(home, ".mab"), state: resolve(env.AGENT_BRIDGE_STATE_DIR ?? join(env.APPDATA ?? join(home, "AppData", "Roaming"), "agent-bridge", "state")), node: join(install, "runtime", "node.exe"), cli: join(install, "app", "node_modules", "mu-agent-daemon", "dist", "src-ts", "cli.js"), host: join(install, "windows-host.exe") };
+  return { install, home, local, temp, user: join(home, ".mab"), state: resolve(env.AGENT_BRIDGE_STATE_DIR ?? join(env.APPDATA ?? join(home, "AppData", "Roaming"), "agent-bridge", "state")), node: join(install, "runtime", "node.exe"), cli: join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), host: join(install, "windows-host.exe") };
 }
 export class Journal {
   readonly file: string;
@@ -71,6 +71,6 @@ export function daemonEnvironment(context: Paths): NodeJS.ProcessEnv {
 export async function verifyPayload(context: Paths): Promise<{ version: string; installerVersion: string; sourceCommit: string }> {
   const bundle = await readJson<any>(join(context.install, "bundle.json"));
   const metadata = await readJson<any>(resolve(context.cli, "..", "..", "..", "package.json"));
-  if (!existsSync(context.node) || !existsSync(context.host) || metadata.name !== "mu-agent-daemon" || metadata.version !== bundle.version) throw new Error("安装包文件缺失或后台版本与清单不一致，请使用 MSI 的修复功能。");
+  if (!existsSync(context.node) || !existsSync(context.host) || metadata.name !== "agent-bridge-aun" || metadata.version !== bundle.version) throw new Error("安装包文件缺失或后台版本与清单不一致，请使用 MSI 的修复功能。");
   return bundle;
 }

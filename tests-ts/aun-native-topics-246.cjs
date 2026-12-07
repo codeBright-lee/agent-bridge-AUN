@@ -15,7 +15,7 @@ assert.ok(process.argv[2], "需要候选安装根目录");
 assert.match(sourceCommit || "", /^[a-f0-9]{40}$/, "需要完整源码提交");
 assert.ok(process.env.MAB_INSTALLED_AUN, "需要 MAB_INSTALLED_AUN");
 assert.ok(Number(process.versions.node.split(".")[0]) >= 22, "需要 Node.js 22 或更高版本");
-const candidate = join(root, "node_modules/agent-bridge-aun");
+const candidate = join(root, "node_modules/agent-bridge-auncore");
 const installedAun = resolve(process.env.MAB_INSTALLED_AUN), installedModules = dirname(installedAun);
 process.env.NODE_PATH = [installedModules, process.env.NODE_PATH].filter(Boolean).join(require("node:path").delimiter);
 Module._initPaths();

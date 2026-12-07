@@ -68,7 +68,7 @@ async function main() {
   await fs.writeFile(join(state, 'update-policy.json'), JSON.stringify({ mode: 'manual' }));
   const rows = await json(join(packages, 'candidates.json'));
   for (const row of rows) assert.equal('sha512-' + createHash('sha512').update(await fs.readFile(join(packages, row.filename))).digest('base64'), row.integrity);
-  const legacy = rows.find(row => row.name === 'mu-agent-bridge'), daemon = rows.find(row => row.name === 'mu-agent-daemon');
+  const legacy = rows.find(row => row.name === 'mu-agent-bridge'), daemon = rows.find(row => row.name === 'agent-bridge-aun');
   assert.equal(legacy.version, daemon.version);
   await exec(process.execPath, [npmCli, 'install', '--prefix', join(root, 'runtime'), '--ignore-scripts', '--no-audit', '--no-fund', join(packages, 'mu-agent-bridge-1.0.82.tgz')], { timeout: 180000, windowsHide: true });
   assert.equal((await json(join(packageRoot, 'package.json'))).version, '1.0.82');
@@ -100,11 +100,11 @@ async function main() {
     cwd: join(packageRoot, 'dist/src-ts'), windowsHide: true, stdio: 'ignore',
   });
   await new Promise((done, reject) => { directoryHolder.once('spawn', done); directoryHolder.once('error', reject); });
-  const newUpdater = require(join(packages, 'installed/node_modules/mu-agent-daemon/dist/src-ts/core-updater.js')).updateCoreAtStartup;
+  const newUpdater = require(join(packages, 'installed/node_modules/agent-bridge-aun/dist/src-ts/core-updater.js')).updateCoreAtStartup;
   assert.equal(await upgrade(newUpdater, daemon, true), false);
   assert.equal((await json(join(packageRoot, 'package.json'))).name, 'mu-agent-bridge'); report.sameVersionRollback = true;
   assert.equal(await upgrade(newUpdater, daemon, false), true); report.daemonFilesMatched = await checkFiles(daemon);
-  assert.equal((await json(join(packageRoot, 'package.json'))).name, 'mu-agent-daemon'); report.sameVersionMigration = true;
+  assert.equal((await json(join(packageRoot, 'package.json'))).name, 'agent-bridge-aun'); report.sameVersionMigration = true;
   assert.equal(directoryHolder.exitCode, null); report.occupiedDirectoryPreserved = true;
   await stop(); await start(); report.restartVerified = true;
   assert.equal(await fs.readFile(join(packageRoot, 'local-config.json'), 'utf8'), '本地配置保留');

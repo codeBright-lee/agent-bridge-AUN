@@ -35,6 +35,8 @@ try {
         foreach ($entry in @(
             @{ prefix = $script:prefix; name = 'mu-agent-daemon' },
             @{ prefix = $script:prefix; name = 'agent-bridge-workbuddy' },
+            @{ prefix = $script:prefix; name = 'agent-bridge-aun' },
+            @{ prefix = $script:prefix; name = 'agent-bridge-auncore' },
             @{ prefix = $script:prefix; name = 'unrelated-tool' },
             @{ prefix = $script:customPrefix; name = 'mu-agent-bridge' }
         )) {
@@ -61,7 +63,7 @@ try {
     if (Test-Path -LiteralPath (Join-Path $state 'npm')) { throw '默认卸载没有删除插件缓存。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\nodejs')) { throw '默认卸载没有删除安装器下载的便携 Node.js。' }
     if (-not (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log'))) { throw '默认保留数据卸载误删了安装日志。' }
-    foreach ($path in @((Join-Path $script:prefix 'node_modules\mu-agent-daemon'), (Join-Path $script:prefix 'node_modules\agent-bridge-workbuddy'), (Join-Path $script:customPrefix 'node_modules\mu-agent-bridge'), (Join-Path $script:prefix 'mab.cmd'))) {
+    foreach ($path in @((Join-Path $script:prefix 'node_modules\mu-agent-daemon'), (Join-Path $script:prefix 'node_modules\agent-bridge-workbuddy'), (Join-Path $script:prefix 'node_modules\agent-bridge-aun'), (Join-Path $script:prefix 'node_modules\agent-bridge-auncore'), (Join-Path $script:customPrefix 'node_modules\mu-agent-bridge'), (Join-Path $script:prefix 'mab.cmd'))) {
         if (Test-Path -LiteralPath $path) { throw "本工程包或命令没有清理：$path" }
     }
     foreach ($path in @((Join-Path $script:prefix 'node_modules\unrelated-tool'), (Join-Path $script:prefix 'agent-bridge.cmd'))) {

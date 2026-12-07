@@ -39,7 +39,7 @@ for (const [label, file, real] of [["验收目录", root, realRoot], ["候选包
 assert.ok(!inside(realModules, realRoot), "候选包与每轮全新 state 分开存放");
 const topic = childMode ? args[3] : `binding-246-${randomUUID()}`;
 const ids = ["aun", "manager", "workbuddy", "dsh"];
-const pkg = id => join(modules, id === "daemon" ? "mu-agent-daemon" : `agent-bridge-${id}`);
+const pkg = id => join(modules, id === "daemon" ? "agent-bridge-aun" : id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`);
 const entry = (id, file = "index") => join(pkg(id), `dist/src-ts/plugins/${id}/${file}.js`);
 const delay = ms => new Promise(done => setTimeout(done, ms));
 const json = file => fs.readFile(file, "utf8").then(JSON.parse);

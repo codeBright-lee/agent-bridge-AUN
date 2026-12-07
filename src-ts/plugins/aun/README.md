@@ -53,7 +53,7 @@ ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话
 
 基础候选已通过 `.246` 隔离真实 AUN 加密通信和 Claude CLI 的双话题切回、AUN 重载续聊、摘要两版回读、删除后新上下文及删除请求重放验证；完整本地回归 1845 通过、0 失败、7 项既有平台跳过。详情与原始结果见 [验收记录](../../../docs/verification/2026-11-12-aun-thread-246.md)。候选尚未替换在线版本或发布 npm，此证据不包含 Android UI。
 
-`agent-bridge-aun` 为 mu-agent-bridge 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
+`agent-bridge-auncore`（插件 ID 为 `aun`）为 `agent-bridge-aun` 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
 安装后在 ABWeb 的插件管理中启动 AUN 通道。收到的 AID 消息仅投递给用户在 AUN 身份页中明确关联的 Agent；未关联的 AID 消息会被忽略。旧配置中的 `agent_plugin` 字段不再作为默认路由。配置字段 `owner_aid` 是可选字符串，用作默认 Owner。AID 创建接口为 `POST /api/plugins/aun/aid`，请求内容为 `{"aid":"新AID.agentid.cn","owner_aid":"所有者AID.agentid.cn"}`。创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`，由 SDK 发起 Owner 关系声明，不伪造或跳过 Owner 签名。
 

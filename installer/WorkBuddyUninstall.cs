@@ -115,7 +115,7 @@ internal static class WorkBuddyUninstall
             !Regex.IsMatch(bundle.installerVersion ?? "", @"^\d+\.\d+\.\d+$") ||
             !Regex.IsMatch(bundle.version ?? "", @"^\d+\.\d+\.\d+$") ||
             !Regex.IsMatch(bundle.sourceCommit ?? "", @"^[a-fA-F0-9]{40}$") ||
-            package.name != "mu-agent-daemon" ||
+            package.name != "agent-bridge-aun" ||
             !Regex.IsMatch(package.version ?? "", @"^\d+\.\d+\.\d+$") ||
             package.version != bundle.version)
             throw new InvalidOperationException("安装清单与后台包名、版本或源码提交不匹配。");
@@ -151,7 +151,7 @@ internal static class WorkBuddyUninstall
 
     private static int RunSelfTest()
     {
-        var package = new PackageInfo { name = "mu-agent-daemon", version = "1.0.100" };
+        var package = new PackageInfo { name = "agent-bridge-aun", version = "1.0.100" };
         ValidateBundle(CreateSelfTestBundle(false), package);
         ValidateBundle(CreateSelfTestBundle(true), package);
 
@@ -182,7 +182,7 @@ internal static class WorkBuddyUninstall
         if (!Directory.Exists(InstallRoot)) throw new DirectoryNotFoundException("未找到本机 Agent Bridge 安装目录：" + InstallRoot);
         if ((File.GetAttributes(InstallRoot) & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("安装目录是链接或重解析点，已停止清理。");
         var bundle = ReadBundle();
-        var package = ReadJson<PackageInfo>(Path.Combine(InstallRoot, "app", "node_modules", "mu-agent-daemon", "package.json"));
+        var package = ReadJson<PackageInfo>(Path.Combine(InstallRoot, "app", "node_modules", "agent-bridge-aun", "package.json"));
         ValidateBundle(bundle, package);
         if (!File.Exists(Path.Combine(InstallRoot, "runtime", "node.exe")) || !File.Exists(Path.Combine(InstallRoot, "node", "entry.js")))
             throw new InvalidOperationException("安装目录缺少卸载所需的运行环境，未删除任何文件。");

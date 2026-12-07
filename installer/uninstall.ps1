@@ -19,7 +19,7 @@ function Get-MabCli {
     if ($tokens.Count -lt 3 -or $tokens[2] -notin @('start', '--serve')) { return }
     if ([IO.Path]::GetFileName($tokens[0]) -ine 'node.exe') { return }
     $cli = $tokens[1].Replace('/', '\')
-    if ($cli -notmatch '(?i)\\node_modules\\mu-agent-(?:bridge|daemon)\\dist\\src-ts\\cli\.js$') { return }
+    if ($cli -notmatch '(?i)\\node_modules\\(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)\\dist\\src-ts\\cli\.js$') { return }
     return [IO.Path]::GetFullPath($cli)
 }
 
@@ -77,14 +77,15 @@ function New-BridgeUninstallPlan {
         if ($cli) { $modules += Split-Path (Split-Path (Split-Path (Split-Path $cli -Parent) -Parent) -Parent) -Parent }
     }
     # 只处理本项目已知包名，npm 目录中其它工具保留。
-    $names = @('mu-agent-daemon', 'mu-agent-bridge', 'agent-bridge-abweb', 'agent-bridge-aun', 'agent-bridge-chatgpt', 'agent-bridge-claude-cli', 'agent-bridge-codex-cli', 'agent-bridge-doubao', 'agent-bridge-dsh', 'agent-bridge-dsh-chrome', 'agent-bridge-feishu', 'agent-bridge-hermes', 'agent-bridge-manager', 'agent-bridge-personal-assistant', 'agent-bridge-qwenwork', 'agent-bridge-workbuddy', 'agent-bridge-zcode')
+    $names = @('mu-agent-daemon', 'mu-agent-bridge', 'agent-bridge-abweb', 'agent-bridge-aun', 'agent-bridge-auncore', 'agent-bridge-chatgpt', 'agent-bridge-claude-cli', 'agent-bridge-codex-cli', 'agent-bridge-doubao', 'agent-bridge-dsh', 'agent-bridge-dsh-chrome', 'agent-bridge-feishu', 'agent-bridge-hermes', 'agent-bridge-manager', 'agent-bridge-personal-assistant', 'agent-bridge-qwenwork', 'agent-bridge-workbuddy', 'agent-bridge-zcode')
     $modules = @($modules | Select-Object -Unique)
     foreach ($directory in $modules) {
         foreach ($name in $names) {
             $root = Join-Path $directory $name
             if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
             $metadata = Read-UninstallJson (Join-Path $root 'package.json')
-            if ($metadata.name -ne $name) { throw "安装目录与包名不一致，已停止卸载：$root" }
+            $renamedCore = $name -in @('mu-agent-bridge', 'mu-agent-daemon') -and $metadata.name -eq 'agent-bridge-aun' -and (Test-Path -LiteralPath (Join-Path $root 'dist\src-ts\cli.js') -PathType Leaf)
+            if ($metadata.name -ne $name -and -not $renamedCore) { throw "安装目录与包名不一致，已停止卸载：$root" }
             $packages[$root] = [pscustomobject]@{ Root = $root; Name = $name; Prefix = (Split-Path $directory -Parent) }
         }
     }
@@ -242,17 +243,17 @@ function Invoke-BridgeUninstall {
     foreach ($prefix in $Plan.Prefixes) {
         foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
             $path = Join-Path $prefix $name
-            if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match 'mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js')) { Remove-BridgePath $path }
+            if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js')) { Remove-BridgePath $path }
         }
         foreach ($backup in @(Get-ChildItem -LiteralPath $prefix -Directory -Filter '.mab-migration-*' -ErrorAction SilentlyContinue)) {
             # 迁移备份中只删除已核验的本工程包和命令，不递归删除未知文件。
-            foreach ($name in @('mu-agent-bridge', 'mu-agent-daemon')) {
+            foreach ($name in @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) {
                 $path = Join-Path $backup.FullName $name
                 if ((Test-Path -LiteralPath $path) -and (Read-UninstallJson (Join-Path $path 'package.json')).name -eq $name) { Remove-BridgePath $path }
             }
             foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
                 $path = Join-Path $backup.FullName $name
-                if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match 'mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js')) { Remove-BridgePath $path }
+                if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js')) { Remove-BridgePath $path }
             }
             if (@(Get-ChildItem -LiteralPath $backup.FullName -Force).Count -eq 0) { Remove-BridgePath $backup.FullName }
         }

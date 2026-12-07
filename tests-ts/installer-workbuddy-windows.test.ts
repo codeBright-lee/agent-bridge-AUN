@@ -15,19 +15,19 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
   const directory = await mkdtemp(join(process.env.TMPDIR, "workbuddy-script-real-"));
   try {
     const payload = join(directory, "中文 载荷");
-    const cli = join(payload, "app", "node_modules", "mu-agent-daemon", "package.json");
+    const cli = join(payload, "app", "node_modules", "agent-bridge-aun", "package.json");
     await mkdir(dirname(cli), { recursive: true });
     await mkdir(join(payload, "runtime"));
     await mkdir(join(payload, "node"));
     await cp(process.execPath, join(payload, "runtime", "node.exe"));
-    await writeFile(cli, JSON.stringify({ name: "mu-agent-daemon", version: "1.0.100" }));
-    const chinesePath = "app/node_modules/mu-agent-daemon/中文文档-安装运行指南.md";
+    await writeFile(cli, JSON.stringify({ name: "agent-bridge-aun", version: "1.0.100" }));
+    const chinesePath = "app/node_modules/agent-bridge-aun/中文文档-安装运行指南.md";
     await writeFile(join(payload, chinesePath), "校验中文文件名与内容");
     await writeFile(join(payload, "windows-host.exe"), "仅供文件校验，不运行");
     await writeFile(join(payload, "node", "entry.js"), "require('node:fs').appendFileSync(process.env.MAB_SCRIPT_TRACE,JSON.stringify(process.argv.slice(2))+'\\n');if(process.argv[2]==='automatic')process.exitCode=Number(process.env.MAB_SCRIPT_RESULT||0);if(process.argv[2]==='stop')process.exitCode=Number(process.env.MAB_SCRIPT_STOP_RESULT||0);");
     const sourceCommit = "1".repeat(40);
     await writeFile(join(payload, "bundle.json"), JSON.stringify({ version: "1.0.100", installerVersion: "1.0.106", packaging: "script", sourceCommit, nodeVersion: process.versions.node, nativeSha256: digest(await readFile(join(payload, "windows-host.exe"))) }));
-    const files = ["runtime/node.exe", "node/entry.js", "bundle.json", "windows-host.exe", "app/node_modules/mu-agent-daemon/package.json", chinesePath];
+    const files = ["runtime/node.exe", "node/entry.js", "bundle.json", "windows-host.exe", "app/node_modules/agent-bridge-aun/package.json", chinesePath];
     await writeFile(join(payload, "script-files.json"), JSON.stringify(await Promise.all(files.map(async path => ({ path, sha256: digest(await readFile(join(payload, path))) })))));
     const archive = join(directory, "1.0.106-WorkBuddy-Payload.zip");
     const system = join(process.env.SystemRoot!, "System32");
@@ -51,7 +51,7 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     assert.ok(existsSync(join(installed, "runtime", "node.exe")));
     assert.equal(await readFile(join(installed, chinesePath), "utf8"), "校验中文文件名与内容");
     await assert.rejects(execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: { ...environment, MAB_SCRIPT_RESULT: "2" } }), (error: any) => error.code === 2 && /部分办公 AI 关联未完成/.test(error.stdout));
-    const packageFile = join(installed, "app", "node_modules", "mu-agent-daemon", "package.json");
+    const packageFile = join(installed, "app", "node_modules", "agent-bridge-aun", "package.json");
     await writeFile(packageFile, "需要重新安装的文件");
     const preserved = join(installed, "personal-fixture.json");
     await writeFile(preserved, "保留的用户文件");
@@ -61,7 +61,7 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     const after = (await readFile(trace, "utf8")).slice(before.length).trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(after, [["self-test"], ["automatic-check", "--owner", "owner.agentid.cn"], ["stop"]]);
     await execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: environment });
-    assert.equal(JSON.parse(await readFile(packageFile, "utf8")).name, "mu-agent-daemon");
+    assert.equal(JSON.parse(await readFile(packageFile, "utf8")).name, "agent-bridge-aun");
     assert.equal(await readFile(preserved, "utf8"), "保留的用户文件");
     const beforeNoAutostart = await readFile(trace, "utf8");
     await execute(process.execPath, [script, "--owner", "owner.agentid.cn", "--no-autostart"], { env: environment });

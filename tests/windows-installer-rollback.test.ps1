@@ -71,13 +71,13 @@ try {
     $fixture = Join-Path $root 'candidate'
     New-Item -ItemType Directory -Force $oldRoot, $fixture | Out-Null
     [IO.File]::WriteAllText((Join-Path $oldRoot 'package.json'), '{"name":"mu-agent-bridge","version":"1.0.0"}')
-    [IO.File]::WriteAllText((Join-Path $fixture 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.1"}')
+    [IO.File]::WriteAllText((Join-Path $fixture 'package.json'), '{"name":"agent-bridge-aun","version":"1.0.1"}')
     $script:OldBridgeRoots = @($oldRoot)
     Remove-OldBridgeInstallations
     & npm.cmd install --prefix $prefix --ignore-scripts --no-audit --no-fund --package-lock=false $fixture | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'npm 本地夹具安装失败。' }
     if (-not (Test-Path -LiteralPath $script:BridgeMigrationBackups[0].Backup)) { throw 'npm 清理了迁移备份。' }
-    $script:BridgeMigrationNewRoot = Join-Path $prefix 'node_modules\mu-agent-daemon'
+    $script:BridgeMigrationNewRoot = Join-Path $prefix 'node_modules\agent-bridge-aun'
     $script:BridgeMigrationInstalling = $true
     $script:BridgeTask = $null
     Restore-BridgeMigration

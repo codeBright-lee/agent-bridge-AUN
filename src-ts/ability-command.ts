@@ -39,14 +39,14 @@ function isCliOutput(value: unknown): value is CliOutput {
 }
 
 async function requireFile(path: string): Promise<void> {
-  if (!(await stat(path).catch(() => undefined))?.isFile()) throw new Error("当前目录不是 mu-agent-daemon 源码仓库，或所选插件缺少 ability 源码注册目录；请在源码仓库根目录运行");
+  if (!(await stat(path).catch(() => undefined))?.isFile()) throw new Error("当前目录不是 agent-bridge-aun 源码仓库，或所选插件缺少 ability 源码注册目录；请在源码仓库根目录运行");
 }
 
 async function assertSourceRoot(root: string, plugin: string): Promise<void> {
   const packagePath = join(root, "package.json");
   await requireFile(packagePath);
   const packageJson = JSON.parse(await readFile(packagePath, "utf8")) as { name?: string };
-  if (!["mu-agent-daemon", "mu-agent-bridge"].includes(packageJson.name ?? "")) throw new Error("当前目录不是 mu-agent-daemon 源码仓库");
+  if (!["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(packageJson.name ?? "")) throw new Error("当前目录不是 agent-bridge-aun 源码仓库");
   await requireFile(join(root, "src-ts", "plugins", plugin, "ability", "index.ts"));
   await requireFile(join(root, "src-ts", "plugins", plugin, "ability", "generated", "manifest.json"));
   await requireFile(join(root, "src-ts", "plugins", plugin, "ability", "generated", "index.ts"));

@@ -1,7 +1,7 @@
 {
-  "name": "agent-bridge-aun",
+  "name": "agent-bridge-auncore",
   "version": "1.0.85-test.20261203.4",
-  "description": "mu-agent-daemon 的 AUN 通道插件。",
+  "description": "agent-bridge-aun 的 AUN 通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
     "mu-agent-bridge-channel"
@@ -19,6 +19,7 @@
     "README.md"
   ],
   "agentBridge": {
+    "id": "aun",
     "plugin": "./plugin.json",
     "type": "channel"
   },

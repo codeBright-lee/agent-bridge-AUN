@@ -14,12 +14,12 @@ const buildArgs = ["--source-commit", "2222222222222222222222222222222222222222"
 
 async function fixture(directory: string): Promise<string> {
   const root = join(directory, "payload");
-  const packageDirectory = join(root, "app", "node_modules", "mu-agent-daemon");
+  const packageDirectory = join(root, "app", "node_modules", "agent-bridge-aun");
   await mkdir(join(root, "runtime"), { recursive: true });
   await mkdir(join(root, "node"), { recursive: true });
   await mkdir(packageDirectory, { recursive: true });
   await writeFile(join(root, "bundle.json"), JSON.stringify({ version: "1.0.100", installerVersion: "1.0.105", sourceCommit: "dcae52e72d714325a86a3ffc1de894756a784d04", nativeSourceSha256: createHash("sha256").update(await readFile("installer/WindowsHost.cpp")).digest("hex"), nativeSha256: createHash("sha256").update("host fixture").digest("hex") }));
-  await writeFile(join(packageDirectory, "package.json"), JSON.stringify({ name: "mu-agent-daemon", version: "1.0.100" }));
+  await writeFile(join(packageDirectory, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: "1.0.100" }));
   await writeFile(join(root, "runtime", "node.exe"), "node fixture");
   await writeFile(join(root, "node", "entry.js"), "entry fixture");
   await writeFile(join(root, "windows-host.exe"), "host fixture");
@@ -84,7 +84,7 @@ test("WorkBuddy 直接安装脚本拒绝载荷后台版本不一致", async () =
   const directory = await mkdtemp(join(process.env.TMPDIR, "mab-workbuddy-script-invalid-"));
   try {
     const payloadRoot = await fixture(directory);
-    await writeFile(join(payloadRoot, "app", "node_modules", "mu-agent-daemon", "package.json"), JSON.stringify({ name: "mu-agent-daemon", version: "1.0.101" }));
+    await writeFile(join(payloadRoot, "app", "node_modules", "agent-bridge-aun", "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: "1.0.101" }));
     await assert.rejects(execute(process.execPath, [builder, "--payload", payloadRoot, "--output-dir", join(directory, "output"), ...buildArgs]), /载荷清单、后台包名或版本不匹配/);
   } finally {
     await rm(directory, { recursive: true, force: true });

@@ -10,7 +10,7 @@ const source = path.resolve(process.argv[2] || '.');
 const root = process.argv[3] && path.resolve(process.argv[3]);
 assert.ok(root && root !== source, '需要指定独立、尚不存在的验收目录');
 process.env.AGENT_BRIDGE_PLUGIN_PACKAGES = '';
-const remoteModules = process.env.AGENT_BRIDGE_NODE_MODULES || (process.env.APPDATA && path.join(process.env.APPDATA, 'agent-bridge', 'state', 'npm', 'agent-bridge-aun', 'node_modules'));
+const remoteModules = process.env.AGENT_BRIDGE_NODE_MODULES || (process.env.APPDATA && path.join(process.env.APPDATA, 'agent-bridge', 'state', 'npm', 'agent-bridge-auncore', 'node_modules'));
 if (remoteModules) { process.env.NODE_PATH = remoteModules; require('node:module').Module._initPaths(); }
 const { PluginManager } = require(path.join(source, 'dist/src-ts/plugin-manager.js'));
 const { CodexAppServerClient } = require(path.join(source, 'plugins/codex-tunnel/dist/src-ts/plugins/codex-tunnel/app-server-client.js'));

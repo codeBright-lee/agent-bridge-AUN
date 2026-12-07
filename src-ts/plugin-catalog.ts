@@ -46,7 +46,7 @@ export async function searchProviderPluginCatalog(provider: string, get: Registr
 async function catalogItems(candidates: any[], get: RegistryGet, provider?: string): Promise<CatalogItem[]> {
   const items = await Promise.all(candidates.map(async (entry: any): Promise<CatalogItem | undefined> => {
     const name = entry?.package?.name;
-    if (typeof name !== "string" || !pluginName.test(name)) return;
+    if (typeof name !== "string" || name === "agent-bridge-aun" || !pluginName.test(name)) return;
     try {
       const metadata = await get(`${registry}/${encodeURIComponent(name)}`);
       const version = metadata?.["dist-tags"]?.latest;

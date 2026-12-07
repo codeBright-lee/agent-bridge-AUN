@@ -11,7 +11,7 @@ async function main() {
   const candidate = path.resolve(args['candidate-dir']), previous = path.resolve(args['previous-dir']), output = path.resolve(args['output-dir']);
   const readMetadata = async root => JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   const meta = await readMetadata(candidate), old = await readMetadata(previous);
-  assert.equal(meta.name, 'mu-agent-daemon');
+  assert.equal(meta.name, 'agent-bridge-aun');
   assert.notEqual(candidate, previous);
   const build = JSON.parse(await fs.readFile(path.join(candidate, 'dist/src-ts/build-source.json'), 'utf8'));
   assert.equal(build.dirty, false);

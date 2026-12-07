@@ -8,11 +8,11 @@ $pathsFile = Join-Path $root 'paths.json'
 
 function Find-MabCli {
   $globalRoot = (npm root -g).Trim()
-  foreach ($packageName in @('mu-agent-daemon', 'mu-agent-bridge')) {
+  foreach ($packageName in @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge')) {
     $candidate = Join-Path $globalRoot ($packageName + '\dist\src-ts\cli.js')
     if (Test-Path -LiteralPath $candidate) { return $candidate }
   }
-  throw '请先安装 mu-agent-daemon npm 包'
+  throw '请先安装 agent-bridge-aun npm 包'
 }
 
 if ($Run) {

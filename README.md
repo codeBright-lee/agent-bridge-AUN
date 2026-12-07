@@ -1,4 +1,4 @@
-# mu-agent-daemon 动态插件平台
+# agent-bridge-aun 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
 当前插件包括千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包 `doubao`、基于 CodeBuddy CLI 的 `workbuddy`、ZCode 桌面端 CDP 插件 `zcode`、远程 ChatGPT/Codex CDP 插件 `chatgpt`、个人助理管理 Agent `personal-assistant`，以及插件化管理后台 `abweb`。插件之间独立失败，管理 API 和 OpenAI 兼容接口由同一个本地控制服务提供。
@@ -22,7 +22,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 如果 26107 被旧的 mab 进程占用，可执行 `mab restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`mab stop` 只停止 daemon，
-`mab update` 和 ABWeb 的后台升级按钮使用相同规则：只有 npmjs 的 `mu-agent-daemon@latest` 高于当前版本时才升级，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
+`mab update` 和 ABWeb 的后台升级按钮使用相同规则：npmjs 的 `agent-bridge-aun@latest` 高于当前版本时升级，旧包名在同版本时也可迁移，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自 AUN 插件自身的密钥库，不依赖 `ec` 命令，`ec stop` 后仍会显示。
 未配置 `aun_path` 时密钥库默认使用共享 AUN 目录（`AUN_HOME`/`EVOLCORE_HOME` 或
@@ -47,10 +47,10 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 
 ## npm 插件
 
-默认包 `mu-agent-daemon` 已内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ZCode、ChatGPT/Codex、Codex CLI、Claude CLI、Hermes Desktop、AI管家和桌面 Agent 管理员插件，直接安装即可使用：
+默认包 `agent-bridge-aun` 已内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ZCode、ChatGPT/Codex、Codex CLI、Claude CLI、Hermes Desktop、AI管家和桌面 Agent 管理员插件，直接安装即可使用：
 
 ```powershell
-npm install -g mu-agent-daemon@latest
+npm install -g agent-bridge-aun@latest
 mab start
 ```
 
@@ -80,7 +80,7 @@ mab start
 abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，按包元数据中的
 `agentBridge.type` 展示 Agent、Channel 和管理插件；安装后以 `plugin.json` 的类型和能力
 再次校验，不根据包名推断类型。搜索结果有收录延迟，可在页面直接输入 `agent-bridge-*`
-包名安装。已安装插件按清单能力兼容旧版分类。AUN 通道插件包名为 `agent-bridge-aun`，安装后在 AUN 身份页手动关联每个 AID；未关联的 AID 不会自动投递，关联操作只修改指定 AID。
+包名安装。已安装插件按清单能力兼容旧版分类。AUN 通道插件包名为 `agent-bridge-auncore`，安装后在 AUN 身份页手动关联每个 AID；未关联的 AID 不会自动投递，关联操作只修改指定 AID。
 
 个人助理的独立 npm 包名为 `agent-bridge-pa`，运行时 ID、源码和数据目录仍用 `personal-assistant`。在 ABWeb 的“已安装插件 → 个人助理 → 配置模型”选择已安装来源：五个桌面 Agent、Codex CLI、Claude CLI，或 OpenAI 兼容接口；列表由后台动态发现。来源未就绪时显示原因并保留原配置。专用 AUN AID 仍关联到 `personal-assistant`，Peer 和可调用 Agent 仍受原白名单限制。详见[个人助理使用说明](packages/personal-assistant/README.md)。
 
@@ -173,7 +173,7 @@ Windows 路径时，可设置 `DSH_INSTALL_DIR`。
 
 ## AUN 身份管理
 
-创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-aun` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `mab status` 查看状态。创建 AID 时将 Owner 传给 SDK 的注册流程并尝试同步 Owner 名录；注册、连接及名录成功不代表 Owner 双边共识已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
+创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-auncore` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `mab status` 查看状态。创建 AID 时将 Owner 传给 SDK 的注册流程并尝试同步 Owner 名录；注册、连接及名录成功不代表 Owner 双边共识已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
 
 名录查询由 AUN 插件直接访问 SDK，支持 `mab directory list --self <已连接AID> --format json` 和 `mab directory show <联系人AID或名称> --self <已连接AID> --format json`。旧身份可运行 `mab aun repair-owner <已连接AID> --owner <原OwnerAID> --json` 修复单个 AID，或运行 `mab aun repair-old-aids --json` 检查并修复当前已连接且关联桌面 Agent 的旧 AID。命令只使用新鲜签名核验出的 Owner，不从默认配置猜测或转移到其他 Owner；需 Owner 确认时返回待办状态和操作号。详见[名录与旧身份修复设计](docs/superpowers/specs/2026-11-04-aun-directory-ownership-design.md)。
 
@@ -201,10 +201,10 @@ Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README
 
 ## 后台更名与独立管理员
 
-常驻后台 npm 包名为 `mu-agent-daemon`，CLI 仍使用 `mab`、`agent-bridge`，原配置目录、服务标识、单实例锁与插件发现关键词保持兼容。旧 `mu-agent-bridge` 插件依赖声明仍可读取；新插件声明 `mu-agent-daemon`，同时出现两种约束时必须都满足。
+常驻后台 npm 包名为 `agent-bridge-aun`，CLI 仍使用 `mab`、`agent-bridge`，原配置目录、服务标识、单实例锁与插件发现关键词保持兼容。旧 `mu-agent-bridge` 插件依赖声明仍可读取；新插件可声明 `agent-bridge-aun`，旧 `mu-agent-daemon` 依赖键也兼容；同时声明多种约束时必须全部满足。AUN 独立插件改名为 `agent-bridge-auncore`，内部 ID 仍为 `aun`。
 
 “AI管家”仍是 `personal-assistant` / `agent-bridge-pa`，保留模型、技能和记忆。新增“桌面 Agent 管理员”为 `manager` / `agent-bridge-manager`，绑定独立管理 AID，仅提供本机桌面命令及无模型消息透传。配置和全部命令见 [管理员说明](packages/manager/README.md)。
 
-旧后台只查询 `mu-agent-bridge`。构建会在 `dist/packages/legacy-bridge` 生成同版本旧包名过渡包；正式发布后，旧后台沿原更新地址获得当前代码与内置 manager，再由新版更新器迁移到 `mu-agent-daemon`。相同版本只允许旧包名迁移，不允许覆盖同版本 daemon 或降级。迁移保留安装路径、启动入口、插件与用户配置，健康失败恢复原包；新旧后台共享原单实例锁。五分钟是单次检查周期，下载、启动及两阶段迁移可能需要更长时间。
+旧后台只查询 `mu-agent-bridge`。构建会在 `dist/packages/legacy-bridge` 生成同版本旧包名过渡包；正式发布后，旧后台沿原更新地址获得当前代码与内置 manager，再由新版更新器迁移到 `agent-bridge-aun`。显式使用新版更新器时，支持 `mu-agent-bridge` 和 `mu-agent-daemon` 旧包名迁移；相同版本只允许旧包名迁移，不允许覆盖同版本总包或降级。迁移保留安装路径、启动入口、插件与用户配置，健康失败恢复原包；新旧后台共享原单实例锁。五分钟是单次检查周期，下载、启动及两阶段迁移可能需要更长时间。
 
 abweb“版本管理”显示各包 npm 最新版本的“最新更新时间”，取该版本的发布时间；本地化显示，无有效数据时为“未知”，不会用检查时间代替。

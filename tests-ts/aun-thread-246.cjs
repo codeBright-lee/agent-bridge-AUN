@@ -9,7 +9,7 @@ const { Module } = require("node:module");
 const root = resolve(process.argv[2]), sourceCommit = process.argv[3];
 assert.match(sourceCommit || "", /^[a-f0-9]{40}$/);
 for (const name of ["TMPDIR", "MAB_INSTALLED_AUN", "MAB_HOST_ROOT", "MAB_NATIVE_ROOT"]) assert.ok(process.env[name], `需要 ${name}`);
-const candidate = join(root, "node_modules/agent-bridge-aun");
+const candidate = join(root, "node_modules/agent-bridge-auncore");
 process.env.NODE_PATH = join(process.env.MAB_INSTALLED_AUN, "node_modules"); Module._initPaths();
 const self = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
 const topic = `thread-${randomUUID()}`, other = `thread-${randomUUID()}`;

@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { aidPattern, BridgeApi, daemonEnvironment, Journal, officeIds, Paths, pause, readJson, run, saveJson, systemExe, verifyPayload } from "./common";
 
 export interface WindowsProcess { pid: number; created: string; exe: string; command: string; }
-const packageNames = ["mu-agent-bridge", "mu-agent-daemon", ...["aun", "abweb", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes", "manager", "personal-assistant", "feishu", "codex-cli", "claude-cli"].map(id => `agent-bridge-${id}`)];
+const packageNames = ["mu-agent-bridge", "mu-agent-daemon", "agent-bridge-auncore", ...["aun", "abweb", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes", "manager", "personal-assistant", "feishu", "codex-cli", "claude-cli"].map(id => `agent-bridge-${id}`)];
 const normalize = (file: string) => resolve(file).toLowerCase();
 export const tokens = (command: string) => [...command.matchAll(/"([^"]*)"|(\S+)/g)].map(match => match[1] ?? match[2]);
 export function bridgeCli(command: string): string | undefined {
@@ -24,7 +24,7 @@ export class WindowsBridge {
       const cli = bridgeCli(process.command);
       if (!cli) continue;
       const metadata = await readJson<any>(resolve(cli, "..", "..", "..", "package.json"), {});
-      if (["mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name)) result.push({ ...process, cli });
+      if (["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name)) result.push({ ...process, cli });
     }
     return result;
   }
@@ -127,7 +127,7 @@ export class WindowsBridge {
       await mkdir(prefix, { recursive: true });
       for (const name of ["mab.cmd", "agent-bridge.cmd"]) {
         const file = join(prefix, name);
-        if (existsSync(file) && !/mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
+        if (existsSync(file) && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
         await writeFile(file, `@echo off\r\n:: mu-agent-bridge-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
       }
       await this.addPath(prefix);
@@ -150,7 +150,7 @@ export class WindowsBridge {
     const roots = new Set([join(process.env.APPDATA ?? "", "npm", "node_modules")]);
     const known = await readJson<any>(join(this.context.user, "paths.json"), {});
     const candidates = [known.cli, ...(await this.processes()).map(p => p.cli)].filter((p): p is string => typeof p === "string");
-    for (const cli of candidates) if (/[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js$/i.test(cli)) roots.add(resolve(cli, "..", "..", "..", ".."));
+    for (const cli of candidates) if (/[\\/]node_modules[\\/](?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js$/i.test(cli)) roots.add(resolve(cli, "..", "..", "..", ".."));
     for (const part of (process.env.PATH ?? "").split(";")) if (part) roots.add(join(part, "node_modules"));
     const result: string[] = [];
     for (const root of roots) for (const name of packageNames) {
@@ -158,7 +158,8 @@ export class WindowsBridge {
       if (normalize(file).startsWith(normalize(this.context.install) + "\\")) continue;
       if (!existsSync(join(file, "package.json"))) continue;
       const metadata = await readJson<any>(join(file, "package.json"));
-      if (metadata.name !== name) throw new Error(`包名与安装目录不一致，未删除：${file}`);
+      const renamedCore = ["mu-agent-bridge", "mu-agent-daemon"].includes(name) && metadata.name === "agent-bridge-aun" && existsSync(join(file, "dist", "src-ts", "cli.js"));
+      if (metadata.name !== name && !renamedCore) throw new Error(`包名与安装目录不一致，未删除：${file}`);
       result.push(file);
     }
     return result;
@@ -187,7 +188,7 @@ export class WindowsBridge {
       const prefix = resolve(file, "..", "..");
       for (const name of ["mab", "mab.cmd", "mab.ps1", "agent-bridge", "agent-bridge.cmd", "agent-bridge.ps1"]) {
         const shim = join(prefix, name);
-        if (existsSync(shim) && /mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(shim, "utf8"))) await rm(shim, { force: true });
+        if (existsSync(shim) && /(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(shim, "utf8"))) await rm(shim, { force: true });
       }
       this.log.write(`已移除本工程包：${file}`);
     }

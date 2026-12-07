@@ -61,7 +61,7 @@ function Initialize-WizardGui {
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'mu-agent-daemon 配置向导'
+    $form.Text = 'agent-bridge-aun 配置向导'
     $form.ClientSize = New-Object System.Drawing.Size(820, 540)
     $form.MinimumSize = New-Object System.Drawing.Size(820, 540)
     $form.StartPosition = 'CenterScreen'
@@ -227,7 +227,7 @@ function Get-NpmGlobalDirectory {
 
 function Invoke-WizardNpmInstall {
     param([string]$NpmPath, [ValidatePattern('^(latest|\d+\.\d+\.\d+)$')][string]$Version = 'latest', [string]$PackagePath = '')
-    $installCommand = 'call "{0}" install --global mu-agent-daemon@{1} --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath, $Version
+    $installCommand = 'call "{0}" install --global agent-bridge-aun@{1} --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath, $Version
     if ($PackagePath) {
         if ($PackagePath -match '["%&|<>\r\n]' -or -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) { throw '内嵌 npm 包路径无效。' }
         $installCommand = 'call "{0}" install --global "{1}" --engine-strict --no-fund --no-audit' -f $NpmPath, $PackagePath
@@ -271,7 +271,7 @@ function Show-WizardInput {
     param([string]$Prompt, [string]$Default = '')
     Add-Type -AssemblyName System.Windows.Forms
     $dialog = New-Object System.Windows.Forms.Form
-    $dialog.Text = 'mu-agent-daemon 配置向导'
+    $dialog.Text = 'agent-bridge-aun 配置向导'
     $dialog.ClientSize = New-Object System.Drawing.Size(470, 155)
     $dialog.StartPosition = 'CenterParent'
     $dialog.FormBorderStyle = 'FixedDialog'
@@ -306,7 +306,7 @@ function Show-WizardInput {
 function Show-WizardConfirm {
     param([string]$Message, [string]$ConfirmText = '继续')
     Add-Type -AssemblyName System.Windows.Forms
-    return [System.Windows.Forms.MessageBox]::Show($script:WizardForm, $Message, 'mu-agent-daemon 配置向导', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question) -eq [System.Windows.Forms.DialogResult]::Yes
+    return [System.Windows.Forms.MessageBox]::Show($script:WizardForm, $Message, 'agent-bridge-aun 配置向导', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question) -eq [System.Windows.Forms.DialogResult]::Yes
 }
 
 function Show-AidChooser {
@@ -470,7 +470,7 @@ function Read-Value {
     param([string]$Prompt)
     do {
         $value = (Read-Host $Prompt).Trim()
-        if (-not $value -and $script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, '此项不能为空。', 'mu-agent-daemon 配置向导') | Out-Null }
+        if (-not $value -and $script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, '此项不能为空。', 'agent-bridge-aun 配置向导') | Out-Null }
     } while (-not $value)
     return $value
 }
@@ -567,12 +567,12 @@ function Stop-BridgeDaemons {
         Write-SetupLog '已停止旧 mab 启动任务。'
     }
     foreach ($command in @(Get-Command mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
-        foreach ($packageName in @('mu-agent-bridge', 'mu-agent-daemon')) { $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) ('node_modules\' + $packageName) }
+        foreach ($packageName in @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) { $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) ('node_modules\' + $packageName) }
     }
     $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
     if (Test-Path -LiteralPath $pathsFile) {
         $oldPaths = Read-SetupJsonFile $pathsFile
-        if ($oldPaths.cli -match '[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
+        if ($oldPaths.cli -match '[\\/]node_modules[\\/](?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
             $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $oldPaths.cli -Parent) -Parent) -Parent
         }
     }
@@ -581,13 +581,13 @@ function Stop-BridgeDaemons {
         if ($tokens.Count -lt 3 -or $tokens[2].Value -notin @('start', '--serve')) { continue }
         try { $processCli = [IO.Path]::GetFullPath($tokens[1].Value.Trim('"')) } catch { continue }
         $processRoot = Split-Path (Split-Path (Split-Path $processCli -Parent) -Parent) -Parent
-        if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
+        if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/](?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
             if ($processCli -notmatch '[\\/]dist[\\/]src-ts[\\/]cli\.js$') { continue }
             try { $processPackage = Read-SetupJsonFile (Join-Path $processRoot 'package.json') } catch { continue }
-            if ($processPackage.name -notin @('mu-agent-bridge', 'mu-agent-daemon')) { continue }
+            if ($processPackage.name -notin @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) { continue }
         }
         # 解包或源码目录中的旧后台也要停止，但仅自动删除 npm 全局安装目录。
-        if ($processRoot -match '[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)$') { $script:OldBridgeRoots += $processRoot }
+        if ($processRoot -match '[\\/]node_modules[\\/](?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)$') { $script:OldBridgeRoots += $processRoot }
         try { & taskkill.exe /PID $process.ProcessId /F | Out-Null } catch { }
         try { Wait-Process -Id $process.ProcessId -Timeout 5 -ErrorAction SilentlyContinue } catch { }
         if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
@@ -632,9 +632,9 @@ function Remove-OldBridgeInstallations {
     foreach ($path in @($script:OldBridgeRoots | Select-Object -Unique)) {
         if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
         $packageFile = Join-Path $path 'package.json'
-        if ($path -notmatch '[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)$' -or -not (Test-Path -LiteralPath $packageFile)) { throw "无法确认旧 mab 安装目录，停止清理：$path" }
+        if ($path -notmatch '[\\/]node_modules[\\/](?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)$' -or -not (Test-Path -LiteralPath $packageFile)) { throw "无法确认旧 mab 安装目录，停止清理：$path" }
         $package = Read-SetupJsonFile $packageFile
-        if ($package.name -notin @('mu-agent-bridge', 'mu-agent-daemon')) { throw "旧 mab 目录包名不匹配，停止清理：$path" }
+        if ($package.name -notin @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) { throw "旧 mab 目录包名不匹配，停止清理：$path" }
         $prefix = Split-Path (Split-Path $path -Parent) -Parent
         # npm 会清理 node_modules 内的额外目录，备份必须放在其外。
         $backupRoot = Join-Path $prefix ('.mab-migration-' + [guid]::NewGuid().ToString('N'))
@@ -644,7 +644,7 @@ function Remove-OldBridgeInstallations {
         $script:BridgeMigrationBackups += @{ Path = $path; Backup = $backup }
         foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
             $shim = Join-Path $prefix $name
-            if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Get-Content -LiteralPath $shim -Raw) -match 'mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js') {
+            if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Get-Content -LiteralPath $shim -Raw) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js') {
                 $shimBackup = Join-Path $backupRoot $name
                 Move-Item -LiteralPath $shim -Destination $shimBackup -ErrorAction Stop
                 $script:BridgeMigrationBackups += @{ Path = $shim; Backup = $shimBackup }
@@ -911,18 +911,18 @@ try {
     Write-Host "Node.js 版本检查通过：$activeNodeVersion（最低要求 22.16.0）"
     Write-SetupLog "Node.js 版本检查通过：$activeNodeVersion。"
     $modulesRoot = Get-NpmGlobalDirectory $npmCommand.Source 'root'
-    $bridgeCli = Join-Path $modulesRoot 'mu-agent-daemon\dist\src-ts\cli.js'
+    $bridgeCli = Join-Path $modulesRoot 'agent-bridge-aun\dist\src-ts\cli.js'
     Write-SetupLog '步骤：停止旧 mab 启动任务和后台，删除旧版本。'
     Stop-BridgeDaemons $bridgeCli
     Remove-OldBridgeInstallations
     $script:BridgeMigrationInstalling = $true
     Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
-    Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-daemon@latest。'
+    Write-SetupLog '步骤：下载并安装最新合并 npm 包 agent-bridge-aun@latest。'
     $bundleFile = Join-Path $PSScriptRoot 'bundle.json'
     $bundle = $null
     if (Test-Path -LiteralPath $bundleFile) {
         $bundle = Read-SetupJsonFile $bundleFile
-        $bundlePackage = Join-Path $PSScriptRoot 'mu-agent-daemon.tgz'
+        $bundlePackage = Join-Path $PSScriptRoot 'agent-bridge-aun.tgz'
         if ($bundle.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $bundlePackage -Algorithm SHA256).Hash -ine $bundle.sha256) { throw '内嵌后台包完整性校验失败。' }
         Set-WizardStep 0 '正在安装本次安装器内嵌的已验证后台包。'
         Write-SetupLog "步骤：安装内嵌后台 $($bundle.version)，源码 $($bundle.sourceCommit)。"
@@ -932,16 +932,16 @@ try {
     if ($npmExitCode -ne 0) { throw "agent-bridge 安装失败，npm 退出码：$npmExitCode。" }
     # 自动配置要求后台提供实时 Owner 共识查询及 Bridge 自动批准。
     $minimumCoreVersion = [version]'1.0.97'
-    $bridgePackageFile = Join-Path $modulesRoot 'mu-agent-daemon\package.json'
+    $bridgePackageFile = Join-Path $modulesRoot 'agent-bridge-aun\package.json'
     $installedPackage = Read-SetupJsonFile $bridgePackageFile
-    if ($installedPackage.name -ne 'mu-agent-daemon') { throw 'npm 安装结果包名不匹配。' }
+    if ($installedPackage.name -ne 'agent-bridge-aun') { throw 'npm 安装结果包名不匹配。' }
     if ($bundle -and $installedPackage.version -ne $bundle.version) { throw '实际安装版本与内嵌包版本不一致。' }
     if ([version]$installedPackage.version -lt $minimumCoreVersion) {
         Write-SetupLog "npm latest 尚未同步（$($installedPackage.version)），自动补装最低修复版 $minimumCoreVersion。"
         $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source "$minimumCoreVersion"
         if ($npmExitCode -ne 0) { throw "补装核心失败，npm 退出码：$npmExitCode。" }
         $installedPackage = Read-SetupJsonFile $bridgePackageFile
-        if ($installedPackage.name -ne 'mu-agent-daemon' -or [version]$installedPackage.version -lt $minimumCoreVersion) { throw '补装后核心版本仍低于安装器要求，停止关联。' }
+        if ($installedPackage.name -ne 'agent-bridge-aun' -or [version]$installedPackage.version -lt $minimumCoreVersion) { throw '补装后核心版本仍低于安装器要求，停止关联。' }
     }
     Write-SetupLog "已安装核心版本：$($installedPackage.version)。"
     Write-SetupLog 'npm 包安装完成。'
@@ -982,6 +982,6 @@ catch {
     if ($_.ErrorDetails.Message) { Write-SetupLog "服务端错误详情：$($_.ErrorDetails.Message)" }
     Write-SetupLog "安装配置失败：$($_.Exception.Message)"
     Write-SetupLog "错误位置：第 $($_.InvocationInfo.ScriptLineNumber) 行。"
-    if ($script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, "安装配置失败：$($_.Exception.Message)`r`n`r`n日志：$script:SetupLog", 'mu-agent-daemon 配置向导', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null }
+    if ($script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, "安装配置失败：$($_.Exception.Message)`r`n`r`n日志：$script:SetupLog", 'agent-bridge-aun 配置向导', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null }
     exit 1
 }

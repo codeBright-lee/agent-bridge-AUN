@@ -81,7 +81,7 @@ test("首页优先 AUN，五个标签独立切换，返回通道保留表单且�
         const values = {
           '/api/health': { plugins: 2 },
           '/api/plugins': { plugins: ['feishu', 'aun'].map(id => ({ id, displayName: id.toUpperCase(), type: 'channel', status: 'ready', version: '1.0.0', path: id, manifest: { managementPage: 'about:blank?' + id } })) },
-          '/api/versions': { core: { packageName: 'mu-agent-daemon', currentVersion: '1.0.101', latestVersion: '1.0.101', state: 'latest', latestPublishedAt: '2026-11-24T00:00:00Z' } },
+          '/api/versions': { core: { packageName: 'agent-bridge-aun', currentVersion: '1.0.101', latestVersion: '1.0.101', state: 'latest', latestPublishedAt: '2026-11-24T00:00:00Z' } },
           '/api/update-policy': { mode: 'manual' },
           '/api/sessions?page=1&pageSize=50': { sessions: [{ source: 'aun', agentPlugin: 'codex-cli', sessionId: '测试会话', updatedAt: Date.now() }], page: 1, pageSize: 50, total: 1, hasNext: false },
           '/api/logs?page=1&pageSize=100&level=all': { logs: [], total: 0, page: 1, pageSize: 100 },

@@ -127,11 +127,11 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
   const previousAppData = process.env.APPDATA;
   process.env.APPDATA = join(f.root, "Roaming");
   try {
-    await mkdir(join(f.context.install, "app", "node_modules", "mu-agent-daemon", "dist", "src-ts"), { recursive: true });
+    await mkdir(join(f.context.install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts"), { recursive: true });
     await mkdir(join(f.context.install, "runtime"), { recursive: true });
     await mkdir(join(f.context.install, "node"), { recursive: true });
     await writeFile(join(f.context.install, "bundle.json"), JSON.stringify({ version: "1.0.100" }));
-    await writeFile(join(f.context.install, "app", "node_modules", "mu-agent-daemon", "package.json"), JSON.stringify({ name: "mu-agent-daemon", version: "1.0.100" }));
+    await writeFile(join(f.context.install, "app", "node_modules", "agent-bridge-aun", "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: "1.0.100" }));
     await writeFile(f.context.node, "node fixture");
     await writeFile(f.context.host, "host fixture");
 

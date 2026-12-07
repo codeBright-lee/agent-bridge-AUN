@@ -39,7 +39,7 @@ async function fixture(directory = "测试目录/package", version = "1.0.0") {
   const root = await mkdtemp(join(tmpdir(), "mab-core-update-"));
   const packageRoot = join(root, directory);
   await mkdir(join(packageRoot, "dist", "src-ts"), { recursive: true });
-  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-daemon", version }));
+  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version }));
   await writeFile(join(packageRoot, "dist", "src-ts", "cli.js"), `console.log(${JSON.stringify(version)});`);
   await writeFile(join(packageRoot, "dist", "obsolete.js"), "旧发布文件");
   await writeFile(join(packageRoot, "local-config.json"), "保留本地配置");
@@ -56,10 +56,10 @@ async function stagePackage(args: string[], version = "1.1.0") {
   const prefixIndex = args.indexOf("--prefix");
   assert.notEqual(prefixIndex, -1, "安装应在暂存目录执行");
   assert.ok(args.includes("--install-strategy=nested"), "依赖需要随核心一起迁移");
-  const candidate = join(args[prefixIndex + 1], "node_modules", "mu-agent-daemon");
+  const candidate = join(args[prefixIndex + 1], "node_modules", "agent-bridge-aun");
   await mkdir(join(candidate, "dist", "src-ts"), { recursive: true });
   await mkdir(join(candidate, "node_modules", "fixture-dependency"), { recursive: true });
-  await writeFile(join(candidate, "package.json"), JSON.stringify({ name: "mu-agent-daemon", version }));
+  await writeFile(join(candidate, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version }));
   await writeFile(join(candidate, "dist", "src-ts", "cli.js"), 'console.log(require("../../package.json").version + ":" + require("fixture-dependency"));');
   await writeFile(join(candidate, "node_modules", "fixture-dependency", "index.js"), 'module.exports="依赖可用";');
   if (process.platform !== "win32") {
@@ -72,7 +72,7 @@ async function stagePackage(args: string[], version = "1.1.0") {
   return "";
 }
 
-for (const directory of ["node_modules/mu-agent-daemon", "测试目录/package"]) {
+for (const directory of ["node_modules/agent-bridge-aun", "测试目录/package"]) {
   test(`${directory} 的低版本升级后仍由原路径运行新核心及依赖`, async () => {
     const value = await fixture(directory);
     const events: string[] = [];
@@ -178,7 +178,7 @@ test("回滚后的旧后台仍不健康时清理本次进程并保留备份", as
       stopDaemon: async pid => { stops.push(pid); },
       startDaemon: async () => ({ pid: 1000 + ++launches }),
       waitForHealth: async () => false,
-    }), /旧 daemon 恢复后的健康检查失败/);
+    }), /旧后台恢复后的健康检查失败/);
     assert.deepEqual(stops, [undefined, 1001, 1002]);
     assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.0.0");
     const remaining = await readdir(value.stateDir);
@@ -268,25 +268,25 @@ test("显式新版更新器可迁移旧包目录，失败回滚原包身份和�
     try {
       const updated = await updateCoreAtStartup({ ...value,
         npm: async args => {
-          if (args[0] === "view") { assert.equal(args[1], "mu-agent-daemon@latest"); return '"1.1.0"'; }
-          assert.ok(args.includes("mu-agent-daemon@1.1.0"));
+          if (args[0] === "view") { assert.equal(args[1], "agent-bridge-aun@latest"); return '"1.1.0"'; }
+          assert.ok(args.includes("agent-bridge-aun@1.1.0"));
           return stagePackage(args);
         },
         stopDaemon: async () => {}, startDaemon: async () => {}, waitForHealth: async () => healthy || ++checks > 1,
       });
       assert.equal(updated, healthy);
       const metadata = JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8"));
-      assert.equal(metadata.name, healthy ? "mu-agent-daemon" : "mu-agent-bridge");
+      assert.equal(metadata.name, healthy ? "agent-bridge-aun" : "mu-agent-bridge");
       assert.equal(metadata.version, healthy ? "1.1.0" : "1.0.0");
       assert.equal(await readFile(join(value.packageRoot, "local-config.json"), "utf8"), "保留本地配置");
     } finally { await rm(value.root, { recursive: true, force: true }); }
   }
 });
 
-test("旧包过渡版本可迁移同版本 daemon，健康失败仍恢复旧包名", async () => {
-  for (const healthy of [true, false]) {
-    const value = await fixture("node_modules/mu-agent-bridge", "1.1.0");
-    await writeFile(join(value.packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.1.0" }));
+test("两个旧包名可迁移同版本总包，健康失败仍恢复旧包名", async () => {
+  for (const oldName of ["mu-agent-bridge", "mu-agent-daemon"]) for (const healthy of [true, false]) {
+    const value = await fixture(`node_modules/${oldName}`, "1.1.0");
+    await writeFile(join(value.packageRoot, "package.json"), JSON.stringify({ name: oldName, version: "1.1.0" }));
     let checks = 0;
     try {
       const updated = await updateCoreAtStartup({ ...value,
@@ -295,7 +295,7 @@ test("旧包过渡版本可迁移同版本 daemon，健康失败仍恢复旧包�
       });
       assert.equal(updated, healthy);
       const metadata = JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8"));
-      assert.equal(metadata.name, healthy ? "mu-agent-daemon" : "mu-agent-bridge");
+      assert.equal(metadata.name, healthy ? "agent-bridge-aun" : oldName);
       assert.equal(metadata.version, "1.1.0");
     } finally { await rm(value.root, { recursive: true, force: true }); }
   }

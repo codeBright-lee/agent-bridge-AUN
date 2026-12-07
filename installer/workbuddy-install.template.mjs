@@ -107,13 +107,13 @@ async function main() {
     const entry = join(temporaryRoot, "node", "entry.js");
     const helper = join(temporaryRoot, "windows-host.exe");
     const bundlePath = join(temporaryRoot, "bundle.json");
-    const packagePath = join(temporaryRoot, "app", "node_modules", "mu-agent-daemon", "package.json");
+    const packagePath = join(temporaryRoot, "app", "node_modules", "agent-bridge-aun", "package.json");
     const required = [node, entry, helper, bundlePath, packagePath, join(temporaryRoot, "script-files.json")];
     for (const file of required) await readFile(file);
 
     const bundle = JSON.parse(await readFile(bundlePath, "utf8"));
     const metadata = JSON.parse(await readFile(packagePath, "utf8"));
-    if (bundle.installerVersion !== expectedVersion || bundle.sourceCommit !== expectedSourceCommit || bundle.packaging !== "script" || metadata.name !== "mu-agent-daemon" || metadata.version !== bundle.version) throw new Error("载荷清单、后台包名或版本不一致。");
+    if (bundle.installerVersion !== expectedVersion || bundle.sourceCommit !== expectedSourceCommit || bundle.packaging !== "script" || metadata.name !== "agent-bridge-aun" || metadata.version !== bundle.version) throw new Error("载荷清单、后台包名或版本不一致。");
     const nodeResult = await execute(node, ["--version"], { windowsHide: true, encoding: "utf8" });
     if (nodeResult.stdout.trim() !== `v${bundle.nodeVersion}`) throw new Error(`包内 Node.js 版本不匹配：${nodeResult.stdout.trim()}。`);
     if (await hashFile(helper) !== bundle.nativeSha256) throw new Error("Windows 系统辅助程序完整性校验失败。");

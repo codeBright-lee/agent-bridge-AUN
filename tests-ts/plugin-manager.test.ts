@@ -602,7 +602,7 @@ test("启动按钮恢复已退出的桌面 Agent，健康实例和依赖保持�
   }
 });
 
-test("启动时内置新版替代状态目录旧插件，保留较新及同版托管插件", async () => {
+test("AUN 改名保留新旧插件版本优先级，旧托管包更新目标使用 auncore", async () => {
   for (const [bundled, managed, expectedManaged] of [["1.0.31", "1.0.29", false], ["1.0.31", "1.0.32", true], ["1.0.31", "1.0.31", true], ["1.0.10", "1.0.9", false], ["1.0.9", "1.0.10", true]] as const) {
     const root = await mkdtemp(join(tmpdir(), "mab-plugin-precedence-"));
     const bundledDir = join(root, "plugins", "aun");
@@ -610,7 +610,7 @@ test("启动时内置新版替代状态目录旧插件，保留较新及同版�
     try {
       for (const [dir, version] of [[bundledDir, bundled], [managedDir, managed]]) {
         await mkdir(dir, { recursive: true });
-        await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version, agentBridge: { plugin: "./plugin.json" } }));
+        await writeFile(join(dir, "package.json"), JSON.stringify({ name: dir === bundledDir ? "agent-bridge-auncore" : "agent-bridge-aun", version, agentBridge: { id: "aun", plugin: "./plugin.json" } }));
         await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "aun", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
         await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
       }
@@ -619,6 +619,9 @@ test("启动时内置新版替代状态目录旧插件，保留较新及同版�
       assert.equal(manager.list()[0].path, expectedManaged ? managedDir : bundledDir);
       assert.equal(manager.list()[0].version, expectedManaged ? managed : bundled);
       assert.equal(manager.packageInfo("aun").managed, expectedManaged);
+      assert.equal(manager.packageInfo("aun").packageName, "agent-bridge-auncore");
+      (manager as any).downloadPackage = async (name: string) => { assert.equal(name, "agent-bridge-auncore"); throw new Error("下载探针"); };
+      await assert.rejects(manager.upgradePackage("aun"), /下载探针/);
       await manager.start("aun");
       const instance = manager.get("aun")!.instance;
       await manager.discover();
@@ -627,6 +630,23 @@ test("启动时内置新版替代状态目录旧插件，保留较新及同版�
       await manager.stop("aun", "stop");
     } finally { await rm(root, { recursive: true, force: true }); }
   }
+});
+
+test("同版新旧 AUN 托管包并存时重启选择 auncore", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-aun-rename-"));
+  const stateDir = join(root, "state");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir, publisherResolver: async () => "m2lihui" });
+  try {
+    for (const name of ["agent-bridge-aun", "agent-bridge-auncore"]) {
+      const directory = join(stateDir, "npm", name, "node_modules", name);
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, "package.json"), JSON.stringify({ name, version: "1.0.0", agentBridge: { ...(name.endsWith("auncore") ? { id: "aun" } : {}), plugin: "./plugin.json" } }));
+      await writeFile(join(directory, "plugin.json"), JSON.stringify({ id: "aun", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    }
+    await manager.discover();
+    assert.equal(manager.get("aun")!.record.path, join(stateDir, "npm", "agent-bridge-auncore", "node_modules", "agent-bridge-auncore"));
+    assert.equal(manager.packageInfo("aun").packageName, "agent-bridge-auncore");
+  } finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("后台桌面重启先停止插件再启动，拒绝无关插件", { skip: process.platform === "win32" }, async () => {
@@ -1996,4 +2016,13 @@ test("并发启动同一插件只激活一次并保留唯一 HTTP 路由", async
     assert.equal(text, "正常");
     assert.equal(manager.list()[0].status, "ready");
   } finally { if (manager.get("demo")?.instance) await manager.stop("demo"); await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("插件安装和下载拒绝已改作总包的 AUN 旧名称", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-core-name-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    await assert.rejects(manager.installPackage("agent-bridge-aun@1.0.84"), /是总包/);
+    await assert.rejects(manager.downloadPackage("agent-bridge-aun", "1.0.84"), /是总包/);
+  } finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
 });

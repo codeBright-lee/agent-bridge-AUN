@@ -14,18 +14,33 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
   const packageRoot = join(root, "packages", "personal-assistant");
   try {
     const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "feishu-desktop", "chatgpt", "codex-cli", "codex-tunnel", "claude-cli", "cc-tunnel", "personal-assistant", "manager"];
-    await writeFile(join(root, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.0.0" }));
+    await writeFile(join(root, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: "1.0.0" }));
     for (const id of ids) {
       const directory = join(root, "packages", id); await mkdir(directory, { recursive: true });
-      await writeFile(join(directory, "package.json"), JSON.stringify({ name: id === "personal-assistant" ? "agent-bridge-pa" : `agent-bridge-${id}`, version: "1.0.0", main: "index.js", agentBridge: { id, plugin: "./plugin.json" } }));
+      await writeFile(join(directory, "package.json"), JSON.stringify({ name: id === "personal-assistant" ? "agent-bridge-pa" : id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`, version: "1.0.0", main: "index.js", agentBridge: { id, plugin: "./plugin.json" } }));
       await writeFile(join(directory, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js" }));
+      await writeFile(join(directory, "config.schema.json"), "{}");
+      await writeFile(join(directory, "index.js"), `module.exports=class { manifest={id:${JSON.stringify(id)},version:'1.0.0'}; };`);
+    }
+    await mkdir(join(root, "dist", "src-ts"), { recursive: true });
+    await writeFile(join(root, "dist", "src-ts", "cli.js"), "");
+    for (const id of ids) {
+      const directory = join(root, "plugins", id); await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, "package.json"), JSON.stringify({ name: id === "aun" ? "agent-bridge-auncore" : id === "personal-assistant" ? "agent-bridge-pa" : `agent-bridge-${id}`, version: "1.0.0", agentBridge: { id, plugin: "./plugin.json" } }));
+      await writeFile(join(directory, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js" }));
+      await writeFile(join(directory, "config.schema.json"), "{}");
       await writeFile(join(directory, "index.js"), `module.exports=class { manifest={id:${JSON.stringify(id)},version:'1.0.0'}; };`);
     }
     await mkdir(bin);
-    await writeFile(join(bin, "npm"), `#!${process.execPath}\nif(process.argv[2]==='pack')process.stdout.write(JSON.stringify([{files:['index.js','plugin.json','config.schema.json'].map(path=>({path}))}]));`);
+    await writeFile(join(bin, "npm"), `#!${process.execPath}\nif(process.argv[2]==='pack'){const {readdirSync}=require('node:fs');const files=readdirSync('.',{recursive:true,withFileTypes:true}).filter(f=>f.isFile()).map(f=>({path:require('node:path').relative('.',require('node:path').join(f.parentPath,f.name))}));process.stdout.write(JSON.stringify([{files}]))}`);
     await chmod(join(bin, "npm"), 0o755);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
     const script = join(process.cwd(), "scripts", "publish-packages.mjs");
+    for (const name of ["agent-bridge-aun", "agent-bridge-auncore"]) {
+      const selected = await execFileAsync(process.execPath, [script, `--only=${name}`], { cwd: root, env });
+      assert.equal(selected.stdout.split("打包预检通过").length - 1, 1, selected.stdout);
+      assert.ok(selected.stdout.includes(`${name}@1.0.0：打包预检通过`));
+    }
     const result = await execFileAsync(process.execPath, [script, "--only=agent-bridge-pa"], { cwd: root, env });
     assert.match(result.stdout, /agent-bridge-pa@1.0.0：打包预检通过/);
     const hermes = await execFileAsync(process.execPath, [script, "--only=agent-bridge-hermes"], { cwd: root, env });

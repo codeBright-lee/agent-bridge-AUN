@@ -25,15 +25,19 @@ NPM_TOKEN=在这里填写令牌
 
 ## 包划分
 
+本轮仅改名，尚未发布；下列新包名安装命令需在 registry 切换后使用。正式发布时先发布并验收 `agent-bridge-auncore`，再发布总包。
+
+总包为 `agent-bridge-aun`；AUN 独立插件为 `agent-bridge-auncore`，其 `agentBridge.id` 和插件清单 ID 均保持 `aun`。`--only=agent-bridge-aun` 只选择总包，`--only=agent-bridge-auncore` 只选择独立插件。旧插件包名与新总包同名，不应再作为插件安装目标。
+
 | 包 | 作用 |
 |---|---|
-| `mu-agent-bridge` | 核心 daemon，默认内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ChatGPT/Codex、两个 CLI 和个人助理 |
+| `agent-bridge-aun` | 总包（常驻后台），默认内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ChatGPT/Codex、两个 CLI 和个人助理 |
 | `agent-bridge-qwenwork` | 千问办公独立插件包 |
 | `agent-bridge-dsh` | DeepSeek Harness 独立插件包 |
 | `agent-bridge-dsh-chrome` | Linux Google Chrome 中 DSH 网页版的 CDP 插件 |
 | `agent-bridge-doubao` | 豆包独立插件包 |
 | `agent-bridge-abweb` | 管理页面独立插件包 |
-| `agent-bridge-aun` | AUN 通道独立插件包 |
+| `agent-bridge-auncore` | AUN 通道独立插件包 |
 | `agent-bridge-feishu` | 飞书通道独立插件包 |
 | `agent-bridge-chatgpt` | 远程 ChatGPT/Codex CDP 独立插件包 |
 | `agent-bridge-workbuddy` | WorkBuddy 独立插件包 |
@@ -53,7 +57,7 @@ NPM_TOKEN=在这里填写令牌
 默认安装已经包含全部十三个插件：
 
 ```powershell
-npm install -g mu-agent-bridge@latest
+npm install -g agent-bridge-aun@latest
 mab start
 
 # 管理页面：http://127.0.0.1:26107/abweb/
@@ -103,7 +107,7 @@ npm publish --access public
 DSH 完成后同理进入 `packages/dsh` 发布。发布前必须确认 `package.json` 中的 `name`、`version`、
 `repository` 和 `files` 正确；版本号更新后才能再次发布同名包。
 
-AUN 通道使用独立包 `agent-bridge-aun`，可通过 `npm run publish:packages -- --only=agent-bridge-aun` 单独预检和发布。飞书通道使用 `agent-bridge-feishu`，将参数换为 `--only=agent-bridge-feishu` 即可单独发布。安装后可在 abweb 的 Channel 设置中配置相应插件。
+AUN 通道使用独立包 `agent-bridge-auncore`，可通过 `npm run publish:packages -- --only=agent-bridge-auncore` 单独预检和发布。飞书通道使用 `agent-bridge-feishu`，将参数换为 `--only=agent-bridge-feishu` 即可单独发布。安装后可在 abweb 的 Channel 设置中配置相应插件。
 
 新增插件无需写入 abweb 的固定清单。npm 包名继续使用 `agent-bridge-*`；在 `package.json`
 加入关键词 `mu-agent-bridge-plugin`，并声明 `agentBridge.plugin` 与 `agentBridge.type`

@@ -1,7 +1,7 @@
 {
   "name": "agent-bridge-pa",
   "version": "1.0.36",
-  "description": "mu-agent-daemon 的AI管家 Agent 插件。",
+  "description": "agent-bridge-aun 的AI管家 Agent 插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
     "mu-agent-bridge-agent"

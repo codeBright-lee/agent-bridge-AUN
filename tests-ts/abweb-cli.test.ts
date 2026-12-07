@@ -21,9 +21,9 @@ test("版本表格按发布时间倒序排列，后台参与排序，同时间�
     document: { querySelector: node, createElement: () => new Element(), hidden: false },
     localStorage: { getItem: () => null, removeItem() {} }, window: { addEventListener() {} },
     structuredClone, setInterval() {}, confirm: () => false,
-    fetch: async (path: string) => ({ ok: true, status: 200, json: async () => path === "/api/versions" ? { core: { packageName: "mu-agent-daemon", currentVersion: "1.0.101", state: "latest", latestPublishedAt: "2026-11-19T00:00:00Z" }, plugins: [
+    fetch: async (path: string) => ({ ok: true, status: 200, json: async () => path === "/api/versions" ? { core: { packageName: "agent-bridge-aun", currentVersion: "1.0.101", state: "latest", latestPublishedAt: "2026-11-19T00:00:00Z" }, plugins: [
       { versionStatus: { packageName: "agent-bridge-manager", currentVersion: "1.0.4", latestVersion: "1.0.5", state: "update-available", latestPublishedAt: "2026-11-18T03:00:00.000Z" } },
-      { versionStatus: { packageName: "agent-bridge-aun", currentVersion: "1.0.75", state: "latest" } },
+      { versionStatus: { packageName: "agent-bridge-auncore", currentVersion: "1.0.75", state: "latest" } },
       { versionStatus: { packageName: "agent-bridge-abweb", currentVersion: "1.0.29", state: "latest", latestPublishedAt: "2026-11-24T04:00:00Z" } },
       { versionStatus: { packageName: "agent-bridge-doubao", currentVersion: "1.0.54", state: "latest", latestPublishedAt: "2026-11-18T11:00:00+08:00" } },
       { versionStatus: { packageName: "local-plugin", currentVersion: "1.0.0", state: "error", latestPublishedAt: "无效时间", error: "暂时无法检查" } },
@@ -31,7 +31,7 @@ test("版本表格按发布时间倒序排列，后台参与排序，同时间�
   });
   await new Promise(resolve => setImmediate(resolve));
   const rows = node("#versions").children;
-  assert.deepEqual(rows.map(row => row.children[0].textContent), ["agent-bridge-abweb", "mu-agent-daemon", "agent-bridge-manager", "agent-bridge-doubao", "agent-bridge-aun", "local-plugin"]);
+  assert.deepEqual(rows.map(row => row.children[0].textContent), ["agent-bridge-abweb", "agent-bridge-aun", "agent-bridge-manager", "agent-bridge-doubao", "agent-bridge-auncore", "local-plugin"]);
   assert.ok(rows.every(row => row.children.length === 6), "每行应有六列对齐字段");
   assert.match(rows[0].children[3].textContent, /2026/);
   assert.equal(rows[2].children[2].textContent, "1.0.5");

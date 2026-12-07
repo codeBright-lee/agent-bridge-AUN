@@ -55,9 +55,9 @@ async function fixture(t: TestContext, run: (f: {
   };
   const pending: Promise<unknown>[] = [];
   const add = async (id: string, type = "agent") => {
-    for (const [dir, version] of [[join(root, "plugins", id), "1.0.0"], [join(stateDir, "downloads", `agent-bridge-${id}`, "1.0.1", "node_modules", `agent-bridge-${id}`), "1.0.1"]]) {
+    for (const [dir, version] of [[join(root, "plugins", id), "1.0.0"], [join(stateDir, "downloads", (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`), "1.0.1", "node_modules", (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`)), "1.0.1"]]) {
       await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, "package.json"), JSON.stringify({ name: `agent-bridge-${id}`, version, agentBridge: { plugin: "./plugin.json" } }));
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`), version, agentBridge: { id, plugin: "./plugin.json" } }));
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, version, entry: "index.js", apiVersion: "1", capabilities: type === "channel" ? ["channel"] : id === "personal-assistant" ? ["chat", "management"] : ["chat", "model-provider"] }));
       await writeFile(join(dir, "index.js"), `
 const state=globalThis[${JSON.stringify(key)}];
@@ -76,7 +76,7 @@ module.exports=class {
   state.cleanup = cleanup.promise;
   const upgrade = (id = "demo") => {
     state.waiting = false;
-    const promise = manager.upgradePackage(id, `agent-bridge-${id}`, "1.0.1");
+    const promise = manager.upgradePackage(id, (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`), "1.0.1");
     pending.push(promise); void promise.catch(() => undefined);
     return promise;
   };

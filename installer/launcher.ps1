@@ -21,7 +21,7 @@ function Register-BridgeMaintenance {
     New-Item -Path $RegistryKey -Force | Out-Null
     $quoted = '"{0}"' -f $target
     $values = @{
-        DisplayName = 'mu-agent-daemon (Bridge)'; Publisher = 'mu-agent-daemon'; DisplayVersion = $Version
+        DisplayName = 'agent-bridge-aun (Bridge)'; Publisher = 'agent-bridge-aun'; DisplayVersion = $Version
         InstallLocation = $InstallDirectory; DisplayIcon = $quoted
         UninstallString = "$quoted /uninstall"; ModifyPath = "$quoted /modify"; RepairPath = "$quoted /repair"
     }

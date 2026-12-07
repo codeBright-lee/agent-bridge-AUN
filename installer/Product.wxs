@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="mu-agent-daemon" Manufacturer="mu-agent-daemon" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 mu-agent-daemon。" />
+  <Package Name="agent-bridge-aun" Manufacturer="agent-bridge-aun" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 agent-bridge-aun。" />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="BRIDGE_REMOVE_DATA" Secure="yes" />
     <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
@@ -10,7 +10,7 @@
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
         <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-daemon 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
         </Component>
@@ -44,7 +44,7 @@
       </Dialog>
       <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="Bridge 升级">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="已安装较早的 Bridge。升级会保留个人数据和 AID 关联。修改、修复或卸载已安装版本，可从开始菜单打开“mu-agent-daemon 安装维护”。" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="已安装较早的 Bridge。升级会保留个人数据和 AID 关联。修改、修复或卸载已安装版本，可从开始菜单打开“agent-bridge-aun 安装维护”。" />
         <Control Id="Upgrade" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="升级">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -114,7 +114,7 @@
         </Control>
       </Dialog>
       <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
-        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="操作已完成。安装或修复后，请查看浏览器中的自动配置进度。以后可从开始菜单打开“mu-agent-daemon 安装维护”，选择修改、修复或卸载。" />
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="操作已完成。安装或修复后，请查看浏览器中的自动配置进度。以后可从开始菜单打开“agent-bridge-aun 安装维护”，选择修改、修复或卸载。" />
         <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="完成">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -152,7 +152,7 @@
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
-    <Feature Id="Main" Title="mu-agent-daemon" Level="1">
+    <Feature Id="Main" Title="agent-bridge-aun" Level="1">
       <ComponentRef Id="Launcher" />
       <ComponentGroupRef Id="NodePayload" />
     </Feature>

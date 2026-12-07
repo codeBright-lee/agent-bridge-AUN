@@ -72,8 +72,8 @@ test("核心插件目录包含全部默认插件及其可加载入口", async ()
     if (id === "doubao") assert.equal(schema.properties.skillDirs.maxItems, 8);
     await access(join(directory, manifest.entry));
     const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
-    assert.equal(meta.name, id === "personal-assistant" ? "agent-bridge-pa" : `agent-bridge-${id}`);
-    if (id === "personal-assistant") assert.equal(meta.agentBridge.id, id);
+    assert.equal(meta.name, id === "personal-assistant" ? "agent-bridge-pa" : id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`);
+    if (["personal-assistant", "aun"].includes(id)) assert.equal(meta.agentBridge.id, id);
     assert.equal(meta.version, packageManifest.version);
   }
 });

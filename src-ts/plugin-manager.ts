@@ -30,7 +30,7 @@ import { DesktopProcessManager } from "./desktop-process-manager";
 import { DesktopLayoutService, isDesktopLayoutsCapability } from "./desktop-layouts/service";
 import { buildSourceCommit } from "./build-source";
 
-export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; dependencyStatus?: string[]; }
+export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; hostConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
@@ -129,6 +129,7 @@ export class PluginManager {
   }
   async downloadPackage(packageName: string, version?: string): Promise<string> {
     if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
+    if (packageName === "agent-bridge-aun") throw new AgentError("agent-bridge-aun 是总包，请使用 agent-bridge-auncore 安装 AUN 插件");
     if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
     const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest");
     await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true });
@@ -138,7 +139,7 @@ export class PluginManager {
       if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec], { shell: true, windowsHide: true });
       else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec]);
       const candidate = join(target, "node_modules", packageName);
-      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } } };
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version) || !meta.agentBridge?.plugin) throw new AgentError("npm 包声明无效");
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
       if (resolvePluginId(packageName, meta.agentBridge.id) !== manifest.id || manifest.version !== meta.version) throw new AgentError("npm 包与插件清单不匹配");
@@ -181,13 +182,13 @@ export class PluginManager {
     await this.versions.load();
     await this.refreshPluginPublishers();
     const core = JSON.parse(await readFile(resolve(__dirname, "../../package.json"), "utf8")) as { version: string };
-    return Promise.all([this.versions.checkPackage("mu-agent-daemon", core.version), ...this.list().map(async (record) => {
+    return Promise.all([this.versions.checkPackage("agent-bridge-aun", core.version), ...this.list().map(async (record) => {
       const info = this.packageInfo(record.id);
       return info.packageName ? this.versions.checkPackage(info.packageName, record.version) : Promise.resolve({ packageName: record.id, currentVersion: record.version, state: "latest" as const, checkedAt: new Date().toISOString() });
     })]);
   }
   async upgradePackage(id: string, packageName?: string, version?: string): Promise<PluginRecord> {
-    packageName ??= this.plugins.get(id)?.record.packageName ?? `agent-bridge-${id}`;
+    packageName ??= this.plugins.get(id)?.record.packageName ?? (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`);
     const pending = this.upgrades.get(id);
     if (pending) {
       if (pending.packageName === packageName && pending.version === version) return pending.task;
@@ -218,7 +219,7 @@ export class PluginManager {
         await rm(downloaded, { recursive: true, force: true });
       }
       const candidate = join(staging, "node_modules", packageName);
-      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } } };
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version)) throw new AgentError("npm 包名称或版本与请求不匹配");
       if (!meta.agentBridge?.plugin) throw new AgentError("npm 包未声明 agentBridge.plugin");
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
@@ -314,6 +315,7 @@ export class PluginManager {
   async installPackage(packageName: string): Promise<PluginRecord> {
     if (!/^agent-bridge-[a-z0-9-]+(?:@[0-9][a-zA-Z0-9.+-]*)?$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
     const name = packageName.replace(/@.*$/, "");
+    if (name === "agent-bridge-aun") throw new AgentError("agent-bridge-aun 是总包，请使用 agent-bridge-auncore 安装 AUN 插件");
     const version = packageName.slice(name.length + 1);
     if (this.list().some((record) => record.packageName === name)) throw new AgentError("插件已经存在，请使用升级操作");
     const prefix = join(this.options.stateDir, "npm", name);
@@ -324,7 +326,7 @@ export class PluginManager {
       if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", packageName], { shell: true, windowsHide: true });
       else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", packageName]);
       const directory = join(prefix, "node_modules", name);
-      const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } } };
+      const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } } };
       if (meta.name !== name || !meta.version || !meta.agentBridge?.plugin) throw new AgentError("npm 包名称或插件声明无效");
       if (version && meta.version !== version) throw new AgentError("npm 包版本与请求不匹配");
       const manifestFile = resolve(directory, meta.agentBridge.plugin);
@@ -1388,12 +1390,14 @@ export class PluginManager {
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
       const existing = this.plugins.get(manifest.id);
       if (existing && (existing.instance || resolve(existing.record.path) === resolve(directory))) return;
-      let packageName: string | undefined; let coreConstraint: string | undefined; let daemonConstraint: string | undefined;
-      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { id?: unknown; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } } }; packageName = packageJson.name; if (packageName && (packageName.startsWith("agent-bridge-") || packageJson.agentBridge?.id !== undefined) && resolvePluginId(packageName, packageJson.agentBridge?.id) !== manifest.id) throw new AgentError("npm 包声明的插件 ID 与清单不一致"); coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; daemonConstraint = packageJson.agentBridge?.requires?.["mu-agent-daemon"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
+      let packageName: string | undefined; let coreConstraint: string | undefined; let daemonConstraint: string | undefined; let hostConstraint: string | undefined;
+      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { id?: unknown; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } } }; packageName = packageJson.name; if (packageName && (packageName.startsWith("agent-bridge-") || packageJson.agentBridge?.id !== undefined) && resolvePluginId(packageName, packageJson.agentBridge?.id) !== manifest.id) throw new AgentError("npm 包声明的插件 ID 与清单不一致"); coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; daemonConstraint = packageJson.agentBridge?.requires?.["mu-agent-daemon"]; hostConstraint = packageJson.agentBridge?.requires?.["agent-bridge-aun"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
+      // 旧 AUN 插件与新总包同名，更新目标必须归一到独立插件包。
+      if (manifest.id === "aun" && packageName === "agent-bridge-aun") packageName = "agent-bridge-auncore";
       const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
-      const unmet = [coreConstraint, daemonConstraint].find(range => range !== undefined && !satisfiesVersion(coreVersion, range));
+      const unmet = [coreConstraint, daemonConstraint, hostConstraint].find(range => range !== undefined && !satisfiesVersion(coreVersion, range));
       const error = unmet !== undefined ? `核心版本 ${coreVersion} 不满足插件要求 ${unmet}` : undefined;
-      const record: PluginRecord = { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName } : {}), ...(coreConstraint !== undefined ? { coreConstraint } : {}), ...(daemonConstraint !== undefined ? { daemonConstraint } : {}), ...(error ? { error } : {}) };
+      const record: PluginRecord = { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName } : {}), ...(coreConstraint !== undefined ? { coreConstraint } : {}), ...(daemonConstraint !== undefined ? { daemonConstraint } : {}), ...(hostConstraint !== undefined ? { hostConstraint } : {}), ...(error ? { error } : {}) };
       if (existing && existing.record.packageName && packageName && existing.record.packageName !== packageName) {
         this.log("warn", "插件 npm 来源冲突，保留现有来源", { id: manifest.id, existingPackageName: existing.record.packageName, ignoredPackageName: packageName }, "插件发现");
         return;
@@ -1405,7 +1409,8 @@ export class PluginManager {
         // 新版本优先；同版本保留托管包，避免核心内置旧副本遮蔽显式安装包。
         const existingFailed = existing.record.status === "failed";
         const candidateFailed = record.status === "failed";
-        const keepExisting = candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && (!candidateManaged || existingManaged));
+        const renamedManaged = candidateManaged && existingManaged && manifest.id === "aun" && basename(directory) === "agent-bridge-auncore" && basename(existing.record.path) === "agent-bridge-aun";
+        const keepExisting = candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && !renamedManaged && (!candidateManaged || existingManaged));
         if (keepExisting) {
           this.log("info", "忽略插件候选，保留当前可用版本", { id: manifest.id, ignoredPath: directory, ignoredVersion: record.version, selectedVersion: existing.record.version, reason: record.error }, "插件发现");
           return;
@@ -1474,15 +1479,15 @@ export class PluginManager {
   }
   private checkCompatibility(record: PluginRecord): { ok: boolean; reason?: string } {
     const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
-    const unmet = [record.coreConstraint, record.daemonConstraint].find(range => range !== undefined && !satisfiesVersion(coreVersion, range));
+    const unmet = [record.coreConstraint, record.daemonConstraint, record.hostConstraint].find(range => range !== undefined && !satisfiesVersion(coreVersion, range));
     if (unmet !== undefined) return { ok: false, reason: `核心版本 ${coreVersion} 不满足插件要求 ${unmet}` };
     for (const [id, range] of Object.entries(record.manifest.dependencies ?? {})) { const dependency = this.plugins.get(id)?.record; if (!dependency) return { ok: false, reason: `缺少插件依赖：${id}` }; if (!satisfiesVersion(dependency.version, range)) return { ok: false, reason: `插件依赖 ${id}@${dependency.version} 不满足 ${range}` }; }
     return { ok: true };
   }
-  private validateCandidate(manifest: PluginManifest, metadata?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } }): void {
+  private validateCandidate(manifest: PluginManifest, metadata?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } }): void {
     const declared = metadata?.requires?.plugins;
     if (declared && (Object.keys(declared).length !== Object.keys(manifest.dependencies ?? {}).length || Object.entries(declared).some(([id, range]) => manifest.dependencies?.[id] !== range))) throw new AgentError("npm 包与插件清单的依赖声明冲突");
-    const compatibility = this.checkCompatibility({ id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: "", coreConstraint: metadata?.requires?.["mu-agent-bridge"], daemonConstraint: metadata?.requires?.["mu-agent-daemon"] });
+    const compatibility = this.checkCompatibility({ id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: "", coreConstraint: metadata?.requires?.["mu-agent-bridge"], daemonConstraint: metadata?.requires?.["mu-agent-daemon"], hostConstraint: metadata?.requires?.["agent-bridge-aun"] });
     if (!compatibility.ok) throw new AgentError(compatibility.reason!);
     for (const { record } of this.plugins.values()) { const range = record.manifest.dependencies?.[manifest.id]; if (range && !satisfiesVersion(manifest.version, range)) throw new AgentError(`插件 ${record.id} 要求 ${manifest.id}@${range}，候选版本为 ${manifest.version}`); }
   }

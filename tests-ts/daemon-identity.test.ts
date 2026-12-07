@@ -7,7 +7,10 @@ import { PluginManager } from "../src-ts/plugin-manager";
 
 test("后台和管理员名称、入口与内置清单一致，个人助理显示 AI管家", async () => {
   const core = JSON.parse(await readFile("package.json", "utf8"));
-  assert.equal(core.name, "mu-agent-daemon");
+  assert.equal(core.name, "agent-bridge-aun");
+  const aun = JSON.parse(await readFile("packages/aun/package.json", "utf8"));
+  assert.equal(aun.name, "agent-bridge-auncore");
+  assert.equal(aun.agentBridge.id, "aun");
   for (const id of ["manager", "personal-assistant"]) {
     const meta = JSON.parse(await readFile(`packages/${id}/package.json`, "utf8"));
     const manifest = JSON.parse(await readFile(`packages/${id}/plugin.json`, "utf8"));
@@ -26,6 +29,9 @@ test("宿主兼容旧依赖键，双键约束不能忽略新旧任一条件", as
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
   try {
     for (const [id, requires, expected] of [
+      ["current", { "agent-bridge-aun": ">=999.0.0" }, "failed"],
+      ["current-ok", { "agent-bridge-aun": ">=1.0.0" }, "discovered"],
+      ["mixed", { "agent-bridge-aun": ">=999.0.0", "mu-agent-daemon": ">=1.0.0" }, "failed"],
       ["legacy", { "mu-agent-bridge": ">=1.0.0" }, "discovered"],
       ["modern", { "mu-agent-daemon": ">=999.0.0" }, "failed"],
       ["both-old", { "mu-agent-bridge": ">=999.0.0", "mu-agent-daemon": ">=1.0.0" }, "failed"],

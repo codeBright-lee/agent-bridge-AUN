@@ -38,10 +38,10 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
   try {
     const app = join(directory, "app");
     await saveJson(join(app, "package.json"), { name: "bridge-npm-install", version: "1.0.0", private: true });
-    await npm(["install", "--prefix", app, "mu-agent-daemon@latest", "--registry=https://registry.npmjs.org", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", "--install-strategy=nested"]);
-    const root = join(app, "node_modules", "mu-agent-daemon");
+    await npm(["install", "--prefix", app, "agent-bridge-aun@latest", "--registry=https://registry.npmjs.org", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", "--install-strategy=nested"]);
+    const root = join(app, "node_modules", "agent-bridge-aun");
     const metadata = await readJson<any>(join(root, "package.json"));
-    if (metadata.name !== "mu-agent-daemon" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
+    if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
     await readFile(join(root, "dist", "src-ts", "cli.js"));
     const ids = await readdir(join(root, "plugins"));
     if (!["aun", "manager", "abweb"].every(id => ids.includes(id))) throw new Error("后台包缺少 AUN、管理员或 ABWeb 内置插件。");

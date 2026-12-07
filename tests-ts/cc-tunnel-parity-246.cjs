@@ -17,7 +17,7 @@ assert.ok(Number(process.versions.node.split(".")[0]) >= 22, "需要 Node.js 22 
 const installedAun = resolve(process.env.MAB_INSTALLED_AUN);
 process.env.NODE_PATH = [join(installedAun, "node_modules"), dirname(installedAun), process.env.NODE_PATH].filter(Boolean).join(delimiter);
 Module._initPaths();
-const aunRoot = join(root, "node_modules/agent-bridge-aun"), ccRoot = join(root, "node_modules/agent-bridge-cc-tunnel");
+const aunRoot = join(root, "node_modules/agent-bridge-auncore"), ccRoot = join(root, "node_modules/agent-bridge-cc-tunnel");
 const runId = randomUUID(), self = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
 const dataDir = join(root, `cc-parity-${runId}`), resultPath = join(root, "result.json");
 const hash = value => createHash("sha256").update(Buffer.isBuffer(value) ? value : String(value)).digest("hex");

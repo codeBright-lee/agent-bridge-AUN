@@ -61,7 +61,7 @@ mab aun repair-old-aids --json
 
 `mab aun repair-old-aids --json` 会串行扫描已连接且关联桌面 Agent 的 AID，按每个 AID 的新鲜签名 Owner 声明执行同一修复流程。只会处理同 Owner 旧关系；无签名 Owner 声明的 AID 会跳过，Owner 需要确认时返回操作号，单项失败不会中断整批操作。CLI 连接关闭后不会启动后续 AID 的修复；已经进入的 SDK 操作不支持取消，仍可能完成当前 AID。
 
-`agent-bridge-aun` 为 mu-agent-bridge 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
+`agent-bridge-auncore`（插件 ID 为 `aun`）为 `agent-bridge-aun` 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
 来源白名单默认留空，表示接受所有 AUN Peer。需要限制来源时，由管理员通过插件配置文件或现有管理接口设置 `allow_from`，多个 AID 用英文逗号分隔；清空白名单恢复接受所有 Peer。AUN 身份页不再提供来源白名单、存储路径或加密种子的配置表单。
 

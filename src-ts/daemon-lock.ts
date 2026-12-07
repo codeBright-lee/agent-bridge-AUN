@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 
 export class DaemonAlreadyRunningError extends Error {
   constructor(readonly pid?: number) {
-    super(pid ? `mu-agent-daemon 已有 daemon 运行（PID ${pid}）` : "mu-agent-daemon 已有 daemon 运行");
+    super(pid ? `agent-bridge-aun 已有 daemon 运行（PID ${pid}）` : "agent-bridge-aun 已有 daemon 运行");
     this.name = "DaemonAlreadyRunningError";
   }
 }

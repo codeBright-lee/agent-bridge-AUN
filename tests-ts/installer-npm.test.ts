@@ -53,7 +53,7 @@ test("npm 下载失败不停止旧后台、不覆盖安装文件，并清除暂�
   try {
     await assert.rejects(prepareNpmPackage(f.context, async (argv: string[]) => { calls.push(argv); throw new Error("npm 网络不可用"); }), /npm 网络不可用/);
     assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
-    assert.ok(calls[0].includes("mu-agent-daemon@latest"));
+    assert.ok(calls[0].includes("agent-bridge-aun@latest"));
     assert.ok(calls[0].includes("--registry=https://registry.npmjs.org"));
     const target = calls[0][calls[0].indexOf("--prefix") + 1];
     assert.ok(target.startsWith(f.context.install), "暂存必须位于安装目录同卷，避免切换时跨卷移动失败");
@@ -66,7 +66,7 @@ test("npm 下载产物必须匹配后台名称、入口和内置清单", async (
   const f = await fixture();
   try {
     const download = async (argv: string[]) => {
-      const root = join(argv[argv.indexOf("--prefix") + 1], "node_modules", "mu-agent-daemon");
+      const root = join(argv[argv.indexOf("--prefix") + 1], "node_modules", "agent-bridge-aun");
       await saveJson(join(root, "package.json"), { name: "other-package", version: "1.0.101" });
       return "";
     };

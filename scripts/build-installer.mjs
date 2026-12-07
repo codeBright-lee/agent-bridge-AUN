@@ -58,7 +58,7 @@ try {
   const node = join(staging, "runtime", "node.exe");
   const buildEnv = { ...process.env, PATH: [dirname(node), join(process.env.SystemRoot ?? "C:\\Windows", "System32"), process.env.PATH ?? ""].join(";") };
   await execute(node, [join(staging, "runtime", "node_modules", "npm", "bin", "npm-cli.js"), "install", "--prefix", app, "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", resolve(options.package)], buildEnv);
-  const metadata = JSON.parse(await readFile(join(app, "node_modules", "mu-agent-daemon", "package.json"), "utf8"));
+  const metadata = JSON.parse(await readFile(join(app, "node_modules", "agent-bridge-aun", "package.json"), "utf8"));
   const expected = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   if (metadata.name !== expected.name || metadata.version !== expected.version) throw new Error("内嵌后台包名称或版本不匹配。");
   const bundle = { version: metadata.version, installerVersion: version, sourceCommit: options["source-commit"], sha256: digest(await readFile(options.package)), nodeVersion, nodeArchiveSha256: nodeSha256, nativeSourceSha256: helperSource, nativeSha256: digest(await readFile(join(staging, "windows-host.exe"))) };

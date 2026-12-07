@@ -18,7 +18,7 @@ async function fixture(run: (f: { root: string; stateDir: string; add: (dir: str
   await mkdir(join(stateDir, "npm"), { recursive: true });
   const add = async (dir: string, id: string, version: string) => {
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: `agent-bridge-${id}`, version, agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`, version, agentBridge: { id, plugin: "./plugin.json" } }));
     await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version, entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
     await writeFile(join(dir, "index.js"), "module.exports=class{async activate(){}async deactivate(){}async health(){return {status:'ready'}}async handle(){return {text:'完成'}}};");
   };
@@ -36,8 +36,8 @@ test("升级目标不扫描或等待无关托管包的提供者", async () => fi
   await manager.discover(); await manager.start("aun"); await manager.start("codex-tunnel");
   const tunnel = manager.get("codex-tunnel")!.instance;
   await add(join(stateDir, "npm", "agent-bridge-doubao", "node_modules", "agent-bridge-doubao"), "doubao", "1.0.0");
-  await add(join(stateDir, "downloads", "agent-bridge-aun", "1.0.1", "node_modules", "agent-bridge-aun"), "aun", "1.0.1");
-  const task = manager.upgradePackage("aun", "agent-bridge-aun", "1.0.1");
+  await add(join(stateDir, "downloads", "agent-bridge-auncore", "1.0.1", "node_modules", "agent-bridge-auncore"), "aun", "1.0.1");
+  const task = manager.upgradePackage("aun", "agent-bridge-auncore", "1.0.1");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const record = await Promise.race([task, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("无关包的提供者查询阻塞了 AUN 升级")), 1000); })]);
@@ -83,16 +83,16 @@ test("升级目标提供者查询失败时保留旧实例并允许重试", async
     versions: new VersionManager({ stateDir, npm: async () => '"1.0.1"' }),
     publisherResolver: async (_name, version) => { if (version === "1.0.1" && fail) throw new Error("目标 npm 查询失败"); return "m2lihui"; } });
   await add(join(root, "plugins", "aun"), "aun", "1.0.0");
-  await add(join(stateDir, "downloads", "agent-bridge-aun", "1.0.1", "node_modules", "agent-bridge-aun"), "aun", "1.0.1");
+  await add(join(stateDir, "downloads", "agent-bridge-auncore", "1.0.1", "node_modules", "agent-bridge-auncore"), "aun", "1.0.1");
   await manager.discover(); await manager.start("aun"); const original = manager.get("aun")!.instance;
   try {
-    await assert.rejects(manager.upgradePackage("aun", "agent-bridge-aun", "1.0.1"), /目标 npm 查询失败/);
+    await assert.rejects(manager.upgradePackage("aun", "agent-bridge-auncore", "1.0.1"), /目标 npm 查询失败/);
     assert.equal(manager.get("aun")!.instance, original);
     assert.equal(manager.get("aun")!.record.status, "ready");
     assert.equal(manager.get("aun")!.record.version, "1.0.0");
     fail = false;
-    await add(join(stateDir, "downloads", "agent-bridge-aun", "1.0.1", "node_modules", "agent-bridge-aun"), "aun", "1.0.1");
-    assert.equal((await manager.upgradePackage("aun", "agent-bridge-aun", "1.0.1")).status, "ready");
+    await add(join(stateDir, "downloads", "agent-bridge-auncore", "1.0.1", "node_modules", "agent-bridge-auncore"), "aun", "1.0.1");
+    assert.equal((await manager.upgradePackage("aun", "agent-bridge-auncore", "1.0.1")).status, "ready");
   } finally { await manager.stop("aun"); await manager.logs.flush(); }
 }));
 

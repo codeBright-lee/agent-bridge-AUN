@@ -15,18 +15,18 @@ $packed = & tar.exe -xOf $package 'package/package.json'
 if ($LASTEXITCODE -ne 0) { throw '无法读取内嵌 npm 包。' }
 $packedMetadata = ($packed -join "`n") | ConvertFrom-Json
 if ($packedMetadata.name -ne $metadata.name -or $packedMetadata.version -ne $metadata.version) { throw '内嵌包名称或版本与构建源码不一致。' }
-if (-not $OutputPath) { $OutputPath = Join-Path $root ("dist\installer\mu-agent-daemon-$($metadata.version)-安装维护.exe") }
+if (-not $OutputPath) { $OutputPath = Join-Path $root ("dist\installer\agent-bridge-aun-$($metadata.version)-安装维护.exe") }
 $destination = [IO.Path]::GetFullPath($OutputPath)
 New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
 $work = Join-Path $env:TMPDIR ('exe-build-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $work | Out-Null
 try {
     foreach ($file in @('launcher.ps1', 'setup.ps1', 'automatic.ps1', 'uninstall.ps1')) { Copy-Item -LiteralPath (Join-Path $root "installer\$file") -Destination $work }
-    Copy-Item -LiteralPath $package -Destination (Join-Path $work 'mu-agent-daemon.tgz')
+    Copy-Item -LiteralPath $package -Destination (Join-Path $work 'agent-bridge-aun.tgz')
     $bundle = @{ version = $metadata.version; sourceCommit = $SourceCommit; sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() }
     [IO.File]::WriteAllText((Join-Path $work 'bundle.json'), ($bundle | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
     $archive = Join-Path $work 'payload.zip'
-    Compress-Archive -LiteralPath @((Join-Path $work 'launcher.ps1'), (Join-Path $work 'setup.ps1'), (Join-Path $work 'automatic.ps1'), (Join-Path $work 'uninstall.ps1'), (Join-Path $work 'mu-agent-daemon.tgz'), (Join-Path $work 'bundle.json')) -DestinationPath $archive
+    Compress-Archive -LiteralPath @((Join-Path $work 'launcher.ps1'), (Join-Path $work 'setup.ps1'), (Join-Path $work 'automatic.ps1'), (Join-Path $work 'uninstall.ps1'), (Join-Path $work 'agent-bridge-aun.tgz'), (Join-Path $work 'bundle.json')) -DestinationPath $archive
     $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
     & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$destination" "/resource:$archive,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll (Join-Path $root 'installer\Bootstrap.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Windows EXE 编译失败。' }

@@ -36,8 +36,8 @@ try {
   }
 
   const bundle = JSON.parse(await readFile(join(payloadRoot, "bundle.json"), "utf8"));
-  const metadata = JSON.parse(await readFile(join(payloadRoot, "app", "node_modules", "mu-agent-daemon", "package.json"), "utf8"));
-  if (!/^\d+\.\d+\.\d+$/.test(bundle.installerVersion ?? "") || !/^[a-f0-9]{40}$/.test(bundle.sourceCommit ?? "") || metadata.name !== "mu-agent-daemon" || metadata.version !== bundle.version) throw new Error("载荷清单、后台包名或版本不匹配。");
+  const metadata = JSON.parse(await readFile(join(payloadRoot, "app", "node_modules", "agent-bridge-aun", "package.json"), "utf8"));
+  if (!/^\d+\.\d+\.\d+$/.test(bundle.installerVersion ?? "") || !/^[a-f0-9]{40}$/.test(bundle.sourceCommit ?? "") || metadata.name !== "agent-bridge-aun" || metadata.version !== bundle.version) throw new Error("载荷清单、后台包名或版本不匹配。");
   if (options.msi && bundle.installerVersion !== basename(resolve(options.msi)).match(/^(\d+\.\d+\.\d+)/u)?.[1]) throw new Error("MSI 文件名版本与内嵌载荷版本不匹配。");
   for (const file of ["runtime/node.exe", "node/entry.js", "windows-host.exe"]) if (!existsSync(join(payloadRoot, file))) throw new Error(`载荷缺少必需文件：${file}`);
   const helperSource = createHash("sha256").update(await readFile(join(root, "installer", "WindowsHost.cpp"))).digest("hex");

@@ -25,16 +25,17 @@ test("远程目录只返回声明平台类型的插件包", async () => {
   const get = async (url: string) => {
     if (url.includes("/-/v1/search")) return { objects: [
       { package: { name: "agent-bridge-workbuddy", version: "1.2.0", description: "办公 Agent" } },
-      { package: { name: "agent-bridge-aun", version: "1.0.0", description: "AUN 通道" } },
+      { package: { name: "agent-bridge-auncore", version: "1.0.0", description: "AUN 通道" } },
+      { package: { name: "agent-bridge-aun", version: "1.0.104", description: "总包" } },
       { package: { name: "agent-bridge-fake", version: "1.0.0" } },
     ] };
     const name = decodeURIComponent(url.split("/").pop()!);
-    return { "dist-tags": { latest: name === "agent-bridge-workbuddy" ? "1.2.0" : "1.0.0" }, versions: { [name === "agent-bridge-workbuddy" ? "1.2.0" : "1.0.0"]: { agentBridge: name === "agent-bridge-fake" ? undefined : { plugin: "./plugin.json", type: name === "agent-bridge-aun" ? "channel" : "agent" } } } };
+    return { "dist-tags": { latest: name === "agent-bridge-workbuddy" ? "1.2.0" : "1.0.0" }, versions: { [name === "agent-bridge-workbuddy" ? "1.2.0" : "1.0.0"]: { agentBridge: ["agent-bridge-fake", "agent-bridge-aun"].includes(name) ? undefined : { id: name === "agent-bridge-auncore" ? "aun" : "workbuddy", plugin: "./plugin.json", type: name === "agent-bridge-auncore" ? "channel" : "agent" } } } };
   };
   assert.deepEqual((await searchPluginCatalog("", get)).map(({ name, id, type }) => [name, id, type]), [
-    ["agent-bridge-workbuddy", "workbuddy", "agent"], ["agent-bridge-aun", "aun", "channel"],
+    ["agent-bridge-workbuddy", "workbuddy", "agent"], ["agent-bridge-auncore", "aun", "channel"],
   ]);
-  assert.deepEqual((await searchPluginCatalog("aun", get)).map(({ name }) => name), ["agent-bridge-aun"]);
+  assert.deepEqual((await searchPluginCatalog("aun", get)).map(({ name }) => name), ["agent-bridge-auncore"]);
 });
 
 test("远程目录优先返回显式插件 ID 并过滤无效声明", async () => {
@@ -61,4 +62,12 @@ test("Channel 管理页只能声明本插件的同源路径", () => {
     assert.throws(() => validateManifest({ ...base, managementPage }), /管理页面/);
   }
   assert.throws(() => validateManifest({ ...base, type: "agent", capabilities: ["chat"], managementPage: "/abweb/channels/sample" }), /管理页面/);
+});
+
+test("registry 尚保留旧 AUN 插件元数据时也不再列出总包名", async () => {
+  const get = async (url: string) => url.includes("/-/v1/search")
+    ? { total: 2, objects: ["agent-bridge-aun", "agent-bridge-auncore"].map(name => ({ package: { name } })) }
+    : { "dist-tags": { latest: "1.0.0" }, versions: { "1.0.0": { _npmUser: { name: "m2lihui" }, agentBridge: { id: "aun", plugin: "./plugin.json", type: "channel" } } } };
+  assert.deepEqual((await searchPluginCatalog("", get)).map(item => item.name), ["agent-bridge-auncore"]);
+  assert.deepEqual((await catalog.searchProviderPluginCatalog("m2lihui", get)).map(item => item.name), ["agent-bridge-auncore"]);
 });

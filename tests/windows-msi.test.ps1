@@ -11,7 +11,7 @@ $marker = Join-Path $root 'operations.log'
 $wxs = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\Product.wxs'))
 $upgradeCode = [guid]::NewGuid().ToString()
 $componentCode = [guid]::NewGuid().ToString()
-$wxs = $wxs.Replace('mu-agent-bridge', $name).Replace('28B171A4-6783-4AE7-ABCB-5A88BB740C83', $upgradeCode).Replace('CA8D644B-5E40-4DB8-A234-45DC0CCCD140', $componentCode).Replace('Name="mu-agent-daemon"', ('Name="' + $name + '"')).Replace('Name="mu-agent-daemon 安装维护"', ('Name="' + $name + '"'))
+$wxs = $wxs.Replace('mu-agent-bridge', $name).Replace('28B171A4-6783-4AE7-ABCB-5A88BB740C83', $upgradeCode).Replace('CA8D644B-5E40-4DB8-A234-45DC0CCCD140', $componentCode).Replace('Name="agent-bridge-aun"', ('Name="' + $name + '"')).Replace('Name="agent-bridge-aun 安装维护"', ('Name="' + $name + '"'))
 [IO.File]::WriteAllText((Join-Path $root 'Product.wxs'), $wxs, [Text.Encoding]::UTF8)
 $maintenance = @'
 param([string]$Operation = 'setup', [string]$RemoveUserData = '', [string]$RemoveBindings = '')
@@ -24,7 +24,7 @@ $maintenance = $maintenance.Replace('MARKER_PATH', $marker.Replace("'", "''"))
 [IO.File]::WriteAllText((Join-Path $root 'automatic.ps1'), '# 测试占位文件', [Text.Encoding]::UTF8)
 [IO.File]::WriteAllText((Join-Path $root 'uninstall.ps1'), ("Add-Content -LiteralPath '{0}' -Value 'stop'" -f $marker.Replace("'", "''")), [Text.Encoding]::UTF8)
 [IO.File]::WriteAllText((Join-Path $root 'bundle.json'), '{"version":"1.0.0","sourceCommit":"' + ('a' * 40) + '","sha256":"' + ('b' * 64) + '"}', [Text.Encoding]::UTF8)
-[IO.File]::WriteAllBytes((Join-Path $root 'mu-agent-daemon.tgz'), [byte[]](0x1f, 0x8b, 0x08, 0x00))
+[IO.File]::WriteAllBytes((Join-Path $root 'agent-bridge-aun.tgz'), [byte[]](0x1f, 0x8b, 0x08, 0x00))
 [IO.File]::WriteAllText((Join-Path $root 'launch.vbs'), @'
 Set shell = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
@@ -94,7 +94,7 @@ try {
     Invoke-TestMsi /i $older '首次安装'
     $installedMsi = $older
     Start-Sleep -Milliseconds 700
-    if (-not (Test-Path -LiteralPath (Join-Path $installedRoot 'mu-agent-daemon.tgz'))) { throw 'MSI 未安装内嵌后台包。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $installedRoot 'agent-bridge-aun.tgz'))) { throw 'MSI 未安装内嵌后台包。' }
     if (-not (Test-Path -LiteralPath (Join-Path $installedRoot 'msi-maintenance.ps1'))) { throw 'MSI 未安装维护程序。' }
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $database = $installer.OpenDatabase($older, 0)

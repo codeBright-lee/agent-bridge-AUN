@@ -23,10 +23,10 @@ test("Windows 安装器识别 Codex 版本目录中的桌面程序", { skip: !av
 test("Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出", { skip: !available }, async () => {
   assert.ok(process.env.TMPDIR);
   const root = await mkdtemp(join(process.env.TMPDIR, "node-process-"));
-  const cli = join(root, "中文 目录", "node_modules", "mu-agent-daemon", "dist", "src-ts", "cli.js");
+  const cli = join(root, "中文 目录", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js");
   await mkdir(join(cli, ".."), { recursive: true });
   await writeFile(cli, "setInterval(()=>{},1000);", "utf8");
-  await saveJson(join(cli, "..", "..", "..", "package.json"), { name: "mu-agent-daemon", version: "1.0.100" });
+  await saveJson(join(cli, "..", "..", "..", "package.json"), { name: "agent-bridge-aun", version: "1.0.100" });
   const child = spawn(process.execPath, [cli, "start"], { windowsHide: true, env: { ...process.env, PATH: "" }, stdio: "ignore" });
   try {
     await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
@@ -54,13 +54,19 @@ test("Windows Node 卸载保留数据、仅解除关联及清除个人数据三�
       const aids = join(fixture, "shared-aids");
       await saveJson(config, { aun_path: aids, created_aids: ["created.agentid.cn"], bindings: { "wb12345.agentid.cn": "workbuddy", "bridge.agentid.cn": "manager" }, binding_times: { "wb12345.agentid.cn": 123 } });
       await mkdir(join(aids, "AIDs", "created.agentid.cn"), { recursive: true }); await mkdir(join(aids, "AIDs", "other.agentid.cn"));
-      const packageRoot = join(process.env.APPDATA!, "npm", "node_modules", "mu-agent-daemon");
-      await saveJson(join(packageRoot, "package.json"), { name: "mu-agent-daemon" });
+      const packageRoot = join(process.env.APPDATA!, "npm", "node_modules", "agent-bridge-aun");
+      await saveJson(join(packageRoot, "package.json"), { name: "agent-bridge-aun" });
+      for (const name of ["mu-agent-daemon", "mu-agent-bridge"]) {
+        const migrated = join(process.env.APPDATA!, "npm", "node_modules", name);
+        await saveJson(join(migrated, "package.json"), { name: "agent-bridge-aun" });
+        await mkdir(join(migrated, "dist", "src-ts"), { recursive: true });
+        await writeFile(join(migrated, "dist", "src-ts", "cli.js"), "");
+      }
       await writeFile(join(process.env.APPDATA!, "npm", "mab.cmd"), ":: mu-agent-bridge-msi");
       await saveJson(join(context.state, "workbuddy", "session.json"), { value: "保留的会话" });
       class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
       await new FixtureBridge(context, log).uninstall(data, bindings);
-      assert.equal(existsSync(packageRoot), false); assert.equal(existsSync(join(process.env.APPDATA!, "npm", "mab.cmd")), false);
+      for (const name of ["mu-agent-daemon", "mu-agent-bridge", "agent-bridge-aun"]) assert.equal(existsSync(join(process.env.APPDATA!, "npm", "node_modules", name)), false); assert.equal(existsSync(join(process.env.APPDATA!, "npm", "mab.cmd")), false);
       assert.equal(existsSync(join(aids, "AIDs", "other.agentid.cn")), true);
       assert.equal(existsSync(join(aids, "AIDs", "created.agentid.cn")), !data);
       assert.equal(existsSync(join(context.state, "workbuddy", "session.json")), !data);

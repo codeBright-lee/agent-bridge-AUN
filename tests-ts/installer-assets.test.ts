@@ -71,10 +71,10 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /Get-NpmGlobalDirectory \$npmCommand\.Source 'root'/);
   assert.doesNotMatch(setup, /\(& \$npmCommand\.Source (?:prefix|root) --global \| Out-String\)/);
   assert.match(setup, /@\(\$nodeDirectory, \$npmDirectory, \$npmPrefix\)/);
-  assert.match(setup, /mu-agent-daemon@\{1\} --engine-strict/);
+  assert.match(setup, /agent-bridge-aun@\{1\} --engine-strict/);
   assert.match(setup, /--prefer-online/);
   assert.match(setup, /npm 安装遇到版本尚未同步或文件占用.*重试/);
-  assert.doesNotMatch(setup, /mu-agent-daemon@\d+\.\d+\.\d+/);
+  assert.doesNotMatch(setup, /agent-bridge-aun@\d+\.\d+\.\d+/);
   assert.match(await readFile("installer/automatic.ps1", "utf8"), /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
   assert.match(setup, /function Update-MabScheduledTask/);
@@ -251,8 +251,16 @@ test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {
 test("Windows 启动脚本优先新后台，关闭向导与失败共享迁移恢复入口", async () => {
   const startup = await readFile("start-mab.ps1", "utf8");
   const setup = await readFile("installer/setup.ps1", "utf8");
-  assert.match(startup, /@\('mu-agent-daemon', 'mu-agent-bridge'\)/);
+  assert.match(startup, /@\('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge'\)/);
   assert.match(setup, /Restore-BridgeMigration\s*\[Environment\]::Exit\(0\)/);
   assert.match(setup, /BridgeMigrationPaths.*ReadAllBytes/);
   assert.match(setup, /WriteAllBytes\(\$script:BridgeMigrationPaths/);
+});
+
+test("Windows 旧安装迁移白名单同时识别新总包与两个旧包名", async () => {
+  for (const file of ["installer/setup.ps1", "installer/uninstall.ps1"]) {
+    const source = await readFile(file, "utf8");
+    assert.ok(source.includes("(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)"), file);
+    assert.ok(!source.includes("[\\\\/]mu-agent-(?:bridge|daemon)"), file);
+  }
 });
