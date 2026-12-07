@@ -1,0 +1,58 @@
+# 桌面 Agent AUN 协作 .246 验收记录
+
+状态：**原生接入探针已运行；完整双向、多级和文件协作尚待验收。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。
+
+## 测试环境与保护
+
+2026-12-07 北京时间，使用 `AGENTS.md` 的 restore 密钥和 `IdentitiesOnly=yes` 连接 `molian@192.168.31.246`，只读 `hostname` 返回 `DESKTOP-HANKUMD`。
+
+盘点时正式后台 `mu-agent-daemon@1.0.101` 的 `127.0.0.1:26107` 健康正常，AUN 插件 `1.0.84`（SDK `0.5.31`）、WorkBuddy 插件 `1.1.50`、千问插件 `1.0.46` 就绪。WorkBuddy 桌面 `5.12.3`，千问 `2.4.3-26120204`。这些是原环境版本，不是本分支代码已部署的证据。
+
+测试不覆盖用户草稿、不删除用户会话、不读写外部工程。当前千问编辑器有 55 字未发送内容；探针仅在页面内比较逐字一致、编辑器和 URL 相同，未保存草稿正文或哈希。临时本机 HTTP 连接器的随机 Bearer 只用于配置接入，不作为 AID 身份证据；仓库不保存令牌。
+
+## 千问原生接入探针
+
+通过原生 `mcp.createCustomMcpServer` 注册普通 HTTP MCP，配置读回及运行状态确认连接成功，工具 `self` 可发现。随后按以下路径创建独立测试会话，不激活测试页面，也不操作原编辑器：
+
+1. `projects.getOrCreateDefaultWorkspace` 获取专属工作区。
+2. `chats.create` 省略 `initialMessage`，只创建独立 chat/subchat。
+3. `chats.get` 回读并核对创建的两个标识。
+4. `agent.submitMessage` 使用精确标识、稳定 `submissionId/userMessageId` 和 `durableAcceptance:true` 提交固定的 `self` 测试。
+
+| 证据 | 实际结果 |
+| --- | --- |
+| 新会话创建时间 | 北京时间 `2026-12-07 23:30:51` |
+| 首轮提交时间 | 北京时间 `2026-12-07 23:30:54` |
+| chatId | `mxdfgi5g2zfyjyl9` |
+| subChatId | `mxdfgi5ghz5mvrio` |
+| assistantMessageId | `dc1687f1-9d5b-4f6f-aba6-75c61415f2dc` |
+| 原生 toolCallId | `call_391d6eb40c7f4c80818b3144` |
+| HTTP 请求 | 仅 1 次 `tools/call`，工具 `self`，参数 `{}` |
+| HTTP 会话证据 | 没有 `_meta` 或 `x-qw` 关联头；JSON-RPC ID 不能作为原生调用 ID |
+| 模型结果 | 原生消息 `completed`，精确回复 `SELF_PROBE_OK` |
+| 原草稿保护 | 前后长度均 55，页面内逐字一致、同编辑器、同 URL 全部通过 |
+
+HTTP 到达后立即读取、额外等待 300ms 后读取、再等待 900ms 后读取的三次实时快照均有同一原生调用 ID、完整 `input` 和 `input-streaming` 状态。时间是脚本等待标签，不是精确测量的网络耗时。实际包装名为 `mcp__qw-builtin__qwenwork_mcp_tool_call`，完整输入为：
+
+```json
+{"arguments":{},"toolName":"mcp__ab_native_self_probe_20261208__self"}
+```
+
+三次均观察到 `_accumulatedInputJson` 字段存在，但当时未采集原值及解析后与 `input` 相等的布尔值。完成后该字段已被原生删除，因此本记录不推断这项条件已经实测通过。该差异已反馈给实现 Agent：不能把直接工具的 `state=call` 规则未经验证套到所有 lazy 包装，也不能广泛接受未完整输入。
+
+清理使用原生 `mcp.removeServer`，随后配置数量、运行实例数量和实时运行快照数量均为 0；临时 HTTP 服务、反向隧道和 CDP 转发关闭。测试会话保留供审计。
+
+非敏感原始证据位于本机仓库外 `/tmp/qwen-native-self-probe-evidence-20261207.json`，完成回读 `/tmp/qwen-native-self-probe-readback-20261208.json`，探针脚本 `/tmp/qwen-mcp-self-native-probe-20261208.cjs`。文件名中的 `20261208` 是脚本标签，实际运行时间以上述原生记录为准。
+
+## 业务验收待办
+
+| 场景 | 当前状态 |
+| --- | --- |
+| TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 待运行 |
+| TC-02 WorkBuddy 反向调用千问 | 待运行 |
+| TC-03 管理员旧路径兼容 | 本地回归进行中；真机待运行 |
+| TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
+| TC-05 附件生成、取得及原会话交付 | 原生交付未完成，待验收 |
+| TC-06 至 TC-10 身份恢复、设备、授权、未知状态和链边界 | 有专项回归；对应真机状态另记 |
+
+当前未将本功能分支部署到正式后台，未发布 npm，也未升级其他主机。部署必须在源码已提交且本地必要验证通过后执行；不能用旧正式后台的健康状态代替新产物验收。

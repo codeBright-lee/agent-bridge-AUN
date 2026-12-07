@@ -58,22 +58,26 @@ interface NativeSessionEvidence {
 
 **文件：**新增 `src-ts/plugins/aun/collaboration-service.ts`、`tests-ts/aun-collaboration-service.test.ts`；按需要最小修改 `remote-ability-cli.ts`。
 
-- [ ] 测试固定自身 AID、不开放管理参数、固定目录文本、认证关联、错误帮助不透传、目标歧义、会话请求归属及发送未知后不重发。
-- [ ] `catalog` 同时设置本地请求 ID 与 payload 的 `request_id`，使用独立话题；只接纳固定管理员认证回包并核对关联。文本账本保持旧 `pending` 语义，目录服务按实际有效 JSON 判定完成。
-- [ ] 仅返回需求白名单字段及观察时间，不把 `/abhelp`、管理命令或历史交给模型；管理员原响应不改。
-- [ ] 按可信会话摘要隔离远端调用服务的数据目录，复用发现、设备、参数和结果校验。返回原 requestId；查询不调用业务 handler。
+- [x] 测试固定自身 AID、不开放管理参数、固定目录文本、认证关联、错误帮助不透传、目标歧义、会话请求归属及发送未知后不重发。
+- [x] `catalog` 同时设置本地请求 ID 与 payload 的 `request_id`，使用独立话题；只接纳固定管理员认证回包并核对关联。文本账本保持旧 `pending` 语义，目录服务按实际有效 JSON 判定完成。
+- [x] 仅返回需求白名单字段及观察时间，不把 `/abhelp`、管理命令或历史交给模型；管理员原响应不改。
+- [x] 按可信会话摘要隔离远端调用服务的数据目录，复用发现、设备、参数和结果校验。返回原 requestId；查询不调用业务 handler。
 - [ ] 通过测试、需求审查及质量审查后提交。
+
+实现提交：`3ea949a3`。需求审查发现“发送后绑定失效丢失原请求状态”的 P1，已在 `80b70c92` 修复：保留原 `request_id`、真实或未知发送状态与禁止重发动作，隐藏失效后的结果、目录和附件；服务 13/13 专项通过，需求复审通过，质量审查及外层宿主同类修复尚在进行。
 
 ## 任务三：AUN 协议、账本与宿主接线
 
 **文件：**修改 `src-ts/plugins/aun/{index,ability-operations,ability-operation-store,remote-ability-cli,native-topics}.ts`、`src-ts/{plugin,plugin-manager,agent}.ts`、`src-ts/plugins/{agent-task-ability,agent-task-abilities}.ts`；新增/扩展对应 AUN 回归。
 
-- [ ] 测试旧无扩展记录读取和指纹不变、新链入站解析、持久审批/重放不丢链、实际截止时取消、共享桌面资源忙碌拒绝。
-- [ ] 在线发现可选宣告协作版本并保留认证设备证据。远端服务由可信选项装入扩展，不接受模型覆盖。
-- [ ] 操作账本仅在扩展存在时纳入指纹，审批后传入宿主；`native-topics` 的快照及实际调用必须都转发，不能只改类型。
-- [ ] 在经校验的桌面原生会话执行点关联 Provider AID，入站 Peer AID 不能作为自身身份；普通管理员调用保持原分支。
-- [ ] 为整链 deadline 创建实际 AbortSignal；拒绝等待链占用同一插件桌面资源的下一跳，保持 SDK 回包处理畅通。
-- [ ] 回归 AUN peer/remote/operation/confirmation/native-topics 与 plugin-manager/manager 专项，审查后提交。
+- [x] 测试旧无扩展记录读取和指纹不变、新链入站解析、持久审批/重放不丢链、实际截止时取消、共享桌面资源忙碌拒绝。
+- [x] 在线发现可选宣告协作版本并保留认证设备证据。远端服务由可信选项装入扩展，不接受模型覆盖。
+- [x] 操作账本仅在扩展存在时纳入指纹，审批后传入宿主；`native-topics` 的快照及实际调用必须都转发，不能只改类型。
+- [x] 在经校验的桌面原生会话执行点关联 Provider AID，入站 Peer AID 不能作为自身身份；普通管理员调用保持原分支。
+- [x] 为整链 deadline 创建实际 AbortSignal；拒绝等待链占用同一插件桌面资源的下一跳，保持 SDK 回包处理畅通。
+- [x] 回归 AUN peer/remote/operation/confirmation/native-topics 与 plugin-manager/manager 专项，审查后提交。
+
+实现提交：`19f71572`（协议与可信执行上下文）、`85a3168c`（桌面宿主端口）、`74e64802`（共享桌面忙碌拒绝）。协议需求审查通过；质量审查的 deadline 计时器问题已由 `23b69eab` 修复并复审关闭，正常结束和失败后实际 timer、上游监听均释放，取消仍到达 handler。该轮六专项 217/217 通过；完整构建及原生真机验收另记。
 
 ## 任务四：原生 MCP/Skill 接入
 
@@ -86,6 +90,8 @@ interface NativeSessionEvidence {
 - [ ] 在新建、恢复、重新打开会话中验证身份与工具；客户端身份核验不通过的状态记录为阻塞，不能声称双向成功。
 - [ ] 通过本地测试和两阶段审查后提交。
 
+共用六工具定义：`3ef2a6a0`。WorkBuddy 原生接入：`3289bc9f`，新增与共用专项 16/16、既有相关专项 195/195；原生模型真机闭环和附件交付仍未通过验收。千问已在 `.246` 验证自定义 HTTP MCP 注册、清理及原生专属新会话中的真实 `self` 模型调用，用户草稿保持不变；实测 lazy 包装在 HTTP 到达时仍是 `input-streaming`，适配正在按完整参数与原生工具元数据收紧核验，不能按源码推断的 `call` 状态宣称可用。
+
 ## 任务五：构建、回归与使用文档
 
 **文件：**按实际模块依赖修改 `scripts/build-packages.mjs`；更新两份需求/审阅文档的状态及版本指纹，新增 `docs/desktop-agent-collaboration.md`；新增包加载与协作集成测试。
@@ -94,6 +100,8 @@ interface NativeSessionEvidence {
 - [ ] 普通受控集成用例覆盖六动作、A→B→C、会话隔离、绑定失效、审批、超时原请求查询、附件归属；不构造攻击性载荷。
 - [ ] 执行 `TMPDIR=/tmp/agent-aid-collaboration-session-tmp npm test`、`npm run build:packages`、`git diff --check`。任何必要失败均先诊断，未通过不部署。
 - [ ] 文档给出真实安装、身份关联、工具调用与故障处理入口；未通过项按证据列明，不把文字输出等同文件交付。审查后提交。
+
+构建依赖：`cf5d84d9`、`b1460ee9`，仅复制原生客户端实际导入的共用工具定义，包专项 11/11。受控集成：`c9c14930`，使用三个真实宿主/AUN 服务，SDK 消息、存储及桌面 handler 为外部边界替身；验证 A→B→C→B→A、逐次审批、父链、结果查询不重跑和会话隔离。该证据不替代真实 SDK 或桌面模型验收。
 
 ## 任务六：`.246` 真机闭环
 
