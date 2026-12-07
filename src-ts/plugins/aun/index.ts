@@ -26,7 +26,7 @@ import { AunDesktopLayouts, type AunDesktopLayoutsPort } from "./desktop-layouts
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
-import { AunCollaborationService } from "./collaboration-service";
+import { AunCollaborationService, maskInvalidatedCollaborationResponse } from "./collaboration-service";
 import type { CollaborationSessionSnapshot } from "./collaboration-context";
 import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
@@ -474,7 +474,8 @@ export class AunPlugin implements Plugin {
           this.collaborationServices.set(snapshot.scopeId, { service, context, store, messages, connection, manager });
         }
         const result = await service.execute(input, signal);
-        await guard(); return result;
+        try { await guard(); return result; }
+        catch { return maskInvalidatedCollaborationResponse(result); }
       });
     },
   };

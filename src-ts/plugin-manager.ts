@@ -21,6 +21,8 @@ import type { ChannelMessage } from "./channel";
 import { isDailySummaryRequest, SessionManagement } from "./session-management";
 import type { AgentAttachment, AunExecutionContext, AunExecutionInput } from "./agent";
 import { CollaborationContextStore, collaborationDeadlineSignal, parseCollaborationChain, type CollaborationBindingSnapshot, type CollaborationSessionHandle, type CollaborationSessionSnapshot } from "./plugins/aun/collaboration-context";
+import { maskInvalidatedCollaborationResponse } from "./plugins/aun/collaboration-service";
+import type { RemoteAbilityResponse } from "./plugins/aun/remote-ability-cli";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
 import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./plugins/desktop-launch";
@@ -1188,7 +1190,9 @@ export class PluginManager {
     const refresh = async () => {
       current();
       const aun = this.plugins.get("aun"), source = aun?.instance, port = source?.aunCollaboration;
-      if (!source || !port || aun?.record.status !== "ready") { bindings = []; throw new AgentError("AUN 协作服务尚未就绪"); }
+      if (!aun || ["discovered", "installed", "disabled"].includes(aun.record.status)) { bindings = []; throw Object.assign(new AgentError("AUN 协作服务尚未启用"), { code: "COLLABORATION_NOT_CONFIGURED" }); }
+      if (!source || aun.record.status !== "ready") { bindings = []; throw new AgentError("AUN 协作服务尚未就绪"); }
+      if (!port) { bindings = []; throw new AgentError("AUN 协作服务不可用，请升级 AUN 插件"); }
       const result = await this.runPluginTask(aun, lifecycle, () => port.bindings(id));
       current();
       if (aun.instance !== source || aun.record.status !== "ready" || source.aunCollaboration !== port) { bindings = []; throw new AgentError("AUN 协作实例已改变"); }
@@ -1260,8 +1264,8 @@ export class PluginManager {
           readContext();
           const execute = () => this.runPluginTask(aun, signal, () => port.execute(snapshot, input, readContext, signal));
           const result = (input as { action?: unknown } | null)?.action === "call" ? await this.runDesktopExecution(id, false, execute) : await execute();
-          await refresh(); readContext();
-          return result;
+          try { await refresh(); readContext(); return result; }
+          catch { return maskInvalidatedCollaborationResponse((result as RemoteAbilityResponse | undefined)?.data ? result as RemoteAbilityResponse : undefined); }
         } finally { deadline?.dispose(); }
       },
       invalidate,

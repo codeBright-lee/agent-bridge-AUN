@@ -52,6 +52,20 @@ test("宿主仅向两个桌面注入协作端口，未绑定和身份歧义均�
   } finally { await f.close(); }
 });
 
+test("AUN缺席或停用明确标记协作未配置，旧桌面聊天仍可调用", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    await f.manager.stop("aun");
+    await assert.rejects(port.bind(evidence.nativeSessionId), { code: "COLLABORATION_NOT_CONFIGURED" });
+    assert.equal((await f.manager.handle("workbuddy", { task: "普通本地聊天", sessionId: "local-chat" })).text, "完成");
+    const plugins = (f.manager as any).plugins as Map<string, unknown>, loaded = plugins.get("aun");
+    plugins.delete("aun");
+    try { await assert.rejects(port.bind(evidence.nativeSessionId), { code: "COLLABORATION_NOT_CONFIGURED" }); }
+    finally { plugins.set("aun", loaded); }
+  } finally { await f.close(); }
+});
+
 test("入站执行只接受宿主引用，固定Provider身份和父链且普通绑定不能清除父链", async () => {
   const f = await fixture();
   try {
@@ -85,7 +99,9 @@ test("协作调用前后实时检查绑定、管理员和AUN实例，旧工具�
       f.state.bindings[0].bindingVersion = "two";
       return readContext();
     };
-    await assert.rejects(port.execute(evidence, { action: "self" }), /失效|变化|改变/);
+    const response: any = await port.execute(evidence, { action: "self" });
+    assert.equal(response.ok, false);
+    assert.equal(response.data.code, "COLLABORATION_CONTEXT_EXPIRED");
     f.state.execute = undefined;
     await assert.rejects(port.execute(evidence, { action: "self" }));
     port.invalidate(evidence.nativeSessionId);
@@ -303,10 +319,89 @@ test("AUN端口在读写前后重核Owner与连接，不交付旧绑定结果", 
     assert.equal(changed.bindingVersion, f.binding.bindingVersion);
     assert.notEqual(changed.runtimeVersion, originalRuntime);
     f.setHook(() => { f.owners[selfAid] = "changed-owner.agentid.cn"; });
-    await assert.rejects(f.plugin.aunCollaboration.execute(f.readContext(), { action: "catalog" }, f.readContext), /改变|变化/);
+    const response: any = await f.plugin.aunCollaboration.execute(f.readContext(), { action: "catalog" }, f.readContext);
+    assert.equal(response.ok, false);
+    assert.equal(response.data.request_id, f.sends[0].payload.request_id);
+    assert.notEqual(response.data.sent, false);
+    assert.deepEqual(response.data.next_action, { action: "result", requestId: response.data.request_id, resend_allowed: false });
+    assert.equal(response.data.agents, undefined);
+    assert.equal(response.data.result, undefined);
     assert.equal(f.sends.length, 1);
-    await assert.rejects(f.plugin.aunCollaboration.execute(f.readContext(), { action: "self" }, f.readContext), /改变|变化/);
+    await assert.rejects(f.plugin.aunCollaboration.execute(f.readContext(), { action: "self" }, f.readContext));
   } finally { await f.close(); }
+});
+
+test("宿主末尾上下文核验失败保留已发送requestId并隐藏业务结果", async () => {
+  const f = await fixture();
+  try {
+    const port = f.context().desktopCollaboration!;
+    const execution = f.context("aun").issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId: "outer-parent",
+      chain: deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "outer-parent" }) });
+    await port.bind(evidence.nativeSessionId, execution);
+    const requestId = "sent-before-rebind";
+    let executions = 0;
+    f.state.execute = async () => {
+      executions++;
+      f.state.bindings[0].bindingVersion = "after-send";
+      return { ok: true, message: "不应返回", data: { request_id: requestId, sent: true, may_have_executed: true, result: { secret: "业务结果" }, agents: [{ id: "private" }], next_action: { action: "result", requestId, resend_allowed: false } }, attachments: [{ data: new Uint8Array([1]) }] };
+    };
+    const response: any = await port.execute(evidence, { action: "call" });
+    assert.equal(executions, 1);
+    assert.equal(response.ok, false);
+    assert.equal(response.data.request_id, requestId);
+    assert.equal(response.data.sent, true);
+    assert.equal(response.data.may_have_executed, true);
+    assert.deepEqual(response.data.next_action, { action: "result", requestId, resend_allowed: false });
+    assert.equal(response.data.result, undefined);
+    assert.equal(response.data.agents, undefined);
+    assert.equal(response.attachments, undefined);
+    f.state.execute = undefined;
+    f.state.bindings[0].bindingVersion = "one";
+    port.invalidate(evidence.nativeSessionId);
+    await port.bind(evidence.nativeSessionId);
+    await assert.rejects(port.execute(evidence, { action: "call" }), /查询/);
+    const restored: any = await port.execute(evidence, { action: "result", requestId });
+    assert.equal(restored.scopeId !== undefined, true);
+    assert.equal(executions, 1);
+  } finally { await f.close(); }
+});
+
+test("宿主和AUN两层失效仍保留实际发送原号，可信恢复只查询原scope且不重发", async () => {
+  const f = await fixture(), aun = await aunFixture();
+  try {
+    let scopeId: string | undefined;
+    const actual = aun.plugin.aunCollaboration;
+    (f.manager.get("aun")!.instance as any).aunCollaboration = {
+      bindings: (id: string) => actual.bindings(id),
+      execute: (snapshot: any, ...args: any[]) => {
+        if (scopeId) assert.equal(snapshot.scopeId, scopeId); else scopeId = snapshot.scopeId;
+        return actual.execute(snapshot, args[0], args[1], args[2]);
+      },
+    };
+    const port = f.context().desktopCollaboration!;
+    const execution = f.context("aun").issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId: "real-send-parent",
+      chain: deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "real-send-parent" }) });
+    await port.bind(evidence.nativeSessionId, execution);
+    const owner = aun.owners[selfAid];
+    aun.setHook(() => { aun.owners[selfAid] = "changed-owner.agentid.cn"; });
+    const response: any = await port.execute(evidence, { action: "catalog" });
+    assert.equal(aun.sends.length, 1);
+    assert.equal(response.ok, false);
+    assert.equal(response.data.request_id, aun.sends[0].payload.request_id);
+    assert.notEqual(response.data.sent, false);
+    assert.equal(response.data.may_have_executed, true);
+    assert.deepEqual(response.data.next_action, { action: "result", requestId: response.data.request_id, resend_allowed: false });
+    assert.equal(response.data.agents, undefined);
+    assert.equal(response.data.result, undefined);
+    assert.equal(response.attachments, undefined);
+    aun.owners[selfAid] = owner;
+    port.invalidate(evidence.nativeSessionId);
+    await port.bind(evidence.nativeSessionId);
+    await assert.rejects(port.execute(evidence, { action: "call" }), /查询/);
+    const restored: any = await port.execute(evidence, { action: "result", requestId: response.data.request_id });
+    assert.equal(restored.data.request_id, response.data.request_id);
+    assert.equal(aun.sends.length, 1);
+  } finally { await f.close(); await aun.close(); }
 });
 
 test("未配置身份只关闭协作，身份歧义和Owner失效不降级成未配置", async () => {
