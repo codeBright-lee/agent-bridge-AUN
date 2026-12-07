@@ -4,10 +4,8 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { configRevision, PluginManager } from "./plugin-manager";
-import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 import { setManagementActor } from "./plugin-http-auth";
-export { listExistingAids } from "./local-aids";
 import { AID_PATTERN } from "./aid-pattern";
 
 export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: () => void; }
@@ -220,7 +218,7 @@ export class ControlServer {
         const identity = this.identity();
         const groups = identity ? await identity.list() : { evolcore: [], muAgentBridge: [] };
         const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge])];
-        return this.json(res, 200, { aids, groups, localAids: (await listExistingAids()).filter((aid) => !aids.includes(aid)), canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
+        return this.json(res, 200, { aids, groups, localAids: (groups.localMuAgentBridge ?? []).filter((aid) => !aids.includes(aid)), canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
       }
       if (method === "POST" && url.pathname === "/api/aids") {
         const body = await this.body(req) as { aid?: unknown; ownerAid?: unknown };

@@ -1,0 +1,228 @@
+{
+  "date": "2026-12-07",
+  "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+  "pluginId": "aun",
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.106",
+      "filename": "agent-bridge-aun-1.0.106.tgz",
+      "integrity": "sha512-TpF1CbOCYuwr0yW/zDgWdXzhblBx/bPRZOWx2cddEaigrz9qieglZSx+yeMyQxQBQqaa9Nx/8ImizSSpE/72kQ==",
+      "size": 1896673,
+      "files": 720,
+      "sha256": "a84f0a7f35f1f5ee5b9a97d4f315917f0ad85e9b4e4da35b2645e2fd8b7b2432",
+      "previousVersion": "1.0.105",
+      "publicationStatus": "processing"
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.87",
+      "filename": "agent-bridge-auncore-1.0.87.tgz",
+      "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg==",
+      "size": 226436,
+      "files": 52,
+      "sha256": "129fafcd0da1501530e7ce06707f718190b0bacd4d06050bcdd25c6019dbd05b",
+      "previousVersion": "1.0.86",
+      "publicationStatus": "registry-verified"
+    }
+  ],
+  "previousOfficial": [
+    {
+      "name": "agent-bridge-aun",
+      "previousVersion": "1.0.105",
+      "previousTag": "9f2ce7dc3c01647d9c52746237a4f46f6eea7e9e",
+      "previousIntegrity": "sha512-aLdNWZxngKt6g+JWyayPHVtrLJWpsBfZ1tDCm0oWb92lfZGQLKvWLVgGBuVzYUHCYLk1M1hxCa6IvcbqhVmp1A==",
+      "newVersion": "1.0.106",
+      "previousFiles": 720,
+      "newFiles": 720,
+      "added": [
+        "dist/src-ts/plugins/aun/identity-paths.js",
+        "dist/tests-ts/aun-home-isolation.test.js",
+        "plugins/aun/dist/src-ts/plugins/aun/identity-paths.js"
+      ],
+      "removed": [
+        "dist/src-ts/local-aids.js",
+        "dist/src-ts/plugins/aun/evolcore.js",
+        "plugins/aun/dist/src-ts/plugins/aun/evolcore.js"
+      ],
+      "modified": [
+        "README.md",
+        "dist/src-ts/build-source.json",
+        "dist/src-ts/cli.js",
+        "dist/src-ts/control-server.js",
+        "dist/src-ts/plugins/aun/index.js",
+        "dist/tests-ts/aun-evolcore-isolation.test.js",
+        "dist/tests-ts/aun-owned-profiles.test.js",
+        "dist/tests-ts/aun-plugin.test.js",
+        "dist/tests-ts/bundled-package.test.js",
+        "dist/tests-ts/control-server.test.js",
+        "dist/tests-ts/installer-node-windows.test.js",
+        "package.json",
+        "plugins/aun/config.schema.json",
+        "plugins/aun/dist/src-ts/plugins/aun/index.js",
+        "plugins/aun/package.json",
+        "plugins/aun/plugin.json"
+      ]
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "previousVersion": "1.0.86",
+      "previousTag": "9f2ce7dc3c01647d9c52746237a4f46f6eea7e9e",
+      "previousIntegrity": "sha512-aEeWLy677bZTpOzAWmtIRAN5j0l/jcY1qi0gxBWhwmnyt6/w4lnnnuSX68jOdYAlW3YLFcm2uetjVj3vOu0XmA==",
+      "newVersion": "1.0.87",
+      "previousFiles": 52,
+      "newFiles": 52,
+      "added": [
+        "dist/src-ts/plugins/aun/identity-paths.js"
+      ],
+      "removed": [
+        "dist/src-ts/plugins/aun/evolcore.js"
+      ],
+      "modified": [
+        "README.md",
+        "config.schema.json",
+        "dist/src-ts/plugins/aun/index.js",
+        "package.json",
+        "plugin.json"
+      ]
+    }
+  ],
+  "local": {
+    "full": {
+      "tests": 2899,
+      "pass": 2870,
+      "fail": 0,
+      "skipped": 29
+    },
+    "isolation": {
+      "tests": 43,
+      "pass": 40,
+      "fail": 0,
+      "skipped": 3
+    },
+    "skipReason": "完整测试跳过 28 项 Windows 平台或工具条件用例、1 项既有飞书用例；专项跳过 3 项 Windows 条件用例，相关安装器及卸载检查已在 .246 补验。",
+    "buildPackages": true,
+    "bothPreflights": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "removedRetiredCompiledFiles": true,
+    "diffCheck": true
+  },
+  "real246": {
+    "root": "C:\\Users\\molian\\agent-bridge-validation\\20261207-home-7acc847a",
+    "core": {
+      "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+      "isolated": true,
+      "ok": true,
+      "startedAt": "2026-12-07T10:15:46.933Z",
+      "installed": [
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.106",
+          "integrity": "sha512-TpF1CbOCYuwr0yW/zDgWdXzhblBx/bPRZOWx2cddEaigrz9qieglZSx+yeMyQxQBQqaa9Nx/8ImizSSpE/72kQ=="
+        },
+        {
+          "name": "agent-bridge-auncore",
+          "version": "1.0.87",
+          "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg=="
+        }
+      ],
+      "restartVerified": true,
+      "migrationAndRollbackVerified": true,
+      "onlineHealthy": true,
+      "finishedAt": "2026-12-07T10:21:36.295Z"
+    },
+    "identity": {
+      "ok": true,
+      "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+      "home": "C:\\Users\\molian\\agent-bridge\\aun",
+      "ownerAid": "bridge-owner-bfdc66de.agentid.cn",
+      "provider": "bridge-home-bfdc66de.agentid.cn",
+      "httpAid": "bridge-http-bfdc66de.agentid.cn",
+      "checks": [
+        "真实 AUN 加密请求与回执",
+        "旧路径切换及旧身份关联清除",
+        "CLI 与 HTTP 创建写入独立目录",
+        "重载恢复独立身份",
+        "旧身份目录名称清单未改变"
+      ],
+      "storePaths": [
+        "C:\\Users\\molian\\agent-bridge\\aun"
+      ],
+      "pluginVersion": "1.0.87"
+    },
+    "installedFiles": {
+      "ok": true,
+      "packages": [
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.106",
+          "filesMatched": 720,
+          "integrity": "sha512-TpF1CbOCYuwr0yW/zDgWdXzhblBx/bPRZOWx2cddEaigrz9qieglZSx+yeMyQxQBQqaa9Nx/8ImizSSpE/72kQ==",
+          "sdkVersion": "0.5.47",
+          "officialSdkPatchVerified": true
+        },
+        {
+          "name": "agent-bridge-auncore",
+          "version": "1.0.87",
+          "filesMatched": 52,
+          "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg==",
+          "sdkVersion": "0.5.47",
+          "officialSdkPatchVerified": true
+        }
+      ],
+      "verifiedAt": "2026-12-07T10:24:31.441Z"
+    },
+    "windows": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0,
+      "powershell": [
+        "windows-installer.test.ps1",
+        "windows-installer-rollback.test.ps1",
+        "windows-uninstall-options.test.ps1"
+      ]
+    }
+  },
+  "registry": [
+    {
+      "ok": true,
+      "published": true,
+      "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+      "name": "agent-bridge-auncore",
+      "version": "1.0.87",
+      "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg==",
+      "shasum": "356a226d288e3f78350a56b0fcffb4a156f85b91",
+      "publisher": "m2lihui",
+      "registryInstall": true,
+      "filesMatched": 52,
+      "entryLoaded": true,
+      "sdkVersion": "0.5.47",
+      "verifiedAt": "2026-12-07T10:35:06.270Z"
+    }
+  ],
+  "pending": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.106",
+    "requestAccepted": true,
+    "registryLatest": "1.0.105",
+    "registryInstallVerified": false,
+    "releaseTagCreated": false,
+    "retryPublication": false
+  },
+  "identityHome": "~/agent-bridge/aun",
+  "tags": [
+    "agent-bridge-auncore@1.0.87"
+  ],
+  "limits": [
+    "使用隔离后台完成 .246 验收，没有替换在线旧实例或升级其它主机。",
+    "没有迁移、加载或删除 .evolcore 的身份；旧身份停止使用，需要创建新 AID。",
+    "程序、后台状态和安装器历史路径未统一搬到 ~/agent-bridge；它们继续位于用户 home 下的本工程目录。",
+    "发布请求后发现插件 README 下部残留旧接管描述，已在仓库说明中更正；固定正式 tarball 不重建、不覆盖同版本。"
+  ],
+  "incidents": [
+    "本机 npm 打包缓存曾返回 hashes do not match，换用干净缓存后固定产物打包、隔离安装和真机逐文件校验均通过。",
+    "两包发布均返回 npm 异步处理中；插件等待后可见且正式安装通过。总包仍在处理，仅继续查询，未重复上传。"
+  ]
+}

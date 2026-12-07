@@ -1,3 +1,4 @@
+import { assertIndependentAunStore } from "../dist/src-ts/plugins/aun/identity-paths.js";
 // 真实 AID 普通文件读写验收；运行前须通过 CLI/CDP 确认目标桌面空闲、无草稿及附件。
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -26,6 +27,8 @@ await mkdir(directory, { mode: 0o700 });
 await writeFile(join(directory, input.filename), input.data, { mode: 0o600 });
 const evidence = { peer, target, thread, startedAt: new Date().toISOString(), input: describe(input), expected: describe({ ...input, filename: "读写结果.txt", data: expected }), replies: [], passed: false };
 const save = () => writeFile(join(directory, "result.json"), JSON.stringify(evidence, null, 2) + "\n", { mode: 0o600 });
+assertIndependentAunStore(aunPath);
+process.env.AUN_LOG_INI_DISABLE = "1";
 const store = new AIDStore({ aunPath, encryptionSeed: seed, verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: thread });
 let client;
 let queue = Promise.resolve();

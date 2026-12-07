@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, openSync, closeSync } from "node:fs";
+import { existsSync, openSync, closeSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -202,8 +202,18 @@ export class WindowsBridge {
       const legacy = await readJson<unknown>(join(this.context.state, "created-aids.json"), []);
       if (!Array.isArray(legacy)) throw new Error("旧 AID 创建清单格式无效，未清理身份密钥。");
       const aids = [...new Set([...(Array.isArray(config.created_aids) ? config.created_aids : []), ...legacy])].filter((aid): aid is string => typeof aid === "string" && aidPattern.test(aid));
-      const aidsRoot = resolve(config.aun_path ?? process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(this.context.home, ".evolcore"), "AIDs");
-      for (const aid of aids) { await rm(join(aidsRoot, aid), { recursive: true, force: true, maxRetries: 3 }); this.log.write(`已清除本工程记录创建的 AID 本地密钥：${aid}`); }
+      const fallback = join(this.context.home, "agent-bridge", "aun");
+      const independent = (value: string): boolean => {
+        if (value.split(/[\\/]+/).some(part => part.toLowerCase() === ".evolcore")) return false;
+        let path = resolve(value);
+        while (!existsSync(path) && dirname(path) !== path) path = dirname(path);
+        return !realpathSync(path).split(/[\\/]+/).some(part => part.toLowerCase() === ".evolcore");
+      };
+      const candidate = config.aun_path?.trim() || process.env.AUN_HOME?.trim() || fallback;
+      const aunHome = independent(candidate) ? candidate : fallback;
+      if (!independent(aunHome) || !independent(join(aunHome, "AIDs"))) throw new Error("AUN 数据目录必须与 .evolcore 完全分开，未清理身份。");
+      const aidsRoot = resolve(aunHome, "AIDs");
+      for (const aid of aids) { if (!independent(join(aidsRoot, aid))) throw new Error("AID 目录指向外部身份，未清理身份。"); await rm(join(aidsRoot, aid), { recursive: true, force: true, maxRetries: 3 }); this.log.write(`已清除本工程记录创建的 AID 本地密钥：${aid}`); }
       await rm(this.context.state, { recursive: true, force: true, maxRetries: 3 });
       await rm(this.context.user, { recursive: true, force: true, maxRetries: 3 });
       for (const name of ["setup.log", "maintenance-error.log", "daemon-startup.log"]) await rm(join(this.context.local, "mu-agent-bridge", name), { force: true });

@@ -654,7 +654,7 @@ test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显
   const sdk = {
     AIDStore: class {
       async register(aid: string) { registered.push(aid); return { ok: true, data: {} }; }
-      list() { return { ok: true, data: { identities: ["assistant.agentid.cn", ...registered].map((aid) => ({ aid })) } }; }
+      list() { return { ok: true, data: { identities: ["assistant.agentid.cn", "old.agentid.cn", ...registered].map((aid) => ({ aid })) } }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
       close() {}
     },
@@ -869,11 +869,11 @@ test("AUN 关联保留 ControlServer 的业务错误并回读状态", async () =
     await plugin.activate({ dataDir: root, config: { created_aids: ["missing.agentid.cn"] }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} }, runtime: { controlUrl: base } } as any);
     const direct = await fetch(`${base}/api/plugins/qwenwork/aid`, { method: "PATCH", body: JSON.stringify({ aid: "missing.agentid.cn" }) });
     assert.equal(direct.status, 400);
-    assert.deepEqual(await direct.json(), { error: "AID 不在本地密钥库中，无法关联" });
+    assert.deepEqual(await direct.json(), { error: "未由本工程创建的身份不能关联 Agent，请使用本工程创建的 AID" });
     const bound = await runAunCommand(routes, commandResponse(), ["bind", "missing.agentid.cn", "qwenwork"]);
     assert.equal(bound.statusCode, 400);
     assert.equal(bound.body.ok, false);
-    assert.match(bound.body.message, /AID 不在本地密钥库中/);
+    assert.match(bound.body.message, /未由本工程创建的身份不能关联/);
     assert.deepEqual(bound.body.data, { aid: "missing.agentid.cn", agent: "qwenwork", bindingState: { aunAids: [], agentAid: "old.agentid.cn" } });
     const created = await runAunCommand(routes, commandResponse(), ["create", "new.agentid.cn", "--owner", "owner.agentid.cn", "--agent", "qwenwork"]);
     assert.equal(created.statusCode, 200);
@@ -892,7 +892,7 @@ test("禁用 AID 会解除关联并停止连接，但保留本地密钥", async 
   const closed: string[] = [];
   const sdk = {
     AIDStore: class {
-      list() { return { ok: true, data: { identities: [] } }; }
+      list() { return { ok: true, data: { identities: [{ aid: active }] } }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
       close() {}
     },
@@ -1309,7 +1309,7 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     assert.equal(response.statusCode, 200);
     assert.match(String(response.body), /AUN 身份/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
-    assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
+    assert.deepEqual(JSON.parse(response.body).groups.evolcore, []);
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
     const identityLogs = logs.filter(({ message }) => message.startsWith("AUN 身份列表"));
     assert.deepEqual(identityLogs.map(({ message }) => message), ["AUN 身份列表请求开始", "AUN 身份列表阶段开始", "AUN 身份列表阶段完成", "AUN 身份列表请求完成"]);
@@ -1349,14 +1349,14 @@ test("AUN 启动只连接显式绑定身份，旧 identities 不接管共享密�
   try {
     await plugin.activate({ dataDir: root, config: { created_aids: ["selected.agentid.cn"], aid: "external.agentid.cn", identities: ["external.agentid.cn"], bindings: { "selected.agentid.cn": "workbuddy" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     assert.deepEqual(connected, ["selected.agentid.cn"]);
-    assert.ok((await plugin.identity.list()).evolcore.includes("external.agentid.cn"));
+    assert.ok((await plugin.identity.list()).localMuAgentBridge?.includes("external.agentid.cn"));
     await plugin.identity.unbind!("workbuddy", "selected.agentid.cn", 26107);
     assert.deepEqual(closed, ["selected.agentid.cn"]);
     assert.deepEqual((await plugin.health()).details?.bindings, {});
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
-test("共享密钥库中的 AID 仅列出并保留 EvolCore 来源", async () => {
+test("独立身份库内未由本工程创建的 AID 仅列为本地身份", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);
   const storeIds = ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"];
@@ -1366,12 +1366,12 @@ test("共享密钥库中的 AID 仅列出并保留 EvolCore 来源", async () =>
   try {
     await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     // 连接行为不改变创建来源。
-    assert.deepEqual(await plugin.identity.list(), { evolcore: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"], muAgentBridge: [], localMuAgentBridge: [] });
+    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: [], localMuAgentBridge: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"] });
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("AUN 身份来源区分本工程创建和共享 EvolCore 密钥库", async () => {
+test("AUN 独立身份库区分本工程创建和本地未关联身份", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-groups-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);
   await writeFile(join(root, "created-aids.json"), JSON.stringify(["legacy.agentid.cn"]));
@@ -1388,13 +1388,13 @@ test("AUN 身份来源区分本工程创建和共享 EvolCore 密钥库", async 
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
     await plugin.activate({ dataDir, config: { created_aids: ["created.agentid.cn"] }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
-    assert.deepEqual(await plugin.identity.list(), { evolcore: ["shared.agentid.cn"], muAgentBridge: ["created.agentid.cn", "legacy.agentid.cn"], localMuAgentBridge: [] });
+    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: ["created.agentid.cn", "legacy.agentid.cn"], localMuAgentBridge: ["shared.agentid.cn"] });
     assert.deepEqual(subscriptions, []);
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("默认共享 AUN 密钥库可列出全部 AID 但不自动连接", async () => {
+test("显式 AUN_HOME 独立身份库可列出本地 AID 但不自动连接", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-keystore-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);
   const storeIds = ["devwin.agentid.cn", "qwenwork.agentid.cn"];
@@ -1403,13 +1403,13 @@ test("默认共享 AUN 密钥库可列出全部 AID 但不自动连接", async (
     AUNClient: class { constructor() { clients.push(this); } on() { return { unsubscribe() {} }; } async connect() {} async close() {} async call() {} } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
-    // 未配置 aun_path 时默认使用共享密钥库（AUN_HOME）
+    // 未配置 aun_path 时使用独立身份库（AUN_HOME）
     process.env.AUN_HOME = root;
     try {
       await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
       assert.equal((plugin as any).path(), root);
-      // 共享密钥库中的身份可见，但未手动绑定时不建立连接。
-      assert.deepEqual((await plugin.identity.list()).evolcore, ["devwin.agentid.cn", "qwenwork.agentid.cn"]);
+      // 独立身份库中的身份可见，但未手动绑定时不建立连接。
+      assert.deepEqual((await plugin.identity.list()).localMuAgentBridge, ["devwin.agentid.cn", "qwenwork.agentid.cn"]);
       assert.equal(clients.length, 0);
     } finally { delete process.env.AUN_HOME; }
     await plugin.deactivate("stop");
@@ -1424,9 +1424,10 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   let connectError = "";
   let loadFailAid = "";
   const clients: Array<{ handler?: (payload: unknown) => Promise<void>; emit(payload: unknown): Promise<void> | undefined }> = [];
+  const registered: string[] = [];
   const sdk = {
     AIDStore: class {
-      registered: string[] = [];
+      registered = registered;
       async register(input: string, options: unknown) { registerInputs.push({ aid: input, options }); calls.push(`register:${input}`); (this as any).registered.push(input); return registration; }
       load(aid: string) { return !loadOk || aid === loadFailAid || aid === "owner.agentid.pub" ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
       list() { return { ok: true, data: { identities: (this as any).registered.concat(loadOk ? ["offline-store.agentid.cn"] : []).map((aid: string) => ({ aid })) } }; }
@@ -1511,7 +1512,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await assert.rejects(plugin.identity.create("missing.agentid.pub", "owner.agentid.pub"), /本地身份不存在/);
     // 断开的 AID 不能关联。
     loadFailAid = "not-in-store.agentid.cn";
-    await assert.rejects(plugin.identity.bind("dsh", "not-in-store.agentid.cn", 26107), /不在本地密钥库/);
+    await assert.rejects(plugin.identity.bind("dsh", "not-in-store.agentid.cn", 26107), /不能关联/);
     loadFailAid = "";
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -1812,7 +1813,7 @@ test("启动时为已创建 AID 安装固定信任根后连接", async () => {
     AIDStore: class {
       constructor(options: Record<string, unknown>) { storeOptions.push(options); }
       load(aid: string) { return { ok: true, data: { aid } }; }
-      list() { return { ok: true, data: { identities: [] } }; }
+      list() { return { ok: true, data: { identities: [{ aid: "previous.agentid.cn" }] } }; }
       close() { events.push("store.close"); }
     },
     AUNClient: class {

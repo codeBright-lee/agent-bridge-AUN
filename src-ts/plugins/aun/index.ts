@@ -3,8 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash, X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
-import { homedir, hostname } from "node:os";
+import { dirname, join } from "node:path";
+import { hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
@@ -13,7 +13,7 @@ import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
-import type { runEc } from "./evolcore";
+import { assertIndependentAunPath, assertIndependentAunStore, isEvolcorePath, resolveAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.86", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.87", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -245,7 +245,7 @@ export class AunPlugin implements Plugin {
   private readonly bridgeAgentMd = new Map<string, { status: "ready" | "pending"; message?: string }>();
   private readonly bridgeAgentMdTasks = new Map<string, Promise<void>>();
 
-  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
   readonly uploadAbilityAttachments: NonNullable<Plugin["uploadAbilityAttachments"]> = async (providerAid, callerAid, items) => {
     const connection = this.clients.get(providerAid);
@@ -429,7 +429,7 @@ export class AunPlugin implements Plugin {
     list: async () => this.listIdentityGroups().groups,
     create: async (aid, owner) => {
       if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
-      if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("EvolCore 来源身份不能由本工程创建或连接，请使用新的 AID");
+      if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("未由本工程创建的身份不能复用，请使用新的 AID");
       if (this.creating) throw new Error("正在创建身份，请稍后再试");
       this.creating = true;
       let ownerApproval: ReturnType<AunPlugin["watchCreationOwner"]>;
@@ -479,7 +479,7 @@ export class AunPlugin implements Plugin {
       this.bindingAids.add(aid);
       try {
         if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
-        if (!this.isBridgeAid(aid)) throw new Error("EvolCore 来源身份不能关联 Agent，请使用本工程创建的 AID");
+        if (!this.isBridgeAid(aid)) throw new Error("未由本工程创建的身份不能关联 Agent，请使用本工程创建的 AID");
         if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
         if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
         if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
@@ -754,6 +754,7 @@ export class AunPlugin implements Plugin {
     this.config.ability_ledgers = this.abilityLedgers;
     this.config.ability_owners = this.abilityOwners;
     this.config.ability_owner_verifications = this.abilityOwnerVerifications;
+    await mkdir(this.context!.dataDir, { recursive: true });
     await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
   }
 
@@ -782,6 +783,7 @@ export class AunPlugin implements Plugin {
   }
 
   async activate(context: PluginContext): Promise<void> {
+    assertIndependentAunStore(context.dataDir);
     this.context = context;
     this.config = { ...context.config };
     this.identities.clear();
@@ -810,6 +812,18 @@ export class AunPlugin implements Plugin {
     this.ingress ??= context.ingress;
     if (!this.ingress) throw new Error("运行时未提供通道消息入口");
     this.sdk ??= await loadSdk();
+    const requestedHome = this.config.aun_path as string | undefined;
+    const candidate = requestedHome?.trim() || process.env.AUN_HOME?.trim();
+    this.identityHome = resolveAunHome(requestedHome);
+    this.identityHomeSource = candidate && !isEvolcorePath(candidate) ? requestedHome?.trim() ? "config" : "AUN_HOME" : "default";
+    const isolatedOldHome = Boolean(candidate && isEvolcorePath(candidate));
+    if (isolatedOldHome) {
+      this.config.aun_path = this.identityHome;
+      this.config.owner_watch_aids = [];
+      context.logger.info("AUN 已切换到独立身份目录，旧身份不迁移、不加载", { path: this.identityHome });
+    }
+    if (typeof this.config.root_ca_path === "string" && this.config.root_ca_path && isEvolcorePath(this.config.root_ca_path)) delete this.config.root_ca_path;
+    assertIndependentAunStore(this.path());
     await mkdir(this.path(), { recursive: true });
     this.bridgeBindingUnavailable = false;
     try { this.bridgeBindings = await BridgeBindingStore.open(join(context.dataDir, "bridge-bindings.json")); }
@@ -833,6 +847,14 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
     }
     this.store = this.newStore();
+    const localAids = new Set(this.listStoreAids(undefined, true));
+    const present = (aid: string) => localAids.has(aid) || existsSync(join(this.path(), "AIDs", aid));
+    const watchedOwners = this.config.owner_watch_aids as string[] | undefined;
+    this.config.owner_watch_aids = watchedOwners?.filter(present);
+    let removedMissingIdentity = Boolean(watchedOwners?.some(aid => !present(aid)));
+    for (const created of [this.createdAids, this.legacyCreatedAids]) {
+      for (const aid of created) if (!present(aid)) { created.delete(aid); removedMissingIdentity = true; }
+    }
     try { this.ccMirrorStore = await CcTunnelMirrorStore.open(join(context.dataDir, "cc-tunnel-mirror.json")); }
     catch (error) { this.ccMirrorStore = undefined; context.logger.error("Claude 镜像账本不可用，已停用自动同步", { error: safeError(error) }); }
     this.ccMirrorTimer = setInterval(() => { void this.pollCcMirrors(); }, 2_000);
@@ -939,9 +961,9 @@ export class AunPlugin implements Plugin {
       delete this.abilityOwnerVerifications[aid];
       if (this.aid === aid) this.config.aid = this.aid = "";
       removedExternalIdentity = true;
-      context.logger.info("AUN 已自动解除 EvolCore 来源身份的旧关联，不再连接或接管该身份", { aid });
+      context.logger.info("AUN 已解除不在独立身份库中的旧关联，不再加载该身份", { aid });
     }
-    if (staleOwnerVerification || removedExternalIdentity) await this.persist();
+    if (staleOwnerVerification || removedExternalIdentity || removedMissingIdentity || isolatedOldHome) await this.persist();
     this.menu = new AunMenu(context.dataDir, {
       target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
@@ -985,7 +1007,7 @@ export class AunPlugin implements Plugin {
     this.acceptingMessages = true;
     this.codexSyncTimer = setInterval(() => { void this.restoreCodexSyncs(); }, 2_000);
     this.codexSyncTimer.unref?.();
-    // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
+    // 只订阅本工程创建并明确关联 Agent 的身份。
     for (const aid of Object.keys(this.bindings)) {
       const target = this.bindings[aid];
       if (this.disabledAids.has(aid)) { context.logger.info("AUN 跳过已禁用的身份，不连接也不收发消息", { aid }); continue; }
@@ -1235,26 +1257,30 @@ export class AunPlugin implements Plugin {
   async health(): Promise<PluginHealth> {
     return { status: this.bridgeBindingUnavailable ? "degraded" : this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.bridgeBindingUnavailable ? "管家绑定账本不可用，已停止 manager 新派发" : this.healthMessage, details: { aid: this.aid || undefined, connected: this.clients.size > 0, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending,
       bridgeAgentMd: Object.fromEntries([...this.bridgeAgentMd].filter(([aid]) => this.bindings[aid] === "manager" && this.clients.has(aid))),
-      bridgeBindings: this.bridgeBindings && !this.bridgeBindingUnavailable ? "ready" : "unavailable", identityStorePath: this.path(), identityStoreSource: typeof this.config.aun_path === "string" && this.config.aun_path.trim() ? "config" : process.env.AUN_HOME?.trim() ? "AUN_HOME" : process.env.EVOLCORE_HOME?.trim() ? "EVOLCORE_HOME" : "legacy-default" } };
+      bridgeBindings: this.bridgeBindings && !this.bridgeBindingUnavailable ? "ready" : "unavailable", identityStorePath: this.path(), identityStoreSource: this.identityHomeSource } };
   }
 
   async handle(_request: AgentRequest): Promise<AgentResponse> { throw new Error("AUN 是入站通道插件"); }
 
-  private path(): string {
-    const configured = this.config.aun_path;
-    if (typeof configured === "string" && configured.trim()) return configured;
-    return resolve(process.env.AUN_HOME?.trim() || process.env.EVOLCORE_HOME?.trim() || join(homedir(), ".evolcore"));
-  }
+  private identityHome = "";
+  private identityHomeSource = "default";
+
+  private path(): string { return this.identityHome; }
 
   private newStore(slotId?: string): InstanceType<AunSdk["AIDStore"]> {
+    assertIndependentAunStore(this.path());
+    // SDK 全局日志配置会把日志移到 ~/.aun，独立实例必须固定使用自己的目录。
+    process.env.AUN_LOG_INI_DISABLE = "1";
     const rootCaPath = this.rootCaPath();
     return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: existsSync(rootCaPath) ? rootCaPath : undefined, ...(slotId ? { slotId } : {}) });
   }
 
   private rootCaPath(): string {
-    return typeof this.config.root_ca_path === "string" && this.config.root_ca_path
+    const path = typeof this.config.root_ca_path === "string" && this.config.root_ca_path
       ? this.config.root_ca_path
       : join(this.context!.dataDir, "CA", "root", "root.crt");
+    assertIndependentAunPath(path);
+    return path;
   }
 
   private async prepareTrustRoots(aid: string): Promise<void> {
@@ -1314,11 +1340,13 @@ export class AunPlugin implements Plugin {
     }
   };
 
-  private listStoreAids(requestId?: string): string[] {
+  private listStoreAids(requestId?: string, required = false): string[] {
     const started = Date.now();
     if (requestId) this.context?.logger.info("AUN 身份列表阶段开始", { requestId, stage: "本地密钥库枚举" });
     try {
+      assertIndependentAunStore(this.path());
       const result = this.store?.list();
+      if (required && (!result?.ok || !Array.isArray(result.data?.identities))) throw new Error("独立身份库枚举失败，未清除旧记录");
       const aids = !result?.ok || !Array.isArray(result.data?.identities)
         ? []
         : [...new Set(result.data.identities.filter((item) => item && typeof item.aid === "string" && aidPattern.test(item.aid)).map((item) => item.aid))].sort();
@@ -1336,9 +1364,9 @@ export class AunPlugin implements Plugin {
     const known = new Set([...this.clients.keys(), ...storeAids]);
     return {
       groups: {
-        evolcore: [...known].filter((aid) => !own.has(aid)).sort(),
+        evolcore: [],
         muAgentBridge: [...known].filter((aid) => own.has(aid)).sort(),
-        localMuAgentBridge: [...own].filter((aid) => !known.has(aid)).sort(),
+        localMuAgentBridge: storeAids.filter((aid) => !own.has(aid)),
       },
       storeAids,
     };
@@ -1814,6 +1842,7 @@ export class AunPlugin implements Plugin {
       const body = JSON.parse(raw || "{}");
       for (const key of ["allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
       if (body.encryption_seed !== undefined && typeof body.encryption_seed !== "string") return this.json(response, 400, { error: "encryption_seed 必须是字符串" });
+      if (body.aun_path.trim()) { assertIndependentAunPath(body.aun_path); assertIndependentAunStore(body.aun_path); }
       this.config = { ...this.config, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
       await this.persist(); this.context?.logger.info("AUN 通道配置已保存"); this.json(response, 200, { ok: true });
     } catch (error) { this.context?.logger.warn("AUN 通道配置失败", { error: safeError(error) }); this.json(response, 400, { error: safeError(error) }); }
@@ -2281,7 +2310,7 @@ export class AunPlugin implements Plugin {
   private async createIdentity(aid: string, owner: string): Promise<Awaited<ReturnType<NonNullable<Plugin["identity"]>["create"]>>> {
     try { return await this.identity.create(aid, owner); }
     catch (error) {
-      if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new AunCommandError("EvolCore 来源身份不能由本工程创建或连接，请使用新的 AID");
+      if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new AunCommandError("未由本工程创建的身份不能复用，请使用新的 AID");
       if (this.identities.has(aid) || this.listStoreAids().includes(aid)) {
         throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 mab aun list 确认，不要重试创建", 502, { created: true, aid });
       }

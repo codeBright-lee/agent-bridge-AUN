@@ -1,3 +1,4 @@
+import { assertIndependentAunStore } from "../dist/src-ts/plugins/aun/identity-paths.js";
 // 真实豆包媒体验证：只连接显式指定的 CDP 与会话，不修改正式配置。
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -30,6 +31,8 @@ try {
   if (process.env.AUN_TEST_AID) {
     assert.ok(process.env.AUN_TEST_PATH && process.env.AUN_TEST_SEED, "AUN 验证需要 AUN_TEST_PATH 与 AUN_TEST_SEED");
     const { AIDStore, AUNClient } = await import("@agentunion/fastaun");
+    assertIndependentAunStore(process.env.AUN_TEST_PATH);
+    process.env.AUN_LOG_INI_DISABLE = "1";
     store = new AIDStore({ aunPath: process.env.AUN_TEST_PATH, encryptionSeed: process.env.AUN_TEST_SEED, verifySsl: true, rootCaPath: join(process.env.AUN_TEST_PATH, "CA/root/root.crt"), slotId: `doubao-media-${randomUUID()}` });
     const loaded = store.load(process.env.AUN_TEST_AID);
     assert.ok(loaded.ok && loaded.data, "测试身份加载失败");

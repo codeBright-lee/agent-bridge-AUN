@@ -3,8 +3,7 @@ import test from "node:test";
 import { Readable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { createServer as createNetServer } from "node:net";
-import { ControlServer, listExistingAids } from "../src-ts/control-server";
-import { configureAidForPlugin } from "../src-ts/plugins/aun/evolcore";
+import { ControlServer } from "../src-ts/control-server";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,21 +92,7 @@ test("后台只接受本机关闭请求并交给守护进程做正常收尾", as
   } finally { await server.stop(); }
 });
 
-test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
-  const calls: string[][] = [];
-  await configureAidForPlugin("dsh", "test.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
-  assert.deepEqual(calls.map((args) => args.slice(0, 4)), [
-    ["agent", "disable", "test.agentid.cn", "--format"],
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.provider"],
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.model"],
-    ["agent", "set", "test.agentid.cn", "active_baseagent"],
-    ["agent", "reload", "test.agentid.cn", "--format"],
-  ]);
-  assert.equal(calls[1][4], "provider-1");
-  calls.length = 0;
-  await configureAidForPlugin("qwenwork", "qwen.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
-  assert.equal(calls[1][4], "provider-1");
-});
+
 
 test("通用 Agent 路由调用插件且关联失败进入日志", async () => {
   const logs: unknown[][] = [];
@@ -286,16 +271,21 @@ test("control server dispatches plugin HTTP routes and unregisters them on stop"
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("AID list returns only identities with a local private key", async () => {
+test("管理端忽略 EvolCore 环境变量，不扫描外部身份", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-aids-"));
   const before = process.env.EVOLCORE_HOME;
+  const server = new ControlServer({ manager: { get: () => undefined, list: () => [] } as any, port: 0 });
   try {
-    await mkdir(join(root, "AIDs", "kept.agentid.cn", "private"), { recursive: true });
-    await writeFile(join(root, "AIDs", "kept.agentid.cn", "private", "key.json"), "{}");
-    await mkdir(join(root, "AIDs", "public-only.agentid.cn"), { recursive: true });
+    await mkdir(join(root, "AIDs", "external.agentid.cn", "private"), { recursive: true });
+    await writeFile(join(root, "AIDs", "external.agentid.cn", "private", "key.json"), "{}");
     process.env.EVOLCORE_HOME = root;
-    assert.deepEqual(await listExistingAids(), ["kept.agentid.cn"]);
+    const address = await server.start();
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/aids`);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(result.aids, []); assert.deepEqual(result.localAids, []);
   } finally {
+    await server.stop();
     if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
     await rm(root, { recursive: true, force: true });
   }
@@ -586,49 +576,4 @@ test("会话归档接口只允许本机或认证调用方，并限制配置请�
   const response: any = { setHeader() {}, end() {} };
   await (anonymousServer as any).handle({ method: "DELETE", url: "/api/session-history", headers: {}, socket: { remoteAddress: "192.168.31.10" } }, response);
   assert.equal(response.statusCode, 401);
-});
-
-
-test("ec 命令缺失或失败且 EvolCore 未运行时，仅以 JSON 接管指定 AID", async () => {
-  const root = await mkdtemp(join(tmpdir(), "ec-fallback-"));
-  const aid = "selected.agentid.cn";
-  const configPath = join(root, "agents", aid, "config.json");
-  const other = join(root, "agents", "other.agentid.cn", "config.json");
-  const original = { enabled: true, active_baseagent: "claude", owner: "owner.agentid.cn", baseagents: { claude: { model: "原模型" }, ecagent: { effort: "high" } } };
-  try {
-    await mkdir(join(root, "agents", aid), { recursive: true });
-    await mkdir(join(root, "agents", "other.agentid.cn"), { recursive: true });
-    await writeFile(other, JSON.stringify(original));
-    for (const mode of ["missing", "disable", "reload"]) {
-      await writeFile(configPath, JSON.stringify(original));
-      const run = async (args: string[]) => {
-        if (mode === "missing") throw Object.assign(new Error("ec 不存在"), { code: "ENOENT" });
-        return { ok: mode === "reload" && args[1] !== "reload", error: "ec 未运行" };
-      };
-      const result = await configureAidForPlugin("workbuddy", aid, 26107, run, root);
-      assert.equal(result, "json");
-      assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { ...original, enabled: false, active_baseagent: "ecagent", baseagents: { ...original.baseagents, ecagent: { effort: "high", provider: "provider-1", model: "workbuddy" } } });
-      assert.equal(await readFile(other, "utf8"), JSON.stringify(original));
-    }
-    await writeFile(configPath, "无效 JSON");
-    await assert.rejects(configureAidForPlugin("workbuddy", aid, 26107, async () => ({ ok: false }), root));
-    assert.equal(await readFile(configPath, "utf8"), "无效 JSON");
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("ec 仍在运行时 JSON 兜底后必须重载成功，不能误报原 Agent 已停用", async () => {
-  const root = await mkdtemp(join(tmpdir(), "ec-live-fallback-"));
-  const aid = "selected.agentid.cn";
-  const configPath = join(root, "agents", aid, "config.json");
-  try {
-    await mkdir(join(root, "agents", aid), { recursive: true });
-    await writeFile(configPath, JSON.stringify({ enabled: true, active_baseagent: "claude" }));
-    await mkdir(join(root, "data", "instance"), { recursive: true });
-    await writeFile(join(root, "data", "instance", `main-${process.pid}.json`), JSON.stringify({ pid: process.pid }));
-    await assert.rejects(configureAidForPlugin("workbuddy", aid, 26107, async () => ({ ok: false, error: "停用失败" }), root), /仍在运行.*未确认停用/);
-    assert.equal(JSON.parse(await readFile(configPath, "utf8")).enabled, false);
-    const calls: string[][] = [];
-    assert.equal(await configureAidForPlugin("workbuddy", aid, 26107, async args => { calls.push(args); return { ok: args[1] === "reload" }; }, root), "json");
-    assert.equal(calls.at(-1)?.[1], "reload");
-  } finally { await rm(root, { recursive: true, force: true }); }
 });

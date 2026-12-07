@@ -294,7 +294,7 @@ ConvertTo-Json -Compress -InputObject @($terminated)
   return JSON.parse(stdout.trim()) as number[];
 }
 
-export async function terminateOwnedProcess(child?: ManagedDesktopProcess, platform = process.platform, run: (file: string, args: string[]) => Promise<unknown> = async (file, args) => execFileAsync(file, args, { timeout: 10_000 })): Promise<void> {
+export async function terminateOwnedProcess(child?: ManagedDesktopProcess, platform = process.platform, run: (file: string, args: string[]) => Promise<unknown> = async (file, args) => execFileAsync(file, args, { timeout: 10_000, windowsHide: true })): Promise<void> {
   const pid = child?.pid;
   if (!Number.isSafeInteger(pid) || !pid || child?.exitCode !== null && child?.exitCode !== undefined || child?.signalCode) return;
   if (platform === "win32") {
@@ -311,7 +311,7 @@ export async function findChatgptExecutable(configured?: string): Promise<string
   if (process.platform !== "win32") return undefined;
   const script = "$candidates = foreach ($package in (Get-AppxPackage | Where-Object { $_.Name -like 'OpenAI.Codex*' })) { $appDir = Join-Path $package.InstallLocation 'app'; $path = Join-Path $appDir 'ChatGPT.exe'; if (-not (Test-Path -LiteralPath $path)) { $path = Get-ChildItem -LiteralPath $appDir -Filter 'ChatGPT*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }; if ($path) { [pscustomobject]@{ Version = [version]$package.Version; Executable = $path } } }; $candidate = $candidates | Sort-Object Version -Descending | Select-Object -First 1; if ($candidate) { $candidate.Executable }";
   try {
-    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeout: 10_000 });
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeout: 10_000, windowsHide: true });
     return stdout.trim().split(/\r?\n/).at(-1)?.trim() || undefined;
   } catch { return undefined; }
 }

@@ -73,7 +73,19 @@ CHAT_URL_TEMPLATE = (
 )
 
 # EvolCore AUN 数据根（与 llprobe-watch.py 一致）
-EVOLCORE_HOME = os.environ.get("EVOLCORE_HOME") or str(Path.home() / ".evolcore")
+AUN_HOME = str(Path(os.environ.get("AUN_HOME") or Path.home() / "agent-bridge" / "aun").resolve())
+if ".evolcore" in [part.lower() for part in Path(AUN_HOME).parts]:
+    raise ValueError("AUN 身份目录必须与 .evolcore 完全分开")
+pending_paths, checked_paths = [Path(AUN_HOME)], set()
+while pending_paths:
+    current = pending_paths.pop().resolve()
+    if ".evolcore" in [part.lower() for part in current.parts]:
+        raise ValueError("AUN 子目录不能指向 .evolcore")
+    if current in checked_paths:
+        continue
+    checked_paths.add(current)
+    if current.is_dir():
+        pending_paths.extend(entry for entry in current.iterdir() if entry.is_dir() or entry.is_symlink())
 ENCRYPTION_SEED = "evol"
 
 CONTROL_TYPES = {
@@ -749,7 +761,7 @@ async def run(args: argparse.Namespace) -> int:
     sys.stderr = _SdkLogFilter(sys.stderr)
     sys.stdout = _SdkLogFilter(sys.stdout)
 
-    store = AIDStore(EVOLCORE_HOME, ENCRYPTION_SEED, slot_id=args.slot, logger=NullLogger())
+    store = AIDStore(AUN_HOME, ENCRYPTION_SEED, slot_id=args.slot, logger=NullLogger())
     res = store.load(args.aid)
     if not res.ok:
         log("✗", f"身份加载失败 [{res.error.code}]: {res.error.message}")

@@ -9,6 +9,8 @@ $appData = Join-Path $root 'appdata'
 $localAppData = Join-Path $root 'localappdata'
 $scriptPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\uninstall.ps1'
 $previous = @{
+    AUN_HOME = $env:AUN_HOME
+    EVOLCORE_HOME = $env:EVOLCORE_HOME
     AGENT_BRIDGE_STATE_DIR = $env:AGENT_BRIDGE_STATE_DIR
     USERPROFILE = $env:USERPROFILE
     APPDATA = $env:APPDATA
@@ -98,6 +100,23 @@ try {
     if (Test-Path -LiteralPath (Join-Path $profile '.mab')) { throw '清除个人数据后仍保留 .mab 用户目录。' }
     if (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge')) { throw '清除个人数据后仍保留 .agent-bridge 用户目录。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log')) { throw '清除个人数据后仍保留旧安装日志。' }
+    foreach ($source in @('config', 'environment', 'default')) {
+        Write-TestFixture
+        $external = Join-Path $profile '.evolcore'
+        $independent = Join-Path $profile 'agent-bridge\aun'
+        foreach ($homeRoot in @($external, $independent)) {
+            New-Item -ItemType Directory -Force (Join-Path $homeRoot 'AIDs\created.agentid.cn') | Out-Null
+            [IO.File]::WriteAllText((Join-Path $homeRoot 'AIDs\created.agentid.cn\sentinel'), '外部身份保留')
+        }
+        $config = @{ created_aids = @('created.agentid.cn') }
+        if ($source -eq 'config') { $config.aun_path = $external }
+        $env:AUN_HOME = if ($source -eq 'environment') { $external } else { $null }
+        $env:EVOLCORE_HOME = $external
+        [IO.File]::WriteAllText((Join-Path $state 'aun\config.json'), ($config | ConvertTo-Json), [Text.Encoding]::UTF8)
+        & $scriptPath -RemoveUserData -SkipRegistryCleanup | Out-Null
+        if (-not (Test-Path -LiteralPath (Join-Path $external 'AIDs\created.agentid.cn\sentinel'))) { throw '旧身份目录被卸载器清理。' }
+        if (Test-Path -LiteralPath (Join-Path $independent 'AIDs\created.agentid.cn')) { throw '独立身份目录未清理。' }
+    }
     'Windows 卸载数据、关联保留与清除选项验证通过。'
 } finally {
     Remove-Item Function:Get-Command, Function:Get-ScheduledTask, Function:Get-CimInstance -ErrorAction SilentlyContinue

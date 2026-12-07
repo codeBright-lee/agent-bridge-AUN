@@ -247,11 +247,28 @@ function Remove-BridgeCreatedAids {
     }
     $aids = @($aids | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$' } | Select-Object -Unique)
     if (-not $aids.Count) { Write-Output '没有本工程创建的 AID 清单，跳过 AID 密钥清理。'; return }
-    $aunPath = if ($config.aun_path) { [IO.Path]::GetFullPath([string]$config.aun_path) } elseif ($env:AUN_HOME) { [IO.Path]::GetFullPath($env:AUN_HOME) } elseif ($env:EVOLCORE_HOME) { [IO.Path]::GetFullPath($env:EVOLCORE_HOME) } else { Join-Path $env:USERPROFILE '.evolcore' }
+    # 卸载仅处理独立目录；不沿目录联接访问外部身份。
+    function Test-IndependentAunPath([string]$Value) {
+        $path = [IO.Path]::GetFullPath($Value)
+        if (@($path -split '[\\/]' | Where-Object { $_ -ieq '.evolcore' }).Count) { return $false }
+        while ($path) {
+            if (Test-Path -LiteralPath $path) {
+                $item = Get-Item -LiteralPath $path -Force
+                if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+            }
+            $path = [IO.Path]::GetDirectoryName($path)
+        }
+        return $true
+    }
+    $fallback = Join-Path $env:USERPROFILE 'agent-bridge\aun'
+    $candidate = if ($config.aun_path) { [string]$config.aun_path } elseif ($env:AUN_HOME) { $env:AUN_HOME } else { $fallback }
+    $aunPath = if (@(([IO.Path]::GetFullPath($candidate)) -split '[\\/]' | Where-Object { $_ -ieq '.evolcore' }).Count) { $fallback } else { [IO.Path]::GetFullPath($candidate) }
+    if (-not (Test-IndependentAunPath $aunPath) -or -not (Test-IndependentAunPath (Join-Path $aunPath 'AIDs'))) { throw 'AUN 数据目录必须与外部身份完全分开，未清理身份。' }
     $aidsRoot = [IO.Path]::GetFullPath((Join-Path $aunPath 'AIDs'))
     foreach ($aid in $aids) {
         $path = [IO.Path]::GetFullPath((Join-Path $aidsRoot $aid))
         if ([IO.Path]::GetDirectoryName($path) -ine $aidsRoot -or -not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        if (-not (Test-IndependentAunPath $path)) { throw 'AID 目录指向外部身份，未清理身份。' }
         Remove-BridgePath $path
         Write-Output "已删除本工程记录创建的 AID 本地密钥：$aid。网络身份注册保留。"
     }

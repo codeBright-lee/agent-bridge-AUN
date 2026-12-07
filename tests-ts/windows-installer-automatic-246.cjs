@@ -35,7 +35,7 @@ async function main() {
   const onlineBindings = await http(online, "GET", "/api/plugins/aun/identities");
   const onlinePlugins = (await http(online, "GET", "/api/plugins")).plugins;
   const desktopIds = ["qwenwork", "dsh"].filter(id => onlinePlugins.some(item => item.id === id));
-  const aunPath = join(homedir(), ".evolcore");
+  const aunPath = join(homedir(), "agent-bridge", "aun");
   for (const id of ["aun", "manager", ...desktopIds]) {
     const directory = join(runRoot, "plugins", id);
     await fs.mkdir(directory, { recursive: true });
@@ -61,6 +61,8 @@ async function main() {
   // 只连接在线已就绪的客户端，自动扫描阶段仍使用完整检测函数。
   for (const id of desktopIds.filter(id => onlinePlugins.some(item => item.id === id && item.status === "ready"))) await manager.start(id);
   await manager.start("manager"); await manager.start("aun");
+  require(require("node:path").join(packageRoot, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
   store = new sdk.AIDStore({ aunPath, encryptionSeed: "evol", verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `${topic}-owner` });
   const loaded = store.load(ownerAid);
   assert.ok(loaded.ok && loaded.data, "验收 Owner 私钥不可用");

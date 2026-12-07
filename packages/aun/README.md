@@ -34,7 +34,7 @@ mab aun pair skill <绑定ID> --json
 
 调用端验证新会话能发现技能后，以自身 AID 发送 `/bridge ready <绑定ID> <技能名> <模板版本>`。`callerSetupStatus=reported_ready` 仅表示管家自报就绪，Bridge 未独立核验远端磁盘，仍需真实调用验收；尚未报告时不能视为双端完成。回包丢失可通过 `/bridge status <邀请ID或绑定ID>` 恢复业务状态，不应重新绑定或重复执行状态未知的桌面任务。
 
-身份存储路径按插件配置 `aun_path`、环境变量 `AUN_HOME`、兼容环境变量 `EVOLCORE_HOME`、旧默认目录 `~/.evolcore` 的顺序选择。推荐为独立运行显式配置 `aun_path` 或 `AUN_HOME`；默认目录名不代表依赖 EvolCore。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告实际来源与路径；来源为 `config`、`AUN_HOME`、`EVOLCORE_HOME` 或 `legacy-default`，便于识别仍使用兼容回退的环境。
+身份库默认位于 `~/agent-bridge/aun`，可使用独立的 `aun_path` 或 `AUN_HOME`。不读取 `EVOLCORE_HOME`，不创建、枚举、加载或迁移 `.evolcore` 中的 AID；旧配置指向该目录时切换到独立默认目录并清除旧关联。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告当前运行实例的实际路径；来源为 `config`、`AUN_HOME` 或 `default`。旧身份需要在独立目录重新创建，不能直接沿用。
 
 操作与新会话验证见仓库文档 `docs/bridge-steward-binding-validation.md`，其中包含用户可直接发送的测试话术、真实桌面通过条件及解绑重绑说明。
 
@@ -114,11 +114,12 @@ mab fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.
 
 附件回复按图片、视频和普通文件分组发送，并保留原话题和请求引用。图片使用不带普通说明正文的 `type: "image"` 消息，说明和下载链接另发加密文本，兼容 AUN 网页的图片卡片显示规则；MIME 类型为 `video/*` 的附件使用 `type: "video"`，普通文件使用 `type: "file"`，二者正文均附下载链接。三类附件参考 EvolCore 的标准附件格式，由插件直接通过 AUN SDK 上传可公开读取的对象，发送不带受限分享 URL 的标准对象引用，便于接收端取得下载票据及播放器分段读取。持有对象地址者可读取附件；旧版本已发送的私有分享不会自动改为公开。发送失败或状态未确认时仍向原 Peer 提供下载链接，不自动重发附件。图片已发送而说明失败时明确报告说明发送阶段，不误报 FS 上传失败。附件链路不调用 `ec` 命令，也不依赖 EvolCore 运行。
 
-ABWeb 的 AUN 设置只展示已连接 AID，并按来源分组。成功注册并记录在插件 `created_aids` 中的 AID 属于本工程；共享密钥库中其余 AID 属于 EvolCore。旧版 `created-aids.json` 记录继续兼容。来源只用于展示，连接和关联由 AUN 插件直接管理。列表先显示已关联 Agent 的身份，各组按最近成功关联的时间倒序排列，时间相同或旧记录没有时间时按 AID 名称排序。关联时间保存在插件配置的 `binding_times` 中，刷新或重启后保留；旧记录不补造时间，再次关联成功后开始记录。
+ABWeb 的 AUN 设置只展示独立身份库中的已连接 AID，全部归入“本工程”；不再展示或加载 `.evolcore` 身份。连接和关联由 AUN 插件直接管理。列表先显示已关联 Agent 的身份，各组按最近成功关联的时间倒序排列，时间相同或旧记录没有时间时按 AID 名称排序。关联时间保存在插件配置的 `binding_times` 中，刷新或重启后保留；旧记录不补造时间，再次关联成功后开始记录。
 
 AUN 独立包支持核心后台每五分钟检测更新；可信提供者在自动安装策略下会下载新副本并重载通道。
 
-显式关联已有 EvolCore Agent 的 AID 时，先执行 `ec agent disable <aid>`，再配置 `ecagent` 路由并重载。`ec` 不存在或命令失败时，只将所选 AID 的 JSON 配置更新为 `enabled=false`、`active_baseagent=ecagent` 和对应路由；其它 AID 保持原值。仍有 EvolCore 运行实例时，必须确认重载成功才完成关联，避免原 Claude 与桌面 Agent 同时回复。纯密钥库身份不调用 `ec`，解绑不自动启用原 Agent。
+关联和解绑只修改本工程的 AID 路由，不调用 `ec`，不接管或改写外部 Agent。旧路径切换后，旧身份关联、监听和创建记录会持久清除，重载后不会恢复。
+
 ## Ability Owner 确认
 
 能力发布和远程调用审批由配置的 `ability_owners[providerAid]` 对应 Owner 在 AUN 加密私聊中管理。发送 `/ability help` 查看命令；`/ability list` 查看能力，`/ability publish <路径...>` 发布，`/ability revoke` 撤销，`/ability pending` 查看待审批清单。逐项处理使用通知中的 `/ability approve <操作键> <确认指纹>` 或 `/ability reject <操作键> <确认指纹>`。只有一项已送达申请时可直接回复“确认”或“拒绝”；多项需先送达固定清单，再用这两个词批量处理。新申请不会加入已展示清单，插件重载后需重新发送 `/ability pending`。Owner 首次发送有效管理命令时，AUN 验证其已配置 AID 并持久保存验证记录；远端消息不能设置或认领 Owner。能力的网页发布、Owner 验证和待审批区域已从 ABWeb 移除；已认证的本机管理 API 保留用于兼容旧管理客户端。

@@ -88,7 +88,9 @@ async function main() {
     assert.equal(await fs.stat(join(root, "aun-data")).then(() => true, () => false), false, "每次验收必须使用新目录");
     const { loadAunSdkPackage } = require(join(candidate, "dist/src-ts/plugins/aun/sdk-loader.js"));
     const sdk = await loadAunSdkPackage(join(process.env.MAB_INSTALLED_AUN, "node_modules/@agentunion/fastaun"));
-    const aunPath = join(homedir(), ".evolcore");
+    const aunPath = join(homedir(), "agent-bridge", "aun");
+    require(require("node:path").join(candidate, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
     store = new sdk.AIDStore({ aunPath, encryptionSeed: "evol", verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `thread-owner-${sourceCommit.slice(0, 8)}` });
     const identity = store.load(owner); assert.equal(identity.ok, true); client = new sdk.AUNClient(identity.data.aid);
     subscription = client.on("message.received", raw => {

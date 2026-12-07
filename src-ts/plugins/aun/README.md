@@ -207,9 +207,10 @@ mab fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.
 
 附件回复沿用 `ec msg` 的标准可公开读取对象上传方式。图片和视频分别发送 `type: "image"`、`type: "video"` 及标准对象引用，由支持媒体预览的对话客户端显示；普通文件发送 `type: "file"`，正文附下载链接。发送失败或状态未确认时仍提供下载链接，不自动重发附件。持有对象地址者可读取新上传的附件，旧私有分享不自动更改权限；插件直接使用 AUN SDK，不依赖 EvolCore 运行。
 
-ABWeb 的 AUN 设置展示插件当前保持连接的全部 AID，归入“本工程 · 已连接”，不再依赖 `ec` 命令。本机未连接身份通过身份接口的 `localAids` 返回。未配置 `aun_path` 时，密钥库默认使用共享 AUN 目录（`AUN_HOME`/`EVOLCORE_HOME` 环境变量或 `~/.evolcore`），沿用 EvolCore 的固定加密种子 `evol`；信任根证书使用内置证书并校验指纹并保存在插件数据目录，因此已注册的 AID 无需迁移即可直接使用。插件启动时只连接用户明确关联的 AID，`ec stop` 后消息收发不受影响。只有明确关联的 AID 才会投递给对应 Agent；未关联 AID 会被忽略。关联和解绑只针对指定 AID，不修改 Agent 全局配置或其它 AID；同一个 Agent 可以关联多个 AID。列表先显示已关联 Agent 的身份，各组按最近成功关联的时间倒序排列，时间相同或旧记录没有时间时按 AID 名称排序。关联时间保存在插件配置的 `binding_times` 中，刷新或重启后保留；旧记录不补造时间，再次关联成功后开始记录。关联时要求 AID 在本地密钥库中，由插件直接建立连接。如果该 AID 同时存在 EvolCore Agent 配置，关联前先通过 `ec agent disable <aid>` 停用原 Agent，再用 `ec agent set` 配置 `baseagents.ecagent` 和 `active_baseagent=ecagent`，最后重载该 AID，避免原 Claude 与 MAB 同时回复。仅存在密钥库中的身份不调用 `ec`；解绑不会自动重新启用原 Agent。
+AUN 身份库默认使用 `~/agent-bridge/aun`，身份数据库位于 `AIDs/<AID>/aun.db`，SDK 日志位于 `logs/`。合法的独立目录可通过 `aun_path` 或 `AUN_HOME` 配置；不读取 `EVOLCORE_HOME`，禁止直接或通过目录别名访问 `.evolcore`。旧配置指向该目录时自动切换到默认独立目录，不复制旧身份，不再显示、加载或恢复其关联。插件数据目录保存配置、会话和经指纹验证的内置信任根证书。
 
-关联时优先使用 EvolCore 的官方命令。`ec` 不存在或命令失败时，仅将本次选择的 AID 配置以临时文件加重命名的方式更新为 `enabled=false`、`active_baseagent=ecagent` 和相应的本地路由，保留其它字段。EvolCore 未运行时，下次启动直接使用新配置；仍有运行实例时必须重载成功，否则关联报告失败，避免原 Agent 继续回复。
+插件启动时只连接独立身份库中由本工程创建并明确关联的身份；不存在于该库的旧创建记录与关联会清除。创建新 AID 必须提供 Owner AID。关联和解绑只针对指定 AID，同一 Agent 可关联多个 AID；关联时间保存在 `binding_times`，刷新和重启后保留。管理接口只读取插件身份信息，不再另外扫描外部目录，也不调用 `ec` 或修改其他工程的配置。
+
 ## Ability Owner 确认
 
 Owner 也可通过受保护的 `ability` Menu 查询待办、按操作键读取状态、单次批准/拒绝、授予12小时/永久授权及撤销持续授权。该入口复用现有操作账本和 Owner 验证；不会把 Menu 请求送给桌面模型。App 目前尚无专用通知审批界面，聊天申请仍保留。接口约定、原因及 App 待改清单见 [App 通知中心接入 Ability 审批](APP-ABILITY-APPROVAL.md)。
