@@ -86,7 +86,22 @@ HTTP 到达后立即读取、额外等待 300ms 后读取、再等待 900ms 后�
 | `agent-bridge-workbuddy` | `1.1.50` | `feb41ce20254647bf2cec038e6eeb1f483406725dfbcde7676de33991514fb0a` |
 | `agent-bridge-qwenwork` | `1.0.46` | `436d24a5415892fee760938f9791a304396ad8364796a5d6df4bc5d704743264` |
 
-新候选已交真机阶段，最终桌面业务及文件验收结果待补录。
+## 修复候选的真实 SDK 与原生身份
+
+新候选部署在 `.246` 独立目录 `C:\Users\molian\agent-bridge-validation\desktop-collaboration-65d86df5`。上传的四个包 SHA-256 与上表一致，实际安装及加载检查通过。`sdk-20261208-02` 于北京时间 2026-12-08 01:03:26–01:03:31 完成，退出码 0、`report.ok=true`，五个真实身份有效性及归属检查通过，无清理错误。原始 UTF-8 报告及事件保存在 `/tmp/aun-collaboration-sdk-65d86df5-20261208/evidence/`。
+
+通过正常 `desktopApi.newWindow()` 创建千问独立窗口 `window-2`，指定新 target，未复用旧主窗口。原主窗口 55 字草稿仅在页面内核对 `sameText/sameEditor/sameUrl=true`，没有保存正文或哈希，核验后删除临时比较状态。
+
+首轮 `self-20261208-01` 在 WorkBuddy 连接阶段失败，未触发模型业务：测试脚本未显式设置宿主运行端口，默认 `9229` 优先于插件配置的实际 `50393`。仅修正仓库外 runner 的进程端口注入，增加接线断言；没有修改产品或重启正式桌面。
+
+修正后的 `self-20261208-02` 于北京时间 01:08:25–01:09:56 通过，退出码 0、`report.ok=true`。原始事件恰有两条原生 `self` 调用，分别为：
+
+| 真实桌面 | 工具所得自身 AID | 管理员 AID |
+| --- | --- | --- |
+| WorkBuddy | `bridge-home-bfdc66de.agentid.cn` | `bridge-home-e3d37697.agentid.cn` |
+| 千问 | `bridge-http-bfdc66de.agentid.cn` | `bridge-home-e3d37697.agentid.cn` |
+
+该轮无业务 `call`、无能力发布或审批，无清理错误；前后正式健康检查正常、17 插件，原 daemon / WorkBuddy / 千问三 PID 保留。证据位于 `evidence/self-20261208-02/`。后续真实协作及文件验收结果待补录，不能仅以 `self` 通过代替。
 
 ## 业务验收待办
 
