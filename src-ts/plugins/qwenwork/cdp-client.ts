@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { recoverCdpDraft } from "../cdp-draft";
-import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
+import type { AgentAttachment, AgentRequest, AgentResponse, AunExecutionContext } from "../../agent";
 import { AgentOperationError } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 import { openQwenSkillRoute } from "./skill-navigation";
 import type { QwenSkillRoute, QwenSkillOpenResult } from "./skill-routes";
+import type { DesktopCollaborationPort } from "../../plugin";
+import { QwenCollaborationTools } from "./collaboration-tools";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
@@ -176,13 +178,16 @@ export interface QwenClient {
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
-  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext): Promise<AgentResponse>;
+  configureCollaboration?(host: DesktopCollaborationPort): Promise<void>;
+  stopCollaboration?(): Promise<void>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
   setPort?(port: number): void;
   healthCheck?(): Promise<void>;
   chatHeartbeat?(): Promise<void>;
   createSession?(name?: string, forceNew?: boolean, preserveDraft?: boolean): Promise<void | string>;
+  createCollaborationSession?(execution: AunExecutionContext, signal?: AbortSignal): Promise<string>;
   activateSession?(sessionId: string): Promise<void>;
   currentSessionId?(): Promise<string | undefined>;
   blankTaskToken?(): Promise<string | undefined>;
@@ -214,6 +219,9 @@ export class QwenCdpClient implements QwenClient {
   private readonly pending = new Map<number, Pending>();
   private historyIdentityScope?: Promise<LocalIdentityScope>;
   private historyIdentityMode?: Promise<QwenIdentityMode>;
+  private collaboration?: QwenCollaborationTools;
+  private collaborationHost?: DesktopCollaborationPort;
+  private collaborationBindingPending = false;
   private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
@@ -229,6 +237,94 @@ export class QwenCdpClient implements QwenClient {
   }
 
   setPort(port: number): void { this.options.port = port; }
+
+  async configureCollaboration(host: DesktopCollaborationPort): Promise<void> {
+    await this.stopCollaboration();
+    this.collaborationHost = host;
+    if (this.connected()) await this.startCollaboration();
+  }
+
+  private async startCollaboration(): Promise<void> {
+    if (!this.collaborationHost) return;
+    if (this.collaboration) { await this.collaboration.stop().catch(() => undefined); this.collaboration = undefined; }
+    const host = this.collaborationHost;
+    const bridge = new QwenCollaborationTools((path, type, input) => this.collaborationRequest(path, type, input), {
+      bind: async id => {
+        if (this.collaborationBindingPending) throw new Error("千问入站首轮原生会话尚未确认，协作请求未发送");
+        await host.bind(id);
+      },
+      execute: (evidence, input, signal) => host.execute(evidence, input, signal), invalidate: id => host.invalidate(id),
+    });
+    try { await bridge.start(); this.collaboration = bridge; }
+    catch { /* 原生连接器授权失败只关闭协作，普通聊天仍可继续。 */ }
+  }
+
+  async stopCollaboration(): Promise<void> {
+    const bridge = this.collaboration; this.collaboration = undefined;
+    try { await bridge?.stop(); } finally { this.collaborationHost?.invalidate(); this.collaborationHost = undefined; this.collaborationBindingPending = false; }
+  }
+
+  private async collaborationRequest(path: string, type: "query" | "mutation", input: Record<string, unknown>): Promise<{ value: unknown; identityScope: unknown }> {
+    const allowed = type === "query" ? ["agent.getAllStreamingStates", "agent.getStreamingState", "mcp.getAllMcpConfig", "mcp.getMcpStatusSnapshot", "mcp.getCustomMcpEditConfig", "mcp.getToolMeta"]
+      : ["mcp.createCustomMcpServer", "mcp.removeServer", "projects.getOrCreateDefaultWorkspace", "chats.create"];
+    if (!allowed.includes(path)) throw new Error("千问协作不支持此原生接口");
+    try {
+      const scope = await this.taskIdentityScope();
+      if (!scope) throw new Error("千问隔离身份 scope 不可用，未启用原生协作");
+      await this.checkTaskIdentityScope(scope);
+      const value = this.historyResult(await this.trpc(path, type, { ...input, ...(scope ? { expectedScope: scope } : {}) }), path);
+      await this.checkTaskIdentityScope(scope);
+      return { value, identityScope: scope };
+    } catch {
+      this.collaboration?.disconnected();
+      throw new Error("千问协作原生身份或接口校验失败，请确认桌面身份后重载插件");
+    }
+  }
+
+  private async prepareCollaborationSession(task: TaskState, execution?: AunExecutionContext): Promise<void> {
+    const host = this.collaborationHost;
+    if (!host) { if (execution?.chain) throw new Error("千问当前客户端未配置可信协作入口，未发送入站任务"); return; }
+    if (!task.chatId || !task.subChatId) {
+      if (execution?.chain) throw new Error("千问空白任务尚无已核验的原生会话 ID，未发送入站任务");
+      if (execution) this.collaborationBindingPending = true;
+      return;
+    }
+    try {
+      await host.bind(task.subChatId, execution);
+      if (await this.evaluate(this.taskGuard(task)) !== true) { host.invalidate(task.subChatId); throw new Error("千问协作绑定期间原生任务已变化，未发送消息"); }
+      if (execution) this.collaborationBindingPending = false;
+    } catch (error) {
+      if (!execution?.chain && (error as { code?: unknown })?.code === "COLLABORATION_NOT_CONFIGURED") { if (execution) this.collaborationBindingPending = true; return; }
+      throw error;
+    }
+  }
+
+  async createCollaborationSession(execution: AunExecutionContext, signal?: AbortSignal): Promise<string> {
+    if (!execution?.chain || !this.collaborationHost) throw new Error("千问协作新会话缺少可信入站上下文");
+    signal?.throwIfAborted();
+    const before = await this.readTaskState();
+    if (before.input.trim() || before.generating) throw new Error("千问当前有未发送内容或正在生成，未创建协作会话");
+    const project = (await this.collaborationRequest("projects.getOrCreateDefaultWorkspace", "mutation", {})).value as { id?: unknown };
+    if (typeof project?.id !== "string" || !project.id) throw new Error("千问原生默认工作区返回无效，未创建协作会话");
+    signal?.throwIfAborted();
+    const created = (await this.collaborationRequest("chats.create", "mutation", { projectId: project.id, name: "AUN 协作任务", useWorktree: false, mode: "agent", chatType: "task" })).value as { id?: unknown; subChats?: Array<{ id?: unknown; chatId?: unknown }> };
+    if (typeof created?.id !== "string" || !created.id || !Array.isArray(created.subChats) || created.subChats.length !== 1 || typeof created.subChats[0]?.id !== "string" || created.subChats[0].chatId !== created.id) {
+      throw new Error("千问协作原生会话创建结果无法核验，请检查桌面记录，不要重复创建");
+    }
+    try {
+      signal?.throwIfAborted();
+      const checked = await this.queryHistory("chats.get", { id: created.id }) as typeof created;
+      if (checked?.id !== created.id || !Array.isArray(checked.subChats) || checked.subChats.length !== 1 || checked.subChats[0]?.id !== created.subChats[0].id || checked.subChats[0].chatId !== created.id) throw new Error("原生会话读回不一致");
+      await this.activateSession(created.id);
+      signal?.throwIfAborted();
+      const task = await this.readTaskState();
+      if (task.chatId !== created.id || task.subChatId !== created.subChats[0].id) throw new Error("切换后的原生会话不一致");
+      await this.prepareCollaborationSession(task, execution);
+      return created.id;
+    } catch (error) {
+      throw new Error(`千问协作会话已创建（${created.id}），后续校验失败，未发送消息；请保留此 ID，不要重复创建`, { cause: error });
+    }
+  }
 
   setLayoutProfile(profile: LayoutProfile | undefined): void {
     if (profile && profile.identity.pluginId !== "qwenwork") throw new Error("千问不能使用其他桌面插件的布局");
@@ -573,10 +669,13 @@ export class QwenCdpClient implements QwenClient {
         }
         return 'ok';
       })()`);
+      if (this.collaborationHost) await this.cdp("Runtime.enable");
+      await this.startCollaboration();
     } catch (error) { this.close(); throw error; }
   }
 
   close(): void {
+    this.collaboration?.disconnected();
     const socket = this.socket;
     this.socket = undefined;
     this.historyIdentityScope = undefined;
@@ -599,7 +698,7 @@ export class QwenCdpClient implements QwenClient {
     return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
   }
 
-  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse> {
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext): Promise<AgentResponse> {
     let stage = "准备千问办公桌面任务";
     let code = "QWEN_TASK_FAILED";
     try {
@@ -623,6 +722,7 @@ export class QwenCdpClient implements QwenClient {
       if (expectedSessionId && task.chatId !== expectedSessionId) throw new Error("千问发送前任务身份不一致，未发送消息");
       if (!task.chatId && !expectedBlankTaskToken) expectedBlankTaskToken = await this.blankTaskToken();
       if (!task.chatId && !expectedBlankTaskToken) throw new Error("千问空白任务身份未确认，未发送消息");
+      await this.prepareCollaborationSession(task, aunExecution);
       const ready = await this.evaluate(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim() && !document.querySelector(${JSON.stringify(this.layoutStopSelector)})); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
       const snapshot = await this.evaluate(`(() => {
@@ -732,6 +832,7 @@ export class QwenCdpClient implements QwenClient {
         throw new Error("千问提交后任务身份变化，任务可能已提交，请勿重复发送");
       }
       if (!session.chatId) throw new Error("千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送");
+      if (!task.chatId && aunExecution) await this.prepareCollaborationSession(session, aunExecution);
       stage = "等待千问办公回复（任务已提交，桌面未被停止）";
       code = "QWEN_REPLY_FAILED";
       let previousReply = "";
@@ -989,8 +1090,9 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private onMessage(raw: string): void {
-    let message: { id?: number };
-    try { message = JSON.parse(raw) as { id?: number }; } catch { return; }
+    let message: { id?: number; method?: string };
+    try { message = JSON.parse(raw) as typeof message; } catch { return; }
+    if (message.method === "Runtime.executionContextsCleared") { this.close(); return; }
     if (message.id === undefined) return;
     const pending = this.pending.get(message.id);
     if (!pending) return;

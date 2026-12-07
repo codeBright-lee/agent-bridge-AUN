@@ -63,6 +63,7 @@ export interface PluginContext {
   pluginStatus?: (id: string) => string | undefined;
   runtime?: { ports?: Readonly<Record<string, number>> };
   desktopLayouts?: DesktopLayoutsContext;
+  desktopCollaboration?: import("../../plugin").DesktopCollaborationPort;
 }
 export interface PluginHealth { status: "starting" | "ready" | "degraded" | "stopped" | "failed"; message?: string; details?: Record<string, unknown> }
 export interface QwenworkPluginContract {
@@ -142,6 +143,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private configuredHttpPort?: number;
   private relayTarget?: "dsh";
   private callPlugin?: PluginContext["callPlugin"];
+  private collaborationConfigured = false;
   private pluginStatus?: PluginContext["pluginStatus"];
   private disposers: Array<() => void> = [];
   private requestQueue: Promise<unknown> = Promise.resolve();
@@ -336,6 +338,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (relayTarget === "dsh" && !context.callPlugin) throw new Error("中继目标 dsh 不可调用");
       this.relayTarget = relayTarget === "dsh" ? relayTarget : undefined;
       this.callPlugin = context.callPlugin;
+      this.collaborationConfigured = Boolean(context.desktopCollaboration);
       this.pluginStatus = context.pluginStatus;
       let startupError = "";
       this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
@@ -356,6 +359,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
         });
         this.client = client;
+        if (context.desktopCollaboration) await client.configureCollaboration?.(context.desktopCollaboration);
         client.setLayoutProfile?.(undefined);
         try { await client.connect(); }
         catch (first) {
@@ -476,6 +480,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
 
   private async completeRequest(request: AgentRequest, modelRequest = false, taskAbility = false, blankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse> {
     request.signal?.throwIfAborted();
+    if (request.aunExecution?.chain && (this.relayTarget || !this.collaborationConfigured || !this.client?.configureCollaboration)) {
+      throw new Error("千问当前没有可核验的原生协作会话，未发送入站任务");
+    }
     if (this.relayTarget) {
       return this.callPlugin!(this.relayTarget, request);
     }
@@ -491,14 +498,17 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       await this.prepareLayout(request.newSession ? "new-session" : request.attachments?.length ? "attachment" : "chat", request.signal);
       if (request.newSession) {
         if (!this.client.createSession) throw new Error("千问当前传输不支持隔离任务会话");
-        await this.client.createSession();
+        if (request.aunExecution?.chain) {
+          if (!this.client.createCollaborationSession) throw new Error("千问当前传输不支持可信协作原生新会话");
+          await this.client.createCollaborationSession(request.aunExecution, request.signal);
+        } else await this.client.createSession();
         await this.verifySelectedLayout(request.attachments?.length ? "attachment" : "chat", request.signal);
       }
       request.signal?.throwIfAborted();
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete
-        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest || taskAbility, blankTaskToken, expectedSessionId)
+        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest || taskAbility, blankTaskToken, expectedSessionId, request.aunExecution)
         : { text: await this.complete(request.task, timeoutMs, request.signal) };
       if (isQwenApiUnavailableReply(response.text)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
@@ -555,6 +565,14 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       return entry;
     }
     const before = await client.currentSessionId!();
+    if (context.aunExecution?.chain) {
+      if (!client.createCollaborationSession) throw new Error("千问当前传输不支持可信协作原生新会话");
+      const nativeId = await client.createCollaborationSession(context.aunExecution, context.signal);
+      if (!validModelSessionId(nativeId) || nativeId === before || await client.currentSessionId!() !== nativeId) throw new Error("千问协作新任务原生身份校验失败，未发送消息");
+      await this.verifySelectedLayout("chat", context.signal);
+      await this.recordSelectedLayout();
+      return { sessionId: nativeId, title: "千问协作任务" };
+    }
     await client.createSession!(undefined, true, true);
     await this.verifySelectedLayout("chat", context.signal);
     context.signal.throwIfAborted();
@@ -593,7 +611,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         if (await client.currentSessionId!() !== selectedId) throw new Error("千问发送前任务身份校验失败，未发送消息");
       }
       context.signal.throwIfAborted();
-      const response = await this.completeRequest({ ...request, newSession: false }, false, true, isBlank ? pending.token : undefined, isBlank ? undefined : selectedId);
+      const response = await this.completeRequest({ ...request, aunExecution: context.aunExecution ?? request.aunExecution, newSession: false }, false, true, isBlank ? pending.token : undefined, isBlank ? undefined : selectedId);
       const nativeId = await client.currentSessionId!();
       if (!validModelSessionId(nativeId) || !isBlank && nativeId !== selectedId || response.sessionId && response.sessionId !== nativeId) throw new Error("千问回复后任务身份变化，未接受其他任务结果");
       if (isBlank) this.pendingAbilityTask = undefined;
@@ -671,12 +689,14 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     await this.adapter?.close();
     this.adapter = undefined;
     this.client?.setLayoutProfile?.(undefined);
+    await this.client?.stopCollaboration?.().catch(() => undefined);
     this.client?.close();
     this.client = undefined;
     if (!preserveDesktop && this.ownedProcess) await terminateOwnedProcess(this.ownedProcess);
     this.ownedProcess = undefined;
     this.relayTarget = undefined;
     this.callPlugin = undefined;
+    this.collaborationConfigured = false;
     this.pluginStatus = undefined;
     this.desktopLayouts = undefined;
     this.activeLayout = undefined;

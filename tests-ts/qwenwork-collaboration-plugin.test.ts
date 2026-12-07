@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
+import { QwenCdpClient, type QwenClient } from "../src-ts/plugins/qwenwork/cdp-client";
+import type { DesktopCollaborationPort } from "../src-ts/plugin";
+
+test("千问原生协作接口复用固定身份 scope，并在原生返回后复核", async () => {
+  const client = new QwenCdpClient() as any;
+  const scope = { identityKey: "身份", identityVersion: 1, activationId: "激活" };
+  const requests: any[] = [], checks: unknown[] = [];
+  client.taskIdentityScope = async () => scope;
+  client.checkTaskIdentityScope = async (value: unknown) => { checks.push(value); };
+  client.trpc = async (...args: any[]) => { requests.push(args); return { result: { type: "data", data: { json: [] } } }; };
+  assert.equal(typeof client.collaborationRequest, "function");
+  assert.deepEqual(await client.collaborationRequest("agent.getAllStreamingStates", "query", {}), { value: [], identityScope: scope });
+  assert.deepEqual(requests, [["agent.getAllStreamingStates", "query", { expectedScope: scope }]]);
+  assert.deepEqual(checks, [scope, scope]);
+});
+
+test("千问可信上下文只绑定已核验子会话，原引用进入宿主，空白页不降级", async () => {
+  const client = new QwenCdpClient() as any;
+  const bound: any[] = [], execution = { providerAid: "qwen.agentid.cn", requestId: "入站原请求", chain: { version: 1 } };
+  client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  let state = { chatId: "chat-a", subChatId: "sub-a", editor: 1 };
+  client.readTaskState = async () => state;
+  client.evaluate = async () => true;
+  assert.equal(typeof client.prepareCollaborationSession, "function");
+  await client.prepareCollaborationSession(state, execution);
+  assert.deepEqual(bound, [["sub-a", execution]]);
+  assert.equal(bound[0][1], execution);
+  state = { ...state, chatId: "", subChatId: "" };
+  await assert.rejects(client.prepareCollaborationSession(state, execution), /原生.*标识|原生.*ID/);
+  assert.equal(bound.length, 1);
+});
+
+test("千问未配置身份不阻断普通路径，有可信入站时保留拒绝", async () => {
+  const client = new QwenCdpClient() as any;
+  client.collaborationHost = { bind: async () => { throw Object.assign(new Error("尚未配置"), { code: "COLLABORATION_NOT_CONFIGURED" }); }, invalidate() {} };
+  client.evaluate = async () => true;
+  const state = { chatId: "chat-a", subChatId: "sub-a", editor: 1 };
+  assert.equal(typeof client.prepareCollaborationSession, "function");
+  await client.prepareCollaborationSession(state);
+  await assert.rejects(client.prepareCollaborationSession(state, { requestId: "trusted", chain: { version: 1 } }), /尚未配置/);
+});
+
+test("千问插件给完整发送保留入站执行原引用，停用关闭协作", async () => {
+  let collaboration: unknown, stopped = 0, sent: any[] = [];
+  let configured: DesktopCollaborationPort | undefined;
+  const client: QwenClient = {
+    connect: async () => undefined, connected: () => true, close() {}, send: async () => undefined, direct: async () => "回复",
+    complete: async (...args: any[]) => { sent = args; return { text: "回复", sessionId: "chat-a" }; },
+    configureCollaboration: async port => { configured = port; collaboration = port; }, stopCollaboration: async () => { stopped++; },
+  };
+  const host = { bind: async () => undefined, execute: async () => undefined, invalidate() {} };
+  const plugin = new QwenworkPlugin({ client, httpPort: 0 });
+  await plugin.activate({ config: {}, dataDir: "", desktopCollaboration: host });
+  try {
+    const execution = { providerAid: "qwen.agentid.cn", requestId: "原请求" } as any;
+    await plugin.handle({ task: "继续入站任务", aunExecution: execution });
+    assert.equal(collaboration, host);
+    assert.equal(sent[9], execution);
+    assert.equal(configured, host);
+  } finally { await plugin.deactivate("stop"); }
+  assert.equal(stopped, 1);
+});
+
+test("千问断线保留旧桥用于下次核验清理", async () => {
+  const client = new QwenCdpClient() as any;
+  let disconnected = 0, stopped = 0;
+  const previous = { disconnected() { disconnected++; }, stop: async () => { stopped++; } };
+  client.collaboration = previous;
+  client.close();
+  assert.equal(disconnected, 1);
+  assert.equal(client.collaboration, previous);
+  await client.stopCollaboration();
+  assert.equal(stopped, 1);
+  client.collaboration = previous;
+  client.onMessage(JSON.stringify({ method: "Runtime.executionContextsCleared", params: {} }));
+  assert.equal(disconnected, 2);
+});
+
+test("千问无链管理员空白任务保留旧发送，原生身份确认前协作不得自动成为根任务", async () => {
+  const client = new QwenCdpClient() as any;
+  const execution = { providerAid: "qwen.agentid.cn", requestId: "管理员原请求" };
+  const bound: any[] = [];
+  client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  client.evaluate = async () => true;
+  await client.prepareCollaborationSession({ chatId: null, subChatId: null }, execution);
+  assert.equal(client.collaborationBindingPending, true);
+  assert.equal(bound.length, 0);
+  await client.prepareCollaborationSession({ chatId: "native-chat", subChatId: "native-sub" }, execution);
+  assert.equal(client.collaborationBindingPending, false);
+  assert.equal(bound[0][1], execution);
+});
+
+test("千问协作入站先创建无首条消息的原生任务，精确切换后绑定原执行引用", async () => {
+  const client = new QwenCdpClient() as any, execution = { providerAid: "qwen.agentid.cn", requestId: "父请求", chain: { version: 1 } };
+  const calls: any[] = [], bound: any[] = [];
+  let state = { chatId: "old", subChatId: "old-sub", input: "", generating: false };
+  const created = { id: "new-chat", subChats: [{ id: "new-sub", chatId: "new-chat" }] };
+  client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  client.readTaskState = async () => state;
+  client.evaluate = async () => true;
+  client.collaborationRequest = async (...args: any[]) => { calls.push(args); return { value: args[0] === "projects.getOrCreateDefaultWorkspace" ? { id: "project" } : created }; };
+  client.queryHistory = async (_path: string, input: any) => { assert.equal(input.id, created.id); return created; };
+  client.activateSession = async (id: string) => { assert.equal(id, created.id); state = { ...state, chatId: "new-chat", subChatId: "new-sub" }; };
+  assert.equal(typeof client.createCollaborationSession, "function");
+  assert.equal(await client.createCollaborationSession(execution), "new-chat");
+  assert.equal(calls.length, 2);
+  assert.equal(Object.hasOwn(calls[1][2], "initialMessage"), false);
+  assert.deepEqual(calls[1][2], { projectId: "project", name: "AUN 协作任务", useWorktree: false, mode: "agent", chatType: "task" });
+  assert.equal(bound[0][1], execution);
+  assert.equal(bound[0][0], "new-sub");
+});
+
+test("千问协作新建保留用户草稿，创建后切换失败返回原 ID 且不重建", async () => {
+  const client = new QwenCdpClient() as any, execution = { chain: { version: 1 } };
+  client.collaborationHost = { bind: async () => undefined, invalidate() {} };
+  let input = "用户未发送内容", created = 0;
+  client.readTaskState = async () => ({ input, generating: false });
+  client.collaborationRequest = async (path: string) => ({ value: path === "projects.getOrCreateDefaultWorkspace" ? { id: "project" } : (++created, { id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] }) });
+  await assert.rejects(client.createCollaborationSession(execution), /未发送内容/);
+  assert.equal(created, 0);
+  input = "";
+  client.queryHistory = async () => ({ id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] });
+  client.activateSession = async () => { throw new Error("侧栏尚未出现"); };
+  await assert.rejects(client.createCollaborationSession(execution), /已创建（created-chat）.*未发送消息/);
+  assert.equal(created, 1);
+});
