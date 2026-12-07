@@ -172,7 +172,6 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   private replyDeadline?: number;
   private collaboration?: WorkbuddyCollaborationTools;
   private collaborationCallbacks?: WorkbuddyCollaborationCallbacks;
-  private readonly collaborationProviders = new Set<string>();
   private port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch;
   constructor(options: WorkbuddyCdpOptions = {}) { this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229"); this.timeoutMs = options.timeoutMs ?? 30_000; this.fetchImpl = options.fetchImpl ?? fetch; }
   setPort(port: number): void { this.port = port; }
@@ -186,7 +185,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   private async initializeCollaboration(): Promise<void> {
     if (!this.collaborationCallbacks) return;
-    this.collaboration = new WorkbuddyCollaborationTools((method, params) => this.cdp(method, params), this.collaborationCallbacks, this.collaborationProviders);
+    this.collaboration = new WorkbuddyCollaborationTools((method, params) => this.cdp(method, params), this.collaborationCallbacks);
     try { await this.collaboration.start(); }
     catch {
       try { await this.collaboration.stop(); } catch { this.collaboration.disconnected(); }

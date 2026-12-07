@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { WorkbuddyCollaborationTools, type WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
-async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {}, options: { cwd?: string; artifactVisible?: boolean; registerFails?: boolean; getConversation?: (id: string, value: any) => unknown; beforeRegister?: () => Promise<void> } = {}) {
+async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {}, options: { cwd?: string; artifactVisible?: boolean; registerFails?: boolean; getConversation?: (id: string, value: any) => unknown; beforeRegister?: () => Promise<void>; nativeError?: (command: string, args: any[]) => { message: string; code?: string } | undefined } = {}) {
   const calls: Array<{ command: string; args: any[] }> = [], protocol: Array<{ method: string; params: any }> = [];
   const sessions: string[] = [], tools: any[] = [], invalidated: Array<string | undefined> = [];
   let beforeSend: (input: { conversationId: string }) => Promise<unknown>;
@@ -17,10 +17,15 @@ async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {},
   let sourceInstanceId = "instance-a", transport = "local", returnedId: string | undefined;
   let policyDisposed = 0, eventDisposed = 0;
   const artifacts = new Map<string, any[]>();
-  const runtimes = new Map<string, any>(), nativePending = new Set<string>(), completed = new Map<string, any>();
+  const runtimes = new Map<string, any>(), nativePending = new Set<string>(), completed = new Map<string, any>(), routerBindings = new Map<string, string>();
   const sandbox: any = { console, setTimeout, clearTimeout, crypto: { randomUUID: () => `native-${++serial}` } };
   let serial = 0;
   sandbox.window = sandbox;
+  const proxyInvoke = async (command: string, ...args: any[]) => {
+    const result = await sandbox.__wbInvoke(command, undefined, ...args);
+    if (result?.__wbError === true) throw Object.assign(new Error(result.message), { name: "WBError", ...(result.code !== undefined ? { code: result.code } : {}) });
+    return result;
+  };
   const conversation = (id: string) => {
     if (!runtimes.has(id)) {
       const providers = new Map<string, Map<string, any>>();
@@ -29,12 +34,12 @@ async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {},
           const wireId = `renderer-existing:${providerId}`;
           assert.equal(providers.has(wireId), false);
           await options.beforeRegister?.();
-          await sandbox.__wbInvoke("wb:conversations:registerClientTools", undefined, id, wireId, definitions.map(({ execute, ...definition }) => definition));
+          await proxyInvoke("wb:conversations:registerClientTools", id, wireId, definitions.map(({ execute, ...definition }) => definition));
           providers.set(wireId, new Map(definitions.map(item => [item.id, item])));
         },
         async unregisterClientTools(providerId: string) {
           const wireId = `renderer-existing:${providerId}`;
-          await sandbox.__wbInvoke("wb:conversations:unregisterClientTools", undefined, id, wireId);
+          await proxyInvoke("wb:conversations:unregisterClientTools", id, wireId);
           providers.delete(wireId);
         },
       };
@@ -46,6 +51,19 @@ async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {},
   sandbox.__wbEventBridge = (handler: typeof nativeEvent) => { nativeEvent = handler; return () => { eventDisposed++; }; };
   sandbox.__wbInvoke = async (command: string, _metadata: unknown, ...args: any[]) => {
     calls.push({ command, args });
+    const error = options.nativeError?.(command, args);
+    if (error) return { __wbError: true, ...error };
+    const bindingKey = JSON.stringify(args.slice(0, 2));
+    if (command === "wb:conversations:registerClientTools") {
+      const owner = routerBindings.get(bindingKey);
+      if (owner && owner !== "current-renderer") return { __wbError: true, message: "client tool binding belongs to another renderer" };
+      routerBindings.set(bindingKey, "current-renderer");
+    }
+    // 原生主进程对不存在的绑定和其他 renderer 的绑定返回相同无 code 错误。
+    if (command === "wb:conversations:unregisterClientTools") {
+      if (routerBindings.get(bindingKey) !== "current-renderer") return { __wbError: true, message: "client tool binding is not owned by this renderer" };
+      routerBindings.delete(bindingKey);
+    }
     if (command === "wb:clientTools:complete" && nativePending.delete(args[0].requestId)) completed.set(args[0].requestId, args[0].result);
     if (command === "wb:conversations:get") return { info: { id: returnedId ?? args[0], transport, cwd: options.cwd }, sourceInstanceId };
     if (command === "localDocs:registerMediaArtifact") {
@@ -92,7 +110,8 @@ async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {},
         .then(result => sandbox.__wbInvoke("wb:clientTools:complete", undefined, { requestId: payload.requestId, result }));
       void work;
       nativeEvent?.("wb:conversation:clientToolInvoke", payload);
-    }, flush, completed, conversation,
+    }, flush, completed, conversation, routerBindings,
+    dispose: () => sandbox.__agentBridgeWorkbuddyCollaboration?.dispose(),
     snapshot: (source: string, mode = "local", id?: string) => { sourceInstanceId = source; transport = mode; returnedId = id; },
     disposed: () => ({ policyDisposed, eventDisposed }),
   };
@@ -110,6 +129,66 @@ test("WorkBuddy 复用既有原生 runtime 注册及完成，模型不会被未�
     assert.equal(f.tools.length, 1);
     assert.deepEqual(JSON.parse(JSON.stringify(f.completed.get("race-a"))), { status: "success", output: { ok: true, message: "成功", data: { value: "原生结果" } } });
     assert.equal(f.calls.filter(call => call.command === "wb:clientTools:complete").length, 1);
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 首次未配置协作身份时普通聊天不注销不存在的绑定", async () => {
+  const f = await fixture({ onSession: async () => { throw Object.assign(new Error("尚未配置协作身份"), { code: "COLLABORATION_NOT_CONFIGURED" }); } });
+  try {
+    assert.equal(await f.beforeSend("conversation-a"), true);
+    assert.equal(f.calls.some(call => call.command.endsWith("ClientTools")), false);
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 停用后重启及新会话只注册本次 provider，不盲注销历史绑定", async () => {
+  const f = await fixture();
+  try {
+    assert.equal(await f.beforeSend("conversation-a"), true);
+    await f.adapter.stop();
+    await f.adapter.start();
+    assert.equal(await f.beforeSend("conversation-a"), true);
+    assert.equal(await f.beforeSend("conversation-b"), true);
+    assert.equal(f.calls.filter(call => call.command === "wb:conversations:unregisterClientTools").length, 1);
+    assert.equal(f.routerBindings.size, 2);
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 原生注册失败保留实际错误且不注销未登记项", async () => {
+  const f = await fixture({}, { nativeError: command => command === "wb:conversations:registerClientTools" ? { message: "原生注册连接失败", code: "E_TIMEOUT" } : undefined });
+  try {
+    const result: any = await f.beforeSend("conversation-a");
+    assert.equal(result.allow, false);
+    assert.match(result.message, /原生注册连接失败/);
+    assert.equal(f.calls.some(call => call.command === "wb:conversations:unregisterClientTools"), false);
+    assert.equal(f.routerBindings.size, 0);
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 原生注销连接故障会报告并保留本方登记项供重试", async () => {
+  let fail = true;
+  const f = await fixture({}, { nativeError: command => fail && command === "wb:conversations:unregisterClientTools" ? { message: "原生注销连接失败", code: "E_TIMEOUT" } : undefined });
+  try {
+    await f.beforeSend("conversation-a");
+    await assert.rejects(f.dispose(), /原生注销连接失败/);
+    assert.equal(f.routerBindings.size, 1);
+    fail = false;
+    await f.dispose();
+    assert.equal(f.routerBindings.size, 0);
+  } finally { fail = false; await f.adapter.stop(); }
+});
+
+test("WorkBuddy 跨 renderer 注销错误没有 code 也不能被当成缺失绑定吞掉", async () => {
+  const f = await fixture();
+  try {
+    await f.beforeSend("conversation-a");
+    const registration = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!;
+    const key = JSON.stringify(registration.args.slice(0, 2));
+    f.routerBindings.set(key, "other-renderer");
+    await assert.rejects(f.dispose(), (error: any) => error.name === "WBError" && error.code === undefined && /not owned/.test(error.message));
+    assert.equal(f.routerBindings.get(key), "other-renderer");
+    f.routerBindings.set(key, "current-renderer");
+    await f.dispose();
+    assert.equal(f.routerBindings.size, 0);
   } finally { await f.adapter.stop(); }
 });
 
