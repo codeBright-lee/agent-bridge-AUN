@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-07",
+  "sourceCommit": "98cb34f5f132dedbe6f45aa88fd434acab9d2471",
+  "package": {
+    "name": "agent-bridge-qwenwork",
+    "version": "1.0.46-test.20261207.1",
+    "integrity": "sha512-jowG4rw3RKd8KRNtbhJIDIwLZq+dRNaVswQtMX/GgSijAl+2X0Xj748V8+QZii51Bg+179+H0zFYpJixnCT1mQ==",
+    "shasum": "75facc8b690cf03158ebc25b4bedc94444e9f225",
+    "entryCount": 23
+  },
+  "sha256": "0b7b989662f3b8b3b82420d8cbab148bfb60bf3f175b05f14ad08268fb68b6ab",
+  "localTests": {
+    "qwen": {
+      "pass": 201,
+      "fail": 0,
+      "skipped": 0
+    },
+    "full": {
+      "tests": 2891,
+      "pass": 2862,
+      "fail": 0,
+      "skipped": 29
+    }
+  },
+  "remote": {
+    "at": "2026-12-07T03:52:01.6641145Z",
+    "plugin": {
+      "id": "qwenwork",
+      "version": "1.0.46-test.20261207.1",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "cdpPort": 9228,
+        "httpPort": 17893,
+        "restarts": 0,
+        "recovering": false
+      }
+    },
+    "process": {
+      "ProcessId": 34012,
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.4.3-26120204\\QwenWorkCN.exe"
+    },
+    "filesMatched": 23,
+    "identityRecovery": {
+      "ok": true,
+      "at": "2026-12-07T03:47:53.506Z",
+      "injectedFirstFailure": true,
+      "recoveredWithRealIdentity": true,
+      "attempts": 2,
+      "durationMs": 1236,
+      "tasksType": "object"
+    },
+    "replies": [
+      {
+        "time": "2026-12-07 11:50:45.691",
+        "msgId": "m-6a3270f5adaa4a5cab1bc2ab6b7f33f1",
+        "content": "QWEN-RECOVERY-20261207\n\n17 + 25 = 42",
+        "encrypt": true
+      },
+      {
+        "time": "2026-12-07 11:51:11.587",
+        "msgId": "m-3c82beefc5454f229906d3f22aaf8b06",
+        "content": "QWEN-RPC-20261207 42",
+        "encrypt": true
+      }
+    ],
+    "calls": [
+      {
+        "time": "2026-12-07T03:50:47.340Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用完成",
+        "fields": {
+          "traceId": "m-d4e830948cdc4b24b144bdb5a3fd5c53",
+          "messageId": "m-d4e830948cdc4b24b144bdb5a3fd5c53",
+          "agentPlugin": "qwenwork",
+          "stage": "Agent 返回",
+          "durationMs": 44889,
+          "responseLength": 36,
+          "attachmentCount": 0
+        }
+      },
+      {
+        "time": "2026-12-07T03:50:02.451Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用开始",
+        "fields": {
+          "traceId": "m-d4e830948cdc4b24b144bdb5a3fd5c53",
+          "messageId": "m-d4e830948cdc4b24b144bdb5a3fd5c53",
+          "channel": "aun",
+          "agentPlugin": "qwenwork",
+          "peer": "devproj.agentid.cn",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-12-07T03:51:13.289Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用完成",
+        "fields": {
+          "traceId": "m-bb6899dba50b4656b708985e8d66aa76",
+          "messageId": "m-bb6899dba50b4656b708985e8d66aa76",
+          "agentPlugin": "qwenwork",
+          "stage": "Agent 返回",
+          "durationMs": 25399,
+          "responseLength": 20,
+          "attachmentCount": 0
+        }
+      },
+      {
+        "time": "2026-12-07T03:50:47.890Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用开始",
+        "fields": {
+          "traceId": "m-bb6899dba50b4656b708985e8d66aa76",
+          "messageId": "m-bb6899dba50b4656b708985e8d66aa76",
+          "channel": "aun",
+          "agentPlugin": "qwenwork",
+          "peer": "devproj.agentid.cn",
+          "stage": "调用 Agent"
+        }
+      }
+    ]
+  },
+  "npmPublished": false
+}
