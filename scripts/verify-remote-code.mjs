@@ -1,3 +1,4 @@
+import { assertIndependentAunStore } from "../dist/src-ts/plugins/aun/identity-paths.js";
 // 真实 Peer → AUN Ability → DSH；只在目标新建临时目录中验证写代码与运行。
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -41,6 +42,8 @@ async function main() {
   const task = `执行一次已授权的小型代码测试，只操作本次新建临时目录，不修改现有项目。\n1. 在当前可写工作区下，使用真实工具新建名字以 mab-remote-code- 开头的临时目录；系统 /tmp 在各次沙箱工具调用之间可能不保留，不要将新目录放在系统 /tmp。\n2. 使用正式工作目录切换工具将当前会话的工作目录切到该目录，查询实际 cwd；仅在单条 shell 中执行 cd 不能代替会话工作目录切换。\n3. 在新工作目录编写 sum_demo.py，用 Python 计算 17 + 25，并用真实执行工具运行。\n4. 重新读取代码文件和实际 cwd，确认输出为 42。\n5. 最终只返回一个 JSON 对象：{"marker":"${marker}","cwd":"实际工作目录绝对路径","file":"sum_demo.py 的实际绝对路径","stdout":"真实运行输出"}。\n不能只展示代码或模拟执行；如果不能切换会话目录或执行，请如实报告失败。保留临时目录用于核查。`;
   const report = { sourceAid: selfAid, targetAid: target, directory, marker, task, startedAt: new Date().toISOString(), mocked: false, passed: false };
   const save = () => writeFile(join(directory, "result.json"), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
+  assertIndependentAunStore(aunPath);
+  process.env.AUN_LOG_INI_DISABLE = "1";
   const store = new AIDStore({ aunPath, encryptionSeed: seed, verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: "remote-code-" + randomUUID() });
   let client;
   let incoming = Promise.resolve();

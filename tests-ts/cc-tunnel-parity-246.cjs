@@ -229,7 +229,7 @@ async function main() {
     stage = "核对在线身份与项目配置";
     const aunConfig = await api("/api/plugins/aun/config");
     assert.ok(!aunConfig.bindings || !Object.hasOwn(aunConfig.bindings, self), "测试身份已在线绑定，拒绝启动隔离实例");
-    aunPath = aunConfig.aun_path?.trim() || process.env.AUN_HOME?.trim() || process.env.EVOLCORE_HOME?.trim() || join(homedir(), ".evolcore");
+    aunPath = join(homedir(), "agent-bridge", "aun");
     assert.equal(await fs.stat(join(aunPath, "agents", self)).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; }), false, "测试身份存在 EvolCore Agent，拒绝启动第二实例");
     encryptionSeed = aunConfig.encryption_seed || "evol";
     const onlineConfig = await api("/api/plugins/cc-tunnel/config");
@@ -246,6 +246,8 @@ async function main() {
     const { loadAunSdkPackage } = require(join(aunRoot, "dist/src-ts/plugins/aun/sdk-loader.js"));
     const nestedSdk = join(installedAun, "node_modules/@agentunion/fastaun"), siblingSdk = join(dirname(installedAun), "@agentunion/fastaun");
     sdk = await loadAunSdkPackage(await fs.stat(nestedSdk).then(() => nestedSdk, () => siblingSdk));
+    require(require("node:path").join(aunRoot, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
     ownerStore = new sdk.AIDStore({ aunPath, encryptionSeed, verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `cc-owner-${runId}` });
     const loaded = ownerStore.load(owner); assert.equal(loaded.ok, true, "无法加载真实 Owner 身份");
     ownerClient = new sdk.AUNClient(loaded.data.aid);

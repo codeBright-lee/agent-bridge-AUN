@@ -37,7 +37,9 @@ async function main() {
     const { loadAunSdkPackage } = require(join(installed, "dist/src-ts/plugins/aun/sdk-loader.js"));
     const sdk = await loadAunSdkPackage(join(installed, "node_modules/@agentunion/fastaun"));
     const { AunPlugin } = require(join(installed, "dist/src-ts/plugins/aun/index.js"));
-    const aunPath = join(homedir(), ".evolcore");
+    const aunPath = join(homedir(), "agent-bridge", "aun");
+    require(require("node:path").join(installed, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
     store = new sdk.AIDStore({ aunPath, encryptionSeed: "evol", verifySsl: true,
       rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `approval-owner-${sourceCommit.slice(0, 8)}` });
     const loaded = store.load(owner);

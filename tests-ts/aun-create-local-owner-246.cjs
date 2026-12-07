@@ -25,8 +25,10 @@ async function main() {
   const onlineConfig = path.join(homedir(), "AppData/Roaming/agent-bridge/state/aun/config.json");
   const before = await fs.readFile(onlineConfig);
   const config = JSON.parse(before);
-  const aunPath = config.aun_path || path.join(homedir(), ".evolcore");
+  const aunPath = path.join(homedir(), "agent-bridge", "aun");
   const storeOptions = { aunPath, encryptionSeed: config.encryption_seed || "evol", slotId: runId };
+  require(require("node:path").join(packageRoot, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
   const store = new sdk.AIDStore(storeOptions);
   assert.ok(store.list().data?.identities?.some(item => item.aid === ownerAid), "本机没有指定 Owner 的有效私钥");
   const localOwner = store.load(ownerAid);

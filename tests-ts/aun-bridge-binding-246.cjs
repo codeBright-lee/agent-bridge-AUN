@@ -16,7 +16,7 @@ const root = resolve(args[0]), modules = resolve(args[1]), sourceCommit = args[2
 assert.match(sourceCommit, /^[a-f0-9]{40}$/);
 assert.equal(process.platform, "win32", "本脚本只能在 .246 的 Windows 测试主机执行");
 const bridge = "sdk31-246-100932.agentid.cn", caller = "209530905.agentid.cn";
-const baseline = "devproj.agentid.cn", aunPath = join(homedir(), ".evolcore");
+const baseline = "devproj.agentid.cn", aunPath = join(homedir(), "agent-bridge", "aun");
 const onlineState = join(homedir(), "AppData/Roaming/agent-bridge/state");
 function canonicalPath(file) {
   let current = resolve(file);
@@ -258,6 +258,8 @@ async function main() {
     original = await desktopProbe(config, true);
     assert.ok(original.workbuddy && original.dsh, "必须能恢复两个桌面的原会话");
     const sdk = await loadSdk();
+    require(require("node:path").join(join(modules, "agent-bridge-auncore"), "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
     store = new sdk.AIDStore({ aunPath, encryptionSeed: "evol", verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `${topic}-caller` });
     const identity = store.load(caller); assert.equal(identity.ok, true, "真实调用端身份不可装载");
     assert.equal(store.load(bridge).ok, true, "真实 Bridge 身份不可装载");

@@ -19,7 +19,6 @@ async function fixture(config: Record<string, unknown> = {}) {
   const original = JSON.stringify({ enabled: true, active_baseagent: "claude" });
   await writeFile(externalConfig, original);
   const connects: string[] = [];
-  const calls: string[][] = [];
   const sdk = {
     AIDStore: class {
       list() { return { ok: true, data: { identities: [external, own, legacy].map(aid => ({ aid })) } }; }
@@ -35,13 +34,13 @@ async function fixture(config: Record<string, unknown> = {}) {
       async call() { throw new Error("不应操作外部身份"); }
     },
   } as unknown as AunSdk;
-  const plugin = new AunPlugin({ sdk, runEc: async args => { calls.push(args); return { ok: true }; }, ingress: { publish: async () => undefined } });
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   const activate = (value: Record<string, unknown>) => plugin.activate({ dataDir, config: { aun_path: root, created_aids: [own], ...value },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), http: { register() {}, unregister() {} } });
   try { await activate(config); }
   catch (error) { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); throw error; }
-  return { plugin, connects, calls, activate, saved: async () => JSON.parse(await readFile(join(dataDir, "config.json"), "utf8")),
-    async checkExternal() { assert.equal(await readFile(externalConfig, "utf8"), original); assert.deepEqual(calls, []); },
+  return { plugin, connects, activate, saved: async () => JSON.parse(await readFile(join(dataDir, "config.json"), "utf8")),
+    async checkExternal() { assert.equal(await readFile(externalConfig, "utf8"), original); },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
 }
 
@@ -63,7 +62,7 @@ test("AUN 升级先持久清除 EvolCore 旧关联再连接本工程身份，重
     assert.equal(saved.ability_selections[external], undefined);
     assert.equal(saved.ability_owners[external], undefined);
     assert.equal(saved.ability_owner_verifications[external], undefined);
-    assert.deepEqual((await state.plugin.identity.list()).evolcore, [external]);
+    assert.deepEqual((await state.plugin.identity.list()).evolcore, []);
     await state.plugin.deactivate("reload");
     await state.activate(saved);
     assert.deepEqual(state.connects, [own, legacy, own, legacy]);
@@ -74,9 +73,9 @@ test("AUN 升级先持久清除 EvolCore 旧关联再连接本工程身份，重
 test("AUN 禁止重新关联 EvolCore 身份，也禁止通过创建入口复用该身份", async () => {
   const state = await fixture();
   try {
-    await assert.rejects(state.plugin.identity.bind("workbuddy", external, 26107), /EvolCore.*不能关联/);
-    await assert.rejects(state.plugin.identity.create(external, "owner.agentid.cn"), /EvolCore/);
-    await assert.rejects(state.plugin.aunManagement.create({ aid: external, ownerAid: "owner.agentid.cn" }), /EvolCore/);
+    await assert.rejects(state.plugin.identity.bind("workbuddy", external, 26107), /不能关联/);
+    await assert.rejects(state.plugin.identity.create(external, "owner.agentid.cn"), /不能复用/);
+    await assert.rejects(state.plugin.aunManagement.create({ aid: external, ownerAid: "owner.agentid.cn" }), /不能复用/);
     assert.deepEqual(state.connects, []);
     assert.deepEqual((await state.plugin.health()).details?.bindings, {});
     await state.checkExternal();

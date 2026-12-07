@@ -243,10 +243,10 @@ async function status(): Promise<number> {
     console.log(`插件：${health.plugins ?? plugins.plugins?.length ?? 0} 个`);
     for (const plugin of plugins.plugins ?? []) console.log(`  ${plugin.id} ${plugin.version}：${plugin.status}`);
     const groups = aids.groups ?? { muAgentBridge: [], evolcore: [] };
-    const all = aids.aids ?? [...(groups.muAgentBridge ?? []), ...(groups.evolcore ?? [])];
+    const all = aids.aids ?? [...(groups.muAgentBridge ?? []), ...(groups.localMuAgentBridge ?? [])];
     console.log(`AUN 已连接 AID：${all.length} 个`);
     for (const aid of groups.muAgentBridge ?? []) console.log(`  ${aid}：本工程${aids.bindings?.[aid] ? ` → ${aids.bindings[aid]}` : ""}`);
-    for (const aid of groups.evolcore ?? []) console.log(`  ${aid}：EvolCore${aids.bindings?.[aid] ? ` → ${aids.bindings[aid]}` : ""}`);
+    for (const aid of groups.localMuAgentBridge ?? []) console.log(`  ${aid}：本地独立身份`);
     return 0;
   } catch (error) { console.error(`后台未运行或无法访问：${error instanceof Error ? error.message : String(error)}`); return 1; }
 }

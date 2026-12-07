@@ -47,7 +47,9 @@ async function send(text) {
   try {
     assert.ok(!(await record()), '验收话题必须独立且不存在');
     const sdk = await require(join(aun, 'dist/src-ts/plugins/aun/sdk-loader.js')).loadAunSdkPackage(join(modules, '@agentunion/fastaun'));
-    store = new sdk.AIDStore({ aunPath: join(homedir(), '.evolcore'), encryptionSeed: 'evol', slotId: 'tools-peer-' + randomUUID() });
+    require(require("node:path").join(aun, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
+    store = new sdk.AIDStore({ aunPath: join(homedir(), 'agent-bridge', 'aun'), encryptionSeed: 'evol', slotId: 'tools-peer-' + randomUUID() });
     const identity = store.load(peer);
     assert.ok(identity.ok && identity.data.aid.isPrivateKeyValid(), 'devproj 签名身份不可用');
     client = new sdk.AUNClient(identity.data.aid);

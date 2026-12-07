@@ -34,7 +34,7 @@ mab aun pair skill <绑定ID> --json
 
 调用端验证新会话能发现技能后，以自身 AID 发送 `/bridge ready <绑定ID> <技能名> <模板版本>`。`callerSetupStatus=reported_ready` 仅表示管家自报就绪，Bridge 未独立核验远端磁盘，仍需真实调用验收；尚未报告时不能视为双端完成。回包丢失可通过 `/bridge status <邀请ID或绑定ID>` 恢复业务状态，不应重新绑定或重复执行状态未知的桌面任务。
 
-身份存储路径按插件配置 `aun_path`、环境变量 `AUN_HOME`、兼容环境变量 `EVOLCORE_HOME`、旧默认目录 `~/.evolcore` 的顺序选择。推荐为独立运行显式配置 `aun_path` 或 `AUN_HOME`；默认目录名不代表依赖 EvolCore。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告实际来源与路径；来源为 `config`、`AUN_HOME`、`EVOLCORE_HOME` 或 `legacy-default`，便于识别仍使用兼容回退的环境。
+身份库默认位于 `~/agent-bridge/aun`，可使用独立的 `aun_path` 或 `AUN_HOME`。不读取 `EVOLCORE_HOME`，不创建、枚举、加载或迁移 `.evolcore` 中的 AID；旧配置指向该目录时切换到独立默认目录并清除旧关联。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告当前运行实例的实际路径；来源为 `config`、`AUN_HOME` 或 `default`。旧身份需要在独立目录重新创建，不能直接沿用。
 
 操作与新会话验证见仓库文档 `docs/bridge-steward-binding-validation.md`，其中包含用户可直接发送的测试话术、真实桌面通过条件及解绑重绑说明。
 

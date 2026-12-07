@@ -202,6 +202,7 @@ test("资料恢复或 Owner 关闭失败不影响普通聊天启停及 HTTP 清�
       if (failure === "retry") t.mock.method(OwnedProfileSync.prototype, "retry", async () => { throw new Error("完成账本写盘失败"); });
       const sdk = {
         AIDStore: class {
+          list() { return { ok: true, data: { identities: [{ aid }, { aid: owner }] } }; }
           constructor(readonly options: { slotId?: string }) {}
           load(target: string) { return { ok: true, data: { aid: target } }; }
           async close() {
@@ -239,7 +240,7 @@ test("Owner 连接失败后的关闭错误不掩盖原始连接原因", async ()
   const root = await mkdtemp(join(tmpdir(), "aun-owned-connect-"));
   const warnings: string[] = [];
   const sdk = {
-    AIDStore: class { load(target: string) { return { ok: true, data: { aid: target } }; } close() {} },
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: owner }] } }; } load(target: string) { return { ok: true, data: { aid: target } }; } close() {} },
     AUNClient: class {
       on() { return { unsubscribe() {} }; }
       async connect() { throw new Error("连接被服务器拒绝"); }

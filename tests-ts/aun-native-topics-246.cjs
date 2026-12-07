@@ -357,14 +357,15 @@ async function main() {
     const configValue = await api("/api/plugins/aun/config");
     const aunConfig = configValue.config ?? configValue;
     if (aunConfig.bindings && typeof aunConfig.bindings === "object" && Object.hasOwn(aunConfig.bindings, self)) throw new Error("验收身份已在线绑定，拒绝向在线桌面后端发送测试消息");
-    aunPath = typeof aunConfig.aun_path === "string" && aunConfig.aun_path.trim()
-      ? aunConfig.aun_path : process.env.AUN_HOME?.trim() || process.env.EVOLCORE_HOME?.trim() || join(homedir(), ".evolcore");
+    aunPath = join(homedir(), "agent-bridge", "aun");
     let evolcoreAgentExists = true;
     try { await fs.stat(join(aunPath, "agents", self)); }
     catch (error) { if (error.code !== "ENOENT") throw error; evolcoreAgentExists = false; }
     fail(!evolcoreAgentExists, "验收身份存在 EvolCore Agent 配置，停止隔离验收");
     report.identityIsolationVerified = true;
     encryptionSeed = typeof aunConfig.encryption_seed === "string" && aunConfig.encryption_seed ? aunConfig.encryption_seed : "evol";
+    require(require("node:path").join(candidate, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
+    process.env.AUN_LOG_INI_DISABLE = "1";
     ownerStore = new sdk.AIDStore({ aunPath, encryptionSeed, verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `native-owner-${runId}` });
     const loaded = ownerStore.load(owner);
     assert.equal(loaded.ok, true, "无法加载真实 Owner 测试身份");

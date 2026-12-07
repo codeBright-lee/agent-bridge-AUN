@@ -77,3 +77,25 @@ test("Windows Node 卸载保留数据、仅解除关联及清除个人数据三�
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
+
+test("卸载不再按旧配置或环境变量清理 .evolcore 身份", async () => {
+  const previous = Object.fromEntries(["APPDATA", "PATH", "AUN_HOME", "EVOLCORE_HOME"].map(key => [key, process.env[key]]));
+  const root = await mkdtemp(join(process.env.TMPDIR ?? "/tmp", "uninstall-aun-home-"));
+  try {
+    for (const source of ["default", "config", "environment"]) {
+      const fixture = join(root, source), external = join(fixture, ".evolcore"), independent = join(fixture, "agent-bridge", "aun");
+      const context = paths(join(fixture, "install"), { USERPROFILE: fixture, LOCALAPPDATA: join(fixture, "Local"), APPDATA: join(fixture, "Roaming"), TMPDIR: fixture });
+      process.env.APPDATA = join(fixture, "Roaming"); process.env.PATH = ""; process.env.EVOLCORE_HOME = external;
+      if (source === "environment") process.env.AUN_HOME = external; else delete process.env.AUN_HOME;
+      await saveJson(join(context.state, "aun", "config.json"), { ...(source === "config" ? { aun_path: external } : {}), created_aids: ["created.agentid.cn"] });
+      for (const home of [external, independent]) { await mkdir(join(home, "AIDs", "created.agentid.cn"), { recursive: true }); await writeFile(join(home, "AIDs", "created.agentid.cn", "sentinel"), "保留外部身份"); }
+      class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
+      await new FixtureBridge(context, new Journal(context)).uninstall(true, false);
+      assert.equal(await readFile(join(external, "AIDs", "created.agentid.cn", "sentinel"), "utf8"), "保留外部身份");
+      assert.equal(existsSync(join(independent, "AIDs", "created.agentid.cn")), false);
+    }
+  } finally {
+    for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    await rm(root, { recursive: true, force: true });
+  }
+});
