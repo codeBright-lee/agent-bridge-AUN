@@ -14,6 +14,6 @@
 - [x] 同步 `installer/`、`scripts/`、`start-mab.ps1`、相关安装测试及当前使用/发布文档；旧系统清理路径和历史发布记录保留旧名称。
 - [x] 运行专项回归、完整 `npm test`、两个包的发布预检与隔离安装加载、`git diff --check`。按项目规则跳过攻击性测试；本轮不新增此类测试。
 - [x] 请求只读代码审查，修复实际问题后以中文提交本轮文件。
-- [ ] 将已提交源码构建的两个包部署到 `.246` 的隔离目录，验证真实 Windows 安装和加载、后台启动/停止与健康；不修改在线服务或现有 AID。记录验收结果并提交，合入原工作区并保留用户原有改动。
+- [x] 将已提交源码构建的两个包部署到 `.246` 的隔离目录，验证真实 Windows 安装和加载、后台启动/停止与健康；不修改在线服务或现有 AID。记录验收结果并提交，合入原工作区并保留用户原有改动。
 
 验证命令：`npm test`、`npm run publish:packages -- --only=agent-bridge-aun`、`npm run publish:packages -- --only=agent-bridge-auncore`、`git diff --check`。两个发布命令均不传 `--publish`。

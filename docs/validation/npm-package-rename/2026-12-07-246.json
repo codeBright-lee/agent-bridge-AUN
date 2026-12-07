@@ -1,0 +1,22 @@
+{
+  "sourceCommit": "88ed3f025a8e95d6e2d5317db95243d6c9683832",
+  "isolated": true,
+  "ok": true,
+  "startedAt": "2026-12-07T08:50:26.297Z",
+  "installed": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.104-test.20261203.1",
+      "integrity": "sha512-Ub/0M5FHxrFQQUeUrivATQ7J0i0XH2btOIMeFo+HBUCF0PCiSwA37wEOsAVpcmnQqMY2FBaWAsv71Hh5DRd6YA=="
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.85-test.20261203.4",
+      "integrity": "sha512-9STDu5sMEjeX+uthE9Ck+jHRyDJBW83SDiOgLjXyNRPpptPfMyBNlesKrfJRneDLMPWmToHLxFw8glhtsIkyaA=="
+    }
+  ],
+  "restartVerified": true,
+  "migrationAndRollbackVerified": true,
+  "onlineHealthy": true,
+  "finishedAt": "2026-12-07T09:00:08.466Z"
+}
