@@ -1,0 +1,188 @@
+{
+  "date": "2026-12-07",
+  "package": "agent-bridge-qwenwork",
+  "previousVersion": "1.0.45",
+  "version": "1.0.46",
+  "sourceCommit": "5f1acfa332231852c7413cc14ce797bc9fa6488d",
+  "tag": "agent-bridge-qwenwork@1.0.46",
+  "versionComparison": {
+    "npm": "1.0.45",
+    "main": "1.0.46-test.20261207.1",
+    "246": "1.0.46-test.20261207.1",
+    "225": "1.0.45",
+    "141": "1.0.45",
+    "candidate": "1.0.46"
+  },
+  "artifact": {
+    "name": "agent-bridge-qwenwork",
+    "version": "1.0.46",
+    "shasum": "6ff5943a11b55fc7f1797218e766c85f32ad1ecd",
+    "integrity": "sha512-vP00Se/Q8hgkJ9OhQLrsEmbp2RfUQv+84p5vLZ7arDn7dOTEtFSIzQ5pzgJCwOB7WBrDNGZPOfRqvNDbn8t/eA==",
+    "entryCount": 23,
+    "filename": "agent-bridge-qwenwork-1.0.46.tgz",
+    "sha256": "95586f643082a190ca355aded79abd4a90cfc9364203c8f0bdb12853ec972c7b",
+    "sourceCommit": "5f1acfa332231852c7413cc14ce797bc9fa6488d",
+    "testCandidateDifferenceOnlyVersion": [
+      "package/dist/src-ts/plugins/qwenwork/index.js",
+      "package/package.json",
+      "package/plugin.json"
+    ]
+  },
+  "sourceSnapshot": {
+    "commit": "5f1acfa332231852c7413cc14ce797bc9fa6488d",
+    "verifiedFiles": 1457,
+    "allMatch": true
+  },
+  "previousNpmTarballDiff": {
+    "previousFiles": 18,
+    "newFiles": 23,
+    "added": [
+      "dist/src-ts/desktop-layouts/controls.js",
+      "dist/src-ts/plugins/qwenwork/ability/skill.js",
+      "dist/src-ts/plugins/qwenwork/installed-version.js",
+      "dist/src-ts/plugins/qwenwork/skill-navigation.js",
+      "dist/src-ts/plugins/qwenwork/skill-routes.js"
+    ],
+    "removed": [],
+    "changed": [
+      "README.md",
+      "config.schema.json",
+      "dist/src-ts/plugins/agent-task-abilities.js",
+      "dist/src-ts/plugins/agent-task-ability.js",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/qwenwork/cdp-client.js",
+      "dist/src-ts/plugins/qwenwork/index.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "tests": {
+    "qwen": {
+      "tests": 201,
+      "pass": 201,
+      "fail": 0,
+      "skip": 0
+    },
+    "full": {
+      "tests": 2891,
+      "pass": 2862,
+      "fail": 0,
+      "skip": 29,
+      "skipReason": "当前为 Linux，29 项原有 Windows 平台条件用例跳过"
+    }
+  },
+  "realMachine": {
+    "host": "192.168.31.246",
+    "candidate": {
+      "plugin": {
+        "id": "qwenwork",
+        "version": "1.0.46",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "cdpPort": 9228,
+          "httpPort": 17893,
+          "restarts": 0,
+          "recovering": false
+        }
+      },
+      "process": {
+        "ProcessId": 34012,
+        "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.4.3-26120204\\QwenWorkCN.exe"
+      },
+      "at": "2026-12-07T04:03:45.0187510Z"
+    },
+    "filesMatched": 23,
+    "request": {
+      "id": "m-699004c51363451c8f7c2e1e1cd9b5b9",
+      "serverTime": 1796616224496,
+      "encrypted": true
+    },
+    "reply": {
+      "msgId": "m-819f2b28d89746429994e8feeefb3d6c",
+      "time": "2026-12-07 12:04:17.438",
+      "from": "qw246.agentid.cn",
+      "to": "devproj.agentid.cn",
+      "content": "QWEN-RELEASE-1046-20261207 42",
+      "encrypt": true
+    },
+    "elapsedMs": 32942,
+    "calls": [
+      {
+        "time": "2026-12-07T04:04:18.916Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用完成",
+        "fields": {
+          "traceId": "m-699004c51363451c8f7c2e1e1cd9b5b9",
+          "messageId": "m-699004c51363451c8f7c2e1e1cd9b5b9",
+          "agentPlugin": "qwenwork",
+          "stage": "Agent 返回",
+          "durationMs": 31900,
+          "responseLength": 29,
+          "attachmentCount": 0
+        }
+      },
+      {
+        "time": "2026-12-07T04:03:47.016Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用开始",
+        "fields": {
+          "traceId": "m-699004c51363451c8f7c2e1e1cd9b5b9",
+          "messageId": "m-699004c51363451c8f7c2e1e1cd9b5b9",
+          "channel": "aun",
+          "agentPlugin": "qwenwork",
+          "peer": "devproj.agentid.cn",
+          "stage": "调用 Agent"
+        }
+      }
+    ],
+    "afterPublish": {
+      "plugin": {
+        "id": "qwenwork",
+        "version": "1.0.46",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "cdpPort": 9228,
+          "httpPort": 17893,
+          "restarts": 0,
+          "recovering": false
+        }
+      },
+      "process": {
+        "ProcessId": 34012,
+        "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.4.3-26120204\\QwenWorkCN.exe"
+      }
+    },
+    "backup": "%APPDATA%/agent-bridge/state/backups/qwenwork-test-before-1.0.46-20261207"
+  },
+  "registry": {
+    "version": "1.0.46",
+    "integrity": "sha512-vP00Se/Q8hgkJ9OhQLrsEmbp2RfUQv+84p5vLZ7arDn7dOTEtFSIzQ5pzgJCwOB7WBrDNGZPOfRqvNDbn8t/eA==",
+    "shasum": "6ff5943a11b55fc7f1797218e766c85f32ad1ecd",
+    "latest": "1.0.46",
+    "tarballBytesMatchCandidate": true,
+    "isolatedInstall": {
+      "version": "1.0.46",
+      "files": 23,
+      "allHashesMatch": true,
+      "entry": true,
+      "schema": true,
+      "identityTimeoutRecovery": true
+    }
+  },
+  "published": true,
+  "limits": [
+    "未对 .225、.141 主动执行升级",
+    "未执行 Windows 全套回归、长期运行或回滚演练",
+    "已修复失败缓存无法恢复，原生接口首次偶发超时的内部原因未确定"
+  ]
+}
