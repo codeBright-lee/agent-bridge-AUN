@@ -47,10 +47,12 @@ interface NativeSessionEvidence {
 
 **文件：**新增 `src-ts/plugins/aun/collaboration-context.ts`、`tests-ts/aun-collaboration-context.test.ts`。
 
-- [ ] 先写失败测试：正常 A→B→C、独立反向任务、身份歧义、旧绑定失效、过期、重复祖先、自调、深度超限、同 AID 会话不可互查。
-- [ ] 实现链解析、派生及期限信号；只接受有限普通对象，认证 caller 必须为祖先末项，查询不得派生新业务链。
-- [ ] 实现后台签发的会话句柄与绑定快照校验；不导出接受模型参数即可获得权限的接口。
-- [ ] 编译后运行 `node --test dist/tests-ts/aun-collaboration-context.test.js`，记录先失败再通过；`git diff --check` 后提交。
+- [x] 先写失败测试：正常 A→B→C、独立反向任务、身份歧义、旧绑定失效、过期、重复祖先、自调、深度超限、同 AID 会话不可互查。
+- [x] 实现链解析、派生及期限信号；只接受有限普通对象，认证 caller 必须为祖先末项，查询不得派生新业务链。
+- [x] 实现后台签发的会话句柄与绑定快照校验；不导出接受模型参数即可获得权限的接口。
+- [x] 编译后运行 `node --test dist/tests-ts/aun-collaboration-context.test.js`，记录先失败再通过；`git diff --check` 后提交。
+
+完成记录：`dc8a8342`，8 项红测因模块缺失失败，最小实现后 8/8 通过，编译与差异检查通过；独立需求审查、质量审查均未发现待修问题。原生证据核验、实际业务隔离与恢复仍由后续接线验收。
 
 ## 任务二：受限 AUN 协作服务与目录
 
