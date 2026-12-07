@@ -268,6 +268,157 @@ test("千问协作模块导入等待可取消或超时收束，完成后也不�
   }
 });
 
+function collaborationSubmitPage() {
+  const page = nativeTaskPage(true), execution = { providerAid: "qwen.agentid.cn", requestId: "协作发送原请求", chain: { version: 1 } };
+  const bound: any[] = [];
+  let value: unknown = "", inserts = 0, clicks = 0;
+  const controller = { getValue: () => value, getParts: () => [], setValue: (next: string) => { value = next; }, clear() { value = ""; page.editor.innerText = ""; } };
+  const editorRef = { current: controller };
+  const inputFiber = { memoizedProps: { ref: editorRef }, ref: editorRef, return: { memoizedProps: { chatId: "native-chat", subChatId: "native-sub", editorRef }, return: null } };
+  page.editor.__reactFiberTest = { memoizedProps: {}, return: inputFiber };
+  page.client.socket = { readyState: 1 };
+  page.client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  page.client.cdp = async (_method: string, params: { text: string }) => { inserts++; value = params.text; page.editor.innerText = params.text; };
+  const click = page.send.click;
+  page.send.click = () => { clicks++; value = ""; click(); };
+  const complete = (text: string, signal?: AbortSignal) => page.client.complete(text, 30_000, signal, undefined, undefined, undefined, true, undefined, "native-chat", execution)
+    .then((response: any) => ({ response }), (error: Error) => ({ error }));
+  return { ...page, execution, bound, controller, editorRef, inputFiber, complete, setValue: (next: unknown) => { value = next; },
+    get inserts() { return inserts; }, get clicks() { return clicks; } };
+}
+
+test("千问协作富文本列表按官方提交值逐字核验，DOM展示差异不阻断发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const lostReceipt of [false, true]) {
+    const page = collaborationSubmitPage(), text = "任务说明\n\n5. 保留列表标记和空白";
+    let connects = 0;
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => {
+      await insert(method, params);
+      page.editor.innerText = "任务说明\n\n\n保留列表标记和空白";
+      if (lostReceipt) throw new Error("CDP Input.insertText 超时");
+    };
+    page.client.connect = async () => { connects++; page.client.socket = { readyState: 1 }; };
+    const pending = page.complete(text);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    const actual = await pending;
+    assert.equal(actual.error, undefined);
+    assert.equal(actual.response.text, "本轮原生回复");
+    assert.equal(page.inserts, 1);
+    assert.equal(page.clicks, 1);
+    assert.equal(connects, Number(lostReceipt));
+    assert.equal(page.bound[0][1], page.execution);
+    assert.equal(page.bound[0][1].requestId, "协作发送原请求");
+  }
+});
+
+test("千问协作官方提交值的正文或空白变化均不发送，不能由DOM相同替代", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const changed of ["任务正文不同", " 任务正文", "任务正文 ", "任务\n正文", 1]) {
+    const page = collaborationSubmitPage();
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); page.setValue(changed); };
+    const pending = page.complete("任务正文");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.ok((await pending).error);
+    assert.equal(page.clicks, 0);
+    assert.equal(page.inserts, 1);
+  }
+});
+
+test("千问协作官方controller缺失或关联歧义时不回退DOM发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const change of [
+    (page: ReturnType<typeof collaborationSubmitPage>) => { delete (page.controller as any).getValue; },
+    (page: ReturnType<typeof collaborationSubmitPage>) => { page.inputFiber.return.memoizedProps.editorRef = { current: { ...page.controller } }; },
+    (page: ReturnType<typeof collaborationSubmitPage>) => { delete (page.inputFiber.return.memoizedProps as any).editorRef; },
+    (page: ReturnType<typeof collaborationSubmitPage>) => { (page.inputFiber.return as any).return = { memoizedProps: { editorRef: { current: {} } }, return: null }; },
+  ]) {
+    const page = collaborationSubmitPage(); change(page);
+    const pending = page.complete("任务正文");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.ok((await pending).error);
+    assert.equal(page.clicks, 0);
+  }
+});
+
+test("千问协作原生仍有草稿而DOM为空时保留草稿，不插入或发送", async () => {
+  const page = collaborationSubmitPage();
+  page.setValue("5. 用户未发送的列表");
+  assert.ok((await page.complete("任务正文")).error);
+  assert.equal(page.controller.getValue(), "5. 用户未发送的列表");
+  assert.equal(page.inserts, 0);
+  assert.equal(page.clicks, 0);
+});
+
+test("千问协作getValue读取期间controller关联失效时不发送", async () => {
+  const page = collaborationSubmitPage(), read = page.controller.getValue;
+  page.controller.getValue = () => {
+    const value = read();
+    if (value) page.inputFiber.return.memoizedProps.editorRef = { current: { ...page.controller } };
+    return value;
+  };
+  assert.ok((await page.complete("任务正文")).error);
+  assert.equal(page.clicks, 0);
+});
+
+test("千问协作输入回执丢失后原生值改变时不重放输入或发送", async () => {
+  const page = collaborationSubmitPage(), insert = page.client.cdp;
+  page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); throw new Error("CDP Input.insertText 超时"); };
+  page.client.connect = async () => { page.setValue("任务正文 "); page.client.socket = { readyState: 1 }; };
+  assert.match((await page.complete("任务正文")).error?.message ?? "", /草稿内容未确认/);
+  assert.equal(page.inserts, 1);
+  assert.equal(page.clicks, 0);
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问协作读取官方值时任务变化、连接变化或取消均不发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const change of [
+    (page: ReturnType<typeof collaborationSubmitPage>, _signal: AbortController) => page.update("other-chat", "other-sub"),
+    (page: ReturnType<typeof collaborationSubmitPage>, _signal: AbortController) => { page.client.socket = { readyState: 1 }; },
+    (_page: ReturnType<typeof collaborationSubmitPage>, signal: AbortController) => signal.abort(new Error("取消协作提交")),
+  ]) {
+    const page = collaborationSubmitPage(), signal = new AbortController();
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); change(page, signal); };
+    const pending = page.complete("任务正文", signal.signal);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.ok((await pending).error);
+    assert.equal(page.clicks, 0);
+    assert.equal(page.inserts, 1);
+  }
+});
+
+test("千问协作点击回执未知不重发，保留原执行引用", async () => {
+  const page = collaborationSubmitPage(), evaluate = page.client.evaluate;
+  page.client.evaluate = async (expression: string) => {
+    const result = await evaluate(expression);
+    if (expression.includes("?.click()")) throw new Error("发送点击回执丢失");
+    return result;
+  };
+  assert.match((await page.complete("任务正文")).error?.message ?? "", /回执丢失/);
+  assert.equal(page.inserts, 1);
+  assert.equal(page.clicks, 1);
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问普通任务保留原DOM核验，不采用协作controller提交值", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = collaborationSubmitPage();
+  page.controller.getValue = () => "普通任务不使用此值";
+  const pending = page.client.complete("普通任务", 30_000, undefined, undefined, undefined, undefined, true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.equal((await pending).text, "本轮原生回复");
+  assert.equal(page.inserts, 1);
+  assert.equal(page.clicks, 1);
+});
+
 test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 与外观类名", async () => {
   const page = nativeTaskPage();
   assert.equal(await page.client.currentSessionId(), "native-chat");

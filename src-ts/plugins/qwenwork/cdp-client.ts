@@ -566,6 +566,38 @@ export class QwenCdpClient implements QwenClient {
     return `(() => { const current = ${this.layoutTaskStateExpression}; return current.url === ${JSON.stringify(state.url)} && current.editor === ${state.editor} && current.chatId === ${JSON.stringify(state.chatId)} && current.subChatId === ${JSON.stringify(state.subChatId)}; })()`;
   }
 
+  private collaborationInputExpression(task: TaskState): string {
+    return `(() => {
+      if (!${this.taskGuard(task)}) throw new Error('千问读取协作提交值前任务身份已变化');
+      const input = ${this.layoutVisibleEditorExpression};
+      const controllerForInput = () => {
+        const forwarded = new Set(), composers = new Set();
+        const collect = (ref, target, required = false) => {
+          const controller = ref && typeof ref === 'object' ? Object.getOwnPropertyDescriptor(ref, 'current')?.value : undefined;
+          if (!controller || typeof controller !== 'object' || !Object.hasOwn(controller, 'getValue')) {
+            if (required) throw new Error('千问协作编辑器控制器关联已失效');
+            return;
+          }
+          if (!['getValue', 'getParts', 'setValue', 'clear'].every(name => typeof Object.getOwnPropertyDescriptor(controller, name)?.value === 'function')) throw new Error('千问协作编辑器接口与已核验接口不符');
+          target.add(controller);
+        };
+        const keys = Object.keys(input).filter(key => key.startsWith('__reactFiber'));
+        if (keys.length !== 1) throw new Error('千问协作编辑器关联不唯一');
+        let fiber = input[keys[0]];
+        for (let depth = 0; fiber && depth < 256; depth++, fiber = fiber.return) {
+          collect(fiber.ref, forwarded); collect(fiber.memoizedProps?.ref, forwarded);
+          collect(fiber.memoizedProps?.editorRef, composers, Object.hasOwn(fiber.memoizedProps ?? {}, 'editorRef'));
+        }
+        if (fiber || forwarded.size !== 1 || composers.size !== 1 || [...forwarded][0] !== [...composers][0]) throw new Error('千问协作编辑器控制器缺失或关联不唯一');
+        return [...forwarded][0];
+      };
+      // 官方发送捕获使用同一 editorRef.getValue，保留富文本列表标记及原始空白。
+      const controller = controllerForInput(), value = controller.getValue();
+      if (typeof value !== 'string' || !${this.taskGuard(task)} || controllerForInput() !== controller) throw new Error('千问读取协作提交值期间编辑器或任务已变化');
+      return value;
+    })()`;
+  }
+
   private async readTaskState(): Promise<TaskState> {
     return this.readTaskStateFor(this.layoutTaskStateExpression);
   }
@@ -818,7 +850,8 @@ export class QwenCdpClient implements QwenClient {
       if (!task.chatId && !expectedBlankTaskToken) expectedBlankTaskToken = await this.blankTaskToken();
       if (!task.chatId && !expectedBlankTaskToken) throw new Error("千问空白任务身份未确认，未发送消息");
       collaborationReservation = await this.prepareCollaborationSession(task, aunExecution);
-      const ready = await this.evaluate(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim() && !document.querySelector(${JSON.stringify(this.layoutStopSelector)})); })()`);
+      const collaborationInput = aunExecution?.chain ? this.collaborationInputExpression(task) : undefined;
+      const ready = await this.evaluate(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim() && ${collaborationInput ? `${collaborationInput} === ''` : "true"} && !document.querySelector(${JSON.stringify(this.layoutStopSelector)})); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
       const snapshot = await this.evaluate(`(() => {
         if (!${this.taskGuard(task)}) throw new Error('千问读取消息前任务身份已变化');
@@ -840,17 +873,19 @@ export class QwenCdpClient implements QwenClient {
       let submitUrl = "";
       let inserted = false;
       let submitAttempted = false;
+      let submitConnection = this.socket;
       try {
         signal?.throwIfAborted();
         submitUrl = String(await this.evaluate("location.href"));
         await this.readTaskState();
         if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交前任务身份不一致，未发送消息");
         if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
+        const inputMatches = collaborationInput ? `${collaborationInput} === ${JSON.stringify(text)}` : `input.innerText.trim() === ${JSON.stringify(text.trim())}`;
         const readyToSubmit = `(() => {
           const input = ${this.layoutVisibleEditorExpression};
           const button = document.querySelector(${JSON.stringify(this.layoutSendSelector)});
           const generating = document.querySelector(${JSON.stringify(this.layoutStopSelector)});
-          return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
+          return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && ${inputMatches}
             && ${this.taskGuard(task)}
             && ${expectedBlankTaskToken ? `globalThis.__agentBridgeQwenBlankTask?.token === ${JSON.stringify(expectedBlankTaskToken)} && globalThis.__agentBridgeQwenBlankTask?.editor === input && document.querySelectorAll('[data-message-id]').length === 0` : "true"}
             && button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !generating);
@@ -859,9 +894,9 @@ export class QwenCdpClient implements QwenClient {
         const refocused = await this.evaluate(`(() => {
           if (!${this.taskGuard(task)}) return false;
           const input = ${this.layoutVisibleEditorExpression};
-          if (input.innerText.trim()) return false;
+          if (input.innerText.trim() || ${collaborationInput ? `${collaborationInput} !== ''` : "false"}) return false;
           input.focus();
-          return ${this.taskGuard(task)} && !input.innerText.trim();
+          return ${this.taskGuard(task)} && !input.innerText.trim() && ${collaborationInput ? `${collaborationInput} === ''` : "true"};
         })()`);
         if (refocused !== true) throw new Error("千问插入前编辑器或任务身份已变化，未发送消息");
         signal?.throwIfAborted();
@@ -876,17 +911,22 @@ export class QwenCdpClient implements QwenClient {
           if (await this.evaluate(this.taskGuard(task)) !== true || recovered.messages !== task.messages || recovered.generating) {
             throw new Error("千问输入回执丢失且原任务状态已变化，未发送消息", { cause: error });
           }
-          if (recovered.input.trim() !== text.trim()) {
-            throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause: error });
-          }
+          const recoveredMatches = collaborationInput ? await this.evaluate(collaborationInput) === text : recovered.input.trim() === text.trim();
+          if (!recoveredMatches) throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause: error });
+          submitConnection = this.socket;
         }
         inserted = true;
         // 只有复查确认尚未点击时才再试一次，不能重发提交结果未知的任务。
         for (let attempt = 0; attempt < 2; attempt++) {
+          if (collaborationInput) {
+            signal?.throwIfAborted();
+            if (!submitConnection || this.socket !== submitConnection) throw new Error("千问协作输入期间连接实例已变化，未发送消息");
+          }
           await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
           await this.readTaskState();
           if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交瞬间任务身份已变化，未发送消息");
           signal?.throwIfAborted();
+          if (collaborationInput && (!submitConnection || this.socket !== submitConnection)) throw new Error("千问协作提交前连接实例已变化，未发送消息");
           submitAttempted = true;
           if (collaborationReservation) collaborationReservation.submitted = true;
           const sent = await this.evaluate(`(() => {
