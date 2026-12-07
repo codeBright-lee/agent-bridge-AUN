@@ -1,0 +1,118 @@
+# 桌面 Agent 经 AUN 协作实施计划
+
+> 执行要求：使用 `subagent-driven-development` 按任务实现；实现后先做需求符合性审查，再做代码质量审查。独立调查可并行，共享工作区的代码任务顺序执行。
+
+**目标：**让千问、WorkBuddy 的真实桌面会话知道自身 AID，经 AUN 发现并调用对方，结果回到原会话；保留管理员全部原行为，支持有界的逐级协作。
+
+**架构：**新增可信会话绑定和受限协作端口，复用 `AunRemoteAbilityService`、消息账本、契约/设备校验及 Owner 审批。以可选、带版本的 Ability 负载扩展传递调用链，旧请求不生成新字段、不改变指纹。桌面通过原生 MCP 或可执行 Skill 使用同一工具语义；后台固定身份，模型不能指定自身身份、原生会话或链上下文。
+
+**技术栈：**现有 TypeScript、Node.js、fastaun、JSON Schema、CDP 与客户端原生 MCP；不增加模型服务或通用调度平台。
+
+**需求依据：**[已确认的需求与用例](../specs/2026-12-07-desktop-agent-aid-collaboration-design.md)。
+
+## 工作区与现状
+
+- 隔离工作区：`.worktrees/desktop-aid-collaboration`，分支 `feat/desktop-aid-collaboration`，基点 `3acf7095`。主工作区有其他并行改动，本轮不混入。
+- AUN 已有固定身份实例、精确契约、设备证据、持久结果及逐次授权。SDK 订阅立即返回，认证回包先落账，不能改回等待业务结束。
+- `aunPeerMessaging` 在宿主和 AUN 两端只允许个人助理；保持原限制，新增独立协作入口。
+- WorkBuddy 已有标准 Skill 执行脚本的真机历史。千问 `.246` 的公开客户端模块支持自定义 MCP 和技能安装，但普通 MCP 不自动传原生会话 ID，需完成工具调用编号到原生会话的核验。
+- 旧通用 CLI 的管理身份、模型传入的 `sessionId`、技能文件中的 `selfAid` 均不能证明原生会话归属。
+- 未修改源码时首次完整测试因缺少 `TMPDIR` 失败；已设置隔离临时目录重跑，最终以实际日志为准，不更改业务代码掩盖环境错误。
+
+## 实施边界与接口
+
+仅新增六类动作：`self`、`catalog`、`discover`、`devices`、`call`、`result`。若契约详情需独立读取，`discover` 的适配层内部复用 `info`，不开放任意 CLI 参数。调用输入包含目标 AID、精确能力、参数、发现编号和明确设备，不包含 `selfAid`、`sessionId`、任意文件路径、管理命令或链字段。
+
+```ts
+interface CollaborationChain {
+  version: 1;
+  rootRequestId: string;
+  parentRequestId: string;
+  ancestors: string[];
+  deadlineAt: number;
+  maxDepth: number;
+}
+interface NativeSessionEvidence {
+  pluginId: "workbuddy" | "qwenwork";
+  nativeSessionId: string;
+  toolCallId: string;
+}
+```
+
+链字段放在加密 Ability payload 的 `agent_bridge_collaboration`，不塞进业务 `params` 或 SDK RPC 参数。校验认证调用者等于祖先末项、当前 Provider 不在祖先中、有限深度与剩余总时限；新一跳由可信端口派生。首批上限为三次业务调用深度、总时限十分钟；各跳只消耗剩余预算。对端设备必须在在线发现中宣告支持本扩展，否则协作工具明确不支持，不让旧 Provider 静默丢链。
+
+原生会话证据由客户端调用宿主或可验证的 CDP 适配取得；模型自报字段不能构造它。后台关联插件实例、原生会话、当前 AID 与绑定代次，解绑、改绑、重载时撤销。一个插件多个 AID 且不能唯一关联时拒绝；同 AID 不同会话各有独立请求和发现范围。
+
+## 任务一：调用链与可信会话范围
+
+**文件：**新增 `src-ts/plugins/aun/collaboration-context.ts`、`tests-ts/aun-collaboration-context.test.ts`。
+
+- [ ] 先写失败测试：正常 A→B→C、独立反向任务、身份歧义、旧绑定失效、过期、重复祖先、自调、深度超限、同 AID 会话不可互查。
+- [ ] 实现链解析、派生及期限信号；只接受有限普通对象，认证 caller 必须为祖先末项，查询不得派生新业务链。
+- [ ] 实现后台签发的会话句柄与绑定快照校验；不导出接受模型参数即可获得权限的接口。
+- [ ] 编译后运行 `node --test dist/tests-ts/aun-collaboration-context.test.js`，记录先失败再通过；`git diff --check` 后提交。
+
+## 任务二：受限 AUN 协作服务与目录
+
+**文件：**新增 `src-ts/plugins/aun/collaboration-service.ts`、`tests-ts/aun-collaboration-service.test.ts`；按需要最小修改 `remote-ability-cli.ts`。
+
+- [ ] 测试固定自身 AID、不开放管理参数、固定目录文本、认证关联、错误帮助不透传、目标歧义、会话请求归属及发送未知后不重发。
+- [ ] `catalog` 同时设置本地请求 ID 与 payload 的 `request_id`，使用独立话题；只接纳固定管理员认证回包并核对关联。文本账本保持旧 `pending` 语义，目录服务按实际有效 JSON 判定完成。
+- [ ] 仅返回需求白名单字段及观察时间，不把 `/abhelp`、管理命令或历史交给模型；管理员原响应不改。
+- [ ] 按可信会话摘要隔离远端调用服务的数据目录，复用发现、设备、参数和结果校验。返回原 requestId；查询不调用业务 handler。
+- [ ] 通过测试、需求审查及质量审查后提交。
+
+## 任务三：AUN 协议、账本与宿主接线
+
+**文件：**修改 `src-ts/plugins/aun/{index,ability-operations,ability-operation-store,remote-ability-cli,native-topics}.ts`、`src-ts/{plugin,plugin-manager,agent}.ts`、`src-ts/plugins/{agent-task-ability,agent-task-abilities}.ts`；新增/扩展对应 AUN 回归。
+
+- [ ] 测试旧无扩展记录读取和指纹不变、新链入站解析、持久审批/重放不丢链、实际截止时取消、共享桌面资源忙碌拒绝。
+- [ ] 在线发现可选宣告协作版本并保留认证设备证据。远端服务由可信选项装入扩展，不接受模型覆盖。
+- [ ] 操作账本仅在扩展存在时纳入指纹，审批后传入宿主；`native-topics` 的快照及实际调用必须都转发，不能只改类型。
+- [ ] 在经校验的桌面原生会话执行点关联 Provider AID，入站 Peer AID 不能作为自身身份；普通管理员调用保持原分支。
+- [ ] 为整链 deadline 创建实际 AbortSignal；拒绝等待链占用同一插件桌面资源的下一跳，保持 SDK 回包处理畅通。
+- [ ] 回归 AUN peer/remote/operation/confirmation/native-topics 与 plugin-manager/manager 专项，审查后提交。
+
+## 任务四：原生 MCP/Skill 接入
+
+**文件：**新增 `src-ts/plugins/aun/collaboration-mcp.ts` 与测试；按实际入口修改 `src-ts/plugins/workbuddy/{index,cdp-client}.ts`、`src-ts/plugins/qwenwork/{index,cdp-client}.ts`；若需要 CLI 入口，修改 `src-ts/cli.ts`；新技能材料由协作模块生成。
+
+- [ ] MCP 仅声明六类受限工具；正文返回工具结果，不向当前任意活动窗口追加消息。测试输入校验、只读身份、未知工具、并发/取消和作用域。
+- [ ] WorkBuddy 优先核验原生 `WORKBUDDY_CONVERSATION_ID` 的每会话执行环境和 MCP 启动归属；不能用独立 CodeBuddy CLI 冒充桌面。
+- [ ] 千问优先原生 HTTP MCP，使用客户端工具请求编号只读核验唯一原生工具调用与会话。若客户端不传会话或无法核验工具调用，返回明确不支持，不改用模型自报会话、活动页或提示文字。
+- [ ] 自动接入只修改本技能/MCP 专属配置，保留原用户配置并读回；会话关联版本失效后停止发送。skill 中只有说明和非敏感定位信息，不存凭据。
+- [ ] 在新建、恢复、重新打开会话中验证身份与工具；客户端身份核验不通过的状态记录为阻塞，不能声称双向成功。
+- [ ] 通过本地测试和两阶段审查后提交。
+
+## 任务五：构建、回归与使用文档
+
+**文件：**按实际模块依赖修改 `scripts/build-packages.mjs`；更新两份需求/审阅文档的状态及版本指纹，新增 `docs/desktop-agent-collaboration.md`；新增包加载与协作集成测试。
+
+- [ ] 独立加载构建后的 AUN/WorkBuddy/千问包，确认编译入口和共享模块齐全；没有运行时引用的模块不复制。
+- [ ] 普通受控集成用例覆盖六动作、A→B→C、会话隔离、绑定失效、审批、超时原请求查询、附件归属；不构造攻击性载荷。
+- [ ] 执行 `TMPDIR=/tmp/agent-aid-collaboration-session-tmp npm test`、`npm run build:packages`、`git diff --check`。任何必要失败均先诊断，未通过不部署。
+- [ ] 文档给出真实安装、身份关联、工具调用与故障处理入口；未通过项按证据列明，不把文字输出等同文件交付。审查后提交。
+
+## 任务六：`.246` 真机闭环
+
+**文件：**新增 `docs/verification/2026-12-07-desktop-agent-collaboration-246.md` 及必要脱敏证据。
+
+- [ ] 显式指定 `AGENTS.md` 的 restore 密钥，先 `hostname` 只读探测。记录实际运行版本、配置状态、已有会话与恢复路径；不读取私钥内容，不覆盖其他任务。
+- [ ] 本地检查通过并提交后，将该提交的测试产物按现有部署方式交付 `.246`；先核对完整性，保留回滚产物。若测试机有并行升级，协调部署时段，不覆盖未知版本。
+- [ ] 从真实桌面原生会话执行 TC-01、TC-02，再执行管理员兼容和至少一个真实中间 Agent 场景；不能 SSH 代发业务冒充原生工具。
+- [ ] 执行 TC-05 文件交付及 TC-06 至 TC-10 的受控检查；没有前置条件时记录阻塞，不伪造结果，不重复未知业务。
+- [ ] 保存每跳认证 AID、原生会话、请求/父子标识、真实对端回复、执行次数和最终用户输出；只提交本轮脱敏记录。
+
+## 验收映射与交付
+
+| 要求 | 实施任务 | 真机用例 |
+| --- | --- | --- |
+| AC-01/02/09/13 身份、恢复、隔离 | 一、三、四 | TC-06、TC-09 |
+| AC-03/04 目录、契约、目标与设备 | 二、三 | TC-01、TC-07 |
+| AC-05/06/07/15 双向与原会话 | 二、三、四 | TC-01、TC-02 |
+| AC-08/10 审批、结果及未知状态 | 二、三 | TC-08、TC-09 |
+| AC-11/16 循环、预算、多级 | 一、三、四 | TC-04、TC-10 |
+| AC-12 文档及附件 | 二、四、五 | TC-05 |
+| AC-14 旧管理员兼容 | 三、五 | TC-03 |
+
+代码任务先失败测试再最小实现，每个已验证任务单独中文提交；最终汇总实际检查和未通过项。本轮不发布 npm、不修改 EvolCore 或 ACP-APP，不把整个主工作区的其他更改带入。用户已选择多 Agent 执行，无需再次询问执行方式。
