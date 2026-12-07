@@ -224,6 +224,29 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 
 原失败报告和 764 条事件保存于 `/tmp/aun-collaboration-sdk-61655271-20261208/evidence/tc02-tc03-external-20261208-01/`；`verified-failure-proof.json`、`qwen-readonly-diagnostic.json`、`candidate-error-logs.json` 及 `cleanup-verified.json` 分别记录失败计数、现场、原日志和清理证据。没有把本地审查通过写成真机业务通过。
 
+## 静态模块定位修复与候选检查
+
+只读核验 `qwen-static-import-check.json` 确认，`window-2` 的资源计时记录仍为零，但当前入口的 `modulepreload` 包含导航模块；静态链为 `index.html → index-BvUilrRp.js → App-DhCUjvWl.js → http-feedback-adapter-2pnxPZkj.js`。从当前安装精确 URL 导入成功，`iR/name=navigateToChat`、`hE/name=getCurrentView`；仅调用后者读取旧任务，没有导航、业务、候选启动或 main 操作。此额外证据不修改原失败报告。
+
+修复提交 `ab1c4673c9a81cc81328706ee90f67cebdf01050` 删除资源计时历史前置，改为先核对 `file:`、无 hostname 及精确已验证安装路径，再从静态关系定位模块。导入前地址复核、原 scope/socket/task、取消超时、官方导出和最终目标读回不变；普通激活路径不变。空计时列表与伪装 UA/错误安装目录两项回归先红后绿，千问、MCP、协作服务专项 259/259。固定提交的独立需求审查 99/99、质量审查 79/79，均无跳过、未发现确定缺陷。
+
+| 候选本地检查 | 实际结果 |
+| --- | --- |
+| 完整测试，含 `build:packages` | 3073 项，3042 通过、0 失败、31 项既有跳过；退出码 0 |
+| 实际命令及日志 | `TMPDIR=/tmp/agent-aid-collaboration-session-tmp npm test -- --test-timeout=60000`；`/tmp/agent-aid-collaboration-ab1c4673-gate.log` |
+| 四包实际打包、隔离安装及加载 | 通过；`/tmp/desktop-collaboration-ab1c4673-pack-check.log` |
+| 构建及差异 | 来源固定 `ab1c4673`、`dirty=false`；`git diff --check` 通过 |
+| 包清单 | `/tmp/desktop-collaboration-pack-MXQXVc/report.json` |
+
+以下哈希仍仅用于隔离候选校验，未发布 npm。
+
+| 包 | 候选版本 | SHA-256 |
+| --- | --- | --- |
+| `agent-bridge-aun` | `1.0.106` | `3f3b423bbc5e9ddfc6d6110dc081bb098691ff413cd4d4522151fbd111b7a2dd` |
+| `agent-bridge-auncore` | `1.0.87` | `348b4a69a5cbeb2d4da7a1ad9e4e3c2a67885f58264006df89669ae8a0d5fa81` |
+| `agent-bridge-workbuddy` | `1.1.50` | `5dfe5a4faef8c7ceb629f1628e242d451571b79d085e70be3eac6ef1a9e817e9` |
+| `agent-bridge-qwenwork` | `1.0.46` | `fcf5856c579928d92dc299754abe044a4c9f2823db348aa44f0cb36a43a355be` |
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
