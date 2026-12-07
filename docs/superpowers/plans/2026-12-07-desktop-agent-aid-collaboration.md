@@ -100,6 +100,8 @@ interface NativeSessionEvidence {
 
 WorkBuddy 反向真机调用暴露旧底层工具注册旁路了原生 runtime 的工具表，形成成功结果与 `CLIENT_TOOL_NOT_FOUND` 的两个完成路径。`0370af70` 改用缓存会话的官方 `registerClientTools/execute`；独立需求复审又发现注销不存在绑定会经原生代理抛异常，阻断重连和未配置时的普通聊天。`806fee12` 删除历史 provider 盲注销，仅清理本实例已成功登记的绑定；真实注册错误保留，注销失败报告并保留登记以供重试。五个严格原生语义回归先红后绿，相关专项 69/69；复用提取原生 runtime 和代理的独立复现转绿，需求复审通过，质量审查隔离专项 66/66 通过、未发现确定缺陷。固定候选仍须通过下述真机验收。
 
+`61655271` 修复千问协作创建后的当前窗口导航：仅在已核验构建 `2.4.3-26120204` 上，从当前窗口已加载的准确模块调用官方 `navigateToChat`，不再依赖新任务是否已进入侧栏缓存。导入后重新核验原 scope、连接和信号，再检查原任务、空草稿及空闲状态；等待目标 chat/subChat 呈现并实际读回后才绑定。取消或任务变化保留已创建 ID，不重建、不发送消息，普通 `activateSession` 保持原行为。回归先红后绿，关联专项 258/258；固定提交的独立需求审查 98/98、质量审查 78/78，均未发现确定缺陷。原生函数时序复核覆盖成功、取消和第三任务切换；真实反向业务仍单独验收。
+
 ## 任务五：构建、回归与使用文档
 
 **文件：**按实际模块依赖修改 `scripts/build-packages.mjs`；更新两份需求/审阅文档的状态及版本指纹，新增 `docs/desktop-agent-collaboration.md`；新增包加载与协作集成测试。
@@ -116,6 +118,8 @@ WorkBuddy 反向真机调用暴露旧底层工具注册旁路了原生 runtime �
 千问 `qxc` 修复候选 `8892718a` 已重跑完整 `npm test`：3052 项，3021 通过、0 失败、31 项既有跳过；构建、四包实际打包及隔离安装加载均通过，`git diff --check` 通过。日志为 `/tmp/agent-aid-collaboration-8892718a-gate.log`、`/tmp/desktop-collaboration-8892718a-pack-check.log`，候选包位于 `/tmp/desktop-collaboration-pack-QrcN0Z`。未发布 npm。
 
 最终 WorkBuddy 修复候选 `806fee1286adb28b5e22fa5bec190cd6cb73d98b` 已重跑完整 `npm test`：3064 项，3033 通过、0 失败、31 项既有跳过，包含 `npm run build:packages`。四包实际打包、隔离安装及加载、`git diff --check` 均通过；构建来源为固定提交、`dirty=false`。日志 `/tmp/agent-aid-collaboration-806fee12-gate.log`、`/tmp/desktop-collaboration-806fee12-pack-check.log`，包与哈希报告 `/tmp/desktop-collaboration-pack-9b0O4v/report.json`。`0370af70` 虽通过其当时完整测试，但因后续审查发现 P1，未部署；不能把它的测试结果作为最终验收。
+
+千问导航修复候选 `61655271bc1ead6d2582804282255ab9494a8d43` 的完整复跑通过：3072 项，3041 通过、0 失败、31 项既有跳过，包含构建。实际命令为 `TMPDIR=/tmp/agent-aid-collaboration-session-tmp npm test -- --test-timeout=60000`，日志 `/tmp/agent-aid-collaboration-61655271-gate-02.log`。首次全量出现既有终端夹具次序断言失败，另一个既有隧道测试长时间未结束后由主控终止；该失败日志保留，两个专项分别复跑通过，未修改无关测试。四包实际打包、隔离安装加载和差异检查通过，构建来源固定且 `dirty=false`；报告 `/tmp/desktop-collaboration-pack-MGKJwx/report.json`。
 
 ## 任务六：`.246` 真机闭环
 

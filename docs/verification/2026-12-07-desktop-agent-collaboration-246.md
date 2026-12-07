@@ -189,6 +189,31 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 
 证据目录 `/tmp/aun-collaboration-sdk-806fee12-20261208/evidence/tc02-tc03-external-20261208-01/` 保留原报告、事件、`verified-failure-proof.json`、`qwen-readonly-diagnostic.json` 和清理记录。客户端源码及哈希仅保存于仓库外 `/tmp/desktop-research-qwen-20261208/renderer-navigation-evidence.json`，不提交外部工程代码。
 
+## 千问当前窗口导航修复与候选检查
+
+固定提交 `61655271bc1ead6d2582804282255ab9494a8d43` 仅替换协作新建后的导航路径，普通任务激活不变。已核验千问 `2.4.3-26120204` 的当前窗口官方 `navigateToChat`；从该窗口已加载的精确模块导入，导入完成后重新检查原 scope、连接及取消信号，在 renderer 再核对原任务、空草稿和未生成状态。官方导航完成后实际读回目标 chat/subChat 才绑定。失败或取消保留已创建 ID，不创建第二个任务、不发送模型消息、不调用主窗聚焦入口。
+
+新增回归先红后绿，最终千问、MCP、AUN 服务关联专项 258/258。固定提交的隔离需求审查 98/98、质量审查 78/78，均无跳过、未发现确定缺陷。以提取的原生函数复核成功、取消及第三任务切换，均无残留 pending navigation；该证据不代替真实桌面业务。
+
+| 候选本地检查 | 实际结果 |
+| --- | --- |
+| 完整复跑，含 `build:packages` | 3072 项，3041 通过、0 失败、31 项既有跳过；退出码 0 |
+| 实际命令及日志 | `TMPDIR=/tmp/agent-aid-collaboration-session-tmp npm test -- --test-timeout=60000`；`/tmp/agent-aid-collaboration-61655271-gate-02.log` |
+| 四包实际打包、隔离安装及加载 | 通过；`/tmp/desktop-collaboration-61655271-pack-check.log` |
+| 构建及差异 | 来源固定 `61655271`、`dirty=false`；`git diff --check` 通过 |
+| 包清单 | `/tmp/desktop-collaboration-pack-MGKJwx/report.json` |
+
+首次完整检查日志 `/tmp/agent-aid-collaboration-61655271-gate.log` 保留失败状态：既有 Windows Terminal 夹具并发返回的首项与断言预期不一致；既有 `cc-tunnel-running-sessions` 长时间未结束，主控仅终止本轮对应子进程，完整结果为 3028 通过、2 失败、31 跳过。随后两个文件分别受限复跑通过（25 通过/1 既有跳过及 4/4），没有修改无关测试；以第二次完整通过作为部署门槛，不覆盖首次报告。专项诊断日志分别为 `/tmp/cc-tunnel-running-sessions-61655271-diagnostic.log` 和 `/tmp/codex-tunnel-terminal-61655271-diagnostic.log`。
+
+下表仅为隔离候选的上传完整性依据，未发布 npm。
+
+| 包 | 候选版本 | SHA-256 |
+| --- | --- | --- |
+| `agent-bridge-aun` | `1.0.106` | `d14a7bbd8f2bf406b14f641d04983b338571c0269a8839d837aa26e236bc8eee` |
+| `agent-bridge-auncore` | `1.0.87` | `348b4a69a5cbeb2d4da7a1ad9e4e3c2a67885f58264006df89669ae8a0d5fa81` |
+| `agent-bridge-workbuddy` | `1.1.50` | `5dfe5a4faef8c7ceb629f1628e242d451571b79d085e70be3eac6ef1a9e817e9` |
+| `agent-bridge-qwenwork` | `1.0.46` | `62a27dacb771df43cfc4e5d29669970309f88b1aed3d6b5815a9d50e8d894ca8` |
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
