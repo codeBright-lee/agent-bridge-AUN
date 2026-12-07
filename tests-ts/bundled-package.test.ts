@@ -87,9 +87,9 @@ test("桌面独立包携带受限布局运行时且不捆绑宿主 schema 服务
   await assert.rejects(access(join("packages", "aun", "dist/src-ts/desktop-layouts/profile.js")), { code: "ENOENT" });
 });
 
-test("WorkBuddy 及复用其客户端的独立包携带协作工具定义", async () => {
+test("千问、WorkBuddy 及复用其客户端的独立包携带协作工具定义", async () => {
   const load = createRequire(__filename);
-  for (const id of ["workbuddy", "zcode"]) {
+  for (const id of ["qwenwork", "workbuddy", "zcode"]) {
     for (const root of ["packages", "plugins"]) {
       const directory = join(process.cwd(), root, id, "dist/src-ts/plugins/aun");
       const artifact = join(directory, "collaboration-mcp.js");
