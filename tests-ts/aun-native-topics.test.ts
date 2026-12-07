@@ -92,7 +92,7 @@ test("Codex 精确会话能力使不同话题独立执行且不用共享选择",
 
 function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown> } = {}) {
   const calls: Array<{ path: string; params: unknown }> = [];
-  const invocations: Array<{ expiresAt?: number; beforeStart?: () => void }> = [];
+  const invocations: Array<{ expiresAt?: number; beforeStart?: () => void; signal?: AbortSignal; aunExecution?: unknown }> = [];
   const listed: Array<[string, string | undefined]> = [];
   const plugin: PluginContext = {
     dataDir: "/tmp",
@@ -415,4 +415,18 @@ test("取消中的调用等原 Ability 完成后释放队列", async () => {
   await assert.rejects(run);
   await queued;
   assert.deepEqual(order, ["agent/task/switch", "agent/task/switch"]);
+});
+
+
+test("原生能力转发同一执行上下文和取消信号，并拒绝等待期间替换上下文", async () => {
+  const aunExecution = Object.freeze({ providerAid: context.providerAid, callerAid: context.callerAid, requestId: "native-call" });
+  const ctx: any = { ...context, aunExecution };
+  const stop = new AbortController();
+  const f = fixture();
+  await f.topics.call(ctx, "agent/task/switch", { sessionId: "s1" }, stop.signal);
+  assert.equal(f.invocations[0].signal, stop.signal);
+  assert.equal(f.invocations[0].aunExecution, aunExecution);
+  const changed = fixture({ list: async () => { ctx.aunExecution = Object.freeze({ ...aunExecution, requestId: "changed" }); return paths; } });
+  await assert.rejects(changed.topics.call(ctx, "agent/task/switch", { sessionId: "s1" }, stop.signal), /上下文或绑定关联已变化/);
+  assert.equal(changed.calls.length, 0);
 });

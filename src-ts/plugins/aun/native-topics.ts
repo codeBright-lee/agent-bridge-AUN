@@ -12,6 +12,7 @@ export interface NativeTopicsContext {
   providerAid: string;
   callerAid?: string;
   association: string;
+  readonly aunExecution?: AgentRequest["aunExecution"];
 }
 
 export interface NativeTaskResult {
@@ -278,15 +279,15 @@ export class AunNativeTopics {
     if (typeof ctx.providerAid !== "string" || !AID_PATTERN.test(ctx.providerAid)) throw new Error("AUN 话题 Provider AID 无效");
     if (typeof ctx.callerAid !== "string" || !AID_PATTERN.test(ctx.callerAid)) throw new Error("缺少有效的 AUN Peer 调用者 AID");
     if (typeof ctx.association !== "string" || ctx.association.length > 512 || /[\u0000-\u001f\u007f]/.test(ctx.association)) throw new Error("AUN 话题绑定关联无效");
-    return { agentPlugin: ctx.agentPlugin, providerAid: ctx.providerAid, callerAid: ctx.callerAid, association: ctx.association };
+    return { agentPlugin: ctx.agentPlugin, providerAid: ctx.providerAid, callerAid: ctx.callerAid, association: ctx.association, ...(ctx.aunExecution ? { aunExecution: ctx.aunExecution } : {}) };
   }
 
   private async guarded(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal, guard?: NativeTopicsGuard): Promise<void> {
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
     await guard?.();
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
   }
 
   private serial<T>(ctx: NativeTopicsContext, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
@@ -322,7 +323,7 @@ export class AunNativeTopics {
       if (!record(item) || typeof item.path !== "string" || paths.has(item.path)) throw new Error("桌面 Agent 能力列表结构无效或包含重复路径");
       paths.add(item.path);
     }
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
     return paths;
   }
 
@@ -387,11 +388,12 @@ export class AunNativeTopics {
     path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void, expiresAt?: number, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<unknown> {
     if (!abilities.has(path)) throw new Error(`桌面 Agent 未声明能力：${path}`);
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
     let result: unknown;
     try {
       result = await this.context.callPluginAbility!(snapshot.agentPlugin, path, params, {
-        providerAid: snapshot.providerAid, callerAid: snapshot.callerAid,
+        providerAid: snapshot.providerAid, callerAid: snapshot.callerAid, signal,
+        ...(snapshot.aunExecution ? { aunExecution: snapshot.aunExecution } : {}),
         ...(onMessage ? { onMessage } : {}),
         ...(expiresAt === undefined ? {} : { expiresAt }),
         beforeStart: () => { signal.throwIfAborted(); startGuard?.(); signal.throwIfAborted(); beforeStart?.(); },
@@ -402,7 +404,7 @@ export class AunNativeTopics {
       throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`, { cause: error }), code ? { code } : {});
     }
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
     return result;
   }
 

@@ -1,4 +1,4 @@
-import { AgentAttachment, AgentRequest, AgentResponse, SessionControlRequest } from "./agent";
+import { AgentAttachment, AgentRequest, AgentResponse, AunExecutionContext, AunExecutionInput, SessionControlRequest } from "./agent";
 import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
@@ -64,6 +64,7 @@ export interface PluginAbilityDefinition {
 }
 export interface PluginAbilityInvocation {
   providerAid: string; callerAid?: string; path: string; signal: AbortSignal;
+  readonly aunExecution?: AunExecutionContext;
   /** 仅在当前调用内回传正文；delta 表示最终结果中已经发送的前缀。 */
   onMessage?: AgentRequest["onMessage"];
   /** 宿主固定认证 Provider 与 Peer，仅在当前调用内上传回传附件。 */
@@ -118,8 +119,12 @@ export interface PluginContext {
   readonly managementSession?: (request: IncomingMessage) => import("./plugin-http-auth").ManagementSession | undefined;
   /** AUN 专用：仅读取当前 Provider AID 已绑定 Agent 的契约，不返回 handler。 */
   readonly listPluginAbilities?: (id: string, providerAid?: string) => Promise<PluginAbilityDefinition[]>;
+  /** 仅宿主已实现可信上下文与整链取消时声明。 */
+  readonly aunCollaborationVersion?: 1;
+  /** 仅 AUN 通道可为认证入站请求签发上下文，不能由业务参数声明身份。 */
+  readonly issueAunExecutionContext?: (id: string, input: AunExecutionInput) => AunExecutionContext;
   /** AUN 专用：按精确 path 调用已绑定 Agent 的 handler。 */
-  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void; onMessage?: AgentRequest["onMessage"] }) => Promise<unknown>;
+  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void; onMessage?: AgentRequest["onMessage"]; signal?: AbortSignal; aunExecution?: AunExecutionContext }) => Promise<unknown>;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }

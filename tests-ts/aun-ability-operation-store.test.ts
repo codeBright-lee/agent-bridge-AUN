@@ -496,3 +496,35 @@ test("撤销旧授权后新申请可单次批准再补授权，不能复活旧�
   const reloaded = await AbilityOperationStore.open(file, { now: () => now });
   await assert.rejects(reloaded.approve(latest.key, latest.confirmationFingerprint, { grantDurationMs: null }), /grant_unavailable/);
 }));
+
+
+test("协作链参与操作指纹、保存重载和过期历史读取，旧记录保持原始指纹", () => temporary(async file => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const legacy = await store.draft(input());
+  assert.equal(Object.hasOwn(legacy.entry, "collaboration"), false);
+  const canonical = (value: any): string => Array.isArray(value) ? `[${value.map(canonical).join(",")}]` : value && typeof value === "object" ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}` : JSON.stringify(value);
+  const oldHash = createHash("sha256").update(canonical({ providerAid: legacy.entry.providerAid, authenticatedCaller: legacy.entry.authenticatedCaller, operationId: legacy.entry.operationId,
+    path: legacy.entry.path, definitionId: legacy.entry.definitionId, params: legacy.entry.params, effects: legacy.entry.effects, executionTarget: legacy.entry.executionTarget, async: false })).digest("hex");
+  assert.equal(legacy.entry.fingerprint, oldHash);
+  const collaboration = { version: 1, rootRequestId: "root-1", parentRequestId: "parent-1", ancestors: ["peer.agentid.cn"], deadlineAt: now + 1000, maxDepth: 3 };
+  const request = input({ operationId: "chain-1", collaboration });
+  const { entry } = await store.draft(request);
+  await assert.rejects(store.draft(input({ ...request, collaboration: { ...collaboration, parentRequestId: "other-parent" } })), /idempotency_conflict/);
+  await store.approve(entry.key, entry.confirmationFingerprint);
+  await store.finish(entry.key, "succeeded", { ok: true });
+  clock += 2000;
+  const reopened = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.deepEqual((await reopened.get(entry.key) as any).collaboration, collaboration);
+  assert.equal((await reopened.get(legacy.entry.key))?.fingerprint, oldHash);
+  await assert.rejects(reopened.draft(input({ operationId: "invalid-chain", collaboration: { ...collaboration, ancestors: ["other.agentid.cn"] } })), { code: "COLLABORATION_CHAIN_INVALID" });
+}));
+
+
+test("新协作操作的最晚启动不超过整链期限，已过期新操作不能申请", () => temporary(async file => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const collaboration = { version: 1, rootRequestId: "root", parentRequestId: "parent", ancestors: ["peer.agentid.cn"], deadlineAt: now + 1000, maxDepth: 3 };
+  const { entry } = await store.draft(input({ collaboration }));
+  assert.equal(entry.expiresAt, collaboration.deadlineAt);
+  await assert.rejects(store.draft(input({ operationId: "expired-new", collaboration: { ...collaboration, deadlineAt: now - 1 } })), { code: "COLLABORATION_EXPIRED" });
+}));

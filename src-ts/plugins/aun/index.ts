@@ -48,6 +48,7 @@ import { AunThreadError, isTopicAid, isTopicId, mainTopicId, wireThread, type Th
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
+import { collaborationDeadlineSignal, parseCollaborationChain, type CollaborationChain } from "./collaboration-context";
 import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
@@ -1616,15 +1617,15 @@ export class AunPlugin implements Plugin {
             handlerAuthorized = true;
           };
           const value = await this.callPluginAbility(String(entry.executionTarget.pluginId), entry.path, entry.params, {
-            providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, expiresAt: entry.expiresAt, beforeStart,
+            providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, requestId: entry.callId, ...(entry.collaboration ? { chain: entry.collaboration } : {}), expiresAt: entry.expiresAt, beforeStart,
           });
           result = { type: "ability", role: "result", ok: true, execution_state: "completed", result: value }; state = "succeeded";
         }
       } catch (error) {
         this.context?.logger.warn("AUN Ability 执行失败，结果将持久保存", { aid: entry.providerAid, path: entry.path, error: safeError(error) });
         const code = (error as { code?: string }).code;
-        const notExecuted = !handlerAuthorized && ["message_expired", "confirmation_expired", "provider_invalidated", "confirmation_unavailable", "grant_unavailable"].includes(code ?? "");
-        result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, notExecuted ? code! : "execution_failed", notExecuted ? (code === "message_expired" ? "调用已超过最晚启动时间" : code === "confirmation_expired" ? "Owner 确认申请已过期，不会执行" : code === "grant_unavailable" ? "持续授权已到期或撤销，本次能力没有执行" : "管理会话或 Provider 状态已改变，本次能力没有执行") : "能力执行失败，请检查 Provider 运行日志；不会自动重试"), execution_state: notExecuted ? "not_executed" : "failed" }; state = "failed";
+        const notExecuted = !handlerAuthorized;
+        result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, notExecuted ? code ?? "execution_failed" : "execution_failed", notExecuted ? (code === "message_expired" ? "调用已超过最晚启动时间" : code === "confirmation_expired" ? "Owner 确认申请已过期，不会执行" : code === "grant_unavailable" ? "持续授权已到期或撤销，本次能力没有执行" : "管理会话或 Provider 状态已改变，本次能力没有执行") : "能力执行失败，请检查 Provider 运行日志；不会自动重试"), execution_state: notExecuted ? "not_executed" : "failed" }; state = "failed";
       }
       entry = await store.finish(entry.key, state, result);
     }
@@ -3847,18 +3848,23 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async callPluginAbility(pluginId: string, path: string, params: unknown, invocation: { providerAid: string; callerAid: string; expiresAt?: number; beforeStart?: () => void }): Promise<unknown> {
+  private async callPluginAbility(pluginId: string, path: string, params: unknown, invocation: { providerAid: string; callerAid: string; requestId: string; chain?: CollaborationChain; expiresAt?: number; beforeStart?: () => void }): Promise<unknown> {
     const context = this.context;
     if (!context?.callPluginAbility) throw new Error("宿主不支持调用 Agent 能力");
+    if (invocation.chain && (context.aunCollaborationVersion !== 1 || !context.issueAunExecutionContext)) throw Object.assign(new Error("当前宿主不支持协作调用链，请先升级宿主"), { code: "collaboration_unsupported" });
+    const chain = parseCollaborationChain(invocation.chain, invocation.callerAid, invocation.providerAid);
+    const signal = chain ? collaborationDeadlineSignal(chain, context.signal) : context.signal ?? new AbortController().signal;
+    const aunExecution = context.issueAunExecutionContext?.(pluginId, { providerAid: invocation.providerAid, callerAid: invocation.callerAid, requestId: invocation.requestId, ...(chain ? { chain } : {}) });
+    const forwarded = { ...invocation, signal, ...(aunExecution ? { aunExecution } : {}) };
     const association = this.bindingTimes[invocation.providerAid] ?? "";
     const nativeTopics = this.nativeTopics;
-    if (!nativeTopics) return context.callPluginAbility(pluginId, path, params, invocation);
-    const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association };
+    if (!nativeTopics) return abortable(context.callPluginAbility(pluginId, path, params, forwarded), signal);
+    const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association, ...(aunExecution ? { aunExecution } : {}) };
     const guard = () => {
       if (this.context !== context || !this.acceptingMessages || this.bindings[invocation.providerAid] !== pluginId
         || (this.bindingTimes[invocation.providerAid] ?? "") !== association || context.pluginStatus(pluginId) !== "ready") throw Object.assign(new Error("Agent 能力调用期间绑定或通道状态已变化"), { code: "provider_invalidated" });
     };
-    return nativeTopics.call(nativeContext, path, params, new AbortController().signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
+    return nativeTopics.call(nativeContext, path, params, signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
   }
 
   private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
@@ -4020,7 +4026,17 @@ export class AunPlugin implements Plugin {
     const rules = String(this.config.allow_from ?? "").split(",").map(value => value.trim()).filter(Boolean);
     let result: Record<string, unknown>;
     let ownerNotice: AbilityOperationEntry | undefined;
+    let collaboration: CollaborationChain | undefined;
+    let collaborationFailure: { code: string; message: string } | undefined;
+    if (Object.hasOwn(payload, "agent_bridge_collaboration")) {
+      if (this.context?.aunCollaborationVersion !== 1) collaborationFailure = { code: "collaboration_unsupported", message: "当前宿主不支持协作调用链，请先升级宿主" };
+      else try {
+        if (payload.agent_bridge_collaboration === undefined) throw Object.assign(new Error("协作调用链格式无效"), { code: "COLLABORATION_CHAIN_INVALID" });
+        collaboration = parseCollaborationChain(payload.agent_bridge_collaboration, callerAid, aid, receivedAt, { allowExpired: true });
+      } catch (error) { collaborationFailure = { code: (error as { code: string }).code, message: (error as Error).message }; }
+    }
     if (rules.length && !rules.includes("*") && !rules.includes(callerAid)) result = abilityFailureResult(payload, "permission_denied", "调用来源不在 AUN 允许名单中");
+    else if (collaborationFailure) result = abilityFailureResult(payload, collaborationFailure.code, collaborationFailure.message);
     else if (payload.ability_path === "protocol/discover") {
       const params = payload.params as Record<string, unknown> | undefined;
       const window = params?.window_seconds;
@@ -4032,7 +4048,7 @@ export class AunPlugin implements Plugin {
             const published = this.abilityLedgers[aid][definition.path];
             return { ...definition, definition_id: published.definition_id, release_id: published.release_id, plugin_version: published.plugin_version, detail_ref: `${aid}:/ability/definitions/${published.definition_id}/${definition.path}.json` };
           }) : [];
-        result = { type: "ability", role: "result", call_id: payload.call_id, operation_id: payload.operation_id, ability_path: "protocol/discover", ok: true, execution_state: "completed", result: { protocol: { spec_version: "aid-ability/2" }, spec_version: "aid-ability/2", capabilities } };
+        result = { type: "ability", role: "result", call_id: payload.call_id, operation_id: payload.operation_id, ability_path: "protocol/discover", ok: true, execution_state: "completed", result: { protocol: { spec_version: "aid-ability/2", ...(this.context?.aunCollaborationVersion === 1 ? { agent_bridge_collaboration: { versions: [1] } } : {}) }, spec_version: "aid-ability/2", capabilities } };
       }
     } else {
       try {
@@ -4041,10 +4057,11 @@ export class AunPlugin implements Plugin {
         const key = abilityOperationKey({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id) });
         const existing = await store?.get(key);
         if (existing) {
-          const expected = { path: existing.path, definitionId: existing.definitionId, params: existing.params, async: existing.async ?? false };
-          const incoming = { path: payload.ability_path, definitionId: payload.definition_id, params: payload.params ?? {}, async: payload.async ?? false };
+          const expected = { path: existing.path, definitionId: existing.definitionId, params: existing.params, async: existing.async ?? false, ...(existing.collaboration === undefined ? {} : { collaboration: existing.collaboration }) };
+          const incoming = { path: payload.ability_path, definitionId: payload.definition_id, params: payload.params ?? {}, async: payload.async ?? false, ...(collaboration === undefined ? {} : { collaboration }) };
           result = abilityDefinitionId(expected) === abilityDefinitionId(incoming) ? this.abilityOperationResponse((await store!.replay(key, String(payload.call_id)))!) : abilityFailureResult(payload, "idempotency_conflict", "相同 operation_id 的请求内容已改变");
         } else {
+          parseCollaborationChain(collaboration, callerAid, aid);
           const path = String(payload.ability_path);
           const params = payload.params as Record<string, unknown> ?? {};
           const revision = this.abilityRevisions.get(aid) ?? 0;
@@ -4057,7 +4074,8 @@ export class AunPlugin implements Plugin {
           else {
             const sentAt = payload.sent_at;
             const ttl = payload.ttl;
-            const expiresAt = (sentAt === undefined ? receivedAt : Math.min(receivedAt, Number(sentAt))) + Number(ttl) * 1000;
+            const messageExpiresAt = (sentAt === undefined ? receivedAt : Math.min(receivedAt, Number(sentAt))) + Number(ttl) * 1000;
+            const expiresAt = collaboration ? Math.min(messageExpiresAt, collaboration.deadlineAt) : messageExpiresAt;
             if ((sentAt !== undefined && (!Number.isSafeInteger(sentAt) || Number(sentAt) < 0)) || !Number.isSafeInteger(ttl) || Number(ttl) < 1 || Number(ttl) > 3600 || !Number.isSafeInteger(expiresAt) || (payload.async !== undefined && typeof payload.async !== "boolean")) result = abilityFailureResult(payload, "invalid_params", "调用需有效的 1–3600 秒 ttl；sent_at 和布尔 async 可省略");
             else if (expiresAt <= Date.now()) result = abilityFailureResult(payload, "message_expired", "调用已超过最晚启动时间");
             else {
@@ -4065,7 +4083,7 @@ export class AunPlugin implements Plugin {
               if ((this.abilityRevisions.get(aid) ?? 0) !== revision || !this.acceptingMessages || this.abilityAuditUnavailable || this.revokingAbilityAids.has(aid) || this.abilityOperations !== store || this.bindings[aid] !== pluginId || this.abilityOwners[aid] !== ownerAid || (this.context?.pluginVersion?.(pluginId) ?? "") !== pluginVersion || this.context?.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[aid]?.includes(path) || this.abilityLedgers[aid]?.[path]?.definition_id !== payload.definition_id) result = abilityFailureResult(payload, "provider_invalidated", "Provider 发布或 Owner policy 已改变，本次调用不会执行");
               else if (!definition || abilityDefinitionId({ ...definition }) !== payload.definition_id) result = abilityFailureResult(payload, "contract_changed", "能力契约已变更，请重新发现后确认");
               else {
-                const draft = await store.draft({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id), callId: String(payload.call_id), path, definitionId: String(payload.definition_id), params, effects: definition.effects, dedupeRetentionSeconds: definition.dedupe_retention_seconds, executionTarget: { pluginId, pluginVersion, ownerAid }, expiresAt, ...(payload.async === undefined ? {} : { async: payload.async as boolean }) });
+                const draft = await store.draft({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id), callId: String(payload.call_id), path, definitionId: String(payload.definition_id), params, effects: definition.effects, dedupeRetentionSeconds: definition.dedupe_retention_seconds, executionTarget: { pluginId, pluginVersion, ownerAid }, expiresAt, ...(collaboration ? { collaboration } : {}), ...(payload.async === undefined ? {} : { async: payload.async as boolean }) });
                 result = this.abilityOperationResponse(draft.entry);
                 if (draft.created) {
                   const grant = await store.activeGrant(draft.entry);

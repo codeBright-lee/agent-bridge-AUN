@@ -299,6 +299,16 @@ test("通道调度记录 Agent 生命周期且不记录任务正文", async () =
     await manager.discover(); await manager.start("agent"); await manager.start("aun");
     const message = { channel: "aun", recipientId: "self", peerId: "peer", messageId: "msg-1", text: "秘密任务", agentPlugin: "agent", reply: async () => {} };
     await (globalThis as any).__mabTestIngress.publish(message);
+    const agent = manager.get("agent")!.instance!;
+    const prior = agent.handle;
+    let execution: any;
+    agent.handle = async request => { execution = request.aunExecution; return { text: "收到" }; };
+    await (globalThis as any).__mabTestIngress.publish({ ...message, recipientId: "desktop.agentid.cn", peerId: "caller.agentid.cn", messageId: "ordinary-call" });
+    assert.deepEqual(execution, { providerAid: "desktop.agentid.cn", callerAid: "caller.agentid.cn", requestId: "ordinary-call" });
+    assert.equal(Object.isFrozen(execution), true);
+    await assert.rejects(manager.handle("agent", { task: "原请求已结束", aunExecution: execution as any }), /执行上下文无效/);
+    agent.handle = prior;
+
     await manager.logs.flush();
     const logs = (await manager.logs.page()).logs;
     assert.ok(logs.some(entry => entry.message === "Agent 调用开始" && entry.fields?.messageId === "msg-1"));
@@ -325,6 +335,38 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
     const context = (globalThis as any).__mabAbilityContext;
     const sampleContext = (globalThis as any).__mabSampleContext;
     await assert.rejects(sampleContext.listPluginAbilities("sample", "owner.agentid.cn"), /只能由 AUN/);
+    await t.test("宿主拒绝伪造执行上下文并保留签发对象，协作时限取消实际 handler", async () => {
+      const input = { providerAid: "owner.agentid.cn", callerAid: "peer.agentid.cn", requestId: "issued-call" };
+      await assert.rejects(manager.handle("sample", { task: "伪造", aunExecution: input } as any), /执行上下文无效/);
+      await assert.rejects(sampleContext.callPlugin("sample", { task: "伪造", aunExecution: input }), /执行上下文无效|不能调用自身/);
+      await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, { ...input, aunExecution: input }), /执行上下文无效/);
+      assert.equal(context.aunCollaborationVersion, 1);
+      assert.equal(sampleContext.issueAunExecutionContext, undefined);
+      const issued = context.issueAunExecutionContext("sample", input);
+      assert.equal(Object.isFrozen(issued), true);
+      const ability = (manager.get("sample")!.instance as any).abilities[0];
+      const original = ability.handler;
+      let captured: any;
+      ability.handler = async (_params: any, invocation: any) => { captured = invocation; return { status: "ready" }; };
+      await context.callPluginAbility("sample", "agent/status/readiness", {}, { ...input, aunExecution: issued });
+      assert.equal(captured.aunExecution, issued);
+      await assert.rejects(manager.handle("sample", { task: "已结束", aunExecution: issued } as any), /执行上下文无效/);
+      const chain = { version: 1, rootRequestId: "root", parentRequestId: "parent", ancestors: [input.callerAid], deadlineAt: Date.now() + 200, maxDepth: 3 };
+      const timed = context.issueAunExecutionContext("sample", { ...input, chain });
+      let observed: AbortSignal | undefined;
+      ability.handler = async (_params: any, invocation: any) => { observed = invocation.signal; return new Promise((_, reject) => invocation.signal.addEventListener("abort", () => reject(invocation.signal.reason), { once: true })); };
+      const keepAlive = setTimeout(() => {}, 1000);
+      try { await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, { ...input, aunExecution: timed }), /总时限/); }
+      finally { clearTimeout(keepAlive); ability.handler = original; }
+      assert.equal(observed?.aborted, true);
+      const rejected = context.issueAunExecutionContext("sample", { ...input, requestId: "invalid-params" });
+      await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", { unknown: true }, { ...input, aunExecution: rejected }), /参数无效/);
+      await assert.rejects(manager.handle("sample", { task: "不能复用执行前失败对象", aunExecution: rejected } as any), /执行上下文无效/);
+      const fresh = context.issueAunExecutionContext("sample", { ...input, requestId: "cross-target" });
+      await assert.rejects(sampleContext.callPlugin("legacy", { task: "跨插件转交", aunExecution: fresh }), /插件间调用不能传递 AUN 执行上下文/);
+
+    });
+
     assert.equal(context.pluginVersion("sample"), "1.0.0");
     assert.equal(context.pluginVersion("missing"), undefined);
     const abilities = await context.listPluginAbilities("sample", "owner.agentid.cn");

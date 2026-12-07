@@ -19,7 +19,8 @@ import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
 import type { ChannelMessage } from "./channel";
 import { isDailySummaryRequest, SessionManagement } from "./session-management";
-import type { AgentAttachment } from "./agent";
+import type { AgentAttachment, AunExecutionContext, AunExecutionInput } from "./agent";
+import { collaborationDeadlineSignal, parseCollaborationChain } from "./plugins/aun/collaboration-context";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
 import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./plugins/desktop-launch";
@@ -46,6 +47,7 @@ export function configRevision(config: Record<string, unknown>): string {
 }
 interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
+interface IssuedAunExecution { pluginId: string; instance: Plugin; sourceInstance: Plugin; active: boolean; signal?: AbortSignal; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
 const execFileAsync = promisify(execFile);
@@ -63,6 +65,7 @@ export class PluginManager {
   private readonly messages: MessageRecord[] = [];
   private readonly activeIngress = new Map<string, number>();
   private readonly ingressCancellations = new Map<string, Set<{ controller: AbortController; done: Promise<void> }>>();
+  private readonly issuedAunExecutions = new WeakMap<AunExecutionContext, IssuedAunExecution>();
   private readonly issuedManagement = new WeakMap<RequestManagement, IssuedManagement>();
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
@@ -479,6 +482,7 @@ export class PluginManager {
         callPlugin: async (targetId, request) => {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
           if (request.management) throw new AgentError("插件间调用不能传递管理能力");
+          if (request.aunExecution) throw new AgentError("插件间调用不能传递 AUN 执行上下文");
           cancellation.signal.throwIfAborted();
           if (loaded.cancellation !== cancellation || !loaded.instance) throw new AgentError("插件实例已停止，旧调用已失效");
           return this.handle(targetId, { ...request, signal: request.signal ? AbortSignal.any([request.signal, cancellation.signal]) : cancellation.signal });
@@ -526,7 +530,14 @@ export class PluginManager {
         managementActor,
         managementSession,
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, this.taskSignal(cancellation.signal, abilityContext.signal)),
-        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, this.taskSignal(cancellation.signal, abilityContext.signal), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage),
+        ...(id === "aun" ? { aunCollaborationVersion: 1 as const, issueAunExecutionContext: (targetId: string, input: AunExecutionInput) => {
+          cancellation.signal.throwIfAborted();
+          if (loaded.instance !== instance || loaded.cancellation !== cancellation || loaded.record.status !== "ready") throw new AgentError("AUN 通道实例已失效，不能签发执行上下文");
+          return this.issueAunExecutionContext(targetId, input, instance!);
+        } } : {}),
+        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid,
+          invocation?.signal ? this.taskSignal(invocation.signal, this.taskSignal(cancellation.signal, abilityContext.signal)) : this.taskSignal(cancellation.signal, abilityContext.signal),
+          invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage, invocation?.aunExecution),
         ingress: {
           publish: message => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -622,10 +633,13 @@ export class PluginManager {
                   ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, recipientId: message.recipientId, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
                 signal.throwIfAborted();
                 const request: import("./agent").AgentRequest = { task, sessionId, signal, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
+                const aunExecution = trustedChannel && id === "aun" && target !== "manager" && message.recipientId && AID_PATTERN.test(message.recipientId) && AID_PATTERN.test(message.peerId)
+                  ? this.issueAunExecutionContext(target, { providerAid: message.recipientId, callerAid: message.peerId, requestId: message.messageId || randomUUID() }, instance!) : undefined;
+                if (aunExecution) { Object.assign(request, { aunExecution }); this.issuedAunExecutions.get(aunExecution)!.signal = signal; }
                 const issued = ability ? this.issuedManagement.get(ability) : undefined;
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
-                finally { if (issued) issued.active = false; }
+                finally { if (issued) issued.active = false; if (aunExecution) this.issuedAunExecutions.get(aunExecution)!.active = false; }
                 }, control, signal);
                 this.log("info", "Agent 调用完成", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 返回", durationMs: Date.now() - startedAt, responseLength: response.text.length, attachmentCount: response.attachments?.length ?? response.images?.length ?? 0 }, "消息链路");
               } catch (error) {
@@ -1110,6 +1124,23 @@ export class PluginManager {
     if (result) await reply(result.text);
     return result !== undefined;
   }
+  private issueAunExecutionContext(pluginId: string, input: AunExecutionInput, sourceInstance: Plugin): AunExecutionContext {
+    const target = this.plugins.get(pluginId);
+    if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready" || this.plugins.get("aun")?.instance !== sourceInstance
+      || !AID_PATTERN.test(input.providerAid) || !AID_PATTERN.test(input.callerAid) || typeof input.requestId !== "string" || !input.requestId
+      || input.requestId.length > 512 || /[\u0000-\u001f\u007f]/.test(input.requestId)) throw new AgentError("AUN 执行上下文身份或目标无效");
+    const chain = parseCollaborationChain(input.chain, input.callerAid, input.providerAid);
+    if (chain) { Object.freeze(chain.ancestors); Object.freeze(chain); }
+    const execution = Object.freeze({ providerAid: input.providerAid, callerAid: input.callerAid, requestId: input.requestId, ...(chain ? { chain } : {}) }) as AunExecutionContext;
+    this.issuedAunExecutions.set(execution, { pluginId, instance: target.instance, sourceInstance, active: true });
+    return execution;
+  }
+  private requireAunExecution(execution: AunExecutionContext, pluginId: string): IssuedAunExecution {
+    const issued = this.issuedAunExecutions.get(execution);
+    if (!issued || !issued.active || issued.signal?.aborted || issued.pluginId !== pluginId || this.plugins.get(pluginId)?.instance !== issued.instance
+      || this.plugins.get(pluginId)?.record.status !== "ready" || this.plugins.get("aun")?.instance !== issued.sourceInstance || this.plugins.get("aun")?.record.status !== "ready") throw new AgentError("AUN 执行上下文无效或已结束");
+    return issued;
+  }
   private taskSignal(upstream: AbortSignal, local: AbortSignal): AbortSignal {
     if (upstream === local) return local;
     let signals = this.taskSignals.get(upstream);
@@ -1190,52 +1221,60 @@ export class PluginManager {
     if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
     return this.abilityDefinitions(target);
   }
-  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"]): Promise<unknown> {
-    const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
-    abilitySignal.throwIfAborted();
-    const ability = target.instance?.abilities?.find(item => item.definition.path === path);
-    if (!ability) throw new AgentError(`插件 ${targetId} 未声明 Ability：${path}`);
-    const definition = this.abilityDefinitions(target).find(item => item.path === path)!;
-    const ajv = new Ajv2020({ allErrors: true, strict: false });
-    const validateParams = ajv.compile(definition.params_schema);
-    if (!params || typeof params !== "object" || Array.isArray(params) || !validateParams(params)) throw new AgentError(`Ability ${path} 参数无效：${ajv.errorsText(validateParams.errors)}`);
-    const validateResult = ajv.compile(definition.result_schema);
-    if (callerAid !== undefined && !/^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(callerAid)) throw new AgentError("Ability 调用者 AID 无效");
-    const aun = this.plugins.get(callerId)!;
-    const aunInstance = aun.instance!;
-    const targetInstance = target.instance;
-    const result = await this.runPluginTask(target, abilitySignal, async taskSignal => {
-      if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
-      beforeStart?.();
-      let active = true;
-      const checkActive = () => {
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {
+    const issued = aunExecution ? this.requireAunExecution(aunExecution, targetId) : undefined;
+    try {
+      if (aunExecution && (callerId !== "aun" || aunExecution.providerAid !== providerAid || aunExecution.callerAid !== callerAid)) throw new AgentError("AUN 执行上下文无效或身份不匹配");
+      if (aunExecution?.chain) signal = collaborationDeadlineSignal(aunExecution.chain, signal);
+      if (issued) issued.signal = signal;
+      const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
+      abilitySignal.throwIfAborted();
+      const ability = target.instance?.abilities?.find(item => item.definition.path === path);
+      if (!ability) throw new AgentError(`插件 ${targetId} 未声明 Ability：${path}`);
+      const definition = this.abilityDefinitions(target).find(item => item.path === path)!;
+      const ajv = new Ajv2020({ allErrors: true, strict: false });
+      const validateParams = ajv.compile(definition.params_schema);
+      if (!params || typeof params !== "object" || Array.isArray(params) || !validateParams(params)) throw new AgentError(`Ability ${path} 参数无效：${ajv.errorsText(validateParams.errors)}`);
+      const validateResult = ajv.compile(definition.result_schema);
+      if (callerAid !== undefined && !/^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(callerAid)) throw new AgentError("Ability 调用者 AID 无效");
+      const aun = this.plugins.get(callerId)!;
+      const aunInstance = aun.instance!;
+      const targetInstance = target.instance;
+      const result = await this.runPluginTask(target, abilitySignal, async taskSignal => {
+        if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
         taskSignal.throwIfAborted();
-        if (!active || aun.instance !== aunInstance || aun.record.status !== "ready" || target.instance !== targetInstance || target.record.status !== "ready") throw new AgentError("Ability 调用已结束或实例已失效，不能上传附件");
-      };
-      const uploadAttachments = callerAid && aunInstance.uploadAbilityAttachments ? async (items: readonly import("./agent").AgentAttachment[]) => {
-        checkActive();
-        validateAttachments(items);
-        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
-        checkActive();
-        const refs = await abortable(aunInstance.uploadAbilityAttachments!(providerAid!, callerAid, items), taskSignal);
-        checkActive();
-        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
-        checkActive();
-        return refs;
-      } : undefined;
-      const stream = onMessage ? async (text: string, options?: { delta?: boolean }) => {
-        checkActive();
-        if (typeof text !== "string" || text.length > 60_000) throw new AgentError("Ability 流式正文无效或超过 60,000 字符");
-        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
-        checkActive();
-        await abortable(onMessage(text, options), taskSignal);
-        checkActive();
-      } : undefined;
-      try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
-      finally { active = false; }
-    });
-    if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
-    return structuredClone(result);
+        if (aunExecution) this.requireAunExecution(aunExecution, targetId);
+        beforeStart?.();
+        let active = true;
+        const checkActive = () => {
+          taskSignal.throwIfAborted();
+          if (!active || aun.instance !== aunInstance || aun.record.status !== "ready" || target.instance !== targetInstance || target.record.status !== "ready") throw new AgentError("Ability 调用已结束或实例已失效，不能上传附件");
+        };
+        const uploadAttachments = callerAid && aunInstance.uploadAbilityAttachments ? async (items: readonly import("./agent").AgentAttachment[]) => {
+          checkActive();
+          validateAttachments(items);
+          await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+          checkActive();
+          const refs = await abortable(aunInstance.uploadAbilityAttachments!(providerAid!, callerAid, items), taskSignal);
+          checkActive();
+          await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+          checkActive();
+          return refs;
+        } : undefined;
+        const stream = onMessage ? async (text: string, options?: { delta?: boolean }) => {
+          checkActive();
+          if (typeof text !== "string" || text.length > 60_000) throw new AgentError("Ability 流式正文无效或超过 60,000 字符");
+          await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+          checkActive();
+          await abortable(onMessage(text, options), taskSignal);
+          checkActive();
+        } : undefined;
+        try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(aunExecution ? { aunExecution } : {}), ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
+        finally { active = false; }
+      });
+      if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
+      return structuredClone(result);
+    } finally { if (issued) issued.active = false; }
   }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);
@@ -1251,6 +1290,7 @@ export class PluginManager {
       const issued = this.issuedManagement.get(request.management);
       if (!issued || !issued.active || issued.pluginId !== id || issued.instance !== loaded.instance) throw new AgentError("管理能力无效或已撤销");
     }
+    if (request.aunExecution) this.requireAunExecution(request.aunExecution, id);
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
     const instance = loaded.instance;
