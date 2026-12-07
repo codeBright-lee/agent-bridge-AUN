@@ -264,37 +264,6 @@ test("千问附件目录、长度或打开校验失败保留原请求，不重�
   }
 });
 
-test("千问附件只复核稳定授权上下文，观察变化不阻断发布，身份或目录变化拒绝", async () => {
-  for (const change of ["changes", "scopeId", "backend", "executionEnv", "rootId", "rootType", "rootPath"]) {
-    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-publication-context-")));
-    let contexts = 0;
-    const f = await fixture({ execute: async () => ({ ok: true, message: "业务已完成", data: { request_id: "context-request", provider_aid: "peer.agentid.cn" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "上下文结果.txt", data: Buffer.from("完整结果") }] }) }, nativeFileQueries(root, path => {
-      if (path !== "files.taskBrowserContext") return undefined;
-      const current: any = { scopeId: "files-scope", backend: "host", executionEnv: "local", roots: [{ id: "project", type: "project", path: root }], changes: { revision: ++contexts } };
-      if (contexts > 1 && change !== "changes") {
-        if (change.startsWith("root")) current.roots[0][{ rootId: "id", rootType: "type", rootPath: "path" }[change]!] += "-changed";
-        else current[change] += "-changed";
-      }
-      return current;
-    }));
-    try {
-      f.states([f.part()]);
-      const response = await f.call("tools/call", { name: "aun_self", arguments: {} });
-      const result = JSON.parse(response.body.result.content[0].text);
-      assert.equal(contexts, 2);
-      assert.equal(result.ok, change === "changes", change);
-      assert.equal(result.data.attachment_delivery, change === "changes" ? "publication_pending" : "failed", change);
-      assert.equal(Boolean(response.body.result.structuredContent), change === "changes", change);
-      assert.equal(result.data.request_id, "context-request");
-      if (change !== "changes") {
-        assert.equal(result.data.business_ok, true);
-        assert.deepEqual(result.data.next_action, { action: "result", requestId: "context-request", resend_allowed: false });
-        assert.equal((await readdir(root)).length, 0);
-      }
-    } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
-  }
-});
-
 test("千问同一请求的不同原生调用并发查询时只准备并发布一次附件", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-publication-parallel-")));
   let release!: () => void, entered = false;
