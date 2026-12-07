@@ -177,12 +177,24 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 | `agent-bridge-workbuddy` | `1.1.50` | `5dfe5a4faef8c7ceb629f1628e242d451571b79d085e70be3eac6ef1a9e817e9` |
 | `agent-bridge-qwenwork` | `1.0.46` | `f8735999d2b56a8149b9d82057e2b646d28008e77714f15ca09ded3e7c6d8548` |
 
+## `806fee12` 反向调用与千问激活故障
+
+`tc02-tc03-external-20261208-01` 于北京时间 2026-12-08 02:38:45–02:40:52 运行固定 `806fee12`。四包上传哈希、实际安装、构建来源与 SDK `0.5.47` 检查通过。WorkBuddy 原生会话 `f8dae46a-5b63-4272-bac3-a51d8c8b40da` 实际完成 `self/catalog/discover/devices/call`；认证调用者为 WorkBuddy AID，目标为千问 AID，原号 `call-f3cdaf17-31cb-45a1-8574-19c9f151fe20`。业务调用、千问 handler、Owner 精确审批各一次，原号查询两次，重发零次。
+
+千问创建 chat `mxdm7zgwr094jydo` 和唯一 subChat `mxdm7zgw6kj8wfp4` 后，后续核验失败，未发送模型消息。WorkBuddy 两次查询均收到真实 `execution_failed`，最终明确未取得审阅意见，TC-02 失败；按顺序停止后续 TC-03 与 external-chain，没有继续业务。原始报告保持 `ok:false`，没有用工具注册成功替代协作成功。
+
+后续只读核对确认该 chat/subChat 存在、scope 有效、指定 `window-2` 输入为空且未生成；该窗口仍在旧测试任务，新 chat 对应的 `[data-chat-id]` 侧栏行数为零。日志仅持久化外层错误，嵌套 `cause` 未留存，因此不把后续快照冒充原始内层错误。只读提取的千问原生源码另确认：底层 `chats.create` 没有必然刷新当前 renderer 的侧栏缓存；官方创建包装会刷新列表，官方当前窗导航直接使用 chat/subChat。原实现新建后调用依赖侧栏行的 `activateSession`，该接线需要修复，不能仅增加等待或跳过身份校验。
+
+候选 PID `35056` 已退出，无清理错误；独立查询两个 Provider 公共索引均为空，revision 为 13/12。正式三 PID 及 `health=ok/plugins=17` 保持正常。原 main 草稿仅在本轮操作前后页面内存比较，长度 55、`sameText/sameEditor/sameUrl=true`，随后清除比较槽；该证据不代表跨全部历史轮次逐字未变。独立 `window-2` 暂保留用于后续修复验收，未关闭原 main。
+
+证据目录 `/tmp/aun-collaboration-sdk-806fee12-20261208/evidence/tc02-tc03-external-20261208-01/` 保留原报告、事件、`verified-failure-proof.json`、`qwen-readonly-diagnostic.json` 和清理记录。客户端源码及哈希仅保存于仓库外 `/tmp/desktop-research-qwen-20261208/renderer-navigation-evidence.json`，不提交外部工程代码。
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
 | --- | --- |
 | TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 真实链路及原会话采纳通过；原脚本格式误判与离线复核如上 |
-| TC-02 WorkBuddy 反向调用千问 | 首轮原生发现成功但模型未派发业务；失败记录与原因核查如上 |
+| TC-02 WorkBuddy 反向调用千问 | `806fee12` 已真实派发一次；千问创建后无法激活，原号失败，未发送模型消息；待修复复验 |
 | TC-03 管理员旧路径兼容 | 本地回归进行中；真机待运行 |
 | TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
 | TC-05 附件生成、取得及原会话交付 | 真实生成、完整取得、同原号恢复、原消息卡片及正常打开通过；原脚本格式误判与离线复核如上 |
