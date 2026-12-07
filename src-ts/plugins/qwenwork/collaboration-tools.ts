@@ -8,12 +8,12 @@ import { abortable } from "../../agent";
 import type { AgentAttachment } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
 import type { DesktopCollaborationPort } from "../../plugin";
-import { COLLABORATION_TOOLS, collaborationToolInput } from "../aun/collaboration-mcp";
+import { COLLABORATION_TOOLS, collaborationToolInput, maskInvalidatedCollaborationResponse } from "../aun/collaboration-mcp";
 
 export type QwenNativeRequest = (path: string, type: "query" | "mutation", input: Record<string, unknown>) => Promise<{ value: unknown; identityScope: unknown }>;
 type LiveCall = { chatId: string; nativeSessionId: string; toolCallId: string; turnId: string; assistantMessageId: string };
 type PublishedFile = { uri: string; mediaType: "file" | "image"; mimeType: string; fileName: string; metadata: { request_id: string; provider_aid: string; native_session_id: string; tool_call_id: string; assistant_message_id: string; sizeBytes: number; sha256: string } };
-type Publication = { evidence: LiveCall; artifacts: PublishedFile[]; status: "publication_pending" | "delivered"; announced?: boolean };
+type Publication = { evidence: LiveCall; directory: string; artifacts: PublishedFile[]; status: "publication_pending" | "delivered"; announced?: boolean };
 type ToolResponse = { output: { ok: boolean; message: string; data: Record<string, unknown> }; publication?: Publication };
 type Connector = { connectorId?: unknown; configRevision?: unknown; source?: unknown; enabled?: unknown; name: string };
 const validId = (value: unknown): value is string => typeof value === "string" && !!value.trim() && value.length <= 512;
@@ -176,7 +176,7 @@ export class QwenCollaborationTools {
       const latest = this.matching([await this.request("agent.getStreamingState", "query", { subChatId: evidence.nativeSessionId })], name, args);
       if (latest.length !== 1 || !isDeepStrictEqual(latest[0], evidence)) throw new Error("千问附件发布前原生工具调用已变化");
       signal.throwIfAborted();
-      return { evidence, artifacts, status: "publication_pending" };
+      return { evidence, directory, artifacts, status: "publication_pending" };
     } catch (error) { await rm(directory, { recursive: true, force: true }).catch(() => undefined); throw error; }
   }
 
@@ -208,9 +208,38 @@ export class QwenCollaborationTools {
     }
   }
 
+  private async finish(response: ToolResponse, evidence: LiveCall, name: string, args: unknown, signal: AbortSignal): Promise<ToolResponse> {
+    try {
+      signal.throwIfAborted();
+      if (!this.active) throw new Error("千问协作连接已失效");
+      const candidates = this.matching(await this.request("agent.getAllStreamingStates", "query"), name, args);
+      if (candidates.length !== 1 || !isDeepStrictEqual(candidates[0], evidence)) throw new Error("千问原生工具唯一调用已变化");
+      const latest = this.matching([await this.request("agent.getStreamingState", "query", { subChatId: evidence.nativeSessionId })], name, args);
+      if (latest.length !== 1 || !isDeepStrictEqual(latest[0], evidence)) throw new Error("千问原生工具会话已变化");
+      signal.throwIfAborted();
+      if (!this.active) throw new Error("千问协作连接已失效");
+      return response;
+    } catch {
+      this.host.invalidate(evidence.nativeSessionId);
+      if (response.publication && !response.publication.announced) {
+        this.publications.delete(this.publicationKey(evidence.nativeSessionId, response.output.data.provider_aid, response.output.data.request_id));
+        await rm(response.publication.directory, { recursive: true, force: true }).catch(() => undefined);
+      }
+      const queryRequestId = name === "aun_result" ? (args as Record<string, unknown>).requestId : undefined;
+      const output = maskInvalidatedCollaborationResponse({ ...response.output, data: { ...response.output.data, ...(queryRequestId ? { request_id: queryRequestId } : {}) } });
+      if (!output.data.request_id) {
+        output.data.sent = response.output.data.sent === false ? false : null;
+        output.data.may_have_executed = output.data.sent !== false;
+        output.data.next_action = { action: "stop", resend_allowed: false };
+      }
+      return { output };
+    }
+  }
+
   private async execute(evidence: LiveCall, name: string, args: unknown, input: unknown): Promise<ToolResponse> {
     const controller = new AbortController(); this.controllers.add(controller);
     const timeout = setTimeout(() => controller.abort(new Error("千问协作工具已超时，请查询原请求")), 600_000); timeout.unref();
+    let businessStarted = false;
     try {
       const meta = await this.request("mcp.getToolMeta", "query", { adaptorToolName: `mcp__${this.serverName}__${name}`, subChatId: evidence.nativeSessionId });
       if (meta?.upstreamName !== this.serverName || meta?.toolName !== name) throw new Error("千问原生工具目录与协作服务不一致，未发送协作请求");
@@ -222,15 +251,16 @@ export class QwenCollaborationTools {
       const latest = this.matching([await this.request("agent.getStreamingState", "query", { subChatId: evidence.nativeSessionId })], name, args);
       if (latest.length !== 1 || !isDeepStrictEqual(latest[0], evidence)) throw new Error("千问绑定协作身份时原生工具调用已变化，未发送协作请求");
       // 宿主负责在取消后保留已创建的 AUN 原号，不能在外层抢先丢弃此结果。
+      businessStarted = true;
       const output: any = await this.host.execute({ nativeSessionId: evidence.nativeSessionId, toolCallId: evidence.toolCallId }, input, controller.signal);
       if (!output || typeof output !== "object" || typeof output.ok !== "boolean" || typeof output.message !== "string" || !output.data || typeof output.data !== "object") throw new Error("千问协作宿主返回格式无效");
       const clean = { ok: output.ok, message: output.message, data: { ...output.data } };
       const key = this.publicationKey(evidence.nativeSessionId, output.data.provider_aid, output.data.request_id), previous = this.publications.get(key);
       if (previous) {
         try { await this.verifyPublication(previous); } catch { /* 保留原产物与原号，不重复落盘或发布卡片。 */ }
-        return { output: { ...clean, data: { ...clean.data, attachment_delivery: previous.status, delivered_attachments: previous.artifacts } } };
+        return await this.finish({ output: { ...clean, data: { ...clean.data, attachment_delivery: previous.status, delivered_attachments: previous.artifacts } } }, evidence, name, args, controller.signal);
       }
-      if (!Array.isArray(output.attachments) || !output.attachments.length) return { output: clean };
+      if (!Array.isArray(output.attachments) || !output.attachments.length) return await this.finish({ output: clean }, evidence, name, args, controller.signal);
       try {
         let preparing = this.preparingPublications.get(key);
         if (!preparing) {
@@ -241,10 +271,16 @@ export class QwenCollaborationTools {
         try { publication = await preparing; }
         finally { if (this.preparingPublications.get(key) === preparing) this.preparingPublications.delete(key); }
         this.publications.set(key, publication);
-        return { output: { ...clean, message: `${clean.message}；附件已准备，等待原消息确认发布。`, data: { ...clean.data, attachment_delivery: publication.status, delivered_attachments: publication.artifacts } }, ...(isDeepStrictEqual(publication.evidence, evidence) ? { publication } : {}) };
+        return await this.finish({ output: { ...clean, message: `${clean.message}；附件已准备，等待原消息确认发布。`, data: { ...clean.data, attachment_delivery: publication.status, delivered_attachments: publication.artifacts } }, ...(isDeepStrictEqual(publication.evidence, evidence) ? { publication } : {}) }, evidence, name, args, controller.signal);
       } catch {
-        return { output: { ...clean, ok: false, message: `${clean.message}；附件交付未确认，请查询同一原请求，不要重新派发业务。`, data: { ...clean.data, business_ok: clean.ok, code: "QWEN_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: clean.data.request_id, resend_allowed: false } } } };
+        return await this.finish({ output: { ...clean, ok: false, message: `${clean.message}；附件交付未确认，请查询同一原请求，不要重新派发业务。`, data: { ...clean.data, business_ok: clean.ok, code: "QWEN_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: clean.data.request_id, resend_allowed: false } } } }, evidence, name, args, controller.signal);
       }
+    } catch (error) {
+      if (!businessStarted) throw error;
+      const requestId = name === "aun_result" ? (args as Record<string, unknown>).requestId : undefined;
+      const output = maskInvalidatedCollaborationResponse({ ok: false, message: "", data: { ...(requestId ? { request_id: requestId } : {}) } }, "QWEN_COLLABORATION_FAILED");
+      if (!output.data.request_id) Object.assign(output.data, { sent: null, may_have_executed: true, next_action: { action: "stop", resend_allowed: false } });
+      return await this.finish({ output }, evidence, name, args, controller.signal);
     } finally { clearTimeout(timeout); this.controllers.delete(controller); }
   }
 

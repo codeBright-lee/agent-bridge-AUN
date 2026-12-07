@@ -11,9 +11,11 @@ const scope = { identityKey: "本地身份", identityVersion: 1, activationId: "
 async function fixture(overrides: Partial<DesktopCollaborationPort> = {}, nativeFiles?: (path: string, input: any) => unknown) {
   let config: any, name = "", revision = 1, registered = false;
   let states: any[] = [], currentScope = scope, metaOverride: any;
+  let observeRequest: ((path: string, input: any) => void) | undefined;
   const requests: any[] = [], tools: any[] = [], sessions: any[] = [], invalidated: any[] = [];
   const native: QwenNativeRequest = async (path, type, input) => {
     requests.push({ path, type, input });
+    observeRequest?.(path, input);
     let value: unknown;
     if (path === "mcp.createCustomMcpServer") { name = input.name as string; config = input.config; registered = true; value = { success: true }; }
     else if (path === "mcp.removeServer") { registered = false; value = { success: true }; }
@@ -44,7 +46,7 @@ async function fixture(overrides: Partial<DesktopCollaborationPort> = {}, native
     { type: `tool-mcp__${name}__${tool}`, toolName: `mcp__${name}__${tool}`, toolCallId: "tool-a", input: args, state: "call" },
   ], ...extra });
   return { adapter, requests, tools, sessions, invalidated, call, part, config: () => config, name: () => name,
-    states: (value: any[]) => { states = value; }, meta: (value: any) => { metaOverride = value; }, revision: () => { revision++; }, scope: () => { currentScope = { ...scope, activationId: "已切换" }; }, registered: () => registered };
+    states: (value: any[]) => { states = value; }, observe: (value: typeof observeRequest) => { observeRequest = value; }, meta: (value: any) => { metaOverride = value; }, revision: () => { revision++; }, scope: () => { currentScope = { ...scope, activationId: "已切换" }; }, registered: () => registered };
 }
 
 test("千问原生目录的服务名或工具名错配均拒绝，失败 claimed 调用不可重放", async () => {
@@ -183,6 +185,40 @@ test("千问身份变化和断开撤销会话、取消处理中请求，修改�
   finally { await assert.rejects(changed.adapter.stop(), /身份已变化/); }
 });
 
+function assertInvalidatedResult(response: any, requestId: string, sent: boolean | null = null) {
+  const result = JSON.parse(response.body.result.content[0].text);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.data, { code: "COLLABORATION_CONTEXT_EXPIRED", sent, may_have_executed: sent !== false, request_id: requestId,
+    next_action: { action: "result", requestId, resend_allowed: false } });
+  assert.equal(response.body.result.structuredContent, undefined);
+  assert.equal(JSON.stringify(response).includes("仅原身份可见"), false);
+  assert.equal(JSON.stringify(response).includes("private-directory"), false);
+}
+
+test("千问业务执行后原身份或唯一调用失效只回安全原号，撤销上下文且不重派", async () => {
+  for (const change of ["identity", "cancelled", "turn", "assistant", "tool", "session", "ambiguous"]) {
+    let executions = 0, f!: Awaited<ReturnType<typeof fixture>>;
+    f = await fixture({ execute: async () => {
+      executions++;
+      if (change === "identity") f.scope();
+      else if (change === "cancelled") f.states([]);
+      else if (change === "ambiguous") f.states([f.part({ requestId: "original-one" }, "aun_result"), f.part({ requestId: "original-one" }, "aun_result", { subChatId: "other-sub" })]);
+      else {
+        const current = f.part({ requestId: "original-one" }, "aun_result", change === "turn" ? { turnId: "other-turn" } : change === "assistant" ? { assistantMessageId: "other-assistant" } : change === "session" ? { subChatId: "other-sub" } : {});
+        if (change === "tool") current.parts[0].toolCallId = "other-tool";
+        f.states([current]);
+      }
+      return { ok: true, message: "仅原身份可见正文", data: { request_id: "original-one", provider_aid: "peer.agentid.cn", result: { text: "仅原身份可见结果", path: "private-directory" } } };
+    } });
+    try {
+      f.states([f.part({ requestId: "original-one" }, "aun_result")]);
+      assertInvalidatedResult(await f.call("tools/call", { name: "aun_result", arguments: { requestId: "original-one" } }), "original-one");
+      assert.ok(f.invalidated.length > 0);
+      assert.equal(executions, 1);
+    } finally { await f.adapter.stop().catch(() => undefined); }
+  }
+});
+
 function nativeFileQueries(root: string, override?: (path: string, input: any) => unknown) {
   return async (path: string, input: any) => {
     const changed = await override?.(path, input);
@@ -252,7 +288,9 @@ test("千问附件目录、长度或打开校验失败保留原请求，不重�
       f.states([f.part()]);
       const response = await f.call("tools/call", { name: "aun_self", arguments: {} });
       const result = JSON.parse(response.body.result.content[0].text);
-      assert.equal(result.ok, false); assert.equal(result.data.business_ok, true); assert.equal(result.data.attachment_delivery, "failed");
+      assert.equal(result.ok, false);
+      if (failure === "live") assertInvalidatedResult(response, "original-request");
+      else { assert.equal(result.data.business_ok, true); assert.equal(result.data.attachment_delivery, "failed"); }
       assert.equal(result.data.request_id, "original-request");
       assert.deepEqual(result.data.next_action, { action: "result", requestId: "original-request", resend_allowed: false });
       assert.equal(response.body.result.structuredContent, undefined);
@@ -261,6 +299,54 @@ test("千问附件目录、长度或打开校验失败保留原请求，不重�
       assert.equal((await f.call("tools/call", { name: "aun_self", arguments: {} })).body.result.isError, true);
       assert.equal(executions, 1);
     } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("千问业务执行后没有安全原号时不把未知发送状态降为未发送", async () => {
+  for (const sent of [undefined, true, false]) {
+    let f!: Awaited<ReturnType<typeof fixture>>;
+    f = await fixture({ execute: async () => { f.states([]); return { ok: true, message: "仅原身份可见正文", data: { ...(sent === undefined ? {} : { sent }), private: "private-directory" } }; } });
+    try {
+      f.states([f.part()]);
+      const response = await f.call("tools/call", { name: "aun_self", arguments: {} });
+      const result = JSON.parse(response.body.result.content[0].text);
+      assert.equal(result.ok, false);
+      assert.equal(result.data.sent, sent === false ? false : null);
+      assert.equal(result.data.may_have_executed, sent !== false);
+      assert.equal(result.data.next_action.resend_allowed, false);
+      assert.equal(JSON.stringify(response).includes("仅原身份可见"), false);
+      assert.equal(JSON.stringify(response).includes("private-directory"), false);
+    } finally { await f.adapter.stop(); }
+  }
+});
+
+test("千问原结果查询取消后宿主抛错仍保留已核验查询原号，不回失效错误正文", async () => {
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({ execute: async () => { f.states([]); throw new Error("仅原身份可见错误：private-directory"); } });
+  try {
+    f.states([f.part({ requestId: "known-query-original" }, "aun_result")]);
+    assertInvalidatedResult(await f.call("tools/call", { name: "aun_result", arguments: { requestId: "known-query-original" } }), "known-query-original");
+    assert.ok(f.invalidated.length > 0);
+  } finally { await f.adapter.stop(); }
+});
+
+test("千问附件准备成功后最后复核失效清理未发布产物，只回原号", async () => {
+  for (const change of ["identity", "cancelled", "disconnect"]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-final-publication-")));
+    let signal: AbortSignal | undefined;
+    const f = await fixture({ execute: async (_evidence, _input, current) => { signal = current; return { ok: true, message: "仅原身份可见正文", data: { request_id: "final-publication", provider_aid: "peer.agentid.cn", sent: true }, attachments: [{ kind: "file", contentType: "text/plain", filename: "仅原身份可见.txt", data: Buffer.from("完整原文件") }] }; } }, nativeFileQueries(root));
+    f.observe(path => {
+      if (path === "agent.getAllStreamingStates" && f.requests.filter(item => item.path === path).length === 2) {
+        if (change === "identity") f.scope(); else if (change === "cancelled") f.states([]); else f.adapter.disconnected();
+      }
+    });
+    try {
+      f.states([f.part()]);
+      assertInvalidatedResult(await f.call("tools/call", { name: "aun_self", arguments: {} }), "final-publication", true);
+      if (change === "disconnect") assert.equal(signal?.aborted, true);
+      assert.ok(f.invalidated.length > 0);
+      assert.equal((await readdir(root)).length, 0);
+    } finally { await f.adapter.stop().catch(() => undefined); await rm(root, { recursive: true, force: true }); }
   }
 });
 
@@ -287,4 +373,42 @@ test("千问同一请求的不同原生调用并发查询时只准备并发布�
     assert.equal(responses.every(item => JSON.parse(item.body.result.content[0].text).data.attachment_delivery === "publication_pending"), true);
     assert.equal((await readdir(root)).length, 1);
   } finally { release(); await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("千问附件准备期间身份或原调用失效不回正文、目录或附件，只保留安全原号", async () => {
+  for (const change of ["identity", "cancelled"]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-expired-publication-")));
+    let f!: Awaited<ReturnType<typeof fixture>>;
+    f = await fixture({ execute: async () => ({ ok: true, message: "仅原身份可见正文", data: { request_id: "file-original", provider_aid: "peer.agentid.cn", sent: true, private: "private-directory" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "仅原身份可见.txt", data: Buffer.from("仅原身份可见字节") }] }) }, nativeFileQueries(root, path => {
+      if (path === "files.taskBrowserContext") { if (change === "identity") f.scope(); else f.states([]); }
+      return undefined;
+    }));
+    try {
+      f.states([f.part()]);
+      assertInvalidatedResult(await f.call("tools/call", { name: "aun_self", arguments: {} }), "file-original", true);
+      assert.ok(f.invalidated.length > 0);
+      assert.equal((await readdir(root)).length, 0);
+    } finally { await f.adapter.stop().catch(() => undefined); await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("千问复用原附件后仍核验当前工具，身份或调用失效不透出旧产物", async () => {
+  for (const change of ["identity", "cancelled"]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-expired-reuse-")));
+    let f!: Awaited<ReturnType<typeof fixture>>, expire = false;
+    f = await fixture({ execute: async () => ({ ok: true, message: "仅原身份可见正文", data: { request_id: "reused-original", provider_aid: "peer.agentid.cn", private: "private-directory" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "仅原身份可见.txt", data: Buffer.from("完整原文件") }] }) }, nativeFileQueries(root, path => {
+      if (path === "chats.listBySubChat" && expire) { if (change === "identity") f.scope(); else f.states([]); }
+      return undefined;
+    }));
+    try {
+      f.states([f.part()]);
+      const initial = await f.call("tools/call", { name: "aun_self", arguments: {} });
+      assert.ok(initial.body.result.structuredContent);
+      const next = f.part({ requestId: "reused-original" }, "aun_result", { turnId: "next-turn", assistantMessageId: "next-assistant" });
+      next.parts[0].toolCallId = "next-tool"; f.states([next]); expire = true;
+      assertInvalidatedResult(await f.call("tools/call", { name: "aun_result", arguments: { requestId: "reused-original" } }), "reused-original");
+      assert.ok(f.invalidated.length > 0);
+      assert.equal((await readdir(root)).length, 1);
+    } finally { await f.adapter.stop().catch(() => undefined); await rm(root, { recursive: true, force: true }); }
+  }
 });
