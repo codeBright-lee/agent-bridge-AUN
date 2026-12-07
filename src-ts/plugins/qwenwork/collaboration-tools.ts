@@ -172,7 +172,11 @@ export class QwenCollaborationTools {
           metadata: { request_id: data.request_id, provider_aid: data.provider_aid, native_session_id: evidence.nativeSessionId, tool_call_id: evidence.toolCallId, assistant_message_id: evidence.assistantMessageId, sizeBytes: written.byteLength, sha256 } });
       }
       const current = await this.request("files.taskBrowserContext", "query", { chatId: evidence.chatId, subChatId: evidence.nativeSessionId });
-      if (!isDeepStrictEqual(current, context)) throw new Error("千问附件发布前原任务目录已变化");
+      // 目录观察信息会随落盘变化，只有身份与授权目录构成发布边界。
+      const authorizedRoots = (value: any) => Array.isArray(value?.roots) ? value.roots.map((item: any) => ({ id: item?.id, type: item?.type, path: item?.path }))
+        .sort((left: unknown, right: unknown) => JSON.stringify(left).localeCompare(JSON.stringify(right))) : undefined;
+      if (current?.scopeId !== context.scopeId || current.backend !== context.backend || current.executionEnv !== context.executionEnv
+        || !isDeepStrictEqual(authorizedRoots(current), authorizedRoots(context))) throw new Error("千问附件发布前原任务目录已变化");
       const latest = this.matching([await this.request("agent.getStreamingState", "query", { subChatId: evidence.nativeSessionId })], name, args);
       if (latest.length !== 1 || !isDeepStrictEqual(latest[0], evidence)) throw new Error("千问附件发布前原生工具调用已变化");
       signal.throwIfAborted();
@@ -243,7 +247,7 @@ export class QwenCollaborationTools {
         this.publications.set(key, publication);
         return { output: { ...clean, message: `${clean.message}；附件已准备，等待原消息确认发布。`, data: { ...clean.data, attachment_delivery: publication.status, delivered_attachments: publication.artifacts } }, ...(isDeepStrictEqual(publication.evidence, evidence) ? { publication } : {}) };
       } catch {
-        return { output: { ...clean, message: `${clean.message}；附件交付未确认，请查询同一原请求，不要重新派发业务。`, data: { ...clean.data, code: "QWEN_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: clean.data.request_id, resend_allowed: false } } } };
+        return { output: { ...clean, ok: false, message: `${clean.message}；附件交付未确认，请查询同一原请求，不要重新派发业务。`, data: { ...clean.data, business_ok: clean.ok, code: "QWEN_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: clean.data.request_id, resend_allowed: false } } } };
       }
     } finally { clearTimeout(timeout); this.controllers.delete(controller); }
   }
