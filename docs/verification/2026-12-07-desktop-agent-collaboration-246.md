@@ -1,6 +1,6 @@
 # 桌面 Agent AUN 协作 .246 验收记录
 
-状态：**双桌面文字协作、原会话修订、千问文件恢复交付及管理员原路径已验证；管理员派发后协作的链路与采纳成立，但测试回执长度不合约定；外部多级链待完成。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
+状态：**双桌面文字协作、原会话修订、千问文件恢复交付、管理员原路径及外部入口经双桌面逐级协作已验证。** 管理员派发后协作的链路与采纳成立，但一轮测试回执长度不合约定，原报告保留失败。本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
 
 ## 测试环境与保护
 
@@ -306,14 +306,30 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 
 原报告、事件与 `offline-receipt-analysis.json` 位于 `/tmp/aun-collaboration-sdk-096fa2e1-20261208/evidence/tc03-external-20261208-02/`。外部链因首败停止尚未执行。候选 PID `16420` 已退出，两 Provider 索引为空，revision 为 21/20；正式三 PID、`health=ok/plugins=17` 及 main 本轮 55 字草稿比较正常，临时槽已清除，独立测试窗保留。
 
-## 业务验收待办
+## `096fa2e1` 外部入口与逐级协作通过
+
+独立 `external-20261208-03` 于北京时间 2026-12-08 04:30:45–04:33:32 使用同一候选运行，退出码 0、原始 `report.ok=true`。真实 human Owner SDK 是外部入口，向 WorkBuddy 提交根请求；后续由 WorkBuddy 原生模型使用自己的六工具调用千问，不由 SDK 代发桌面下一跳。
+
+| 环节 | 真实证据 |
+| --- | --- |
+| 根请求 Owner → WorkBuddy | `call-8268a33a-ae04-4113-a3a1-48b7a77fc861`；认证来源 `bridge-owner-bfdc66de.agentid.cn`，Provider `bridge-home-bfdc66de.agentid.cn` |
+| 下一跳 WorkBuddy → 千问 | `call-99749af7-27c7-462a-90ea-94376ed66383`；认证来源为 WorkBuddy AID，Provider `bridge-http-bfdc66de.agentid.cn` |
+| 原生会话 | WorkBuddy `decf7c39-a0ca-4da0-aadb-8b865be848e8`；千问 `mxdq7x21bc50opiv` |
+| 调用链 | 两跳 `rootRequestId` 相同；下一跳 `parentRequestId` 为根请求；祖先从 Owner 扩展为 Owner、WorkBuddy，`deadlineAt` 相同且 `maxDepth=3` |
+| 认证与执行 | 两跳均加密并具真实发送设备证据；Owner 精确审批两次，WorkBuddy 与千问 handler 各一次 |
+| 返回与采纳 | 真实结果按千问 → WorkBuddy → Owner 顺序返回；回执“青柚过秤记录已存”未预置，两条真实建议原句进入修订正文 |
+| 原号查询 | 外部入口两次查询根请求结果一致；WorkBuddy 对下一跳原号重复查询亦一致，查询不增加业务发送或 handler 次数 |
+
+此轮完整原断言通过，没有修改事件、原回复或业务断言，没有依赖离线格式补偿。证据为 `/tmp/aun-collaboration-sdk-096fa2e1-20261208/evidence/external-20261208-03/report.json` 和 `events.jsonl`。这是外部 Owner 加两个桌面 Agent 的真实逐级链，覆盖 TC-04/AC-16 的实际中间 Agent 场景及 TC-10 合法下一跳；不将它描述为三个不同桌面客户端的真机测试。三个宿主的链及拒绝边界另由本地受控集成覆盖。
+
+## 业务验收状态
 
 | 场景 | 当前状态 |
 | --- | --- |
 | TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 真实链路及原会话采纳通过；原脚本格式误判与离线复核如上 |
 | TC-02 WorkBuddy 反向调用千问 | `096fa2e1` 真实调用、原号查询及原会话两条建议采纳通过；原脚本标题标签误判和离线复核如上 |
 | TC-03 管理员旧路径兼容 | AC-14 真机通过；管理员派发后实际协作与采纳成立，5 字回执未满足测试约定，原报告保留失败 |
-| TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
+| TC-04 真实 A→B→C→B→A | 外部 Owner → WorkBuddy → 千问 → WorkBuddy → Owner 整轮原脚本通过；不是三个桌面客户端的真机组合 |
 | TC-05 附件生成、取得及原会话交付 | 真实生成、完整取得、同原号恢复、原消息卡片及正常打开通过；原脚本格式误判与离线复核如上 |
 | TC-06 至 TC-10 身份恢复、设备、授权、未知状态和链边界 | 有专项回归；对应真机状态另记 |
 

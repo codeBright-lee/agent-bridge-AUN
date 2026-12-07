@@ -2,7 +2,7 @@
 
 这条新增路线让千问、WorkBuddy 在自己的原生会话中调用协作工具，以自己的 AID 经 AUN 调用其他 Agent。管理员仍保留原来的全部命令和调用方式，同时通过既有 `/ablist --json` 提供目录。
 
-当前处于功能分支的集成与真机验收阶段，不是已发布版本。完整需求、测试场景和逐项实施状态分别见[需求与 TC-01 至 TC-10](superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)、[实施计划](superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)。本地受控测试不代表原生桌面及真实 AUN 验收通过。
+当前实现在功能分支，未发布 npm、未覆盖正式后台。`.246` 已验证千问与 WorkBuddy 双向协作、原会话修订、千问真实文件恢复交付、管理员旧路径，以及外部 Owner → WorkBuddy → 千问 → WorkBuddy → Owner 的真实逐级协作。管理员派发后协作也完成真实调用与采纳，其中一轮回执字数不符合测试提示，原失败报告保留。完整需求、用例、实际证据和状态见[需求与 TC-01 至 TC-10](superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)、[实施计划](superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[验收记录](verification/2026-12-07-desktop-agent-collaboration-246.md)。
 
 ## AID 怎么保存、怎么知道
 
@@ -19,6 +19,8 @@ AID 及其与插件的绑定继续由 AUN 后台维护，身份密钥留在现�
 首批原生接入分别使用 WorkBuddy 缓存会话的官方 `registerClientTools/execute` 和千问的本机 HTTP MCP。WorkBuddy 由既有原生 runtime 完成调用，只精确注销本实例成功登记的工具；首次未配置协作时继续普通聊天。工具权限由宿主核验，模型不能设置自身 AID、原生会话、链字段或管理命令。原生证据缺失或不唯一时失败，不按当前活动窗口猜测会话。
 
 千问接收协作任务并新建会话时，目前仅支持已核验的 `2.4.3-26120204`：使用当前窗口的官方导航，实际读回准确 chat/subChat 后才发送任务。其他构建会明确拒绝该新建路径，需先核验原生接口；不根据侧栏排序猜测新会话，也不切换到其他主窗口。
+
+协作输入按千问原生编辑器的官方 `getValue()` 逐字校验，富文本列表的 DOM 展示不作为任务正文；失败时保留草稿供核对，不自动清空或重新提交。发送状态未知时仍只查询原请求。
 
 ## 一次协作怎么走
 
