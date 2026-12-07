@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PluginManager } from "../src-ts/plugin-manager";
+import { deriveCollaborationChain } from "../src-ts/plugins/aun/collaboration-context";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import { QwenCdpClient, type QwenClient } from "../src-ts/plugins/qwenwork/cdp-client";
 import type { DesktopCollaborationPort } from "../src-ts/plugin";
@@ -171,4 +177,42 @@ test("千问协作新建保留用户草稿，创建后切换失败返回原 ID �
   client.activateSession = async () => { throw new Error("侧栏尚未出现"); };
   await assert.rejects(client.createCollaborationSession(execution), /已创建（created-chat）.*未发送消息/);
   assert.equal(created, 1);
+});
+
+test("千问旧 relay 保留普通无链 AUN 任务，剥宿主执行字段并继续拒绝可信链", async () => {
+  const root = await mkdtemp(join(tmpdir(), "qwen-relay-host-")), key = `relay-${randomUUID()}`;
+  const state: any = { contexts: {}, requests: [] };
+  (globalThis as any)[key] = state;
+  for (const id of ["aun", "qwenwork", "dsh"]) {
+    const directory = join(root, "plugins", id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "plugin.json"), JSON.stringify({ id, type: id === "aun" ? "channel" : "agent", version: "1.0.0", apiVersion: "1", entry: "index.js", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+    await writeFile(join(directory, "index.js"), `const state=globalThis[${JSON.stringify(key)}]; module.exports={attachmentInput:true,activate:async context=>{state.contexts[${JSON.stringify(id)}]=context},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async request=>{state.requests.push(request);return {text:'原中继回复',sessionId:'dsh-session'}}};`);
+  }
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  const plugin = new QwenworkPlugin({ httpPort: 0 });
+  try {
+    await manager.discover();
+    for (const id of ["aun", "qwenwork", "dsh"]) await manager.start(id);
+    await plugin.activate({ config: { relayTarget: "dsh" }, dataDir: "", callPlugin: state.contexts.qwenwork.callPlugin, pluginStatus: () => "ready" });
+    manager.get("qwenwork")!.instance!.handle = plugin.handle.bind(plugin);
+    assert.equal((await manager.handle("qwenwork", { task: "旧普通任务" })).text, "原中继回复");
+    const input = { providerAid: "desktop.agentid.cn", callerAid: "caller.agentid.cn", requestId: "plain-aun-one" };
+    const execution = state.contexts.aun.issueAunExecutionContext("qwenwork", input);
+    const controller = new AbortController();
+    const attachments = [{ kind: "file" as const, filename: "输入.txt", contentType: "text/plain", data: Buffer.from("附件原文") }];
+    assert.equal((await manager.handle("qwenwork", { task: "旧普通AUN任务", sessionId: "dsh-session", signal: controller.signal, attachments, aunExecution: execution })).text, "原中继回复");
+    const forwarded = state.requests[1];
+    assert.equal(Object.hasOwn(forwarded, "aunExecution"), false);
+    assert.equal(forwarded.task, "旧普通AUN任务"); assert.equal(forwarded.sessionId, "dsh-session"); assert.equal(forwarded.attachments, attachments);
+    const chain = deriveCollaborationChain({ selfAid: input.callerAid, targetAid: input.providerAid, requestId: "chain-aun-one" });
+    const chained = state.contexts.aun.issueAunExecutionContext("qwenwork", { ...input, requestId: "chain-aun-one", chain });
+    await assert.rejects(manager.handle("qwenwork", { task: "可信链不得走旧relay", aunExecution: chained }), /原生协作会话/);
+    await assert.rejects(state.contexts.qwenwork.callPlugin("dsh", { task: "仍禁止宿主上下文转交", aunExecution: execution }), /插件间调用不能传递 AUN 执行上下文/);
+    assert.equal(state.requests.length, 2);
+  } finally {
+    await plugin.deactivate("stop");
+    for (const id of ["dsh", "qwenwork", "aun"]) await manager.stop(id);
+    await manager.logs.flush(); delete (globalThis as any)[key]; await rm(root, { recursive: true, force: true });
+  }
 });

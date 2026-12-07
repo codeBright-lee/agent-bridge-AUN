@@ -484,7 +484,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       throw new Error("千问当前没有可核验的原生协作会话，未发送入站任务");
     }
     if (this.relayTarget) {
-      return this.callPlugin!(this.relayTarget, request);
+      const { aunExecution: _execution, ...forwarded } = request;
+      return this.callPlugin!(this.relayTarget, forwarded);
     }
     if (!this.client) throw new Error("qwenwork 插件未就绪");
     if (!taskAbility && this.pendingAbilityTask) {
