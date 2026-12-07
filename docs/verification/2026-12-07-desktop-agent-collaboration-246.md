@@ -1,6 +1,6 @@
 # 桌面 Agent AUN 协作 .246 验收记录
 
-状态：**千问 → WorkBuddy 的真实文字协作、原会话修订及文件恢复交付已验证；WorkBuddy 反向、多级和管理员真机兼容仍待完成。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
+状态：**千问与 WorkBuddy 双向真实文字协作、原会话修订及千问文件恢复交付已验证；多级和管理员真机兼容仍待完成。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
 
 ## 测试环境与保护
 
@@ -284,12 +284,24 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 | `agent-bridge-workbuddy` | `1.1.50` | `5dfe5a4faef8c7ceb629f1628e242d451571b79d085e70be3eac6ef1a9e817e9` |
 | `agent-bridge-qwenwork` | `1.0.46` | `3da64121b1e486da37add42b0856e288d3aa40a6057cf5f2cc3aafb4d5773404` |
 
+## `096fa2e1` TC-02 真实反向协作与内容复核
+
+`tc02-tc03-external-20261208-01` 于北京时间 2026-12-08 04:16:24–04:20:42 运行固定候选。四包上传完整性、独立安装与加载、源码 `096fa2e1/dirty=false` 及 SDK `0.5.47` 核对通过。WorkBuddy 原生会话 `d4e2753e-2426-448e-bfa2-879a799f571e` 发起唯一原号 `call-e54745de-e74b-4a6c-8dd2-af2ba3e43627`，调用者为 WorkBuddy AID、目标为千问 AID；实际加密 AUN 出站、精确 Owner 审批和千问 handler 均一次。千问完成任务，三次原号 `result` 中两次成功且完整结果一致，查询未重跑业务。
+
+千问真实生成回执“复核回执-甲评审-行动清单096f”，入口与审阅子任务中均未预置；返回 `FOLLOWUP-OWNER`、`BLOCK-ESCALATION` 两条具体建议。WorkBuddy 原会话保留真实 `problem/suggestion`，逐条说明采纳原因，两条建议原句均完整进入修订正文，初稿中不存在这些建议。
+
+原报告保留 `ok:false` 和“完整初稿未实际交给对端”断言失败，后续 TC-03、AC-14、external-chain 和额外恢复查询因此停止。只读内容比较确认：对端收到的完整初稿 597 字，最终复述 594 字，唯一差异是首标题 `【初稿：会议纪要转行动清单方案】` 改为 `【会议纪要转行动清单方案】`；首行后的全部正文、数值、7 个转换步骤及 11 个模板列逐字保留。仅在内存副本恢复该首标题标签后，原 `verifyDiscussion` 全部断言通过；没有修改原事件、最终正文或失败报告，也未重新派发。受限离线复核 8/8，删除正文、删除或改变数值、删除步骤、步骤调序、删除模板列六个反例均仍失败。
+
+据真实调用、原会话采纳及上述内容复核，TC-02 业务协作通过；不能据此把原脚本整轮记为通过。证据位于 `/tmp/aun-collaboration-sdk-096fa2e1-20261208/evidence/tc02-tc03-external-20261208-01/`，包含原报告、事件、`offline-title-analysis.json` 与 `offline-title-reverification.json`；脚本为仓库外 `offline-title-audit.cjs`。
+
+候选 PID `20432` 已退出，两 Provider 公共索引为空，revision 为 19/18；正式三 PID 和 `health=ok/plugins=17` 正常。main 本轮 55 字草稿的逐字、编辑器及 URL 比较通过并清除临时槽；`window-2` 保留供剩余验收，不操作 main。后续仅准备独立 TC-03 与 external-chain 新任务，不重跑本项或重发原号。
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
 | --- | --- |
 | TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 真实链路及原会话采纳通过；原脚本格式误判与离线复核如上 |
-| TC-02 WorkBuddy 反向调用千问 | `ab1c4673` 导航和绑定通过，提交前失败且原生零消息；`096fa2e1` 已完成本地修复，真机复验中 |
+| TC-02 WorkBuddy 反向调用千问 | `096fa2e1` 真实调用、原号查询及原会话两条建议采纳通过；原脚本标题标签误判和离线复核如上 |
 | TC-03 管理员旧路径兼容 | 本地回归通过；真机待运行 |
 | TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
 | TC-05 附件生成、取得及原会话交付 | 真实生成、完整取得、同原号恢复、原消息卡片及正常打开通过；原脚本格式误判与离线复核如上 |
