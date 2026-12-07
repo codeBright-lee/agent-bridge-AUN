@@ -214,12 +214,22 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 | `agent-bridge-workbuddy` | `1.1.50` | `5dfe5a4faef8c7ceb629f1628e242d451571b79d085e70be3eac6ef1a9e817e9` |
 | `agent-bridge-qwenwork` | `1.0.46` | `62a27dacb771df43cfc4e5d29669970309f88b1aed3d6b5815a9d50e8d894ca8` |
 
+## `61655271` 反向调用与模块定位故障
+
+`tc02-tc03-external-20261208-01` 于北京时间 2026-12-08 03:14:16–03:16:51 运行，固定候选安装及四包完整性检查通过。WorkBuddy 原生会话 `e3f7019e-5f0c-468d-8c70-128366f56bfc` 发起唯一原号 `call-caa33191-b08c-47dc-bba3-e11dbef22cad`；Owner 审批和千问 handler 各一次。handler 约 5557ms 后失败，两次原号查询均为 `execution_failed/business_ok=false/result_validated=true/resend_allowed=false`，重发为零。TC-03、AC-14、external-chain 和额外恢复查询均停止，没有继续派发业务。
+
+千问创建 chat `mxdni8i5cny03xzd` / subChat `mxdni8i5vxuoir11`，外层错误仍为创建后核验失败、未发送消息。只读诊断确认 scope 有效，独立窗口输入为空、未生成，仍在旧测试会话；`performance` 精确导航模块记录计数为零，未进入该诊断的 import 或导航。该快照与当前产品的模块唯一性前置失败相符，不能冒充原始嵌套错误栈。静态客户端入口确实导入官方导航模块，资源计时列表缺失不能当作模块不存在；最小修复与后续验证另记。
+
+候选 PID `35628` 已退出，两 Provider 索引为空，revision 为 15/14；正式三 PID 与 `health=ok/plugins=17` 不变。main 草稿本轮前后长度 55、`sameText/sameEditor/sameUrl=true`，比较槽已清除；`window-2` 保留供诊断。
+
+原失败报告和 764 条事件保存于 `/tmp/aun-collaboration-sdk-61655271-20261208/evidence/tc02-tc03-external-20261208-01/`；`verified-failure-proof.json`、`qwen-readonly-diagnostic.json`、`candidate-error-logs.json` 及 `cleanup-verified.json` 分别记录失败计数、现场、原日志和清理证据。没有把本地审查通过写成真机业务通过。
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
 | --- | --- |
 | TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 真实链路及原会话采纳通过；原脚本格式误判与离线复核如上 |
-| TC-02 WorkBuddy 反向调用千问 | `806fee12` 已真实派发一次；千问创建后无法激活，原号失败，未发送模型消息；待修复复验 |
+| TC-02 WorkBuddy 反向调用千问 | `61655271` 已真实派发一次；模块定位前置未通过，原号失败，未发送模型消息；待修复复验 |
 | TC-03 管理员旧路径兼容 | 本地回归进行中；真机待运行 |
 | TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
 | TC-05 附件生成、取得及原会话交付 | 真实生成、完整取得、同原号恢复、原消息卡片及正常打开通过；原脚本格式误判与离线复核如上 |
