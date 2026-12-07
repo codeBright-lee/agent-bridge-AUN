@@ -1474,7 +1474,7 @@ test("豆包已有持久化登录状态时不再复制默认目录", async (t) =
   }
 });
 
-test("豆包首次迁移登录文件被占用时使用原有备份读取实现", async (t) => {
+test("豆包登录文件被占用时从同一快照复制密钥和 Cookies", async (t) => {
   t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-backup-profile-"));
   const executable = join(root, "Doubao.exe");
@@ -1483,9 +1483,10 @@ test("豆包首次迁移登录文件被占用时使用原有备份读取实现",
   const defaultProfile = join(localAppData, "Doubao", "User Data");
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   const previousLocalAppData = process.env.LOCALAPPDATA;
-  await mkdir(defaultProfile, { recursive: true });
+  await mkdir(join(defaultProfile, "Default", "Network"), { recursive: true });
   await writeFile(executable, "");
   await writeFile(join(defaultProfile, "Local State"), "logged-in-state");
+  await writeFile(join(defaultProfile, "Default", "Network", "Cookies"), "logged-in-cookie");
   process.env.LOCALAPPDATA = localAppData;
   let connections = 0;
   const profiles: unknown[] = [];
@@ -1497,16 +1498,22 @@ test("豆包首次迁移登录文件被占用时使用原有备份读取实现",
     profiles.push(args[2]);
   });
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
-  const copy = mock.method(fsPromises, "cp", async () => {
-    throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
+  const originalCopy = fsPromises.cp;
+  const copy = mock.method(fsPromises, "cp", async (...args: Parameters<typeof fsPromises.cp>) => {
+    if (String(args[0]).endsWith("Network")) throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
+    return originalCopy(...args);
   });
-  const robocopy = mock.method(childProcess, "execFile", (file: string, args: string[], _options: unknown, callback: (error: Error | null) => void) => {
-    assert.equal(file, "robocopy.exe");
-    const source = args[0];
-    const target = args[1];
-    const name = args[2];
-    mkdirSync(target, { recursive: true });
-    writeFileSync(join(target, name), readFileSync(join(source, name)));
+  const snapshot = mock.method(childProcess, "execFile", (file: string, args: string[], _options: unknown, callback: (error: Error | null) => void) => {
+    assert.equal(file, "powershell.exe");
+    const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+    assert.match(script, /Win32_ShadowCopy/);
+    assert.match(script, /finally[\s\S]*Remove-CimInstance/);
+    assert.match(script, /Get-FileHash/);
+    const spec = JSON.parse(Buffer.from(/FromBase64String\('([^']+)'\)/.exec(script)![1], "base64").toString());
+    assert.equal(spec.source, defaultProfile);
+    mkdirSync(join(spec.target, "Default", "Network"), { recursive: true });
+    writeFileSync(join(spec.target, "Local State"), "snapshot-key");
+    writeFileSync(join(spec.target, "Default", "Network", "Cookies"), "snapshot-cookie");
     callback(null);
     return {} as any;
   });
@@ -1515,14 +1522,66 @@ test("豆包首次迁移登录文件被占用时使用原有备份读取实现",
   try {
     await plugin.activate({ config: { executablePath: executable }, dataDir });
     assert.equal(profiles.length, 1);
-    assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "logged-in-state");
+    assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "snapshot-key");
+    assert.equal(await readFile(join(dataDir, "desktop-profile", "Default", "Network", "Cookies"), "utf8"), "snapshot-cookie");
   } finally {
     await plugin.deactivate();
-    robocopy.mock.restore();
+    snapshot.mock.restore();
     copy.mock.restore();
     prepare.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = previousLocalAppData;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("豆包登录迁移失败拒绝启动，保留原目录且下次完整重试", async t => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
+  const root = await mkdtemp(join(tmpdir(), "doubao-login-copy-failed-"));
+  const executable = join(root, "Doubao.exe");
+  const localAppData = join(root, "local-app-data");
+  const source = join(localAppData, "Doubao", "User Data");
+  const dataDir = join(root, "state");
+  const target = join(dataDir, "desktop-profile");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const previousLocalAppData = process.env.LOCALAPPDATA;
+  await mkdir(join(source, "Default", "Network"), { recursive: true });
+  await mkdir(target, { recursive: true });
+  await writeFile(executable, "");
+  await writeFile(join(source, "Local State"), "source-key");
+  await writeFile(join(source, "Default", "Network", "Cookies"), "source-cookie");
+  await writeFile(join(target, "用户文件"), "保留");
+  const originalCopy = fsPromises.cp;
+  let locked = true, launched = 0;
+  t.mock.method(fsPromises, "cp", async (...args: Parameters<typeof fsPromises.cp>) => {
+    if (locked && String(args[0]).endsWith("Network")) throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
+    return originalCopy(...args);
+  });
+  t.mock.method(childProcess, "execFile", (_file: string, _args: string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+    callback(Object.assign(new Error("快照权限不足"), { code: 9 }), "", "快照权限不足"); return {} as any;
+  });
+  t.mock.method(DoubaoCdpClient.prototype, "connect", async () => { throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" }); });
+  t.mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
+  t.mock.method(desktopLaunch, "launchManagedAndWait", async () => { launched++; });
+  process.env.LOCALAPPDATA = localAppData;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DoubaoPlugin();
+  try {
+    await assert.rejects(plugin.activate({ config: { executablePath: executable }, dataDir }), /登录|快照/);
+    assert.equal(launched, 0);
+    await assert.rejects(readFile(join(target, "Local State")), { code: "ENOENT" });
+    assert.equal(await readFile(join(target, "用户文件"), "utf8"), "保留");
+    locked = false;
+    await plugin.activate({ config: { executablePath: executable }, dataDir });
+    assert.equal(launched, 1);
+    assert.equal(await readFile(join(target, "Default", "Network", "Cookies"), "utf8"), "source-cookie");
+    assert.equal(await readFile(join(source, "Default", "Network", "Cookies"), "utf8"), "source-cookie");
+    assert.equal(await readFile(join(target, "用户文件"), "utf8"), "保留");
+  } finally {
+    await plugin.deactivate();
     Object.defineProperty(process, "platform", platform);
     if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = previousLocalAppData;
