@@ -97,7 +97,7 @@ async function isDaemonPid(pid: number): Promise<boolean> {
     const command = process.platform === "linux"
       ? (await readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").filter(Boolean)
       : process.platform === "win32"
-        ? (await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`], { timeout: 5000 })).stdout
+        ? (await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`], { timeout: 5000, windowsHide: true })).stdout
         : (await execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="], { timeout: 5000 })).stdout;
     return isDaemonCommand(command, resolve(__dirname, "cli.js"));
   } catch (error) {
@@ -131,12 +131,12 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
   }
   if (process.platform === "win32") {
     const script = "Get-CimInstance Win32_Process -Filter \"name = 'node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
-    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 15_000 });
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 15_000, windowsHide: true });
     const value = stdout.trim() ? JSON.parse(stdout) : [];
     const processes: Array<{ ProcessId: number; CommandLine?: string }> = Array.isArray(value) ? value : [value];
     for (const old of processes) {
       if (old.ProcessId === process.pid || !isDaemonCommand(old.CommandLine ?? "", resolve(__dirname, "cli.js"))) continue;
-      await execFileAsync("taskkill.exe", ["/PID", String(old.ProcessId), "/F"], { timeout: 15_000 });
+      await execFileAsync("taskkill.exe", ["/PID", String(old.ProcessId), "/F"], { timeout: 15_000, windowsHide: true });
       console.log(`已结束旧 daemon：${old.ProcessId}`);
     }
   } else {
@@ -154,14 +154,14 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
     }
   }
   if (stopTask && process.platform === "win32") {
-    try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000 }); } catch { /* 任务不存在或已停止 */ }
+    try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000, windowsHide: true }); } catch { /* 任务不存在或已停止 */ }
   }
   try { await rm(resolve(stateDirectory(), "daemon-address.json"), { force: true }); } catch { /* 忽略清理失败 */ }
 }
 
 async function startDaemon(): Promise<void> {
   if (process.platform === "win32") {
-    try { await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"], { timeout: 15_000 }); return; } catch { /* 计划任务不存在时回退到直接启动 */ }
+    try { await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"], { timeout: 15_000, windowsHide: true }); return; } catch { /* 计划任务不存在时回退到直接启动 */ }
   }
   const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
