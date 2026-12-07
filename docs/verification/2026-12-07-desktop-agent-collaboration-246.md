@@ -1,6 +1,6 @@
 # 桌面 Agent AUN 协作 .246 验收记录
 
-状态：**原生接入探针已运行；完整双向、多级和文件协作尚待验收。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。
+状态：**原生接入探针、候选真实 SDK 身份及连接预检已运行；完整双向、多级和文件协作尚待验收。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
 
 ## 测试环境与保护
 
@@ -44,6 +44,23 @@ HTTP 到达后立即读取、额外等待 300ms 后读取、再等待 900ms 后�
 
 非敏感原始证据位于本机仓库外 `/tmp/qwen-native-self-probe-evidence-20261207.json`，完成回读 `/tmp/qwen-native-self-probe-readback-20261208.json`，探针脚本 `/tmp/qwen-mcp-self-native-probe-20261208.cjs`。文件名中的 `20261208` 是脚本标签，实际运行时间以上述原生记录为准。
 
+## 候选源码的本地与 SDK 阶段验证
+
+以下证据属于历史候选 `9152c12657d5a5a1a1fc6d338cd1427324f418c9`，不是后续修复提交的验收结果。
+
+- 完整 `npm test`：3031 项，3000 通过、0 失败、31 项既有跳过；日志 `/tmp/agent-aid-collaboration-final-gate.log`。使用隔离 `TMPDIR`，跳过项涉及 Windows/VSS、实机条件及既有飞书夹具，没有协作专项跳过。
+- `npm run build:packages`、差异检查通过。实际打包、隔离安装及宿主与三插件独立加载通过；报告 `/tmp/desktop-collaboration-pack-MGauVa/report.json`，构建记录与源码一致且 `dirty=false`。
+- 2026-12-08 北京时间 00:36:34–00:36:39，在 `.246` 独立候选目录 `C:\Users\molian\agent-bridge-validation\desktop-collaboration-9152c126` 完成 `sdk-20261208-02`。四个候选包上传哈希一致，实际安装成功；使用候选 SDK `0.5.47`，退出码 0、`report.ok=true`、清理错误为空。
+- 五个测试身份通过实际 SDK 加载、证书与私钥有效性检查、连接及候选 `readAunOwnership` 校验。三个 Agent 为预期 Owner、共识且锁定，读取的是完整既有归属缓存；不能据此宣称重新取得了远端归档。两个 Owner 为已验证 human。
+- 身份目录使用 `C:\Users\molian\agent-bridge\aun`；未读写外部工程的 `.evolcore`。seed 仅由现有策略在内存中使用，没有输出或写入配置、证据。
+- 正式 daemon / WorkBuddy / 千问 PID 前后均为 `24180 / 32932 / 34012`，健康检查正常、17 插件。候选 SDK 进程已退出；此阶段没有创建桌面窗口、注册协作工具或触发模型。
+
+首次 `sdk-20261208-01` 因外层 PowerShell 把 Node SQLite 实验警告当成错误而中断，没有形成通过证据；保留该运行目录后，改为独立 stdout/stderr 启动并使用新运行目录，完成上述第二次验证。没有重发业务请求。
+
+脱敏证据保存在仓库外 `/tmp/aun-collaboration-sdk-9152c126-20261208/evidence/`，含 SDK 报告、事件、上传哈希、加载检查、正式进程前后检查和证据 SHA-256 清单。
+
+该候选后的最终整合审查发现三个 P1：WorkBuddy 与千问原生交付前缺少身份/存活状态复核，以及千问旧无链 DSH 转发未剥离新增可信上下文。当前正在修复；修复后的源码必须重新编译、验证、打包和部署，不能沿用以上候选的通过结论。
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
@@ -52,7 +69,7 @@ HTTP 到达后立即读取、额外等待 300ms 后读取、再等待 900ms 后�
 | TC-02 WorkBuddy 反向调用千问 | 待运行 |
 | TC-03 管理员旧路径兼容 | 本地回归进行中；真机待运行 |
 | TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
-| TC-05 附件生成、取得及原会话交付 | 原生交付未完成，待验收 |
+| TC-05 附件生成、取得及原会话交付 | 原生交付已实现，本地专项通过；真机待验收 |
 | TC-06 至 TC-10 身份恢复、设备、授权、未知状态和链边界 | 有专项回归；对应真机状态另记 |
 
 当前未将本功能分支部署到正式后台，未发布 npm，也未升级其他主机。部署必须在源码已提交且本地必要验证通过后执行；不能用旧正式后台的健康状态代替新产物验收。
