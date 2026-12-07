@@ -142,6 +142,18 @@ test("千问协作创建后侧栏零行也用当前窗口原生导航激活唯�
   assert.equal(page.bound[0][1], page.execution);
 });
 
+test("千问协作导航模块按已核验静态导入定位，不依赖 performance 资源历史", async () => {
+  const page = collaborationCreatedTaskPage(), before = page.context.location.href;
+  page.context.performance.getEntriesByType = () => [];
+  assert.equal(await page.client.createCollaborationSession(page.execution), "created-chat");
+  assert.equal(page.created, 1);
+  assert.deepEqual(page.imported, [page.moduleUrl]);
+  assert.equal(page.navigated.length, 1);
+  assert.equal(page.context.location.href, before);
+  assert.equal(page.bound[0][0], "created-sub");
+  assert.equal(page.bound[0][1], page.execution);
+});
+
 test("千问协作创建前保留草稿和生成中任务，异步模块加载后重新核验空闲", async () => {
   for (const generating of [false, true]) {
     const page = collaborationCreatedTaskPage();
@@ -189,7 +201,11 @@ test("千问协作模块加载期间切换任务或窗口时不导航，未知�
     { duringImport: true, change: page => page.update("other-chat", "other-sub") },
     { duringImport: true, change: page => { page.context.location.href += "&changed=1"; } },
     { change: page => { page.context.navigator.userAgent = "QwenWorkCN/2.4.4"; } },
-    { change: page => { page.context.performance.getEntriesByType = () => []; } },
+    { change: page => {
+      page.context.location.href = page.context.location.href.replace("/QwenWorkCN/", "/UnverifiedClient/");
+      page.context.navigator.userAgent = "QwenWorkCN/2.4.3-26120204";
+      page.context.performance.getEntriesByType = () => [{ name: new URL("./assets/http-feedback-adapter-2pnxPZkj.js", page.context.location.href).href }];
+    } },
     { change: page => { page.context.nativeImport = async () => ({ iR: () => undefined }); } },
   ];
   for (const { change, duringImport } of cases) {

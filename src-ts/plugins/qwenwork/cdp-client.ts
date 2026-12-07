@@ -355,7 +355,10 @@ export class QwenCdpClient implements QwenClient {
     signal?.throwIfAborted();
     const page = await this.evaluate("({ userAgent: navigator.userAgent, address: location.href })") as { userAgent: string; address: string };
     // 此构建的官方 navigateToChat 已核实为当前窗口导航；其它构建须先核对接口。
-    if (page.address !== before.url || qwenRunningVersion(page.userAgent, page.address) !== "2.4.3-26120204") throw new Error("千问当前构建尚未核验协作会话导航接口");
+    const pageUrl = new URL(page.address);
+    if (page.address !== before.url || qwenRunningVersion(page.userAgent, page.address) !== "2.4.3-26120204"
+      || pageUrl.protocol !== "file:" || pageUrl.hostname
+      || !/\/QwenWorkCN\/2\.4\.3-26120204\/resources\/app\.asar\/out\/renderer\/index\.html$/.test(decodeURIComponent(pageUrl.pathname))) throw new Error("千问当前构建尚未核验协作会话导航接口");
     const key = `__agentBridgeQwenNavigation_${randomUUID().replaceAll("-", "")}`;
     const state = `globalThis[${JSON.stringify(key)}]`;
     const timeoutMs = Math.min(this.options.timeoutMs, 10_000);
@@ -375,11 +378,9 @@ export class QwenCdpClient implements QwenClient {
         const navigation = ${state};
         navigation.controller.signal.throwIfAborted();
         const moduleName = 'http-feedback-adapter-2pnxPZkj.js';
-        const resources = [...new Set(performance.getEntriesByType('resource').map(entry => entry.name))]
-          .filter(name => { try { return new URL(name).pathname.endsWith('/' + moduleName); } catch { return false; } });
-        if (resources.length !== 1) throw new Error('千问已核验导航模块未加载或不唯一');
-        const moduleUrl = new URL(resources[0]);
-        if (moduleUrl.protocol !== 'file:' || moduleUrl.href !== new URL('./assets/' + moduleName, location.href).href) throw new Error('千问导航模块不属于当前安装目录');
+        // 已核实 index.html → 入口 → App 静态导入此模块，资源计时历史可能为空。
+        const moduleUrl = new URL('./assets/' + moduleName, location.href);
+        if (location.href !== ${JSON.stringify(before.url)} || moduleUrl.protocol !== 'file:') throw new Error('千问导航模块不属于当前安装目录');
         let rejectImport;
         const cancelled = new Promise((_, reject) => { rejectImport = () => reject(new Error('千问导航模块加载已取消或超时')); navigation.controller.signal.addEventListener('abort', rejectImport, { once: true }); });
         let native;
