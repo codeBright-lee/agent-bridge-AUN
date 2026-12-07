@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-07",
+  "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+  "host": "molian@192.168.31.246",
+  "root": "C:\\Users\\molian\\agent-bridge-validation\\20261207-auncore-recheck",
+  "names": {
+    "core": "agent-bridge-aun",
+    "aunPlugin": "agent-bridge-auncore",
+    "pluginId": "aun",
+    "frozen": true
+  },
+  "local": {
+    "command": "node --test dist/tests-ts/bundled-package.test.js dist/tests-ts/plugin-catalog.test.js dist/tests-ts/aun-home-isolation.test.js",
+    "tests": 21,
+    "pass": 21,
+    "fail": 0,
+    "skipped": 0
+  },
+  "real246": {
+    "registry": {
+      "ok": true,
+      "name": "agent-bridge-auncore",
+      "version": "1.0.87",
+      "pluginId": "aun",
+      "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-auncore/-/agent-bridge-auncore-1.0.87.tgz",
+      "checkedAt": "2026-12-07T11:26:20.518Z"
+    },
+    "core": {
+      "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+      "isolated": true,
+      "ok": true,
+      "startedAt": "2026-12-07T11:26:20.603Z",
+      "installed": [
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.106",
+          "integrity": "sha512-TpF1CbOCYuwr0yW/zDgWdXzhblBx/bPRZOWx2cddEaigrz9qieglZSx+yeMyQxQBQqaa9Nx/8ImizSSpE/72kQ=="
+        },
+        {
+          "name": "agent-bridge-auncore",
+          "version": "1.0.87",
+          "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg=="
+        }
+      ],
+      "restartVerified": true,
+      "migrationAndRollbackVerified": true,
+      "onlineHealthy": true,
+      "finishedAt": "2026-12-07T11:31:34.902Z"
+    },
+    "identity": {
+      "ok": true,
+      "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+      "home": "C:\\Users\\molian\\agent-bridge\\aun",
+      "ownerAid": "bridge-owner-e3d37697.agentid.cn",
+      "provider": "bridge-home-e3d37697.agentid.cn",
+      "httpAid": "bridge-http-e3d37697.agentid.cn",
+      "checks": [
+        "真实 AUN 加密请求与回执",
+        "旧路径切换及旧身份关联清除",
+        "CLI 与 HTTP 创建写入独立目录",
+        "重载恢复独立身份",
+        "旧身份目录名称清单未改变"
+      ],
+      "storePaths": [
+        "C:\\Users\\molian\\agent-bridge\\aun"
+      ],
+      "pluginVersion": "1.0.87"
+    },
+    "installedFiles": {
+      "ok": true,
+      "sourceCommit": "7acc847a3d281f4152725f68b48f0934e385e944",
+      "packages": [
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.106",
+          "integrity": "sha512-TpF1CbOCYuwr0yW/zDgWdXzhblBx/bPRZOWx2cddEaigrz9qieglZSx+yeMyQxQBQqaa9Nx/8ImizSSpE/72kQ==",
+          "filesMatched": 720
+        },
+        {
+          "name": "agent-bridge-auncore",
+          "version": "1.0.87",
+          "integrity": "sha512-CnUXHLN618uW+0AgR1r6I/UhUIahUUjdU2ZJPumRkkURvOxARSAU3cC8MtlqdgVJYpaxZXt7RxKn7z8VDOQZZg==",
+          "filesMatched": 52
+        }
+      ],
+      "loadedTestPluginIds": [
+        "abweb",
+        "aun"
+      ],
+      "paStandaloneInstalled": false,
+      "paBundledInExistingCore": true,
+      "onlineHealthy": true,
+      "onlinePidUnchanged": true,
+      "verifiedAt": "2026-12-07T11:32:38.035Z"
+    }
+  },
+  "registrySnapshot": {
+    "checkedAt": "2026-12-07T11:28:01.297Z",
+    "coreLatest": "1.0.105",
+    "core106Visible": false,
+    "aunPluginLatest": "1.0.87"
+  },
+  "limits": [
+    "复测既有固定产物，没有修改运行源码、重建产物、发布 npm 或替换在线旧实例。",
+    "未重新执行完整 npm test、MSI 构建或真实桌面客户端会话；本轮加密收发使用新注册测试身份和隔离入口自动回执。",
+    "没有单独安装或加载 PA，npm 现有 PA 发布保持不动；固定总包仍含旧 PA 内置副本，精简打包尚待 review。",
+    "总包 1.0.106 仅使用固定候选 tarball，公开 registry 仍未出现；没有重复提交或创建该版本标签。"
+  ]
+}

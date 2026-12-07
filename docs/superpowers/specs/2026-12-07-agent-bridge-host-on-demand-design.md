@@ -1,28 +1,25 @@
-# 总包改名、插件按需安装与独立目录需求
+# 总包边界、插件按需安装与独立目录需求
 
-日期：2026-12-07。状态：**待用户 review，本轮只提交需求文档。**
+日期：2026-12-07。状态：**名称已固定；插件按需安装与目录统一待用户 review。**
 
-本文合并总包命名、插件按需下载、AUN 身份隔离和本工程目录统一四项要求，取代[上一份分离实施计划](../plans/2026-12-07-aun-complete-separation-review.md)中的待执行方案。用户 review 后再制定和执行实现步骤；本轮不修改运行代码、不迁移数据、不部署、不发布 npm。
+本文合并总包边界、插件按需下载、AUN 身份隔离和本工程目录统一四项要求，取代[上一份分离实施计划](../plans/2026-12-07-aun-complete-separation-review.md)中的待执行方案。按用户后续指示，后台和 AUN 插件名称固定，撤回此前 `agent-bridge-host` 候选提议；PA 暂不下载安装。用户已要求在 `.246` 复测当前 AUN 包，其余按需打包和目录统一仍待 review；不因复测顺带改实现、升级在线实例或发布 npm。
 
 ## 一、交付目标与包名
 
-1. 总包使用一个以 `agent-` 开头、发布前确认没有公开同名包的新名称，避免继续与 AUN 插件混淆。**推荐候选 `agent-bridge-host`，尚未得到用户明确选定。** 本文用该候选指代未来总包，不代表已经改名或占用名称。
+1. **后台总包固定为现有 `agent-bridge-aun`，AUN 插件固定为 `agent-bridge-auncore`，通过测试后不再反复改名。** 不改用 `agent-bridge-host`，也不把插件包名改回 `agent-bridge-aun`。
 2. 总包只提供后台核心、CLI、控制接口、插件管理和升级能力；安装总包不会安装任何业务插件，也不会创建 AID。
 3. 安装器根据用户选择，从 npm 下载所需的独立插件及其必要依赖；安装完成后也可以增删插件。
 4. AUN 通道插件继续使用 `agent-bridge-auncore`，内部 ID 保持 `aun`。原有通信、身份管理、Owner 授权和桌面关联功能按所选插件组合继续工作。
 5. 本工程默认生成和托管的文件统一放在 `~/agent-bridge/`；不再读取、创建、迁移或加载 `.evolcore` 中的任何 AID。
 
-2026-12-07 北京时间 19:17 对 npm 公开 registry 的精确查询结果如下。404 仅表示查询时没有公开包，不等于预留名称或保证将来可以发布；正式发布前必须再次查询。
+2026-12-07 北京时间 19:17 对 npm 公开 registry 的精确查询结果如下。此处区分已经存在的两个包，后续发布只检查各自版本与完整性，不再寻找另一个总包名称。
 
 | 名称 | 查询结果 | 本文处理 |
 | --- | --- | --- |
-| `agent-bridge` | 已存在，`latest=0.6.2`，非本工程包 | 不使用 |
-| `agent-bridge-host` | HTTP 404 | 推荐总包候选 |
-| `agent-bridge-platform`、`agent-aun-bridge` | HTTP 404 | 备选，不同时发布多个总包 |
-| `agent-bridge-aun` | 本工程当前总包，`latest=1.0.105` | 只作为历史名称识别，不再推荐新安装使用 |
+| `agent-bridge-aun` | 本工程当前总包，`latest=1.0.105` | 固定为后台总包名称 |
 | `agent-bridge-auncore` | AUN 插件，`latest=1.0.87` | 保留，与总包分开 |
 
-包名、插件 ID、CLI 命令分开管理：总包改名不把 `aun` 改成 `auncore`，也不要求用户改变 `mab` / `agent-bridge` 命令。插件发现和安装必须校验包元数据，不能仅按 `agent-bridge-` 前缀把总包当成插件。
+包名、插件 ID、CLI 命令分开管理：插件内部 ID 继续为 `aun`，不改成 `auncore`；`mab` / `agent-bridge` 命令保留。插件发现和安装必须校验包元数据，不能仅按 `agent-bridge-` 前缀把总包当成插件。
 
 ## 二、当前已完成与仍需修改的部分
 
@@ -30,12 +27,14 @@
 | --- | --- | --- |
 | AUN 身份隔离 | 默认 `~/agent-bridge/aun`；不再回退 `EVOLCORE_HOME`；`.246` 隔离候选已完成新 AID 和真实加密通信验收 | 保留并在新安装、升级和插件组合中回归 |
 | AUN 插件改名 | `agent-bridge-auncore`，插件 ID 为 `aun` | 保留映射，检查旧安装升级和目录发现 |
-| 总包 | 源码仍为 `agent-bridge-aun@1.0.106` | 名称确定后统一修改下载、升级、入口和识别逻辑 |
+| 总包 | 源码为 `agent-bridge-aun@1.0.106` | 保留名称，核对下载、升级、入口和识别逻辑不把它当成插件 |
 | 插件打包 | 总包同时包含 `plugins/`、编译后的插件实现及插件专用依赖 | 总包中业务插件数量为零 |
 | 安装流程 | 假设 AUN 已存在；部分流程还依赖 manager；桌面发现从已安装插件开始 | 先启动核心，再选择、安装和配置插件 |
 | 文件目录 | 身份已独立；状态、程序、安装器配置仍分散在平台目录和 `.mab` | 默认归入 `~/agent-bridge/` 的明确子目录 |
 
 当前目录与 `.246` 只读快照见[目录分析与身份隔离结果](../../validation/2026-12-07-agent-bridge-directories.md)。既有 `.246` 验收使用隔离后台，没有替换在线旧实例；不能把它当作未来精简总包的验收结果。
+
+按用户后续要求完成的本轮复测见[固定名称与 .246 验收记录](../../validation/2026-12-07-auncore-recheck-246.md)：现有包名、插件加载、后台重启/回滚和真实 AUN 加密通信通过。该结果确认现有名称可继续使用，不代表本文件中的拆包和全局目录统一已经实现。
 
 ## 三、总包与插件的边界
 
@@ -72,9 +71,11 @@
 | AUN 身份与通信 | `agent-bridge-auncore`，ID `aun` | 未选择的桌面插件和管理插件 |
 | 通过 AUN 使用 WorkBuddy 等桌面客户端 | AUN + 用户选中的桌面插件 | 其它桌面客户端插件 |
 | 通过 AUN 使用 manager 管理代理 | `agent-bridge-manager` + AUN | 未选择的 PA 和桌面插件 |
-| 通过 AUN 使用个人助理 | AUN + `agent-bridge-pa`（ID `personal-assistant`）+ 用户选定的模型提供者插件 | 未选择的其它插件 |
+| 个人助理 PA | 本阶段不下载、不安装、不启用 | 不纳入本阶段安装选择或依赖自动补装 |
 
 插件 ID 与 npm 包名按清单映射，不能一律拼接：例如 `aun` 对应 `agent-bridge-auncore`，`personal-assistant` 对应 `agent-bridge-pa`。必要依赖必须来自已核实的功能或插件清单，并在确认页说明；不得把“推荐插件”升级为隐含必装项。
+
+`agent-bridge-pa` 暂时不用：npm 上已经发布的包保留，不下架、不废弃发布；安装器、功能组合、提供者发现和自动依赖补装均不应下载或启用它。现有总包中的 PA 内置副本随第三节的插件拆包一起处理，不能把“未单独下载 PA 包”写成“旧总包已经不含 PA”。本阶段不为 PA 开展升级或发布。
 
 ### 4.2 启动与配置顺序
 
@@ -145,15 +146,15 @@ Windows 根目录为 `%USERPROFILE%\agent-bridge`，其它平台为 `~/agent-bri
 
 | 子系统 | 主要文件 | 需要解决的问题 |
 | --- | --- | --- |
-| 包名及依赖 | `package.json`、`package-lock.json`、`packages/*/package.json`、`packages/*/plugin.json` | 新总包名、SDK 归属、插件宿主兼容约束及版本一致 |
+| 包名及依赖 | `package.json`、`package-lock.json`、`packages/*/package.json`、`packages/*/plugin.json` | 固定总包与 AUN 插件映射、SDK 归属、插件宿主兼容约束及版本一致 |
 | 构建和发布边界 | `scripts/build-packages.mjs`、`scripts/build-web.mjs`、`scripts/publish-packages.mjs` | 独立插件照常构建；总包不复制全部插件；预检改为核心与插件分别校验 |
 | 核心启动及状态 | `src-ts/cli.ts`、`src-ts/control-server.ts` | 零插件启动、健康与插件状态分离、可用的插件安装入口 |
 | 核心对插件的运行时导入 | `src-ts/plugin-manager.ts`、`src-ts/agent-availability.ts`、`src-ts/fs-transfer.ts`、`src-ts/desktop-process-manager.ts` | 排查 WorkBuddy、Qwen、AUN 等直接导入，最小提取共享工具；区分类型导入与实际运行依赖 |
 | 插件安装与发现 | `src-ts/plugin-manager.ts`、`src-ts/plugin-catalog.ts`、`src-ts/plugin-manifest.ts` | 复用现有 npm 安装/缓存/校验；准确映射 ID；过滤总包；避免自动装全量 |
-| 核心升级 | `src-ts/core-updater.ts`、相关版本管理模块 | 新包下载与身份校验、插件保留、路径切换与回滚 |
+| 核心升级 | `src-ts/core-updater.ts`、相关版本管理模块 | 固定总包下载与身份校验、插件保留、路径切换与回滚 |
 | 安装向导 | `installer/node/automatic.ts`、`windows.ts`、`common.ts`、`npm-install.ts`、`ui.ts`、`console.ts`、`entry.ts` | 核心先就绪、未装插件也能检测桌面程序、用户选择、下载进度、按选择配置身份 |
 | Windows 安装介质与维护 | `scripts/build-installer.mjs`、`scripts/build-installer-exe.ps1`、`installer/Product.wxs`、安装/启动/卸载脚本、`installer/WorkBuddyUninstall.cs`、`start-mab.ps1` | 安装介质不包含插件；runtime、维护日志、任务入口及卸载归属一致 |
-| 其它安装入口 | `installer/workbuddy-install.template.mjs`、`scripts/build-workbuddy-install-script.mjs`、`scripts/build-workbuddy-install-skill.mjs`、`skills/agent-bridge-install/SKILL.md` | 下载新总包并显式选择 WorkBuddy 所需插件，避免旧入口恢复全量安装 |
+| 其它安装入口 | `installer/workbuddy-install.template.mjs`、`scripts/build-workbuddy-install-script.mjs`、`scripts/build-workbuddy-install-skill.mjs`、`skills/agent-bridge-install/SKILL.md` | 下载固定名称总包并显式选择 WorkBuddy 所需插件，避免旧入口恢复全量安装 |
 | AUN 与桥接 | `src-ts/plugins/aun/identity-paths.ts`、`src-ts/plugins/aun/index.ts`、`src/*bridge.py` | 保持独立身份规则，回归无外部 AID 加载 |
 | 文档与验证 | `README.md`、`使用说明.md`、插件 README、`tests-ts/`、`tests/`、`docs/releases/` | 更新用户命令、目录和缺少插件提示；保存专项、真机及发布证据 |
 
@@ -167,6 +168,7 @@ Windows 根目录为 `%USERPROFILE%\agent-bridge`，其它平台为 `~/agent-bri
 | 选择“仅安装核心” | 插件列表为空；不请求下载插件，不创建 AID，核心健康成功 |
 | 只选择 ABWeb | 仅下载并加载网页插件及必要 npm 依赖；管理页可打开，不要求 AUN 才能完成安装 |
 | 只选择 AUN + 一种桌面客户端 | 安装清单、网络请求和安装目录只出现所选插件及必要依赖；其它桌面插件不加载 |
+| PA 暂不使用 | 不单独下载、安装或启用 `agent-bridge-pa`；npm 现有发布保留；精简后的总包不含其副本 |
 | 未安装 AUN | 核心健康和 `status` 成功；AUN 功能提示缺少插件，不误报整个后台离线 |
 | 新建 AID | CLI 和 HTTP 创建的身份均只落入独立 AUN 根；重载后只恢复独立身份，完成真实加密请求与回执 |
 | 旧配置与链接 | 旧身份目录不加载，越界别名明确拒绝；代码回归验证无旧身份读取；`.246` 旧 AID 名称清单前后不变 |
@@ -180,15 +182,15 @@ Windows 根目录为 `%USERPROFILE%\agent-bridge`，其它平台为 `~/agent-bri
 
 ## 八、实施与发布顺序
 
-1. 用户 review 本文，确认总包完整名称和需求；再细化实现计划。
+1. 总包和 AUN 插件名称按第一节固定；先按用户要求在 `.246` 复测现有产物。用户 review 其余需求后，再细化实现计划。
 2. 先完成核心与插件发布边界、零插件启动及对应回归，再接入安装器选择与按需下载。
 3. 统一目录与升级维护路径，补齐旧安装迁移/回滚、文档和专项测试。
 4. 完成本地验证后先提交 Git，再将该提交构建的固定产物部署到 `.246` 验收；失败则停止后续发布。
-5. 按包核对 registry、主线和相关测试主机的最高版本，待发布版本必须更高；同时更新包清单、运行时清单和锁文件。发生内容变化的插件使用新版本；无变更且兼容的插件复用已发布产物，不因总包改名重发所有插件。
+5. 按包核对 registry、主线和相关测试主机的最高版本，待发布版本必须更高；同时更新包清单、运行时清单和锁文件。发生内容变化的插件使用新版本；无变更且兼容的插件复用已发布产物，不重发所有插件，PA 不纳入本阶段发布。
 6. 全部门槛通过后再按发布流程发布需要变化的包；核对 registry 版本、完整性和隔离安装结果，并确认远程实际运行产物一致。在实际构建源码的 `main` 提交创建 `<npm包名>@<版本>` 附注标签，推送提交和标签，保存 `docs/releases/` 记录。
 
-历史发布单独处理：`agent-bridge-auncore@1.0.87` 已完成 registry 复核；旧总包 `agent-bridge-aun@1.0.106` 曾提交一次请求，截至上述查询仍不存在于公开 registry。本次需求不重传、不覆盖、不将该历史产物作为未来精简总包，也不为未完成复核的发布打标签；请求已提交不等于已取消，后续需单独核对。详情见[既有发布记录](../../releases/2026-12-07-aun-home-isolation.md)。
+历史发布单独处理：`agent-bridge-auncore@1.0.87` 已完成 registry 复核；总包 `agent-bridge-aun@1.0.106` 曾提交一次请求，截至上述查询仍不存在于公开 registry。本次需求不重传、不覆盖、不将该历史产物作为未来精简总包，也不为未完成复核的发布打标签；请求已提交不等于已取消，后续需单独核对。详情见[既有发布记录](../../releases/2026-12-07-aun-home-isolation.md)。
 
 ## 九、本轮 review 要点
 
-请 review 本文整体是否符合预期，重点是：总包候选 `agent-bridge-host`、核心零插件且安装时由用户选择下载、默认文件统一到 `~/agent-bridge/`、AUN 永不加载 `.evolcore` 身份。完整总包名尚待选定，其余均按本文具体行为一起审阅；本轮文档提交不表示实现或发布已获批准。
+名称已固定：后台 `agent-bridge-aun`，AUN 插件 `agent-bridge-auncore`，内部 ID `aun`；PA 暂不下载安装，npm 现有包保留。待 review 的实现范围为：核心零插件、安装时选择下载、默认文件统一到 `~/agent-bridge/`、AUN 永不加载 `.evolcore` 身份。当前 AUN 复测不表示这些打包和目录实现或 npm 发布已获批准。
