@@ -160,6 +160,8 @@ test("绑定变化撤销旧上下文，操作开始及返回前均核验", async
     assert.equal(catalogReply.data.may_have_executed, true);
     assert.deepEqual(catalogReply.data.next_action, { action: "result", requestId: f.sends[0].requestId, resend_allowed: false });
     assert.equal(catalogReply.data.agents, undefined); assert.equal(catalogReply.attachments, undefined);
+    assert.match(catalogReply.message, /恢复同一原绑定及原会话范围后查询/);
+    assert.match(catalogReply.message, /已解绑或改绑时由运维按原身份账本核对，勿重新派发/);
     assert.equal((await f.service.execute({ action: "self" })).ok, false);
     const beforeSend = await f.service.execute({ action: "discover", providerAid: provider });
     assert.equal(beforeSend.data.sent, false); assert.equal(beforeSend.data.request_id, undefined); assert.equal(f.sends.length, 1);
@@ -243,12 +245,12 @@ test("业务发送后绑定失效仍保留原请求且隐藏业务内容，不�
     assert.equal(called.data.result, undefined); assert.equal(called.data.business_ok, undefined); assert.equal(called.attachments, undefined);
     const retry = await f.service.execute({ action: "result", requestId: called.data.request_id });
     assert.equal(retry.data.sent, false); assert.equal(f.sends.length, 2);
-    f.bindings[0].bindingVersion = "one";
     const freshContexts = new CollaborationContextStore(() => f.bindings);
-    const restoredHandle = freshContexts.issue(f.bindings[0].instance, { pluginId: "workbuddy", nativeSessionId: "first", toolCallId: "restored-tool" });
-    const restored = f.create(restoredHandle, () => freshContexts.read(restoredHandle));
-    const queried = await restored.execute({ action: "result", requestId: called.data.request_id });
-    assert.equal(queried.data.request_id, called.data.request_id); assert.equal(f.sends.length, 2);
+    const newHandle = freshContexts.issue(f.bindings[0].instance, { pluginId: "workbuddy", nativeSessionId: "first", toolCallId: "new-binding-tool" });
+    const current = f.create(newHandle, () => freshContexts.read(newHandle));
+    const queried = await current.execute({ action: "result", requestId: called.data.request_id });
+    assert.equal(queried.ok, false); assert.equal(queried.data.result, undefined); assert.equal(queried.attachments, undefined);
+    assert.equal(f.bindings[0].bindingVersion, "changed"); assert.equal(f.sends.length, 2);
   } finally { await f.cleanup(); }
 });
 
@@ -275,5 +277,29 @@ test("宿主上下文读取失败同样保留已发送请求，不依赖异常�
     const called = await service.execute({ action: "call", providerAid: provider, abilityPath, discoveryId: found.data.discovery_id, params: { text: "受控文字任务" } });
     assert.equal(called.data.code, "COLLABORATION_CONTEXT_EXPIRED"); assert.equal(called.data.request_id, f.sends[1].requestId);
     assert.notEqual(called.data.sent, false); assert.equal(called.data.result, undefined); assert.equal(called.attachments, undefined);
+  } finally { await f.cleanup(); }
+});
+
+
+test("永久改绑后的新句柄和新范围不能读取旧结果或附件，查询不增加发送", async () => {
+  const f = await fixture({ attachments: [{ owner_aid: provider, object_key: "collaboration/result.txt", filename: "result.txt" }] });
+  try {
+    const oldScope = f.contexts.read(f.handle).scopeId;
+    const catalogReply = await f.service.execute({ action: "catalog" });
+    const found = await f.service.execute({ action: "discover", providerAid: provider });
+    const called = await f.service.execute({ action: "call", providerAid: provider, abilityPath, discoveryId: found.data.discovery_id, params: { text: "受控文件任务" } });
+    assert.equal(called.ok, true); assert.equal(called.attachments?.length, 1);
+    const sendCount = f.sends.length, attachmentQueryCount = f.attachmentQueries.length;
+    f.bindings[0].bindingVersion = "permanent-binding-two";
+    const freshContexts = new CollaborationContextStore(() => f.bindings);
+    const newHandle = freshContexts.issue(f.bindings[0].instance, { pluginId: "workbuddy", nativeSessionId: "first", toolCallId: "new-binding-tool" });
+    assert.notEqual(freshContexts.read(newHandle).scopeId, oldScope);
+    const current = f.create(newHandle, () => freshContexts.read(newHandle));
+    for (const requestId of [called.data.request_id, catalogReply.data.request_id]) {
+      const queried = await current.execute({ action: "result", requestId });
+      assert.equal(queried.ok, false); assert.equal(queried.data.result, undefined); assert.equal(queried.data.agents, undefined); assert.equal(queried.attachments, undefined);
+    }
+    assert.equal(f.bindings[0].bindingVersion, "permanent-binding-two");
+    assert.equal(f.sends.length, sendCount); assert.equal(f.attachmentQueries.length, attachmentQueryCount);
   } finally { await f.cleanup(); }
 });

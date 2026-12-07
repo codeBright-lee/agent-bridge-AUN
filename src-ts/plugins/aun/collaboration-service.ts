@@ -39,7 +39,7 @@ function fail(code: string, message: string, data: JsonObject = {}): RemoteAbili
 export function maskInvalidatedCollaborationResponse(result?: RemoteAbilityResponse, code = "COLLABORATION_CONTEXT_EXPIRED"): CollaborationResponse {
   const requestId = id(result?.data.request_id) ? result.data.request_id : undefined;
   const sent = requestId ? result?.data.sent === true ? true : result?.data.sent === false ? false : null : false;
-  return fail(code, "协作会话上下文已失效，请重新核验原会话后查询原请求，勿重新派发", { sent, may_have_executed: sent !== false,
+  return fail(code, "协作会话上下文已失效，请恢复同一原绑定及原会话范围后查询原请求；已解绑或改绑时由运维按原身份账本核对，勿重新派发", { sent, may_have_executed: sent !== false,
     ...(requestId ? { request_id: requestId, next_action: { action: "result", requestId, resend_allowed: false } } : {}) });
 }
 function checkInput(value: unknown): asserts value is CollaborationInput {
