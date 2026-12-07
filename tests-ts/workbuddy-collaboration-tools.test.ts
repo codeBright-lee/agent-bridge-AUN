@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createContext, runInContext } from "node:vm";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { WorkbuddyCollaborationTools, type WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
-async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {}) {
+async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {}, options: { cwd?: string; artifactVisible?: boolean; registerFails?: boolean } = {}) {
   const calls: Array<{ command: string; args: any[] }> = [], protocol: Array<{ method: string; params: any }> = [];
   const sessions: string[] = [], tools: any[] = [], invalidated: Array<string | undefined> = [];
   let beforeSend: (input: { conversationId: string }) => Promise<unknown>;
   let nativeEvent: (event: string, payload: unknown) => void;
   let sourceInstanceId = "instance-a", transport = "local", returnedId: string | undefined;
   let policyDisposed = 0, eventDisposed = 0;
+  const artifacts = new Map<string, any[]>();
   const sandbox: any = { console, setTimeout, clearTimeout, crypto: { randomUUID: () => `native-${++serial}` } };
   let serial = 0;
   sandbox.window = sandbox;
@@ -18,7 +24,14 @@ async function fixture(callbacks: Partial<WorkbuddyCollaborationCallbacks> = {})
   sandbox.__wbEventBridge = (handler: typeof nativeEvent) => { nativeEvent = handler; return () => { eventDisposed++; }; };
   sandbox.__wbInvoke = async (command: string, _metadata: unknown, ...args: any[]) => {
     calls.push({ command, args });
-    if (command === "wb:conversations:get") return { info: { id: returnedId ?? args[0], transport }, sourceInstanceId };
+    if (command === "wb:conversations:get") return { info: { id: returnedId ?? args[0], transport, cwd: options.cwd }, sourceInstanceId };
+    if (command === "localDocs:registerMediaArtifact") {
+      if (options.registerFails) return { success: false };
+      const { sessionId, filePath } = args[0];
+      if (options.artifactVisible !== false) artifacts.set(sessionId, [...artifacts.get(sessionId) ?? [], { type: "media", uri: pathToFileURL(filePath).href, size: (await readFile(filePath)).length }]);
+      return { success: true };
+    }
+    if (command === "wb:artifacts:getSessionArtifacts") return artifacts.get(args[0]) ?? [];
   };
   const context = createContext(sandbox);
   let adapter!: WorkbuddyCollaborationTools;
@@ -160,6 +173,55 @@ test("WorkBuddy 超时后保留宿主返回的原请求号和执行不确定状�
   await f.adapter.stop();
 });
 
+test("WorkBuddy 在原生工具窗口关闭前一秒取消宿主等待", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal: AbortSignal | undefined;
+  const f = await fixture({ onTool: async (_evidence, _input, current) => {
+    signal = current;
+    await new Promise<void>(resolve => current.addEventListener("abort", () => resolve(), { once: true }));
+    return { ok: false, message: "请查询原请求", data: { request_id: "business-a", may_have_executed: true } };
+  } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "timeout-a", conversationId: "conversation-a", providerId, toolId: "aun_self", input: {}, context: { conversationId: "conversation-a", toolCallId: "tool-a", timeout: 5000 } });
+    for (let index = 0; index < 20 && !signal; index++) await Promise.resolve();
+    assert.ok(signal);
+    t.mock.timers.tick(3999);
+    assert.equal(signal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signal.aborted, true);
+    await f.flush();
+    assert.equal(f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output.data.request_id, "business-a");
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 原请求查询缩短等待以预留原生回包窗口", async () => {
+  const f = await fixture();
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "result-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a", waitSeconds: 30 }, context: { conversationId: "conversation-a", toolCallId: "tool-a", timeout: 5000 } });
+    await f.flush();
+    assert.deepEqual(f.tools[0].input, { action: "result", requestId: "business-a", waitSeconds: 3 });
+  } finally { await f.adapter.stop(); }
+});
+
+test("WorkBuddy 原请求查询异常时保留已核验编号并禁止重新派发", async () => {
+  const f = await fixture({ onTool: async () => { throw new Error("查询连接中断"); } });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "result-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.ok, false);
+    assert.equal(output.data.request_id, "business-a");
+    assert.equal(output.data.may_have_executed, true);
+    assert.equal(output.data.next_action.resend_allowed, false);
+  } finally { await f.adapter.stop(); }
+});
+
 test("WorkBuddy 宿主业务抛错后明确执行状态未知且禁止重新派发", async () => {
   const f = await fixture({ onTool: async () => { throw new Error("宿主连接中断"); } });
   await f.beforeSend("conversation-a");
@@ -172,18 +234,88 @@ test("WorkBuddy 宿主业务抛错后明确执行状态未知且禁止重新派�
   await f.adapter.stop();
 });
 
-test("WorkBuddy 附件不序列化到工具正文，明确保留原请求并说明交付限制", async () => {
-  const f = await fixture({ onTool: async () => ({ ok: true, message: "已获得结果", data: { request_id: "business-a", result: { text: "文件已生成" } }, attachments: [{ filename: "结果.txt", data: new Uint8Array([7, 8]) }] }) });
-  await f.beforeSend("conversation-a");
-  const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
-  f.event({ requestId: "attachment-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
-  await f.flush();
-  const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
-  assert.equal(output.data.request_id, "business-a");
-  assert.equal(output.data.attachment_delivery, "unsupported");
-  assert.match(output.message, /不支持附件/);
-  assert.equal(Object.hasOwn(output, "attachments"), false);
-  await f.adapter.stop();
+test("WorkBuddy 附件字节完整落入原会话工作区，登记回读后仅交付元数据", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "workbuddy-delivery-"));
+  const bytes = new Uint8Array([7, 8, 0, 255]);
+  const f = await fixture({ onTool: async () => ({ ok: true, message: "已获得结果", data: { request_id: "business-a", provider_aid: "provider-a", result: { text: "文件已生成" } },
+    attachments: [{ kind: "file", filename: "结果.txt", contentType: "application/octet-stream", data: bytes }] }) }, { cwd });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "attachment-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.data.request_id, "business-a");
+    assert.equal(output.ok, true);
+    assert.equal(output.data.attachment_delivery, "delivered");
+    const metadata = output.data.delivered_attachments[0];
+    assert.equal(metadata.native_session_id, "conversation-a");
+    assert.equal(metadata.source_instance_id, "instance-a");
+    assert.equal(metadata.request_id, "business-a");
+    assert.equal(metadata.provider_aid, "provider-a");
+    assert.equal(metadata.sha256, createHash("sha256").update(bytes).digest("hex"));
+    assert.equal(metadata.size, bytes.length);
+    const file = fileURLToPath(metadata.uri);
+    assert.ok(file.startsWith(cwd + sep));
+    assert.deepEqual(await readFile(file), Buffer.from(bytes));
+    assert.equal(f.calls.find(call => call.command === "localDocs:registerMediaArtifact")!.args[0].sessionId, "conversation-a");
+    assert.equal(f.calls.find(call => call.command === "wb:artifacts:getSessionArtifacts")!.args[0], "conversation-a");
+    assert.equal(Object.hasOwn(output, "attachments"), false);
+    assert.equal(JSON.stringify(output).includes(Buffer.from(bytes).toString("base64")), false);
+  } finally { await f.adapter.stop(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 附件登记假成功但原会话无产物时明确失败并保留原请求", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "workbuddy-delivery-"));
+  const f = await fixture({ onTool: async () => ({ ok: true, message: "已获得结果", data: { request_id: "business-a", provider_aid: "provider-a" },
+    attachments: [{ kind: "file", filename: "结果.txt", contentType: "text/plain", data: new Uint8Array([7, 8]) }] }) }, { cwd, artifactVisible: false });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "attachment-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.ok, false);
+    assert.equal(output.data.attachment_delivery, "failed");
+    assert.equal(output.data.request_id, "business-a");
+    assert.equal(output.data.next_action.requestId, "business-a");
+    assert.equal(output.data.next_action.resend_allowed, false);
+    assert.equal((await readdir(cwd)).length, 1);
+  } finally { await f.adapter.stop(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 附件登记明确失败时清理本次文件并保留原请求", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "workbuddy-delivery-"));
+  const f = await fixture({ onTool: async () => ({ ok: true, message: "已获得结果", data: { request_id: "business-a", provider_aid: "provider-a" },
+    attachments: [{ kind: "file", filename: "结果.txt", contentType: "text/plain", data: new Uint8Array([7, 8]) }] }) }, { cwd, registerFails: true });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "attachment-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.ok, false);
+    assert.equal(output.data.attachment_delivery, "failed");
+    assert.deepEqual(await readdir(cwd), []);
+  } finally { await f.adapter.stop(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 附件交付前会话实例变化时不落盘也不登记", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "workbuddy-delivery-"));
+  let f!: Awaited<ReturnType<typeof fixture>>;
+  f = await fixture({ onTool: async () => { f.snapshot("instance-b"); return { ok: true, message: "已获得结果", data: { request_id: "business-a", provider_aid: "provider-a" },
+    attachments: [{ kind: "file", filename: "结果.txt", contentType: "text/plain", data: new Uint8Array([7, 8]) }] }; } }, { cwd });
+  try {
+    await f.beforeSend("conversation-a");
+    const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+    f.event({ requestId: "attachment-a", conversationId: "conversation-a", providerId, toolId: "aun_result", input: { requestId: "business-a" }, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+    await f.flush();
+    const output = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result.output;
+    assert.equal(output.ok, false);
+    assert.equal(output.data.attachment_delivery, "failed");
+    assert.equal(f.calls.some(call => call.command === "localDocs:registerMediaArtifact"), false);
+    assert.deepEqual(await readdir(cwd), []);
+  } finally { await f.adapter.stop(); await rm(cwd, { recursive: true, force: true }); }
 });
 
 test("WorkBuddy CDP 将事件转交协作桥，主动关闭撤销旧连接", async () => {
