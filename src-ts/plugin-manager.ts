@@ -1256,7 +1256,8 @@ export class PluginManager {
           return contexts.read(session.handle);
         };
         readContext();
-        const result = await this.runPluginTask(aun, signal, () => port.execute(snapshot, input, readContext, signal));
+        const execute = () => this.runPluginTask(aun, signal, () => port.execute(snapshot, input, readContext, signal));
+        const result = (input as { action?: unknown } | null)?.action === "call" ? await this.runDesktopExecution(id, false, execute) : await execute();
         await refresh(); readContext();
         return result;
       },

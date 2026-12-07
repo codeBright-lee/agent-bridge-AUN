@@ -227,6 +227,33 @@ test("同桌面另一AID的协作业务忙碌拒绝，只读工具查询不占�
   } finally { release?.(); await f.close(); }
 });
 
+test("本地原生会话等待出站call期间占用桌面，另一AID入站忙碌拒绝且结束后释放", async () => {
+  const f = await fixture();
+  let release!: () => void;
+  try {
+    const secondAid = "second.agentid.cn", aun = f.context("aun"), port = f.context().desktopCollaboration!;
+    const originalConfig = f.manager.config.bind(f.manager);
+    f.manager.config = async id => id === "aun" ? { bindings: { [selfAid]: "workbuddy", [secondAid]: "workbuddy" } } : originalConfig(id);
+    (f.manager.get("workbuddy")!.instance as any).abilities = [createTaskAbility(async () => ({ text: "完成" }))];
+    await port.bind(evidence.nativeSessionId);
+    assert.equal((await port.execute(evidence, { action: "self" }) as any).selfAid, selfAid);
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    f.state.execute = async (snapshot: unknown, input: any) => { if (input.action === "call") { entered(); await gate; } return snapshot; };
+    const outbound = port.execute(evidence, { action: "call" });
+    await started;
+    const invoke = (requestId: string) => {
+      const execution = aun.issueAunExecutionContext!("workbuddy", { providerAid: secondAid, callerAid, requestId,
+        chain: deriveCollaborationChain({ selfAid: callerAid, targetAid: secondAid, requestId }) });
+      return aun.callPluginAbility!("workbuddy", "agent/task/run", { task: "另一个身份" }, { providerAid: secondAid, callerAid, aunExecution: execution });
+    };
+    await assert.rejects(invoke("local-wait-busy"), { code: "desktop_busy" });
+    release(); await outbound;
+    assert.deepEqual(await invoke("local-wait-released"), { text: "完成" });
+  } finally { release?.(); await f.close(); }
+});
+
 async function aunFixture() {
   const root = await mkdtemp(join(tmpdir(), "mab-collaboration-port-"));
   const plugin = new AunPlugin(), state = plugin as any, sends: any[] = [];
