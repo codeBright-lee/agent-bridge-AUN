@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { deriveCollaborationChain, type CollaborationParent } from "../src-ts/plugins/aun/collaboration-context";
 import { AunRemoteAbilityService, parseRemoteAbilityCommand } from "../src-ts/plugins/aun/remote-ability-cli";
 import { AunPeerMessagingStore, type AunPeerMessageRecord, type AunPeerMessageRequest, type AunPeerMessagingPort } from "../src-ts/plugins/aun/peer-messaging";
 
@@ -29,7 +30,7 @@ function result(input: AunPeerMessageRequest, overrides: ObjectValue = {}): Obje
     ability_path: input.payload.ability_path, definition_id: input.payload.definition_id,
     ok: true, execution_state: "completed", result: { online: true }, ...overrides };
 }
-async function fixture(options: { rows?: ObjectValue[]; files?: Record<string, unknown>; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void } = {}) {
+async function fixture(options: { collaboration?: { parent?: CollaborationParent }; rows?: ObjectValue[]; files?: Record<string, unknown>; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void } = {}) {
   assert.ok(process.env.TMPDIR, "专项测试须设置当前会话 TMPDIR");
   const dataDir = await mkdtemp(join(process.env.TMPDIR, "aun-remote-ability-"));
   let now = 1_800_000_000_000;
@@ -60,7 +61,7 @@ async function fixture(options: { rows?: ObjectValue[]; files?: Record<string, u
       return structuredClone(record);
     },
   };
-  const create = (aid = selfAid) => new AunRemoteAbilityService({ selfAid: aid, dataDir, peerMessaging: port, now: () => now,
+  const create = (aid = selfAid, collaboration = options.collaboration) => new AunRemoteAbilityService({ selfAid: aid, dataDir, peerMessaging: port, now: () => now, ...(collaboration ? { collaboration } : {}),
     readAunFile: async (aid, path, readOptions) => {
       assert.equal(aid, provider);
       assert.equal(readOptions?.sourceAid, aid === provider ? selfAid : "");
@@ -392,4 +393,71 @@ test("独立 Ability CLI 与真实消息账本结合完成加密定向和窗口�
     assert.equal(sent[1].device_id, undefined);
     assert.deepEqual((collected.data.results as ObjectValue[]).map(row => row.device_id), ["one", "two"]);
   } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+
+test("可信协作仅使用所选认证设备的在线 v1 证据，扩展位于加密业务负载", async () => {
+  const parentChain = deriveCollaborationChain({ selfAid: "ancestor.agentid.cn", targetAid: selfAid, requestId: "parent-root", now: 1_800_000_000_000 });
+  const f = await fixture({ collaboration: { parent: { requestId: "parent-call", chain: parentChain } }, onSend(input, record) {
+    if (input.payload.ability_path === "protocol/discover") {
+      const payload = record.replies![0].payload;
+      (payload.result as ObjectValue).protocol.agent_bridge_collaboration = { versions: [1] };
+    }
+  } });
+  try {
+    const found = await f.service.execute(command("discover", provider));
+    const devices = await f.create().execute(command("devices", provider, abilityPath, "--discovery", String(found.data.discovery_id)));
+    assert.deepEqual((devices.data.devices as ObjectValue[])[0].agent_bridge_collaboration, { versions: [1] });
+    f.advance(500_000);
+    const expired = await f.service.execute(command("call", provider, abilityPath, "--discovery", String(found.data.discovery_id), "--params", '{"action":"read"}'));
+    assert.equal(expired.ok, false);
+    const refreshed = await f.service.execute(command("discover", provider));
+    const called = await f.service.execute(command("call", provider, abilityPath, "--discovery", String(refreshed.data.discovery_id), "--params", '{"action":"read"}', "--timeout", "200s"));
+    assert.equal(called.ok, true);
+    const sent = f.sends.at(-1)!;
+    assert.deepEqual(sent.payload.agent_bridge_collaboration, { ...parentChain, parentRequestId: "parent-call", ancestors: ["ancestor.agentid.cn", selfAid] });
+    assert.deepEqual(sent.payload.params, { action: "read" });
+    assert.equal(sent.ttlSeconds, 100);
+    assert.equal(f.sends[0].payload.agent_bridge_collaboration, undefined);
+  } finally { await f.cleanup(); }
+});
+
+test("旧 CLI 保持旧负载和摘要，协作不接受公开目录或其他设备的支持声明", async () => {
+  const plain = await fixture({ rows: [capability({ devices: ["one"], agent_bridge_collaboration: { versions: [1] } })] });
+  try {
+    const called = await plain.service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}', "--operation-id", "op-legacy"));
+    assert.equal(called.ok, true);
+    assert.equal(Object.hasOwn(plain.sends[0].payload, "agent_bridge_collaboration"), false);
+    const duplicate = await plain.create().execute(command("call", provider, abilityPath, "--params", '{"action":"read"}', "--operation-id", "op-legacy"));
+    assert.equal(duplicate.data.request_id, called.data.request_id);
+    assert.equal(plain.sends.length, 1);
+  } finally { await plain.cleanup(); }
+  const f = await fixture({ collaboration: {}, rows: [capability({ devices: ["published"], agent_bridge_collaboration: { versions: [1] } })], onSend(input, record) {
+    if (input.payload.ability_path === "protocol/discover") {
+      const reply = record.replies![0];
+      (reply.payload.result as ObjectValue).protocol.agent_bridge_collaboration = { versions: [1] };
+      record.replies!.push({ senderDeviceId: "older-device", receivedAt: record.createdAt, payload: result(input, { result: { protocol: { spec_version: "aid-ability/2" }, capabilities: [capability({ devices: ["published"], agent_bridge_collaboration: { versions: [1] } })] } }) });
+    }
+  } });
+  try {
+    const published = await f.service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}'));
+    assert.equal(published.data.code, "COLLABORATION_UNSUPPORTED");
+    assert.equal(f.sends.length, 0);
+    const found = await f.service.execute(command("discover", provider));
+    const selected = await f.create().execute(command("call", provider, abilityPath, "--discovery", String(found.data.discovery_id), "--device-id", "older-device", "--params", '{"action":"read"}'));
+    assert.equal(selected.data.code, "COLLABORATION_UNSUPPORTED");
+    assert.equal(f.sends.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+
+test("协作执行不能复用普通调用计划来绕过在线设备支持证据", async () => {
+  const f = await fixture({ rows: [capability({ devices: ["published"] })] });
+  try {
+    const planned = await f.service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}', "--dry-run"));
+    assert.equal(planned.ok, true);
+    const called = await f.create(selfAid, {}).execute(command("call", "--plan", String(planned.data.plan_id)));
+    assert.equal(called.data.code, "COLLABORATION_CONTEXT_MISMATCH");
+    assert.equal(f.sends.length, 0);
+  } finally { await f.cleanup(); }
 });

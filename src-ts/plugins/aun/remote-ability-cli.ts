@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import Ajv from "ajv";
 import type { AunFsReader } from "../../plugin";
+import { collaborationDeadlineSignal, deriveCollaborationChain, type CollaborationParent } from "./collaboration-context";
 import { AID_PATTERN } from "../../aid-pattern";
 import { isAunCollectionRequest, type AunPeerMessageRecord, type AunPeerMessagingPort } from "./peer-messaging";
 
@@ -115,8 +116,8 @@ interface Capability extends JsonObject { path: string; definition_id: string; d
 interface Directory extends JsonObject { schema?: string; publisher: string; capabilities: Capability[]; skill_ref?: string }
 interface Definition extends Capability { params_schema: JsonObject; result_schema: JsonObject }
 interface Contract { definition: Definition; release?: JsonObject; usage?: JsonObject }
-interface Snapshot { id: string; selfAid: string; provider: string; source: "published" | "online"; fetchedAt: number; expiresAt: number; directory: Directory; capabilities: Capability[] }
-interface Plan { id: string; selfAid: string; provider: string; path: string; contract: Contract; deviceId?: string; collection?: boolean; params: JsonObject; timeout: number; ttl: number; operationId: string; fingerprint: string; expiresAt: number }
+interface Snapshot { id: string; selfAid: string; provider: string; source: "published" | "online"; fetchedAt: number; expiresAt: number; directory: Directory; capabilities: Capability[]; collaborationDevices?: string[] }
+interface Plan { id: string; selfAid: string; provider: string; path: string; contract: Contract; deviceId?: string; collection?: boolean; params: JsonObject; timeout: number; ttl: number; operationId: string; fingerprint: string; expiresAt: number; collaboration?: { parent?: CollaborationParent } }
 interface Call { requestId: string; selfAid: string; provider: string; path: string; operationId: string; payload: JsonObject; deviceId?: string; collection?: boolean; contract?: Contract; discoveryIndex?: Directory; fingerprint?: string; sent: boolean | null; createdAt: number; error?: JsonObject }
 interface State { version: 1; snapshots: Snapshot[]; plans: Plan[]; calls: Call[] }
 const serials = new Map<string, Promise<unknown>>();
@@ -171,7 +172,7 @@ export class AunRemoteAbilityService {
   private readonly file: string;
   private readonly now: () => number;
   private readonly ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
-  constructor(private readonly options: { selfAid: string; dataDir: string; readAunFile: AunFsReader; peerMessaging: AunPeerMessagingPort; now?: () => number }) {
+  constructor(private readonly options: { selfAid: string; dataDir: string; readAunFile: AunFsReader; peerMessaging: AunPeerMessagingPort; now?: () => number; collaboration?: { parent?: CollaborationParent } }) {
     ensure(aidPattern.test(options.selfAid) && options.selfAid.length <= 256, "IDENTITY_INVALID", "当前调用身份无效");
     this.file = join(options.dataDir, "remote-ability", `${options.selfAid}.json`);
     this.now = options.now ?? Date.now;
@@ -300,7 +301,7 @@ export class AunRemoteAbilityService {
     for (const example of usage.examples) this.validate(definition.params_schema, (example as JsonObject).params, "CONTRACT_INVALID");
   }
   private devices(snapshot: Snapshot, abilityPath: string): JsonObject[] {
-    return this.merge(snapshot).filter(row => row.path === abilityPath).flatMap(row => (row.devices ?? []).map(device_id => ({ device_id, ability_path: row.path, definition_id: row.definition_id, release_id: row.release_id, source: snapshot.source })));
+    return this.merge(snapshot).filter(row => row.path === abilityPath).flatMap(row => (row.devices ?? []).map(device_id => ({ device_id, ability_path: row.path, definition_id: row.definition_id, release_id: row.release_id, source: snapshot.source, ...(snapshot.source === "online" && snapshot.collaborationDevices?.includes(device_id) ? { agent_bridge_collaboration: { versions: [1] } } : {}) })));
   }
   private view(snapshot: Snapshot, command: RemoteAbilityCommand): JsonObject {
     let rows = this.merge(snapshot).filter(row => !command.abilityPath || row.path === command.abilityPath);
@@ -385,13 +386,15 @@ export class AunRemoteAbilityService {
     }
     const deviceId = collection ? undefined : selected ?? candidates[0];
     const operationId = String(command.options["operation-id"] ?? `op-${randomUUID()}`), timeout = seconds(String(command.options.timeout ?? "60s")), ttl = seconds(String(command.options.ttl ?? `${timeout}s`));
-    const fingerprint = digest({ provider: snapshot.provider, path: row.path, definition: contract.definition, deviceId, params, operationId });
+    if (this.options.collaboration) ensure(snapshot.source === "online" && deviceId && snapshot.collaborationDevices?.includes(deviceId), "COLLABORATION_UNSUPPORTED", "所选设备未在本次有效在线发现中声明协作 v1 支持，请重新发现或选择支持的设备");
+    const fingerprint = digest({ provider: snapshot.provider, path: row.path, definition: contract.definition, deviceId, params, operationId,
+      ...(this.options.collaboration ? { agent_bridge_collaboration: this.options.collaboration } : {}) });
     const existing = (await this.state()).calls.find(call => call.operationId === operationId && call.provider === snapshot.provider);
     if (existing) {
       ensure(existing.fingerprint === fingerprint, "OPERATION_ID_CONFLICT", "operation_id 已绑定不同的能力、设备、契约或参数");
       return this.query(existing, 0, signal);
     }
-    const plan: Plan = { id: `plan-${randomUUID()}`, selfAid: this.options.selfAid, provider: snapshot.provider, path: row.path, contract, deviceId, collection, params, operationId, fingerprint, timeout, ttl, expiresAt: Math.min(snapshot.expiresAt, this.now() + 60_000) };
+    const plan: Plan = { id: `plan-${randomUUID()}`, selfAid: this.options.selfAid, provider: snapshot.provider, path: row.path, contract, deviceId, collection, params, operationId, fingerprint, timeout, ttl, expiresAt: Math.min(snapshot.expiresAt, this.now() + 60_000), ...(this.options.collaboration ? { collaboration: this.options.collaboration } : {}) };
     if (command.options["dry-run"]) {
       await this.update(state => { state.plans.push(plan); });
       return response({ plan_id: plan.id, provider_aid: plan.provider, ability_path: plan.path, definition_id: row.definition_id, device_id: plan.deviceId, operation_id: plan.operationId, params, sent: false, expires_at: plan.expiresAt, require_confirm: contract.definition.require_confirm, provider_authorized: false }, true, "调用计划已保存，尚未发送");
@@ -400,10 +403,16 @@ export class AunRemoteAbilityService {
   }
   private async dispatch(plan: Plan, signal?: AbortSignal): Promise<RemoteAbilityResponse> {
     signal?.throwIfAborted();
+    ensure(canonical(plan.collaboration) === canonical(this.options.collaboration), "COLLABORATION_CONTEXT_MISMATCH", "调用计划与当前可信协作上下文不一致，请重新发现");
     ensure(plan.expiresAt > this.now(), "PLAN_EXPIRED", "调用计划或设备证据已过期");
     const requestId = `call-${randomUUID()}`;
+    const chain = this.options.collaboration ? deriveCollaborationChain({ selfAid: this.options.selfAid, targetAid: plan.provider, requestId,
+      parent: this.options.collaboration.parent, now: this.now() }) : undefined;
+    if (chain) signal = collaborationDeadlineSignal(chain, signal, this.now());
+    const ttl = chain ? Math.min(plan.ttl, Math.ceil((chain.deadlineAt - this.now()) / 1000)) : plan.ttl;
+    const timeoutMs = chain ? Math.min(plan.timeout * 1000, chain.deadlineAt - this.now()) : plan.timeout * 1000;
     const call: Call = { requestId, selfAid: this.options.selfAid, provider: plan.provider, path: plan.path, operationId: plan.operationId, contract: plan.contract, deviceId: plan.deviceId, collection: plan.collection,
-      fingerprint: plan.fingerprint, sent: null, createdAt: this.now(), payload: { type: "ability", role: "call", call_id: requestId, operation_id: plan.operationId, ability_path: plan.path, definition_id: plan.contract.definition.definition_id, params: plan.params, sent_at: this.now(), ttl: plan.ttl, async: false } };
+      fingerprint: plan.fingerprint, sent: null, createdAt: this.now(), payload: { type: "ability", role: "call", call_id: requestId, operation_id: plan.operationId, ability_path: plan.path, definition_id: plan.contract.definition.definition_id, params: plan.params, sent_at: this.now(), ttl, async: false, ...(chain ? { agent_bridge_collaboration: chain } : {}) } };
     // 在首次发送前绑定原请求；中断或发送异常后只能查询原请求，不自动重新派发。
     const claimed = await this.update(state => {
       const existing = state.calls.find(row => row.provider === call.provider && row.operationId === call.operationId);
@@ -417,10 +426,10 @@ export class AunRemoteAbilityService {
     }
     const started = Date.now();
     try {
-      const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: plan.ttl, waitMs: Math.min(plan.timeout * 1000, 30_000) });
+      const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: ttl, waitMs: Math.min(timeoutMs, 30_000) });
       call.sent = true;
       await this.saveCall(call);
-      if (record.status === "pending" && (call.collection || !record.response)) return this.query(call, Math.max(0, plan.timeout * 1000 - (Date.now() - started)), signal);
+      if (record.status === "pending" && (call.collection || !record.response)) return this.query(call, Math.max(0, timeoutMs - (Date.now() - started)), signal);
       return this.interpret(call, record);
     } catch (error) {
       call.error = { code: "EXECUTION_UNKNOWN", message: error instanceof Error ? error.message : "消息发送状态未知" };
@@ -526,7 +535,7 @@ export class AunRemoteAbilityService {
   private async discoveryResult(call: Call, record: AunPeerMessageRecord, command?: RemoteAbilityCommand): Promise<RemoteAbilityResponse> {
     try { this.correlated(call, record); }
     catch (error) { return this.pending(call, record, "RESULT_INVALID", error instanceof Error ? error.message : "发现请求关联失败"); }
-    const capabilities: Capability[] = [], devices = new Set<string>();
+    const capabilities: Capability[] = [], devices = new Set<string>(), collaborationDevices = new Set<string>(), unsupportedDevices = new Set<string>();
     let invalid = 0;
     for (const reply of record.replies ?? []) {
       try {
@@ -537,12 +546,15 @@ export class AunRemoteAbilityService {
         ensure(protocol === "aid-ability/2" && Array.isArray(payload.result.capabilities), "PROFILE_UNSUPPORTED", "发现响应不支持 aid-ability/2");
         capabilities.push(...payload.result.capabilities.map(row => parseCapability(row, call.provider, [reply.senderDeviceId!])));
         devices.add(reply.senderDeviceId);
+        const extension = isObject(payload.result.protocol) ? payload.result.protocol.agent_bridge_collaboration : undefined;
+        if (isObject(extension) && Array.isArray(extension.versions) && extension.versions.includes(1)) collaborationDevices.add(reply.senderDeviceId);
+        else unsupportedDevices.add(reply.senderDeviceId);
       } catch { invalid++; }
     }
     const closed = record.status === "completed", observedAt = Math.min(record.expiresAt, this.now());
     const state = await this.state(), existing = state.snapshots.find(row => row.id === `snapshot-${call.requestId}`);
     const snapshot: Snapshot = existing ?? { id: `snapshot-${call.requestId}`, selfAid: call.selfAid, provider: call.provider, source: "online", fetchedAt: observedAt, expiresAt: observedAt + 60_000,
-      directory: call.discoveryIndex!, capabilities };
+      directory: call.discoveryIndex!, capabilities, ...(collaborationDevices.size ? { collaborationDevices: [...collaborationDevices].filter(device => !unsupportedDevices.has(device)).sort() } : {}) };
     if (closed && devices.size > 0 && !existing) await this.update(state => { state.snapshots.push(snapshot); });
     const data = { ...this.view(snapshot, command ?? { action: "list", providerAid: call.provider, options: {} }), request_id: call.requestId, sent: call.sent, stage: "discovery", window_closed: closed,
       devices: [...devices].sort(), response_count: record.replies?.length ?? 0, invalid_response_count: invalid, coverage: "responding_devices_only" };
