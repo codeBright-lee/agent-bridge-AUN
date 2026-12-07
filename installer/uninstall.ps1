@@ -111,7 +111,7 @@ function New-BridgeUninstallPlan {
             Assert-BridgeDirectory $root
             if (-not (Test-Path -LiteralPath (Join-Path $root 'package.json') -PathType Leaf)) { $unverified += $root; continue }
             $metadata = Read-UninstallJson (Join-Path $root 'package.json')
-            $renamedCore = $name -in @('mu-agent-bridge', 'mu-agent-daemon') -and $metadata.name -eq 'agent-bridge-aun' -and (Test-Path -LiteralPath (Join-Path $root 'dist\src-ts\cli.js') -PathType Leaf)
+            $renamedCore = $name -in @('mu-agent-bridge', 'mu-agent-daemon') -and $metadata.name -in @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun') -and (Test-Path -LiteralPath (Join-Path $root 'dist\src-ts\cli.js') -PathType Leaf)
             if ($metadata.name -ne $name -and -not $renamedCore) { throw "安装目录与包名不一致，已停止卸载：$root" }
             $packages[$root] = [pscustomobject]@{ Root = $root; Name = $name; Prefix = (Split-Path $directory -Parent) }
         }

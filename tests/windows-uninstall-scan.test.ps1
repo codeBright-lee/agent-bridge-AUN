@@ -44,8 +44,14 @@ try {
     New-Item -ItemType Directory -Force (Split-Path $cli) | Out-Null
     [IO.File]::WriteAllText($cli, '', [Text.Encoding]::UTF8)
     if ((Get-MabCli ('"{0}" "{1}" daemon' -f (Join-Path $install 'runtime\node.exe'), (Join-Path $install 'node\entry.js'))) -ne $cli) { throw '未识别 MSI 的后台启动任务入口。' }
+    $renamed = Join-Path $root 'renamed-npm\node_modules\mu-agent-bridge'
+    New-Item -ItemType Directory -Force (Join-Path $renamed 'dist\src-ts'), (Join-Path $env:USERPROFILE '.mab') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $renamed 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.100"}', [Text.Encoding]::UTF8)
+    $renamedCli = Join-Path $renamed 'dist\src-ts\cli.js'
+    [IO.File]::WriteAllText($renamedCli, '', [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText((Join-Path $env:USERPROFILE '.mab\paths.json'), (@{cli=$renamedCli} | ConvertTo-Json), [Text.Encoding]::UTF8)
     $plan = New-BridgeUninstallPlan
-    foreach ($path in @($global, $bundled, $plugin)) {
+    foreach ($path in @($global, $bundled, $plugin, $renamed)) {
         if (@($plan.Packages.Root) -notcontains $path) { throw "无清单扫描遗漏安装包：$path" }
     }
     foreach ($name in $plugins) {
@@ -74,7 +80,7 @@ try {
     $uiState.timeout = $false
     & $scriptPath -SkipRegistryCleanup | Out-Null
     if (Test-Path -LiteralPath $marker) { throw '卸载前未关闭安装界面。' }
-    foreach ($path in @($global, $bundled, $plugin)) {
+    foreach ($path in @($global, $bundled, $plugin, $renamed)) {
         if (Test-Path -LiteralPath $path) { throw "未清理本工程包：$path" }
     }
     if (-not (Test-Path -LiteralPath $unrelated)) { throw '误删其它 npm 工具。' }
