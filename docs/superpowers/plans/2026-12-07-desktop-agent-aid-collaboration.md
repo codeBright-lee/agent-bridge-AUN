@@ -98,6 +98,8 @@ interface NativeSessionEvidence {
 
 最终整合审查的三项 P1 已关闭：`a8988ce7` 补齐 WorkBuddy 最终交付复核，`0b949d69` 恢复千问旧无链 DSH 中继兼容，`65d86df5` 补齐千问各交付分支的身份及存活复核。共用失效结果遮罩位于现有打包模块（`f4e0990b`），继续复用原请求号及禁止重发语义。固定 `65d86df5` 聚焦复审 59/59 通过，前次三个复现均已关闭；本地完整验证也已重跑。真实原生会话及业务验收的条目仍待实测。
 
+WorkBuddy 反向真机调用暴露旧底层工具注册旁路了原生 runtime 的工具表，形成成功结果与 `CLIENT_TOOL_NOT_FOUND` 的两个完成路径。`0370af70` 改用缓存会话的官方 `registerClientTools/execute`；独立需求复审又发现注销不存在绑定会经原生代理抛异常，阻断重连和未配置时的普通聊天。`806fee12` 删除历史 provider 盲注销，仅清理本实例已成功登记的绑定；真实注册错误保留，注销失败报告并保留登记以供重试。五个严格原生语义回归先红后绿，相关专项 69/69；复用提取原生 runtime 和代理的独立复现转绿，需求复审通过，质量审查隔离专项 66/66 通过、未发现确定缺陷。固定候选仍须通过下述真机验收。
+
 ## 任务五：构建、回归与使用文档
 
 **文件：**按实际模块依赖修改 `scripts/build-packages.mjs`；更新两份需求/审阅文档的状态及版本指纹，新增 `docs/desktop-agent-collaboration.md`；新增包加载与协作集成测试。
@@ -112,6 +114,8 @@ interface NativeSessionEvidence {
 历史候选 `9152c126` 完整测试 3031 项，3000 通过、0 失败、31 项既有跳过；构建、四包实际打包、隔离安装及加载通过。修复候选 `65d86df5` 已重跑：3048 项，3017 通过、0 失败、31 项既有跳过，构建及四包实际安装加载通过。真实 SDK 预检、候选完整性与各轮源码范围见[验收记录](../../verification/2026-12-07-desktop-agent-collaboration-246.md)。
 
 千问 `qxc` 修复候选 `8892718a` 已重跑完整 `npm test`：3052 项，3021 通过、0 失败、31 项既有跳过；构建、四包实际打包及隔离安装加载均通过，`git diff --check` 通过。日志为 `/tmp/agent-aid-collaboration-8892718a-gate.log`、`/tmp/desktop-collaboration-8892718a-pack-check.log`，候选包位于 `/tmp/desktop-collaboration-pack-QrcN0Z`。未发布 npm。
+
+最终 WorkBuddy 修复候选 `806fee1286adb28b5e22fa5bec190cd6cb73d98b` 已重跑完整 `npm test`：3064 项，3033 通过、0 失败、31 项既有跳过，包含 `npm run build:packages`。四包实际打包、隔离安装及加载、`git diff --check` 均通过；构建来源为固定提交、`dirty=false`。日志 `/tmp/agent-aid-collaboration-806fee12-gate.log`、`/tmp/desktop-collaboration-806fee12-pack-check.log`，包与哈希报告 `/tmp/desktop-collaboration-pack-9b0O4v/report.json`。`0370af70` 虽通过其当时完整测试，但因后续审查发现 P1，未部署；不能把它的测试结果作为最终验收。
 
 ## 任务六：`.246` 真机闭环
 

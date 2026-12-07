@@ -154,6 +154,29 @@ TC-02 的 `tc02-20261208-01` 于北京时间 01:44:05–01:45:20 结束，报告
 
 据实际链路和离线内容复核，TC-05 文件交付通过，不能把原报告改写为脚本整轮通过。证据目录 `/tmp/aun-collaboration-sdk-8892718a-20261208/evidence/recovery-20261208-01/` 中保存原报告、`native-parts.json`、`content-audit.json`、`offline-reverified-proof.json` 和离线说明；仓库不收录会话全文或附件字节。本轮同时覆盖了 TC-06/TC-09 的“重载后重新核验原会话并查询原请求”部分，其他身份改绑、隔离及超时场景仍按实际覆盖范围记录。
 
+## WorkBuddy 原生工具修复及最终候选
+
+`0370af705de667da6a3ec8d5dca0230a0f27125d` 将工具接入改为缓存会话的官方 `registerClientTools/execute`，由原生 runtime 唯一完成调用。独立需求复审用安装包提取的 runtime、主进程 router 和代理复现另一项 P1：原生注销不是幂等操作，不存在绑定和其他 renderer 的绑定均返回无专用 `code` 的同一错误；历史 provider 盲注销会阻断重连，首次未配置协作也会阻断普通聊天。该候选没有部署。
+
+`806fee1286adb28b5e22fa5bec190cd6cb73d98b` 删除盲注销和无用途历史集合，仅注销本实例已成功登记的绑定。注册失败保留原错误；注册后核验失败精确撤销；注销连接或所有权失败报告并保留失败项供重试，不根据错误消息吞掉异常。五个严格原生语义回归先红后绿，WorkBuddy 与宿主关联专项 69/69。独立需求复审的原生函数复现确认停用重启和首次未配置的 `beforeSend=true`，P1 关闭；质量审查隔离专项 66/66，无确定缺陷。原生源码和复现仅保存在仓库外。
+
+| 最终候选本地检查 | 实际结果 |
+| --- | --- |
+| 完整 `npm test`（含 `build:packages`） | 3064 项，3033 通过、0 失败、31 项既有跳过 |
+| 四包实际打包、隔离安装与加载 | 通过，构建记录为 `806fee12`、`dirty=false` |
+| 差异检查 | `git diff --check` 通过 |
+| 日志 | `/tmp/agent-aid-collaboration-806fee12-gate.log`、`/tmp/desktop-collaboration-806fee12-pack-check.log` |
+| 固定产物及哈希清单 | `/tmp/desktop-collaboration-pack-9b0O4v/report.json` |
+
+以下哈希用于隔离候选校验，版本号不代表 npm 发布；`0370af70` 的候选包不得混用。
+
+| 包 | 候选版本 | SHA-256 |
+| --- | --- | --- |
+| `agent-bridge-aun` | `1.0.106` | `8156c03689c611043d781e0e7e8b8adaf7e222ccf8f7cd599386d07d331ef580` |
+| `agent-bridge-auncore` | `1.0.87` | `348b4a69a5cbeb2d4da7a1ad9e4e3c2a67885f58264006df89669ae8a0d5fa81` |
+| `agent-bridge-workbuddy` | `1.1.50` | `5dfe5a4faef8c7ceb629f1628e242d451571b79d085e70be3eac6ef1a9e817e9` |
+| `agent-bridge-qwenwork` | `1.0.46` | `f8735999d2b56a8149b9d82057e2b646d28008e77714f15ca09ded3e7c6d8548` |
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
