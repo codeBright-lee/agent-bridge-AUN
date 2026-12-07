@@ -139,3 +139,9 @@ test("桌面插件的发布产物注册任务管理能力并保留真实会话�
     }
   }
 });
+
+test("总包与独立 AUN 包不包含退役的外部身份扫描和接管模块", async () => {
+  for (const file of ["dist/src-ts/local-aids.js", ...[".", "packages/aun", "plugins/aun"].map(root => join(root, "dist/src-ts/plugins/aun/evolcore.js"))]) {
+    await assert.rejects(access(file), { code: "ENOENT" });
+  }
+});

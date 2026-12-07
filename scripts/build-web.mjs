@@ -1,4 +1,4 @@
-import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import ts from "typescript";
 import { execFileSync } from "node:child_process";
@@ -8,6 +8,10 @@ try {
   buildSource = { commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), dirty: Boolean(execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { encoding: "utf8" }).trim()) };
 } catch { /* 源码快照缺少 Git 元数据时保留未验证状态。 */ }
 await writeFile("dist/src-ts/build-source.json", JSON.stringify(buildSource));
+
+// TypeScript 增量编译不会删除已退役模块，避免把旧身份扫描与接管入口带入发布包。
+await rm("dist/src-ts/plugins/aun/evolcore.js", { force: true });
+await rm("dist/src-ts/local-aids.js", { force: true });
 
 const source = "src-ts/plugins/abweb/public/app.ts";
 const target = "src-ts/plugins/abweb/public/app.js";
