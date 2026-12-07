@@ -13,7 +13,7 @@
 | 程序与安装器 | 已有 Windows 安装继续使用 `%LOCALAPPDATA%/mu-agent-bridge`；安装器用户配置继续使用 `~/.mab` |
 | 本轮真机产物 | `C:\Users\molian\agent-bridge-validation\20261207-home-7acc847a`，保存固定 tarball、隔离后台、状态、回滚备份和验收结果 |
 
-这些路径均属于用户 home 下的本工程目录。身份与后台状态分别保存；本轮没有统一搬迁程序、状态或安装器历史目录。
+身份库和本轮验收目录位于用户 home 下的本工程目录；后台状态、程序和安装器继续使用各平台的用户级目录。身份与后台状态分别保存；本轮没有统一搬迁程序、状态或安装器历史目录。
 
 身份根的选择顺序已改为 `config.aun_path` → `AUN_HOME` → `~/agent-bridge/aun`，不读取 `EVOLCORE_HOME`。旧配置指向 `.evolcore` 时自动切换到独立默认目录，持久清除旧关联和身份记录；不复制、加载或删除旧身份。符号链接、Windows 目录联接和身份库内的别名也不能指向旧目录。核心不再扫描外部身份文件，关联流程不再执行 `ec agent disable/set/reload`。
 
