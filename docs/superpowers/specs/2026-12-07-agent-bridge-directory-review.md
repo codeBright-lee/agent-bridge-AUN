@@ -1,0 +1,214 @@
+# Agent Bridge 目录现状与精简审阅稿
+
+日期：2026-12-07。状态：**现状已核查，目录调整供用户 review，本轮仅新增文档。**
+
+本文讨论安装后的程序和运行数据目录。依据当前 `main` 源码 `27954651`，以及北京时间当晚对 `.225`、`.246` 的只读目录、文件大小和进程参数检查。用户要求：脱离 **EvolCore**，尽量少改代码、减少目录，不把桌面客户端的大量数据重复放进 Bridge。
+
+今天下午已有[目录分析与身份隔离结果](../../validation/2026-12-07-agent-bridge-directories.md)，后续[总包边界、插件按需安装与独立目录需求](2026-12-07-agent-bridge-host-on-demand-design.md)第五节写过统一目录草案。本稿先展开现状，并收窄目录调整的建议；此前的全量拆包需求不在本轮执行。
+
+## 一、现有目录总览
+
+目前没有一个已经统一完成的 `Agent Bridge` 根目录。Windows 默认数据分散如下；`%USERPROFILE%` 在这两台主机上均为 `C:\Users\molian`。
+
+```text
+%USERPROFILE%/
+├── agent-bridge/                         # 新版独立 AUN 身份根的上级目录
+│   └── aun/
+│       ├── AIDs/<AID>/aun.db             # 身份数据库，可能附带 -wal、-shm
+│       ├── .cache/                      # SDK 缓存
+│       ├── CA/                          # SDK 信任材料
+│       ├── locks/
+│       ├── .device_id
+│       ├── .device_id.hmac
+│       └── local-p2p.sqlite3
+├── .mab/                                # 历史安装器配置与启动记录
+│   ├── paths.json                       # Node、CLI 路径及启动设置
+│   ├── token.txt                        # 管理令牌
+│   └── daemon*.log                      # 旧启动流程的输出日志，按安装情况存在
+└── AppData/
+    ├── Roaming/agent-bridge/
+    │   ├── state/                       # 后台核心与插件状态，下一节展开
+    │   └── onboarding/                  # .225 现场存在的安装引导记录
+    └── Local/
+        ├── mu-agent-bridge/             # MSI/安装器历史程序及维护目录
+        │   ├── runtime/                 # Node、npm、npx 及其依赖
+        │   ├── app/node_modules/<总包>/  # 后台总包及依赖
+        │   ├── node/                    # 编译后的安装维护程序
+        │   ├── windows-host.exe
+        │   ├── bundle.json
+        │   ├── temporary/               # 安装维护临时文件
+        │   └── *.log                    # 安装、维护、后台启动日志
+        └── Doubao/
+            ├── Application/             # 豆包官方程序
+            └── User Data/               # 豆包原有用户数据
+```
+
+这是按用途合并的现状图，不表示每台主机都存在所有节点。`.246` 当前 `~/agent-bridge/` 下只有 `aun/`；`.225` 尚无 `~/agent-bridge/`。`.246` 的上述程序目录含完整安装器载荷，`.225` 同名历史目录主要留有旧脚本和日志，不能仅凭目录名称判定实际后台位置。
+
+核心代码若通过用户自行执行的全局 npm 安装，其位置由 npm prefix 决定，不能统一假设在 `Local/mu-agent-bridge/app`。
+
+## 二、现有后台状态目录
+
+默认 `<state>` 为 `%APPDATA%\agent-bridge\state`，可通过 `AGENT_BRIDGE_STATE_DIR` 显式覆盖。CLI 在没有 `APPDATA` 时实际回退为 `~/.agent-bridge/agent-bridge/state`，尚未统一为 `~/agent-bridge/state`。
+
+```text
+<state>/
+├── aun/                                 # AUN 插件运行状态，不是 AID 密钥库
+│   ├── config.json                      # 默认 Owner、按 AID 的绑定/能力配置等
+│   ├── threads.json                     # 话题记录
+│   ├── bridge-bindings.json              # Bridge 与管家绑定
+│   ├── ability-operations.json           # 能力操作账本
+│   ├── access-policy.json                # 访问策略
+│   ├── peer-requests.json                # 联系请求
+│   ├── received-images/                  # 接收到的图片
+│   └── CA/                              # 插件侧信任材料
+├── doubao/
+│   ├── config.json                      # 有保存配置时存在
+│   ├── desktop-cdp.json                 # 恢复流程保存的 CDP 端口，按需生成
+│   └── desktop-profile/                 # 额外启动的豆包用户数据副本
+├── <其它插件ID>/                        # 各插件独立配置和状态
+├── npm/<npm包名>/node_modules/<npm包名>/ # PluginManager 托管的插件代码及依赖
+├── downloads/                           # 包下载、校验和安装暂存
+├── logs/                                # 后台日志
+├── session-archive/                     # 启用归档后产生的会话记录
+├── desktop-layouts/                     # 新版布局服务配置和状态，按需生成
+├── daemon.lock/                         # 单实例锁目录
+├── daemon-address.json                  # 后台地址和 PID
+├── channel-sessions.json                # 通道会话索引
+├── paired-sessions.json                 # 网页等管理会话的配对记录，按需生成
+├── plugin-trust.json                    # 插件信任设置
+├── versions.json                        # 包版本检查结果
+└── update-policy.json                   # 更新策略，保存后生成
+```
+
+`.225` 现场的其它插件目录为 `abweb`、`cc-tunnel`、`chatgpt`、`claude-cli`、`codex-cli`、`codex-tunnel`、`dsh`、`dsh-chrome`、`feishu`、`hermes`、`manager`、`personal-assistant`、`qwenwork`、`workbuddy`、`zcode`。目录存在不等于插件正在使用；当前 PluginManager 启动插件时会创建对应的 `<state>/<插件ID>`。
+
+`.246` 另外留有 `backups/`、`verification/`、`mab-core-update-*` 等备份或验收/升级目录。它们是现场遗留项，不应全部变成新安装的固定目录。
+
+要区分三种东西：`npm/...` 是插件程序；`<state>/<插件ID>` 是插件状态；`desktop-profile` 已经是桌面客户端的完整用户数据目录。不能把第三类当作小配置文件。
+
+## 三、Owner 究竟保存在哪里
+
+**当前 Bridge 并没有为每个 AID 写一份 `config.json`。** 本机 AUN 插件共用 `<state>/aun/config.json`，其中按 AID 保存需要区分身份的映射。
+
+| 内容 | 当前保存/核验位置 | 含义 |
+| --- | --- | --- |
+| `owner_aid` | `<state>/aun/config.json` | 创建 AID 时可使用的默认 Owner；创建时显式指定的 Owner 也会更新这个默认值 |
+| `ability_owners[<AID>]` | 同一份 `config.json` | 宿主管理员为该 Provider AID 委托的能力确认 Owner |
+| `ability_owner_verifications[<AID>]` | 同一份 `config.json` | 对应能力确认 Owner 已完成控制权验证的记录 |
+| `bindings[<AID>]` 等 | 同一份 `config.json` | AID 与桌面 Agent 的关联等本地状态 |
+| AUN 协议上的真实 Owner | 签名 `agent.md` 与 SDK 返回的 Ownership 共识 | 不由上述默认值或能力确认配置直接决定 |
+| Owner 联系名录 | Owner 的 AUN Storage：`/data/directories/v2/contacts.json` | 远端名录，不是本地每个 AID 的 `config.json` |
+| AID 本地身份数据 | `<aun根>/AIDs/<AID>/aun.db` | SDK 管理的身份库，不是 Bridge 插件配置文件 |
+
+直接依据：
+
+- [AUN 插件持久化](../../../src-ts/plugins/aun/index.ts)：`persist()` 把上述映射写入 `context.dataDir/config.json`；`defaultOwnerCommand()` 保存 `owner_aid`。
+- [PluginManager](../../../src-ts/plugin-manager.ts)：给 AUN 的 `dataDir` 是 `<state>/aun`。
+- [配置 schema](../../../packages/aun/config.schema.json)：明确说明 `ability_owners` 不等于 AUN 协议 Ownership。
+- [归属核验](../../../src-ts/plugins/aun/ownership.ts)：校验签名名片与协议共识，而不是直接相信本地 `owner_aid`。
+- [已有默认 Owner 回归](../../../tests-ts/aun-plugin.test.ts)：直接断言默认 Owner 被写入插件数据目录下的一份 `config.json`。
+
+用户记忆中的 EvolCore `agents/<AID>/config.json` 确实是其每个 Agent 的配置路径。只读检查旁边的 EvolCore 源码还发现，当前 `src/config/owner-config.ts` 会去掉根级 `owner/owners`，`src/core/ownership/owner-resolver.ts` 以协议共识认定 Owner，缓存位置为 `data/ownership-cache.json`。因此不能把历史每 Agent 配置形式当作当前 Bridge 或 EvolCore 的唯一归属来源。本轮未修改 EvolCore。
+
+减少目录时，建议保留 Bridge 现有这份配置及按 AID 的映射，避免另建 `agents/<AID>/config.json`、再搬一遍 Owner 数据。
+
+## 四、.225 豆包目录与大文件核查
+
+### 4.1 为什么会出现在 Bridge 下面
+
+当前[豆包插件](../../../src-ts/plugins/doubao/index.ts)连接 CDP 失败并进入自动恢复时，会执行以下链路：
+
+1. 选定 `<state>/doubao/desktop-profile` 作为额外用户数据目录。
+2. 若尚无 `Local State`，从 `%LOCALAPPDATA%\Doubao\User Data` 复制登录相关项目，包括部分本地存储和数据库。
+3. 经[桌面启动函数](../../../src-ts/plugins/desktop-launch.ts)附加 `--user-data-dir=<desktop-profile>` 启动豆包。
+4. 豆包随后把该目录当作自己的用户数据根，继续写入缓存、热更新、更新包解压、沙盒、日志和工作文件。
+
+所以这不是把 npm 插件源码复制了一份，而是启动时另开了一个豆包用户数据根。首次复制列表虽未直接包含整个更新或沙盒目录，后续豆包仍会自行生成这些目录；只缩小首次复制范围不能阻止后续增长。
+
+### 4.2 本次只读检查结果
+
+单位采用 `MiB/GiB`，分别为 1024 的二次方、三次方字节。目录大小为普通文件逻辑长度之和，不等于磁盘分配空间；以下是检查时的快照，运行中的客户端仍可能继续写入。
+
+| 主机与位置 | 实测字节 | 换算及说明 |
+| --- | ---: | --- |
+| `.225`：`Roaming/agent-bridge/state/doubao` | 338,673,459 | 322.98 MiB；只有 `desktop-profile`，创建于当天 16:27:52 |
+| `.225`：整个 `Roaming/agent-bridge/state` | 728,573,283 | 约 0.679 GiB；无单个达到 512 MiB 的文件 |
+| `.225`：`Local/Doubao/User Data` | 3,470,687,641 | 约 3.232 GiB；豆包原有数据目录 |
+| `.225`：整个 `Local/Doubao` | 5,364,846,313 | 约 4.996 GiB；包括官方程序与用户数据，无单个达到 512 MiB 的文件 |
+| `.246`：`Roaming/agent-bridge/state/doubao` | 6,080,658,553 | 约 5.663 GiB；额外用户数据目录已明显膨胀 |
+
+`.225` 的 Bridge 豆包目录内最大文件为热更新资源 `hot_update_biz.pak`，122,256,660 字节，另有对应的 120,499,631 字节下载包；`gecko_cache` 总计 268,145,339 字节。创建时间集中在当天 16:27–16:28。后台日志直接记录当天 **16:27:53.184** 使用这个持久化登录目录启动豆包、等待 CDP `9227`，因此能确认目录来自插件恢复启动；所装独立插件为 `agent-bridge-doubao@1.0.55`。本次检查时，没有豆包进程继续使用这个 Bridge 目录，不能把下午创建过目录等同于当前仍在使用。
+
+`.246` 的 Bridge 豆包目录主要占用如下：
+
+| 相对 `desktop-profile` 的位置 | 实测字节 | 来源 |
+| --- | ---: | --- |
+| `update/unpack` | 1,895,275,709 | 豆包更新包解压，包含 DLL、资源与运行时包 |
+| `update/update_download` | 854,927,316 | 一个更新下载包 |
+| `sandbox_runtime/bases` | 906,315,572 | 沙盒基础运行时 |
+| `Default/sandbox_envs_dir` | 557,586,871 | 沙盒环境 |
+| `sdk_storage/log` | 500,458,643 | SDK 日志 |
+| `hot_fix` | 328,348,775 | 热更新资源 |
+| `sandbox_runtime/downloads` | 307,785,078 | 沙盒运行时下载 |
+
+`.246` 的更新下载与解压合计约 2.561 GiB。最大单文件是 `update/update_download/37aec2bd40fcbfa37a99bfc98a1fe426-9da13e40f4fa71c36c5e6837c88f57a5-2th-package`，854,927,316 字节，约 815.32 MiB；当天 11:28 创建、11:36 写完。进程参数确认 `.246` 当前豆包仍在使用 Bridge 的 `desktop-profile`。
+
+**尚不能确认用户提到的“4GB 多文件”对应哪个具体对象。** 用户随后明确位置为 **`.225` 的 `.agent-bridge/doubao`**；这个点目录必须与上表的 AppData `agent-bridge` 分开。本次连接的主机为 `DESKTOP-807RE41`，Windows 用户目录为 `C:\Users\molian`，该用户目录下当前没有 `.agent-bridge`。另检查了其它 Windows 用户目录、常见工作目录和 D 盘有限深度的同名目录，仍未定位到用户所指对象；不能据此断言所有位置都不存在。
+
+上表仅说明实际检查到的 `.225` AppData 目录及豆包官方目录中没有这个大小的单文件；`.246` 超过 5 GiB 的目录也不能替代 `.225` 目标目录的验收。需补齐完整盘符路径或 WSL/Linux 路径后继续核查，不把用户所见文件擅自归因于另一个目录。
+
+### 4.3 对规划的直接影响
+
+- Bridge 的插件代码、配置和桌面客户端数据必须明确区分，不把客户端的完整数据副本列为 Bridge 正常目录规划的一部分。
+- 只把 `desktop-profile` 换个位置不能减少磁盘占用；只删除缓存也不能阻止该启动方式继续产生更新和沙盒数据。
+- 后续优先验证能否复用客户端原有数据目录与登录状态，同时保留 CDP 恢复能力。该变化涉及现有登录与桌面进程，需单独验证，不能直接删掉参数或强制切换路径。
+- `.246` 的目录正在使用，本轮未删除、搬迁或清理。现有目录可能同时含会话、登录和工作文件，不能整体当缓存删掉。
+
+## 五、少改动、少目录的审阅建议
+
+本节是候选布局，尚未实现。
+
+```text
+~/agent-bridge/
+├── aun/                         # 保持当前独立身份根及 SDK 原有结构
+├── state/                       # 复用现有状态子树与文件名
+│   ├── aun/                     # 继续共用 config.json，不再按 AID 拆配置目录
+│   ├── <插件ID>/                # 仅保存需要的插件配置/状态
+│   ├── npm/                     # 复用当前托管插件安装树
+│   ├── downloads/               # 复用当前下载暂存位置
+│   ├── logs/                    # 复用当前日志位置
+│   └── installer/               # 归并原 .mab 的安装器配置和路径记录
+└── runtime/                     # 安装器管理的 Node、核心及维护程序
+    └── temporary/               # 安装维护临时文件，不另建顶层 temporary
+```
+
+选择依据：
+
+| 方式 | 改动与取舍 |
+| --- | --- |
+| **建议：三个顶层目录，内部沿用现状** | 保留已独立的 `aun`；主要调整默认根和安装维护入口，减少对子模块的改动 |
+| 沿用下午的四个顶层目录 | 同样可以复用现状，但 `temporary` 单列对本次减少目录没有必要 |
+| 把身份、插件状态、代码、缓存全部扁平合并 | 顶层看似更少，但需改 SDK/插件管理路径，升级和清理更难区分数据归属，不建议 |
+
+`aun/` 和 `state/aun/` 虽然同名，前者属于 SDK 身份库，后者属于 Bridge 插件状态；保留两者比合并数据模型改动小。`npm/` 保存已安装插件，`downloads/` 用于下载和失败恢复，也不为少一个目录直接混合。
+
+目录数量还应通过“不使用的插件不初始化状态”“不复制客户端完整数据”“不把验收和历史备份当固定结构”减少。插件按需安装仍以已有需求为依据，不在这份目录文档中另做系统重写。
+
+这份草案在目录部分收窄下午方案：顶层只保留三个，内部尽量复用。全局 npm 的核心代码仍归 npm prefix 管理；操作系统快捷方式、任务与用户指定的工作项目按其原有约定保存。外部桌面客户端的官方程序与数据继续归各自客户端。
+
+## 六、EvolCore 边界和当前生效状态
+
+新版源码的 AUN 根选择顺序是 `config.aun_path` → `AUN_HOME` → `~/agent-bridge/aun`，不再使用 `EVOLCORE_HOME`，也不加载 `.evolcore` 中的 AID。代码在[身份路径解析](../../../src-ts/plugins/aun/identity-paths.ts)。
+
+但是本次只读检查时，`.225`、`.246` 在线配置的 `aun_path` 仍为 `C:\Users\molian\.evolcore`；`.246` 独立 `~/agent-bridge/aun` 来自此前隔离验收。这说明**已提交的新行为和测试目录存在，不代表在线旧实例已完成切换**。
+
+“去掉 EvolCore 中的内容”在本工程中应落实为停止依赖、读取和写入其目录；不整体移动或删除 `.evolcore`。现有规则是旧身份不迁移、不加载，需要在独立目录新建；本轮未调整任何主机配置，也未操作旧身份库。
+
+## 七、本轮核查范围
+
+- 只读检查了 `.225`、`.246` 指定目录的名称、文件长度、时间和豆包进程的数据目录参数；容量遍历不跟随符号链接或目录联接。
+- 配置检查仅获取 `aun_path` 和 Owner 字段名，没有输出 Owner 实际值、管理令牌、数据库或密钥内容。
+- EvolCore 只读源码用于核对配置形式，没有修改其工程。
+- 本轮交付是现状与候选目录文档；未实施目录迁移、客户端数据清理、插件修复、部署或发布。
+- 用户补充了 `.225` 的 `.agent-bridge/doubao`，尚缺完整盘符或 WSL/Linux 路径；本稿只对实际扫描到的目录和文件作结论。
