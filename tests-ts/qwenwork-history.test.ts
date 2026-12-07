@@ -73,6 +73,40 @@ test("千问历史只读查询携带原生身份 scope，正文与目录均复�
   assert.equal(calls.filter(call => call.path === "auth.checkLocalIdentityScope").length, 3);
 });
 
+test("千问首次身份查询超时后释放失败缓存，下一条请求可恢复且仍固定成功身份", async () => {
+  const { client, calls } = nativeHistoryClient((_path, input) => {
+    assert.deepEqual(input.expectedScope, identityScope);
+    return trpcData([]);
+  });
+  const trpc = (client as any).trpc;
+  let attempts = 0;
+  (client as any).trpc = async (path: string, type: string, input: Record<string, unknown>) => {
+    if (path === "auth.getLocalIdentityStatus" && ++attempts === 1) throw new Error("tRPC auth.getLocalIdentityStatus 超时");
+    return trpc(path, type, input);
+  };
+  await assert.rejects(client.queryHistory("chats.list", {}), /auth.getLocalIdentityStatus 超时/);
+  assert.equal(calls.length, 0, "身份查询失败时不得读取任务");
+  assert.deepEqual(await client.queryHistory("chats.list", {}), []);
+  assert.deepEqual(await client.queryHistory("chats.get", { id: "原任务" }), []);
+  assert.equal(attempts, 2, "成功绑定身份后不得重复拉取或切换身份");
+  assert.equal(calls.filter(call => call.path === "auth.checkLocalIdentityScope").length, 2);
+});
+
+test("千问启动模式首次读取超时不会让后续请求永久失败", async () => {
+  const { client, calls, page } = nativeHistoryClient(() => trpcData([]));
+  const evaluate = (client as any).evaluate;
+  let first = true;
+  (client as any).evaluate = async (expression: string) => {
+    if (first) { first = false; throw new Error("CDP Runtime.evaluate 超时"); }
+    return evaluate(expression);
+  };
+  page.globalThis.__localIdentityStartup = { version: 2, mode: "shared" };
+  await assert.rejects(client.queryHistory("chats.list", {}), /CDP Runtime.evaluate 超时/);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await client.queryHistory("chats.list", {}), []);
+  assert.deepEqual(calls.map(call => call.path), ["chats.list"]);
+});
+
 test("千问历史顶层与旧嵌套错误保留具体原因，身份拒绝不降级或重试", async () => {
   for (const nested of [false, true]) {
     const error = trpcError("IDENTITY_SCOPE_STALE").error;

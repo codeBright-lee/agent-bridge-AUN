@@ -1086,9 +1086,19 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async taskIdentityScope(): Promise<LocalIdentityScope | undefined> {
-    const mode = await (this.historyIdentityMode ??= this.readHistoryIdentityMode());
+    const modeQuery = this.historyIdentityMode ??= this.readHistoryIdentityMode();
+    const mode = await modeQuery.catch(error => {
+      if (this.historyIdentityMode === modeQuery) this.historyIdentityMode = undefined;
+      throw error;
+    });
     if (await this.readHistoryIdentityMode() !== mode) throw new Error("千问原生身份启动模式已变化，未读取任务内容");
-    return mode === "isolated" ? (this.historyIdentityScope ??= this.readHistoryIdentityScope()) : undefined;
+    if (mode !== "isolated") return undefined;
+    const scopeQuery = this.historyIdentityScope ??= this.readHistoryIdentityScope();
+    return scopeQuery.catch(error => {
+      // 首次读取失败不能永久缓存；成功绑定后仍由原 scope 拒绝身份切换。
+      if (this.historyIdentityScope === scopeQuery) this.historyIdentityScope = undefined;
+      throw error;
+    });
   }
 
   private async checkTaskIdentityScope(scope: LocalIdentityScope | undefined): Promise<void> {
