@@ -27,7 +27,7 @@ export const workbuddyManifest = {
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
-type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts">>;
+type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts" | "desktopCollaboration">>;
 
 export function extractExpertQuery(task: string): string | undefined {
   const text = task.normalize("NFKC");
@@ -107,6 +107,9 @@ export class WorkbuddyPlugin {
   }
 
   private client?: WorkbuddyClient;
+  private collaboration?: PluginContext["desktopCollaboration"];
+  private collaborationCallbacks?: import("./collaboration-tools").WorkbuddyCollaborationCallbacks;
+  private collaborationSuppression = 0;
   private process?: ManagedDesktopProcess;
   private reconnect?: () => Promise<void>;
   private cliPath?: string;
@@ -147,6 +150,7 @@ export class WorkbuddyPlugin {
   get attachmentInput(): boolean { return Boolean(this.client?.attachmentInput && this.client.complete && this.transport !== "cli" && (!this.cliPath || this.transport === "cdp")); }
 
   async activate(context: WorkbuddyActivationContext): Promise<void> {
+    this.collaboration = context.desktopCollaboration;
     this.layouts = context.desktopLayouts;
     const config = context.config;
     this.runningLayoutIdentity = undefined;
@@ -221,6 +225,14 @@ export class WorkbuddyPlugin {
       this.client.close(); this.client = undefined;
       if (this.transport === "cdp" || !this.cliPath) throw error;
     }
+    if (this.collaboration && this.client?.setCollaborationTools && (this.transport === "cdp" || !this.cliPath)) {
+      this.collaborationCallbacks = {
+        onSession: evidence => this.collaboration!.bind(evidence.nativeSessionId),
+        onTool: (evidence, input, signal) => this.collaboration!.execute({ nativeSessionId: evidence.nativeSessionId, toolCallId: evidence.toolCallId }, input, signal),
+        onInvalidate: id => this.collaboration?.invalidate(id),
+      };
+      await this.client.setCollaborationTools(this.collaborationCallbacks);
+    }
     this.sessionOperations = (this.transport === "cdp" || !this.cliPath) && this.client?.createTask ? ["new"] : [];
     if (savedBinding && this.sessionOperations.length && await this.client?.conversationId?.() === savedBinding.conversationId) {
       this.activeSessionId = savedBinding.sessionId;
@@ -242,11 +254,14 @@ export class WorkbuddyPlugin {
     this.dailyPointsActive = false;
     if (this.dailyPointsTimer) clearTimeout(this.dailyPointsTimer);
     this.dailyPointsTimer = undefined;
-    if (_reason !== "reload") await terminateOwnedProcess(this.process);
     await this.queue;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     await this.sessionWrites.catch(() => {});
+    await this.client?.setCollaborationTools?.(undefined);
+    if (_reason !== "reload") await terminateOwnedProcess(this.process);
+    this.collaborationCallbacks = undefined;
+    this.collaboration?.invalidate(); this.collaboration = undefined;
     this.client?.close(); this.client = undefined;
     this.layouts = undefined;
     this.runningLayoutIdentity = undefined;
@@ -311,17 +326,21 @@ export class WorkbuddyPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     validateAttachments(request.attachments);
+    this.requireNativeCollaborationSupport(request);
     const run = this.enqueue(async () => {
       request.signal?.throwIfAborted();
-      try {
-        const response = await this.complete(request);
-        await this.synchronizeSession();
-        return response;
-      } catch (error) {
-        // 失败时桌面可能已切换，保留原绑定并要求重新校验或恢复。
-        this.desktopSessionValid = false;
-        throw error;
-      }
+      const work = async () => {
+        try {
+          const response = await this.complete(request);
+          await this.synchronizeSession();
+          return response;
+        } catch (error) {
+          // 失败时桌面可能已切换，保留原绑定并要求重新校验或恢复。
+          this.desktopSessionValid = false;
+          throw error;
+        }
+      };
+      return this.requiresLegacyCollaborationSuppression(request) ? this.withCollaborationSuppressed(work) : work();
     });
     const response = await run;
     return { ...response, sessionId: request.sessionId ?? response.sessionId };
@@ -412,7 +431,7 @@ export class WorkbuddyPlugin {
     }
     const before = await client.conversationId!({ signal: context.signal });
     const bindingId = `ability:${randomUUID()}`;
-    await this.createSession(bindingId, undefined, { signal: context.signal });
+    await this.createSession(bindingId, undefined, { signal: context.signal, aunExecution: context.aunExecution });
     context.signal.throwIfAborted();
     const nativeId = await client.conversationId!({ signal: context.signal });
     if (nativeId) {
@@ -430,6 +449,13 @@ export class WorkbuddyPlugin {
   }
 
   private async runAbilityTask(request: AgentRequest, selectedId: string | undefined, context: PluginAbilityInvocation): Promise<AgentResponse & { sessionId: string }> {
+    const execution = context.aunExecution ?? request.aunExecution;
+    this.requireNativeCollaborationSupport({ ...request, aunExecution: execution });
+    const run = () => this.runAbilityTaskCore(request, selectedId, context);
+    return await (this.requiresLegacyCollaborationSuppression({ ...request, aunExecution: execution }) ? this.withCollaborationSuppressed(run) : run());
+  }
+
+  private async runAbilityTaskCore(request: AgentRequest, selectedId: string | undefined, context: PluginAbilityInvocation): Promise<AgentResponse & { sessionId: string }> {
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath)) return { ...await this.complete(request), sessionId: request.sessionId! };
     await this.releaseStaleAbilityTask();
     if (!selectedId) selectedId = (await this.selectAbilityTask(undefined, context)).sessionId;
@@ -452,7 +478,7 @@ export class WorkbuddyPlugin {
     }
     context.signal.throwIfAborted();
     try {
-      const response = await this.complete({ ...request, sessionId: bindingId }, false, pending?.sessionId === selectedId ? pending.token : undefined, true);
+      const response = await this.complete({ ...request, aunExecution: context.aunExecution ?? request.aunExecution, sessionId: bindingId }, false, pending?.sessionId === selectedId ? pending.token : undefined, true);
       const nativeId = await client.conversationId!(request);
       if (!nativeId || expectedNativeId && nativeId !== expectedNativeId || response.sessionId && response.sessionId !== nativeId) throw new Error("WorkBuddy 回复后任务身份变化，未接受其他任务结果");
       await this.synchronizeSession();
@@ -564,6 +590,11 @@ export class WorkbuddyPlugin {
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
       if (!usesCli) await this.ensureSession(request.sessionId, request);
+      if (!usesCli && request.aunExecution && this.nativeCollaborationAvailable()) {
+        const nativeId = await this.client?.conversationId?.(request);
+        if (!nativeId || request.sessionId && this.activeDesktopConversationId && nativeId !== this.activeDesktopConversationId) throw new Error("WorkBuddy 入站协作尚未取得经核验的原生会话，未发送消息");
+        await this.collaboration!.bind(nativeId, request.aunExecution);
+      }
       if (selected && !(await this.client?.probeLayout?.(selected.profile, operation, request.signal))?.ok) throw new Error("WorkBuddy 切换会话后布局或原生身份发生变化，未提交任务");
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
@@ -594,7 +625,28 @@ export class WorkbuddyPlugin {
     }
   }
 
-  private async ensureSession(sessionId?: string, request?: Pick<AgentRequest, "signal" | "onMessage">): Promise<void> {
+  private requireNativeCollaborationSupport(request: AgentRequest): void {
+    if (request.aunExecution?.chain && !this.nativeCollaborationAvailable()) {
+      throw new Error("WorkBuddy 当前客户端不支持安全的原生协作会话");
+    }
+  }
+  private nativeCollaborationAvailable(): boolean {
+    return Boolean(this.collaboration && this.collaborationCallbacks && this.client?.createCollaborationTask
+      && this.client.setCollaborationTools && this.client.collaborationAvailable?.() !== false && this.collaborationSuppression === 0);
+  }
+  private requiresLegacyCollaborationSuppression(request: AgentRequest): boolean {
+    return Boolean(request.aunExecution && !request.aunExecution.chain && this.collaboration && this.collaborationCallbacks
+      && !this.nativeCollaborationAvailable());
+  }
+  private async withCollaborationSuppressed<T>(work: () => Promise<T> | T): Promise<T> {
+    const outer = this.collaborationSuppression++ === 0;
+    try { if (outer) await this.client?.setCollaborationTools?.(undefined); return await work(); }
+    finally {
+      if (--this.collaborationSuppression === 0 && this.collaborationCallbacks && this.collaboration) await this.client?.setCollaborationTools?.(this.collaborationCallbacks);
+    }
+  }
+
+  private async ensureSession(sessionId?: string, request?: Pick<AgentRequest, "signal" | "onMessage" | "aunExecution">): Promise<void> {
     if (this.pendingAbilityTask && this.pendingAbilityTask.bindingId !== sessionId) throw new Error("WorkBuddy 当前空白任务已绑定远程任务，未接管该首页");
     if (!sessionId) return;
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
@@ -632,7 +684,7 @@ export class WorkbuddyPlugin {
     await this.createSession(sessionId, undefined, request);
   }
 
-  private async createSession(sessionId: string, name?: string, request?: Pick<AgentRequest, "signal" | "onMessage">): Promise<void> {
+  private async createSession(sessionId: string, name?: string, request?: Pick<AgentRequest, "signal" | "onMessage" | "aunExecution">): Promise<void> {
     await this.releaseStaleAbilityTask();
     if (this.pendingAbilityTask && this.pendingAbilityTask.bindingId !== sessionId) throw new Error("WorkBuddy 当前空白任务已绑定远程任务，未接管该首页");
     // 点击失败时桌面可能已经切换，保留逻辑绑定但禁止向未知任务续发。
@@ -643,7 +695,12 @@ export class WorkbuddyPlugin {
     await this.persistKnownSessions();
     try {
       request?.signal?.throwIfAborted();
-      await this.client!.createTask!(name, request);
+      if (request?.aunExecution && this.nativeCollaborationAvailable()) {
+        const nativeId = await this.client!.createCollaborationTask!(name, request);
+        if (!nativeId || await this.client!.conversationId?.(request) !== nativeId) throw new Error("WorkBuddy 新协作会话身份校验失败");
+        await this.collaboration!.bind(nativeId, request.aunExecution);
+        this.activeDesktopConversationId = nativeId;
+      } else await this.client!.createTask!(name, request);
     } catch (error) {
       this.knownSessions.delete(sessionId);
       try { await this.persistKnownSessions(); }
