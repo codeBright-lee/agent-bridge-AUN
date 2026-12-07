@@ -98,3 +98,27 @@ test("豆包迁移保留旧目录内名为 LOG 的用户文件", async () => {
     assert.equal(await readFile(join(target, "用户目录", "LOCK"), "utf8"), "子目录文件");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("豆包快照在不兼容的 PowerShell 模块排在前面时仍可校验", { skip: process.platform !== "win32" || process.env.MAB_TEST_DOUBAO_VSS !== "1" ? "需要 Windows 管理员显式启用 VSS 真机回归" : false }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-login-modules-"));
+  const source = join(root, "source"), target = join(root, "profile"), modules = join(root, "modules");
+  const utility = join(modules, "Microsoft.PowerShell.Utility");
+  const previousModules = process.env.PSModulePath;
+  await mkdir(join(source, "Default", "Network"), { recursive: true });
+  await mkdir(utility, { recursive: true });
+  await writeFile(join(source, "Local State"), "密钥测试数据");
+  await writeFile(join(source, "Default", "Network", "Cookies"), "Cookie 测试数据");
+  await writeFile(join(utility, "Microsoft.PowerShell.Utility.psd1"), "@{ ModuleVersion='7.0'; PowerShellVersion='3.0'; CompatiblePSEditions=@('Core'); RootModule='incompatible.psm1'; FunctionsToExport=@(); CmdletsToExport=@('Get-FileHash','ConvertFrom-Json') }");
+  await writeFile(join(utility, "incompatible.psm1"), "");
+  process.env.PSModulePath = `${modules};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`;
+  t.mock.method(fsPromises, "cp", async () => { throw Object.assign(new Error("模拟共享锁"), { code: "EBUSY" }); });
+  try {
+    await ensureDoubaoLoginState(target, source);
+    assert.equal(await readFile(join(target, "Local State"), "utf8"), "密钥测试数据");
+    assert.equal(await readFile(join(target, "Default", "Network", "Cookies"), "utf8"), "Cookie 测试数据");
+  } finally {
+    if (previousModules === undefined) delete process.env.PSModulePath;
+    else process.env.PSModulePath = previousModules;
+    await rm(root, { recursive: true, force: true });
+  }
+});

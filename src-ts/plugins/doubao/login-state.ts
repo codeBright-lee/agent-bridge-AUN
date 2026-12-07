@@ -33,6 +33,8 @@ async function copySnapshot(source: string, target: string): Promise<void> {
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
+# 避免继承的 PowerShell 7 模块目录遮蔽 Windows PowerShell 自带命令。
+Import-Module (Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.Utility') -ErrorAction Stop
 $spec=([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${spec}'))|ConvertFrom-Json)
 $volume=[IO.Path]::GetPathRoot($spec.source)
 $shadowId=$null
