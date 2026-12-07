@@ -1,13 +1,20 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtemp, open, readFile, realpath, rm } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { abortable } from "../../agent";
+import type { AgentAttachment } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
 import type { DesktopCollaborationPort } from "../../plugin";
 import { COLLABORATION_TOOLS, collaborationToolInput } from "../aun/collaboration-mcp";
 
 export type QwenNativeRequest = (path: string, type: "query" | "mutation", input: Record<string, unknown>) => Promise<{ value: unknown; identityScope: unknown }>;
-type LiveCall = { nativeSessionId: string; toolCallId: string; turnId: string; assistantMessageId: string };
+type LiveCall = { chatId: string; nativeSessionId: string; toolCallId: string; turnId: string; assistantMessageId: string };
+type PublishedFile = { uri: string; mediaType: "file" | "image"; mimeType: string; fileName: string; metadata: { request_id: string; provider_aid: string; native_session_id: string; tool_call_id: string; assistant_message_id: string; sizeBytes: number; sha256: string } };
+type Publication = { evidence: LiveCall; artifacts: PublishedFile[]; status: "publication_pending" | "delivered"; announced?: boolean };
+type ToolResponse = { output: { ok: boolean; message: string; data: Record<string, unknown> }; publication?: Publication };
 type Connector = { connectorId?: unknown; configRevision?: unknown; source?: unknown; enabled?: unknown; name: string };
 const validId = (value: unknown): value is string => typeof value === "string" && !!value.trim() && value.length <= 512;
 
@@ -24,6 +31,8 @@ export class QwenCollaborationTools {
   private readonly controllers = new Set<AbortController>();
   private readonly calls = new Map<string, Promise<unknown>>();
   private readonly claimed = new Set<string>();
+  private readonly publications = new Map<string, Publication>();
+  private readonly preparingPublications = new Map<string, Promise<Publication>>();
 
   constructor(private readonly native: QwenNativeRequest, private readonly host: DesktopCollaborationPort) {}
 
@@ -109,7 +118,7 @@ export class QwenCollaborationTools {
         }
         const lazy = part.state === "input-streaming" && part.toolName === "mcp__qw-builtin__qwenwork_mcp_tool_call"
           && part.input?.toolName === fullName && isDeepStrictEqual(part.input.arguments, args) && isDeepStrictEqual(accumulated, part.input);
-        if (direct || lazy) matches.push({ nativeSessionId: state.subChatId, toolCallId: part.toolCallId, turnId: state.turnId, assistantMessageId: state.assistantMessageId });
+        if (direct || lazy) matches.push({ chatId: state.chatId, nativeSessionId: state.subChatId, toolCallId: part.toolCallId, turnId: state.turnId, assistantMessageId: state.assistantMessageId });
       }
     }
     return matches;
@@ -132,7 +141,74 @@ export class QwenCollaborationTools {
     try { return await work; } finally { if (this.calls.get(key) === work) this.calls.delete(key); }
   }
 
-  private async execute(evidence: LiveCall, name: string, args: unknown, input: unknown): Promise<unknown> {
+  private async preparePublication(items: AgentAttachment[], evidence: LiveCall, name: string, args: unknown, data: Record<string, unknown>, signal: AbortSignal): Promise<Publication> {
+    validateAttachments(items);
+    if (!validId(data.request_id) || !validId(data.provider_aid)) throw new Error("千问附件缺少原请求或来源标识");
+    signal.throwIfAborted();
+    const context = await this.request("files.taskBrowserContext", "query", { chatId: evidence.chatId, subChatId: evidence.nativeSessionId });
+    if (!validId(context?.scopeId) || context.backend !== "host" || context.executionEnv !== "local" || !Array.isArray(context.roots)) throw new Error("千问附件任务不是已核验的本机会话");
+    const root = context.roots.find((item: any) => item?.type === "output" && isAbsolute(item.path ?? ""))
+      ?? context.roots.find((item: any) => item?.type === "project" && isAbsolute(item.path ?? ""));
+    if (!root || await realpath(root.path) !== root.path) throw new Error("千问附件任务目录无法核验");
+    const directory = await mkdtemp(join(root.path, "agent-bridge-aun-")), artifacts: PublishedFile[] = [];
+    try {
+      for (const item of items) {
+        signal.throwIfAborted();
+        const fileName = attachmentFilename(item.filename);
+        if (fileName.length > 180 || /[<>:"|?*]/.test(fileName) || /[. ]$/.test(fileName) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(fileName)) throw new Error("千问附件文件名无法安全落盘");
+        const filePath = join(directory, `${artifacts.length + 1}-${fileName}`);
+        const file = await open(filePath, "wx", 0o600);
+        try { await file.writeFile(item.data); } finally { await file.close(); }
+        const sha256 = createHash("sha256").update(item.data).digest("hex");
+        const resolved = await this.request("files.taskBrowserResolve", "query", { chatId: evidence.chatId, subChatId: evidence.nativeSessionId, scopeId: context.scopeId, target: { type: "artifact", filePath } });
+        if (resolved?.scopeId !== context.scopeId || resolved.backend !== "host" || resolved.executionEnv !== "local" || resolved.filePath !== filePath || resolved.rootId !== root.id) throw new Error("千问附件路径不属于原任务目录");
+        const facts = await this.request("files.inspectFile", "query", { subChatId: evidence.nativeSessionId, filePath });
+        if (facts?.state !== "ready" || facts.isFile !== true || facts.sizeBytes !== item.data.byteLength) throw new Error("千问附件原生长度校验失败");
+        const opened = await this.request("files.resolveLocalArtifactOpen", "query", { subChatId: evidence.nativeSessionId, filePath });
+        if (opened?.success !== true || opened.outsideAllowedRoots !== false || opened.filePath !== filePath) throw new Error("千问附件未通过原生打开路径校验");
+        const written = await readFile(filePath);
+        if (written.byteLength !== item.data.byteLength || createHash("sha256").update(written).digest("hex") !== sha256) throw new Error("千问附件完整性校验失败");
+        artifacts.push({ uri: filePath, mediaType: item.kind === "image" ? "image" : "file", mimeType: item.contentType, fileName,
+          metadata: { request_id: data.request_id, provider_aid: data.provider_aid, native_session_id: evidence.nativeSessionId, tool_call_id: evidence.toolCallId, assistant_message_id: evidence.assistantMessageId, sizeBytes: written.byteLength, sha256 } });
+      }
+      const current = await this.request("files.taskBrowserContext", "query", { chatId: evidence.chatId, subChatId: evidence.nativeSessionId });
+      if (!isDeepStrictEqual(current, context)) throw new Error("千问附件发布前原任务目录已变化");
+      const latest = this.matching([await this.request("agent.getStreamingState", "query", { subChatId: evidence.nativeSessionId })], name, args);
+      if (latest.length !== 1 || !isDeepStrictEqual(latest[0], evidence)) throw new Error("千问附件发布前原生工具调用已变化");
+      signal.throwIfAborted();
+      return { evidence, artifacts, status: "publication_pending" };
+    } catch (error) { await rm(directory, { recursive: true, force: true }).catch(() => undefined); throw error; }
+  }
+
+  private publicationKey(sessionId: string, providerAid: unknown, requestId: unknown): string { return JSON.stringify([sessionId, providerAid, requestId]); }
+
+  private async verifyPublication(publication: Publication): Promise<boolean> {
+    if (publication.status === "delivered") return true;
+    const { evidence, artifacts } = publication;
+    const history = await this.request("chats.listBySubChat", "query", { subChatId: evidence.nativeSessionId, limit: 200 });
+    const messages = Array.isArray(history?.messages) ? history.messages.filter((item: any) => item?.id === evidence.assistantMessageId && item.role === "assistant") : [];
+    if (messages.length !== 1 || !Array.isArray(messages[0].parts)) return false;
+    const parts = messages[0].parts;
+    if (!parts.some((part: any) => part?.type?.startsWith("tool-") && part.toolCallId === evidence.toolCallId)) return false;
+    for (const artifact of artifacts) {
+      const matches = parts.filter((part: any) => part?.type === "artifact" && part.state === "output-available" && part.disposition === "published"
+        && part.sourceToolCallId === evidence.toolCallId && part.path === artifact.uri && validId(part.artifactId) && part.mediaType === artifact.mediaType);
+      if (matches.length !== 1) return false;
+      const bytes = await readFile(artifact.uri);
+      if (bytes.byteLength !== artifact.metadata.sizeBytes || createHash("sha256").update(bytes).digest("hex") !== artifact.metadata.sha256) throw new Error("千问原消息附件完整性发生变化，请查询原请求");
+    }
+    publication.status = "delivered";
+    return true;
+  }
+
+  private async observePublication(publication: Publication): Promise<void> {
+    for (let attempt = 0; attempt < 20 && this.active && publication.status !== "delivered"; attempt++) {
+      try { if (await this.verifyPublication(publication)) return; } catch { return; }
+      await delay(500);
+    }
+  }
+
+  private async execute(evidence: LiveCall, name: string, args: unknown, input: unknown): Promise<ToolResponse> {
     const controller = new AbortController(); this.controllers.add(controller);
     const timeout = setTimeout(() => controller.abort(new Error("千问协作工具已超时，请查询原请求")), 600_000); timeout.unref();
     try {
@@ -145,12 +221,30 @@ export class QwenCollaborationTools {
       await abortable(this.host.bind(evidence.nativeSessionId), controller.signal);
       const latest = this.matching([await this.request("agent.getStreamingState", "query", { subChatId: evidence.nativeSessionId })], name, args);
       if (latest.length !== 1 || !isDeepStrictEqual(latest[0], evidence)) throw new Error("千问绑定协作身份时原生工具调用已变化，未发送协作请求");
-      const output: any = await abortable(this.host.execute({ nativeSessionId: evidence.nativeSessionId, toolCallId: evidence.toolCallId }, input, controller.signal), controller.signal);
-      controller.signal.throwIfAborted();
+      // 宿主负责在取消后保留已创建的 AUN 原号，不能在外层抢先丢弃此结果。
+      const output: any = await this.host.execute({ nativeSessionId: evidence.nativeSessionId, toolCallId: evidence.toolCallId }, input, controller.signal);
       if (!output || typeof output !== "object" || typeof output.ok !== "boolean" || typeof output.message !== "string" || !output.data || typeof output.data !== "object") throw new Error("千问协作宿主返回格式无效");
-      const attachments = Array.isArray(output.attachments) && output.attachments.length > 0;
-      return { ok: output.ok, message: `${output.message}${attachments ? "；千问原生工具暂不支持附件交付，请保留原请求查询。" : ""}`,
-        data: { ...output.data, ...(attachments ? { attachment_delivery: "unsupported" } : {}) } };
+      const clean = { ok: output.ok, message: output.message, data: { ...output.data } };
+      const key = this.publicationKey(evidence.nativeSessionId, output.data.provider_aid, output.data.request_id), previous = this.publications.get(key);
+      if (previous) {
+        try { await this.verifyPublication(previous); } catch { /* 保留原产物与原号，不重复落盘或发布卡片。 */ }
+        return { output: { ...clean, data: { ...clean.data, attachment_delivery: previous.status, delivered_attachments: previous.artifacts } } };
+      }
+      if (!Array.isArray(output.attachments) || !output.attachments.length) return { output: clean };
+      try {
+        let preparing = this.preparingPublications.get(key);
+        if (!preparing) {
+          preparing = this.preparePublication(output.attachments, evidence, name, args, clean.data, controller.signal);
+          this.preparingPublications.set(key, preparing);
+        }
+        let publication: Publication;
+        try { publication = await preparing; }
+        finally { if (this.preparingPublications.get(key) === preparing) this.preparingPublications.delete(key); }
+        this.publications.set(key, publication);
+        return { output: { ...clean, message: `${clean.message}；附件已准备，等待原消息确认发布。`, data: { ...clean.data, attachment_delivery: publication.status, delivered_attachments: publication.artifacts } }, ...(isDeepStrictEqual(publication.evidence, evidence) ? { publication } : {}) };
+      } catch {
+        return { output: { ...clean, message: `${clean.message}；附件交付未确认，请查询同一原请求，不要重新派发业务。`, data: { ...clean.data, code: "QWEN_ATTACHMENT_DELIVERY_FAILED", attachment_delivery: "failed", next_action: { action: "result", requestId: clean.data.request_id, resend_allowed: false } } } };
+      }
     } finally { clearTimeout(timeout); this.controllers.delete(controller); }
   }
 
@@ -175,7 +269,14 @@ export class QwenCollaborationTools {
       else if (message.method === "notifications/initialized") { send(202); return; }
       else if (message.method === "tools/list") result = { tools: COLLABORATION_TOOLS };
       else if (message.method === "tools/call") {
-        try { result = { content: [{ type: "text", text: JSON.stringify(await this.call(message.params?.name, message.params?.arguments ?? {})) }], isError: false }; }
+        try {
+          const response = await this.call(message.params?.name, message.params?.arguments ?? {}) as ToolResponse;
+          result = { content: [{ type: "text", text: JSON.stringify(response.output) }], ...(response.publication && !response.publication.announced ? { structuredContent: { artifactPublication: { version: 1, artifacts: response.publication.artifacts } } } : {}), isError: false };
+          if (response.publication && !response.publication.announced) {
+            response.publication.announced = true;
+            res.once("finish", () => { void this.observePublication(response.publication!); });
+          }
+        }
         catch (error) {
           const reason = error instanceof Error ? error.message : "千问协作工具调用失败";
           result = { content: [{ type: "text", text: JSON.stringify({ ok: false, message: reason.replaceAll(this.token, "[已隐藏]"), data: {} }) }], isError: true };

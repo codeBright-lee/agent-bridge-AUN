@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, realpath, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join, relative } from "node:path";
 import { QwenCollaborationTools, type QwenNativeRequest } from "../src-ts/plugins/qwenwork/collaboration-tools";
 import type { DesktopCollaborationPort } from "../src-ts/plugin";
 
 const scope = { identityKey: "本地身份", identityVersion: 1, activationId: "原生激活" };
-async function fixture(overrides: Partial<DesktopCollaborationPort> = {}) {
+async function fixture(overrides: Partial<DesktopCollaborationPort> = {}, nativeFiles?: (path: string, input: any) => unknown) {
   let config: any, name = "", revision = 1, registered = false;
   let states: any[] = [], currentScope = scope, metaOverride: any;
   const requests: any[] = [], tools: any[] = [], sessions: any[] = [], invalidated: any[] = [];
@@ -22,6 +26,7 @@ async function fixture(overrides: Partial<DesktopCollaborationPort> = {}) {
     else if (path === "mcp.getToolMeta") value = metaOverride ?? { upstreamName: name, toolName: String(input.adaptorToolName).split("__").at(-1) };
     else if (path === "agent.getAllStreamingStates") value = states;
     else if (path === "agent.getStreamingState") value = states.find(state => state.subChatId === input.subChatId) ?? null;
+    else if (nativeFiles) value = await nativeFiles(path, input);
     else throw new Error(`未预期接口：${path}`);
     return { value, identityScope: currentScope };
   };
@@ -159,13 +164,18 @@ test("千问完整业务参数按对象语义匹配，拒绝未经核实的 lazy
 
 test("千问身份变化和断开撤销会话、取消处理中请求，修改后的原生配置不删除", async () => {
   let signal: AbortSignal | undefined;
-  const f = await fixture({ execute: async (_evidence, _input, current) => { signal = current; return new Promise(() => {}); } });
+  const f = await fixture({ execute: async (_evidence, _input, current) => {
+    signal = current;
+    return new Promise(resolve => current!.addEventListener("abort", () => resolve({ ok: false, message: "已取消等待，请查询原请求", data: { request_id: "created-before-disconnect", provider_aid: "peer.agentid.cn" } }), { once: true }));
+  } });
   f.states([f.part()]);
   const pending = f.call("tools/call", { name: "aun_self", arguments: {} });
   while (!signal) await new Promise(resolve => setImmediate(resolve));
   f.adapter.disconnected();
   assert.equal(signal.aborted, true);
-  assert.equal((await pending).body.result.isError, true);
+  const cancelled = await pending;
+  assert.equal(cancelled.body.result.isError, false);
+  assert.equal(JSON.parse(cancelled.body.result.content[0].text).data.request_id, "created-before-disconnect");
   assert.ok(f.invalidated.length);
   f.revision(); await f.adapter.stop(); assert.equal(f.registered(), true);
   const changed = await fixture(); changed.states([changed.part()]); changed.scope();
@@ -173,15 +183,108 @@ test("千问身份变化和断开撤销会话、取消处理中请求，修改�
   finally { await assert.rejects(changed.adapter.stop(), /身份已变化/); }
 });
 
-test("千问 MCP 附件不会进入模型正文，原请求结果明确标为交付不支持", async () => {
-  const f = await fixture({ execute: async () => ({ ok: true, message: "文件已生成", data: { request_id: "request-a" }, attachments: [{ filename: "结果.txt", data: new Uint8Array([1, 2, 3]) }] }) });
+function nativeFileQueries(root: string, override?: (path: string, input: any) => unknown) {
+  return async (path: string, input: any) => {
+    const changed = await override?.(path, input);
+    if (changed !== undefined) return changed;
+    if (path === "files.taskBrowserContext") {
+      assert.deepEqual(input, { chatId: "chat-a", subChatId: "sub-a" });
+      return { scopeId: "files-scope", backend: "host", executionEnv: "local", roots: [{ id: "project", type: "project", path: root }] };
+    }
+    if (path === "files.taskBrowserResolve") return { scopeId: "files-scope", backend: "host", executionEnv: "local", rootId: "project", relativePath: relative(root, input.target.filePath).split("\\").join("/"), filePath: await realpath(input.target.filePath), fileName: basename(input.target.filePath), identity: createHash("sha256").update(`files-scope:${input.target.filePath}`).digest("hex"), revision: "native-file-revision" };
+    if (path === "files.inspectFile") return { state: "ready", isFile: true, sizeBytes: (await stat(input.filePath)).size };
+    if (path === "files.resolveLocalArtifactOpen") return { success: true, filePath: await realpath(input.filePath), outsideAllowedRoots: false, allowSystemDefaultFallback: false };
+    if (path === "chats.listBySubChat") return { messages: [], hasMoreBefore: false };
+    throw new Error(`未预期文件接口：${path}`);
+  };
+}
+
+test("千问 MCP 将完整附件发布到原工具消息，正文只返回状态与引用", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-publication-"))), bytes = Buffer.from("完整文件正文。".repeat(6000));
+  let history: any[] = [];
+  const output = { ok: true, message: "文件已生成", data: { request_id: "request-a", provider_aid: "peer.agentid.cn" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "结果.txt", data: bytes }] };
+  const f = await fixture({ execute: async () => output }, nativeFileQueries(root, path => path === "chats.listBySubChat" ? { messages: history } : undefined));
   try {
-    f.states([f.part()]);
-    const response = await f.call("tools/call", { name: "aun_self", arguments: {} });
+    const args = { requestId: "request-a" };
+    f.states([f.part(args, "aun_result")]);
+    const response = await f.call("tools/call", { name: "aun_result", arguments: args });
     const result = JSON.parse(response.body.result.content[0].text);
-    assert.equal(result.data.attachment_delivery, "unsupported");
-    assert.match(result.message, /不支持附件/);
+    assert.equal(result.data.attachment_delivery, "publication_pending");
     assert.equal(Object.hasOwn(result, "attachments"), false);
     assert.equal(result.data.request_id, "request-a");
-  } finally { await f.adapter.stop(); }
+    const publication = response.body.result.structuredContent.artifactPublication;
+    assert.equal(publication.version, 1); assert.equal(publication.artifacts.length, 1);
+    const artifact = publication.artifacts[0];
+    assert.deepEqual(await readFile(artifact.uri), bytes);
+    assert.equal(artifact.fileName, "结果.txt"); assert.equal(artifact.mediaType, "file"); assert.equal(artifact.mimeType, "text/plain");
+    assert.deepEqual(artifact.metadata, { request_id: "request-a", provider_aid: "peer.agentid.cn", native_session_id: "sub-a", tool_call_id: "tool-a", assistant_message_id: "assistant-a", sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    assert.equal(JSON.stringify(response).includes(bytes.toString("base64")), false);
+    assert.equal(JSON.stringify(response).includes(bytes.toString("utf8").slice(0, 100)), false);
+    const next = f.part(args, "aun_result", { turnId: "next-turn", assistantMessageId: "next-assistant" });
+    next.parts[0].toolCallId = "next-tool"; f.states([next]);
+    history = [{ id: "wrong-assistant", role: "assistant", parts: [{ type: "artifact", disposition: "published", state: "output-available", sourceToolCallId: "tool-a", path: artifact.uri }] }];
+    const unconfirmed = await f.call("tools/call", { name: "aun_result", arguments: args });
+    assert.equal(JSON.parse(unconfirmed.body.result.content[0].text).data.attachment_delivery, "publication_pending");
+    assert.equal(unconfirmed.body.result.structuredContent, undefined);
+    next.turnId = "third-turn"; next.parts[0].toolCallId = "third-tool";
+    history = [{ id: "assistant-a", role: "assistant", parts: [{ type: "tool-native", toolCallId: "tool-a", state: "output-available" }, { type: "artifact", disposition: "published", state: "output-available", sourceToolCallId: "tool-a", path: artifact.uri, artifactId: "tool-a:artifact:0", mediaType: "file", mimeType: "text/plain", fileName: "结果.txt", metadata: artifact.metadata }] }];
+    const confirmed = await f.call("tools/call", { name: "aun_result", arguments: args });
+    assert.equal(JSON.parse(confirmed.body.result.content[0].text).data.attachment_delivery, "delivered");
+    assert.equal(confirmed.body.result.structuredContent, undefined);
+    assert.equal((await readdir(root)).length, 1);
+  } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("千问附件目录、长度或打开校验失败保留原请求，不重新派发业务", async () => {
+  for (const failure of ["environment", "size", "open", "bytes", "live"]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-publication-fail-")));
+    let executions = 0;
+    let f!: Awaited<ReturnType<typeof fixture>>;
+    f = await fixture({ execute: async () => { executions++; return { ok: true, message: "原业务已完成", data: { request_id: "original-request", provider_aid: "peer.agentid.cn" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "结果.txt", data: Buffer.from("完整内容") }] }; } }, nativeFileQueries(root, async (path, input) => {
+      if (failure === "environment" && path === "files.taskBrowserContext") return { scopeId: "files-scope", backend: "host", executionEnv: "vm", roots: [{ id: "output", path: root }] };
+      if (failure === "size" && path === "files.inspectFile") return { state: "ready", isFile: true, sizeBytes: 1 };
+      if (failure === "open" && path === "files.resolveLocalArtifactOpen") return { success: false, reason: "access-denied" };
+      if (failure === "bytes" && path === "files.resolveLocalArtifactOpen") { await writeFile(input.filePath, "错误内容"); return { success: true, filePath: input.filePath, outsideAllowedRoots: false }; }
+      if (failure === "live" && path === "files.resolveLocalArtifactOpen") f.states([f.part({}, "aun_self", { turnId: "其他轮次" })]);
+      return undefined;
+    }));
+    try {
+      f.states([f.part()]);
+      const response = await f.call("tools/call", { name: "aun_self", arguments: {} });
+      const result = JSON.parse(response.body.result.content[0].text);
+      assert.equal(result.ok, true); assert.equal(result.data.attachment_delivery, "failed");
+      assert.equal(result.data.request_id, "original-request");
+      assert.deepEqual(result.data.next_action, { action: "result", requestId: "original-request", resend_allowed: false });
+      assert.equal(response.body.result.structuredContent, undefined);
+      assert.equal((await readdir(root)).length, 0);
+      f.states([f.part()]);
+      assert.equal((await f.call("tools/call", { name: "aun_self", arguments: {} })).body.result.isError, true);
+      assert.equal(executions, 1);
+    } finally { await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("千问同一请求的不同原生调用并发查询时只准备并发布一次附件", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "qwen-publication-parallel-")));
+  let release!: () => void, entered = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const f = await fixture({ execute: async () => ({ ok: true, message: "原结果", data: { request_id: "parallel-request", provider_aid: "peer.agentid.cn" }, attachments: [{ kind: "file", contentType: "text/plain", filename: "并发结果.txt", data: Buffer.from("并发结果") }] }) }, nativeFileQueries(root, async path => {
+    if (path === "files.taskBrowserContext" && !entered) { entered = true; await gate; }
+    return undefined;
+  }));
+  try {
+    f.states([f.part()]);
+    const first = f.call("tools/call", { name: "aun_self", arguments: {} });
+    while (!entered) await new Promise(resolve => setImmediate(resolve));
+    const secondPart = f.part({ requestId: "parallel-request" }, "aun_result");
+    secondPart.parts[0].toolCallId = "second-tool";
+    const combined = f.part(); combined.parts.push(secondPart.parts[0]); f.states([combined]);
+    const second = f.call("tools/call", { name: "aun_result", arguments: { requestId: "parallel-request" } });
+    while (f.requests.filter(item => item.path === "mcp.getToolMeta").length < 2) await new Promise(resolve => setImmediate(resolve));
+    release();
+    const responses = await Promise.all([first, second]);
+    assert.equal(responses.filter(item => item.body.result.structuredContent).length, 1);
+    assert.equal(responses.every(item => JSON.parse(item.body.result.content[0].text).data.attachment_delivery === "publication_pending"), true);
+    assert.equal((await readdir(root)).length, 1);
+  } finally { release(); await f.adapter.stop(); await rm(root, { recursive: true, force: true }); }
 });
