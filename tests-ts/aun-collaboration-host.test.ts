@@ -418,6 +418,32 @@ test("未配置身份只关闭协作，身份歧义和Owner失效不降级成未
   } finally { await f.close(); }
 });
 
+test("已配置身份的消息账本或连接故障不可降级为未配置", async () => {
+  const f = await aunFixture();
+  try {
+    const unavailable = (error: unknown) => error instanceof Error && (error as { code?: string }).code !== "COLLABORATION_NOT_CONFIGURED";
+    const messages = f.state.peerMessages, store = f.state.store;
+    f.state.peerMessages = undefined;
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), unavailable);
+    f.state.peerMessages = messages;
+    f.state.store = undefined;
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), unavailable);
+    f.state.store = store;
+    f.state.acceptingMessages = false;
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), unavailable);
+    f.state.acceptingMessages = true;
+    const desktop = f.state.clients.get(selfAid), manager = f.state.clients.get(managerAid);
+    f.state.clients.delete(selfAid);
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), unavailable);
+    f.state.clients.set(selfAid, desktop);
+    f.state.clients.delete(managerAid);
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), unavailable);
+    f.state.clients.set(managerAid, manager);
+    f.state.bindings["disconnected.agentid.cn"] = "workbuddy";
+    await assert.rejects(f.plugin.aunCollaboration.bindings("workbuddy"), unavailable);
+  } finally { await f.close(); }
+});
+
 
 test("宿主桌面查询完成后释放整链 deadline 计时器和上游监听", async t => {
   const f = await fixture();

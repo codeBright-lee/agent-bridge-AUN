@@ -385,16 +385,19 @@ export class AunPlugin implements Plugin {
 
   readonly aunCollaboration: AunCollaborationPort = {
     bindings: async pluginId => {
-      if (!["workbuddy", "qwenwork"].includes(pluginId) || !this.acceptingMessages || !this.store || !this.peerMessages) return [];
-      if (![...this.clients.keys()].some(aid => this.bindings[aid] === pluginId)) throw Object.assign(new Error("当前桌面尚未配置已连接的 AUN 身份"), { code: "COLLABORATION_NOT_CONFIGURED" });
-      const managers = [...this.clients.keys()].filter(aid => this.bindings[aid] === "manager");
-      if (!managers.length) throw Object.assign(new Error("桌面协作尚未配置已连接的管理员 AID"), { code: "COLLABORATION_NOT_CONFIGURED" });
+      if (!["workbuddy", "qwenwork"].includes(pluginId)) throw new Error("当前插件不支持桌面协作");
+      const selfAids = Object.keys(this.bindings).filter(aid => this.bindings[aid] === pluginId);
+      const managers = Object.keys(this.bindings).filter(aid => this.bindings[aid] === "manager");
+      if (!selfAids.length) throw Object.assign(new Error("当前桌面尚未配置 AUN 身份"), { code: "COLLABORATION_NOT_CONFIGURED" });
+      if (!managers.length) throw Object.assign(new Error("桌面协作尚未配置管理员 AID"), { code: "COLLABORATION_NOT_CONFIGURED" });
       if (managers.length !== 1) throw new Error("桌面协作存在多个管理员 AID，身份无法唯一确定");
+      if (!this.acceptingMessages || !this.store || !this.peerMessages) throw new Error("AUN 协作服务或消息账本不可用");
+      if ([...selfAids, ...managers].some(aid => !this.clients.has(aid))) throw new Error("已配置的桌面或管理员 AID 尚未连接");
       const managerAid = managers[0], manager = this.clients.get(managerAid)!, managerTime = this.bindingTimes[managerAid];
       const context = this.context, store = this.store, messages = this.peerMessages;
       const managerOwner = await this.threadOwner(managerAid);
       if (!managerOwner) throw new Error("管理员 AID 的新鲜 Owner 共识不可用");
-      const candidates = [...this.clients.entries()].filter(([aid]) => this.bindings[aid] === pluginId);
+      const candidates = selfAids.map(aid => [aid, this.clients.get(aid)!] as const);
       const result = [];
       for (const [selfAid, connection] of candidates) {
         const bindingTime = this.bindingTimes[selfAid], selfOwner = await this.threadOwner(selfAid);
@@ -402,7 +405,8 @@ export class AunPlugin implements Plugin {
         if (!this.acceptingMessages || this.context !== context || this.store !== store || this.peerMessages !== messages
           || this.clients.get(selfAid) !== connection || this.bindings[selfAid] !== pluginId || this.bindingTimes[selfAid] !== bindingTime
           || this.clients.get(managerAid) !== manager || this.bindings[managerAid] !== "manager" || this.bindingTimes[managerAid] !== managerTime
-          || [...this.clients.keys()].filter(aid => this.bindings[aid] === "manager").length !== 1) throw new Error("协作身份连接或绑定已改变");
+          || Object.values(this.bindings).filter(id => id === "manager").length !== 1
+          || Object.values(this.bindings).filter(id => id === pluginId).length !== selfAids.length) throw new Error("协作身份连接或绑定已改变");
         // Owner 可以不同，目录准入仍由管理员原有 allowedPeers 或同 Owner 规则决定。
         const bindingVersion = createHash("sha256").update(JSON.stringify([pluginId, bindingTime ?? "", selfOwner, managerAid, managerTime ?? "", managerOwner])).digest("hex");
         const runtimeVersion = [connection, manager, store, messages].map(value => {
