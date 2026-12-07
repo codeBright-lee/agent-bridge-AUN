@@ -1,6 +1,6 @@
 # 桌面 Agent AUN 协作 .246 验收记录
 
-状态：**原生接入探针、候选真实 SDK 身份及连接预检已运行；完整双向、多级和文件协作尚待验收。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
+状态：**千问 → WorkBuddy 的真实文字协作及原会话修订已验证；反向、多级和文件协作尚待验收。** 本记录不把注册成功或固定 `self` 探针当成业务协作通过。[实施计划](../superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[测试场景](../superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)为验收依据。后续跨日记录保留实际北京时间，不按文件名推断日期。
 
 ## 测试环境与保护
 
@@ -103,11 +103,25 @@ HTTP 到达后立即读取、额外等待 300ms 后读取、再等待 900ms 后�
 
 该轮无业务 `call`、无能力发布或审批，无清理错误；前后正式健康检查正常、17 插件，原 daemon / WorkBuddy / 千问三 PID 保留。证据位于 `evidence/self-20261208-02/`。后续真实协作及文件验收结果待补录，不能仅以 `self` 通过代替。
 
+## TC-01 真实讨论与原会话修订
+
+运行 `tc01-tc05-20261208-01`，北京时间 01:10:32–01:18:10，候选仍为 `65d86df5`。千问在真实原生会话 `mxdj14ia81psw3vx` 依次取得自身身份、管理员目录、精确契约及设备，并调用 WorkBuddy 的 `agent/task/run`。最初若干发现工具参数不符合 schema，在契约层被拒绝；模型随后读取 schema 并自行修正，没有增加业务调用。
+
+- 原请求：`call-62e710e8-b3d1-4cba-b52a-1b8e74af872e`。
+- 认证来源为千问 AID `bridge-http-bfdc66de.agentid.cn`，Provider 为 WorkBuddy AID `bridge-home-bfdc66de.agentid.cn`，经真实 Owner 精确批准。
+- 业务 `call` 一次、WorkBuddy handler 一次，完成后的两次成功 `result` 查询沿用原号且结果完全一致。
+- WorkBuddy 自行生成回执短语“星火汇流校验口令”，返回 12 条具体修改建议；短语没有出现在发起输入或审阅子任务中。
+- 千问在原会话输出修订需求、逐条意见处理和 5 项待决定问题。11 条建议原句进入正文，另一条仅把句末句号改为分号衔接，内容及量化数值保留；回执短语与对端一致。
+
+原 runner 报告为失败，原因是把包含前后说明的最终回复按“整串纯 JSON”解析；TC-05 因此没有执行。该格式要求属于验收脚本约束，需求只要求实际讨论与修订。保留原失败报告，没有覆盖为通过；随后只读取得已完成的同一 assistant 消息，用候选相同 DOM 选择器及合并算法恢复原文字，离线核对上述真实链路和采纳结果，没有重新调用模型或派发原业务。测试脚本后续需兼容唯一完整 JSON 对象及句末标点差异，继续保留全部业务断言。
+
+原始事件、失败报告与恢复文字位于 `/tmp/aun-collaboration-sdk-65d86df5-20261208/evidence/tc01-tc05-20261208-01/`，其中 `qwen-final-response.json` 标明了读取方法、原会话和 assistant 消息。正式三 PID 及 17 插件健康正常，本轮测试发布已撤销，无清理错误。
+
 ## 业务验收待办
 
 | 场景 | 当前状态 |
 | --- | --- |
-| TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 待运行 |
+| TC-01 千问原生工具经 AUN 调用 WorkBuddy并续接 | 真实链路及原会话采纳通过；原脚本格式误判与离线复核如上 |
 | TC-02 WorkBuddy 反向调用千问 | 待运行 |
 | TC-03 管理员旧路径兼容 | 本地回归进行中；真机待运行 |
 | TC-04 真实 A→B→C→B→A | 受控宿主集成通过；真实 SDK/桌面待运行 |
