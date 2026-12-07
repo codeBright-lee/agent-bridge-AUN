@@ -186,6 +186,7 @@ export class WorkbuddyCollaborationTools {
     this.requests.add(message.requestId);
     const epoch = this.epoch, contextId = this.contextId, slot = this.slot;
     let result: Record<string, unknown>;
+    let businessStarted = false;
     const controller = new AbortController(); this.controllers.set(controller, message.nativeSessionId);
     const timeoutMs = Number.isFinite(message.timeout) && Number(message.timeout) > 0 ? Number(message.timeout) : 60_000;
     const timeout = setTimeout(() => controller.abort(new Error("WorkBuddy 原生工具调用已超时，请查询原请求")), Math.max(1, Math.min(timeoutMs, 600_000))); timeout.unref();
@@ -208,7 +209,9 @@ export class WorkbuddyCollaborationTools {
       } else {
         if (this.sessions.get(message.nativeSessionId) !== message.sourceInstanceId || !validId(message.toolCallId)) throw new Error("WorkBuddy 工具调用没有已核验的原生会话关联");
         const input = collaborationToolInput(message.toolName ?? "", message.input);
-        const output = await abortable(this.callbacks.onTool({ ...evidence, toolCallId: message.toolCallId }, input, controller.signal), controller.signal);
+        businessStarted = true;
+        // 宿主处理取消后会返回原请求号；外层竞速会把该结果提前丢弃。
+        const output = await this.callbacks.onTool({ ...evidence, toolCallId: message.toolCallId }, input, controller.signal);
         if (!output || typeof output !== "object" || !("ok" in output) || !("data" in output)) throw new Error("WorkBuddy 协作宿主返回格式无效");
         const response = output as { ok: boolean; message: string; data: Record<string, unknown>; attachments?: unknown[] };
         const attachments = response.attachments?.length ? response.attachments : undefined;
@@ -218,7 +221,8 @@ export class WorkbuddyCollaborationTools {
         } };
       }
     } catch (error) {
-      result = { status: "error", error: { message: error instanceof Error ? error.message : String(error), code: typeof (error as any)?.code === "string" ? (error as any).code : "WORKBUDDY_COLLABORATION_FAILED" } };
+      const detail = error instanceof Error ? error.message : String(error);
+      result = { status: "error", error: { message: `${detail}${businessStarted ? "；业务可能已执行（may_have_executed=true），请查询原请求，勿重新派发。" : ""}`, code: typeof (error as any)?.code === "string" ? (error as any).code : "WORKBUDDY_COLLABORATION_FAILED" } };
       if (message.kind === "session") { this.sessions.delete(message.nativeSessionId); this.callbacks.onInvalidate(message.nativeSessionId); }
     } finally { clearTimeout(timeout); this.controllers.delete(controller); }
     if (epoch !== this.epoch) return;

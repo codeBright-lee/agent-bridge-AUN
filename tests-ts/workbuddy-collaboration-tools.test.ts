@@ -139,6 +139,39 @@ test("WorkBuddy 工具参数失败回写原生错误，不进入宿主业务", a
   await f.adapter.stop();
 });
 
+test("WorkBuddy 超时后保留宿主返回的原请求号和执行不确定状态", async () => {
+  const f = await fixture({ onTool: async (_evidence, _input, signal) => {
+    await new Promise<void>(resolve => setTimeout(resolve, 20));
+    assert.equal(signal.aborted, true);
+    return { ok: false, message: "业务可能已执行，请查询原请求，勿重新派发", data: { request_id: "business-timeout", may_have_executed: true,
+      next_action: { action: "result", requestId: "business-timeout", resend_allowed: false } } };
+  } });
+  await f.beforeSend("conversation-a");
+  const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+  f.event({ requestId: "timeout-a", conversationId: "conversation-a", providerId, toolId: "aun_self", input: {}, context: { conversationId: "conversation-a", toolCallId: "tool-a", timeout: 5 } });
+  await f.flush();
+  const completed = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0];
+  assert.equal(completed.requestId, "timeout-a");
+  assert.equal(completed.result.status, "success");
+  assert.equal(completed.result.output.ok, false);
+  assert.equal(completed.result.output.data.request_id, "business-timeout");
+  assert.equal(completed.result.output.data.may_have_executed, true);
+  assert.equal(completed.result.output.data.next_action.resend_allowed, false);
+  await f.adapter.stop();
+});
+
+test("WorkBuddy 宿主业务抛错后明确执行状态未知且禁止重新派发", async () => {
+  const f = await fixture({ onTool: async () => { throw new Error("宿主连接中断"); } });
+  await f.beforeSend("conversation-a");
+  const providerId = f.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+  f.event({ requestId: "failed-a", conversationId: "conversation-a", providerId, toolId: "aun_self", input: {}, context: { conversationId: "conversation-a", toolCallId: "tool-a" } });
+  await f.flush();
+  const result = f.calls.find(call => call.command === "wb:clientTools:complete")!.args[0].result;
+  assert.equal(result.status, "error");
+  assert.match(result.error.message, /宿主连接中断.*may_have_executed=true.*勿重新派发/);
+  await f.adapter.stop();
+});
+
 test("WorkBuddy 附件不序列化到工具正文，明确保留原请求并说明交付限制", async () => {
   const f = await fixture({ onTool: async () => ({ ok: true, message: "已获得结果", data: { request_id: "business-a", result: { text: "文件已生成" } }, attachments: [{ filename: "结果.txt", data: new Uint8Array([7, 8]) }] }) });
   await f.beforeSend("conversation-a");
