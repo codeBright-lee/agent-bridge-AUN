@@ -323,12 +323,14 @@ export class QwenCdpClient implements QwenClient {
   async createCollaborationSession(execution: AunExecutionContext, signal?: AbortSignal): Promise<string> {
     if (!execution?.chain || !this.collaborationHost) throw new Error("千问协作新会话缺少可信入站上下文");
     signal?.throwIfAborted();
+    const connection = this.socket;
     const before = await this.readTaskState();
     if (before.input.trim() || before.generating) throw new Error("千问当前有未发送内容或正在生成，未创建协作会话");
     const project = (await this.collaborationRequest("projects.getOrCreateDefaultWorkspace", "mutation", {})).value as { id?: unknown };
     if (typeof project?.id !== "string" || !project.id) throw new Error("千问原生默认工作区返回无效，未创建协作会话");
     signal?.throwIfAborted();
-    const created = (await this.collaborationRequest("chats.create", "mutation", { projectId: project.id, name: "AUN 协作任务", useWorktree: false, mode: "agent", chatType: "task" })).value as { id?: unknown; subChats?: Array<{ id?: unknown; chatId?: unknown }> };
+    const creation = await this.collaborationRequest("chats.create", "mutation", { projectId: project.id, name: "AUN 协作任务", useWorktree: false, mode: "agent", chatType: "task" });
+    const created = creation.value as { id?: unknown; subChats?: Array<{ id?: unknown; chatId?: unknown }> };
     if (typeof created?.id !== "string" || !created.id || !Array.isArray(created.subChats) || created.subChats.length !== 1 || typeof created.subChats[0]?.id !== "string" || created.subChats[0].chatId !== created.id) {
       throw new Error("千问协作原生会话创建结果无法核验，请检查桌面记录，不要重复创建");
     }
@@ -336,14 +338,84 @@ export class QwenCdpClient implements QwenClient {
       signal?.throwIfAborted();
       const checked = await this.queryHistory("chats.get", { id: created.id }) as typeof created;
       if (checked?.id !== created.id || !Array.isArray(checked.subChats) || checked.subChats.length !== 1 || checked.subChats[0]?.id !== created.subChats[0].id || checked.subChats[0].chatId !== created.id) throw new Error("原生会话读回不一致");
-      await this.activateSession(created.id);
+      await this.activateCreatedCollaborationSession(created.id, created.subChats[0].id, before, creation.identityScope as LocalIdentityScope, connection, signal);
       signal?.throwIfAborted();
       const task = await this.readTaskState();
-      if (task.chatId !== created.id || task.subChatId !== created.subChats[0].id) throw new Error("切换后的原生会话不一致");
+      if (this.socket !== connection || task.url !== before.url || task.chatId !== created.id || task.subChatId !== created.subChats[0].id || task.input.trim() || task.generating) throw new Error("切换后的原生会话、窗口或空闲状态不一致");
       await this.prepareCollaborationSession(task, execution);
       return created.id;
     } catch (error) {
       throw new Error(`千问协作会话已创建（${created.id}），后续校验失败，未发送消息；请保留此 ID，不要重复创建`, { cause: error });
+    }
+  }
+
+  private async activateCreatedCollaborationSession(chatId: string, subChatId: string, before: TaskState, scope: LocalIdentityScope, connection: WebSocket | undefined, signal?: AbortSignal): Promise<void> {
+    if (!connection || this.socket !== connection) throw new Error("千问协作创建期间连接实例已变化");
+    await this.checkTaskIdentityScope(scope);
+    signal?.throwIfAborted();
+    const page = await this.evaluate("({ userAgent: navigator.userAgent, address: location.href })") as { userAgent: string; address: string };
+    // 此构建的官方 navigateToChat 已核实为当前窗口导航；其它构建须先核对接口。
+    if (page.address !== before.url || qwenRunningVersion(page.userAgent, page.address) !== "2.4.3-26120204") throw new Error("千问当前构建尚未核验协作会话导航接口");
+    const key = `__agentBridgeQwenNavigation_${randomUUID().replaceAll("-", "")}`;
+    const state = `globalThis[${JSON.stringify(key)}]`;
+    const timeoutMs = Math.min(this.options.timeoutMs, 10_000);
+    const cancel = () => { void this.evaluate(`(() => { ${state}?.controller.abort(); })()`).catch(() => undefined); };
+    try {
+      if (await this.evaluate(`(() => {
+        if (document.hidden || !${this.taskGuard(before)}) throw new Error('千问协作导航前窗口或任务已变化');
+        const task = ${this.layoutTaskStateExpression};
+        if (task.input.trim() || task.generating) throw new Error('千问协作导航前有草稿或正在生成');
+        const navigation = { controller: new AbortController() };
+        navigation.timer = setTimeout(() => navigation.controller.abort(), ${timeoutMs});
+        ${state} = navigation; return true;
+      })()`) !== true) throw new Error("千问协作导航未取得当前窗口凭据");
+      signal?.addEventListener("abort", cancel, { once: true });
+      signal?.throwIfAborted();
+      await this.evaluate(`(async () => {
+        const navigation = ${state};
+        navigation.controller.signal.throwIfAborted();
+        const moduleName = 'http-feedback-adapter-2pnxPZkj.js';
+        const resources = [...new Set(performance.getEntriesByType('resource').map(entry => entry.name))]
+          .filter(name => { try { return new URL(name).pathname.endsWith('/' + moduleName); } catch { return false; } });
+        if (resources.length !== 1) throw new Error('千问已核验导航模块未加载或不唯一');
+        const moduleUrl = new URL(resources[0]);
+        if (moduleUrl.protocol !== 'file:' || moduleUrl.href !== new URL('./assets/' + moduleName, location.href).href) throw new Error('千问导航模块不属于当前安装目录');
+        let rejectImport;
+        const cancelled = new Promise((_, reject) => { rejectImport = () => reject(new Error('千问导航模块加载已取消或超时')); navigation.controller.signal.addEventListener('abort', rejectImport, { once: true }); });
+        let native;
+        try { native = await Promise.race([import(moduleUrl.href), cancelled]); }
+        finally { navigation.controller.signal.removeEventListener('abort', rejectImport); }
+        if (typeof native.iR !== 'function' || native.iR.name !== 'navigateToChat' || typeof native.hE !== 'function' || native.hE.name !== 'getCurrentView') throw new Error('千问导航模块接口与已核验构建不符');
+        if (${state} !== navigation || navigation.controller.signal.aborted) throw new Error('千问导航模块加载已取消');
+        navigation.native = native; return true;
+      })()`);
+      // 导入也会让出执行权，必须在实际导航前再次复核创建时的原身份。
+      await this.checkTaskIdentityScope(scope);
+      signal?.throwIfAborted();
+      if (this.socket !== connection) throw new Error("千问加载导航模块期间连接实例已变化");
+      const result = await this.evaluate(`(async () => {
+        const navigation = ${state}, native = navigation?.native;
+        if (!native) throw new Error('千问本次导航模块凭据已失效');
+        if (${state} !== navigation || navigation.controller.signal.aborted || document.hidden || !${this.taskGuard(before)}) throw new Error('千问加载导航模块期间窗口或任务已变化');
+        const task = ${this.layoutTaskStateExpression};
+        if (task.input.trim() || task.generating) throw new Error('千问加载导航模块期间有草稿或正在生成');
+        return await native.iR(${JSON.stringify(chatId)}, { subChatId: ${JSON.stringify(subChatId)}, waitForPresentation: true,
+            timeoutMs: ${timeoutMs}, signal: navigation.controller.signal, isCurrent: () => {
+              if (${state} !== navigation || navigation.controller.signal.aborted || location.href !== ${JSON.stringify(before.url)}) return false;
+              const view = native.hE();
+              if (view.type === 'chat' && view.chatId === ${JSON.stringify(chatId)} && view.subChatId === ${JSON.stringify(subChatId)}) return true;
+              const current = ${this.layoutTaskStateExpression};
+              return !current.input.trim() && !current.generating && current.editor === ${before.editor} &&
+                current.chatId === ${JSON.stringify(before.chatId)} && current.subChatId === ${JSON.stringify(before.subChatId)};
+            } });
+      })()`) as { status?: unknown; chatId?: unknown; subChatId?: unknown } | undefined;
+      signal?.throwIfAborted();
+      if (this.socket !== connection) throw new Error("千问协作导航期间连接实例已变化");
+      await this.checkTaskIdentityScope(scope);
+      if (result?.status !== "applied" || (result.chatId !== undefined && result.chatId !== chatId) || (result.subChatId !== undefined && result.subChatId !== subChatId)) throw new Error("千问原生导航未确认准确协作任务已呈现");
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      await this.evaluate(`(() => { clearTimeout(${state}?.timer); ${state}?.controller.abort(); delete ${state}; })()`).catch(() => undefined);
     }
   }
 

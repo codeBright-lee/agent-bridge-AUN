@@ -170,7 +170,7 @@ test("千问协作入站先创建无首条消息的原生任务，精确切换�
   client.evaluate = async () => true;
   client.collaborationRequest = async (...args: any[]) => { calls.push(args); return { value: args[0] === "projects.getOrCreateDefaultWorkspace" ? { id: "project" } : created }; };
   client.queryHistory = async (_path: string, input: any) => { assert.equal(input.id, created.id); return created; };
-  client.activateSession = async (id: string) => { assert.equal(id, created.id); state = { ...state, chatId: "new-chat", subChatId: "new-sub" }; };
+  client.activateCreatedCollaborationSession = async (id: string) => { assert.equal(id, created.id); state = { ...state, chatId: "new-chat", subChatId: "new-sub" }; };
   assert.equal(typeof client.createCollaborationSession, "function");
   assert.equal(await client.createCollaborationSession(execution), "new-chat");
   assert.equal(calls.length, 2);
@@ -190,7 +190,7 @@ test("千问协作新建保留用户草稿，创建后切换失败返回原 ID �
   assert.equal(created, 0);
   input = "";
   client.queryHistory = async () => ({ id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] });
-  client.activateSession = async () => { throw new Error("侧栏尚未出现"); };
+  client.activateCreatedCollaborationSession = async () => { throw new Error("导航拒绝"); };
   await assert.rejects(client.createCollaborationSession(execution), /已创建（created-chat）.*未发送消息/);
   assert.equal(created, 1);
 });

@@ -78,6 +78,180 @@ function nativeTaskPage(modernEditor = false) {
     onQuery: (value: () => void) => { onQuery = value; } };
 }
 
+function collaborationCreatedTaskPage() {
+  const page = nativeTaskPage(), client = page.client;
+  const address = "file:///C:/Users/test/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=window-2&windowStorageId=fixture-window";
+  const moduleUrl = new URL("./assets/http-feedback-adapter-2pnxPZkj.js", address).href;
+  const execution = { providerAid: "qwen.agentid.cn", requestId: "本次原请求", chain: { version: 1 } };
+  const bound: any[] = [], navigated: any[] = [], imported: string[] = [];
+  let created = 0, validScope = true, onImport: (() => void) | undefined, onNavigate: (() => void) | undefined;
+  let result: any = { status: "applied", chatId: "created-chat", subChatId: "created-sub" };
+  let nativeNavigation: ((options: any) => Promise<any>) | undefined;
+  let generating = false;
+  const context = page.context as any;
+  context.location.href = address;
+  context.navigator = { userAgent: "Windows NT QwenWorkCN/2.4.3" };
+  context.performance = { getEntriesByType: () => [{ name: moduleUrl }] };
+  context.AbortController = AbortController;
+  context.setTimeout = setTimeout; context.clearTimeout = clearTimeout;
+  const querySelector = page.document.querySelector;
+  page.document.querySelector = (selector: string): any => selector.includes("停止") && generating ? {} : querySelector(selector);
+  async function navigateToChat(chatId: string, options: any) {
+    navigated.push({ chatId, ...options });
+    onNavigate?.();
+    if (nativeNavigation) return nativeNavigation(options);
+    if (result.status === "applied") page.update(result.chatId, result.subChatId);
+    return result;
+  }
+  function getCurrentView() { return { type: "chat", ...page.editor.__reactFiberTest.memoizedProps }; }
+  context.nativeImport = async (url: string) => { imported.push(url); onImport?.(); return { iR: navigateToChat, hE: getCurrentView }; };
+  // VM 不加载 Windows 安装目录，模块加载作为 I/O 边界；其余导航表达式原样执行。
+  client.evaluate = async (expression: string) => runInNewContext(expression.replace("import(moduleUrl.href)", "nativeImport(moduleUrl.href)"), context);
+  client.socket = { readyState: 1 };
+  client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  const trpc = client.trpc;
+  client.trpc = async (path: string, type: string, input: any) => {
+    let data: any;
+    if (path === "projects.getOrCreateDefaultWorkspace") data = { id: "project" };
+    else if (path === "chats.create") { created++; data = { id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] }; }
+    else if (path === "auth.checkLocalIdentityScope") data = { valid: validScope };
+    else if (path === "chats.get" && input.id === "created-chat") data = { id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] };
+    else return trpc(path, type, input);
+    page.queries.push({ path, input });
+    return { result: { type: "data", data: { json: data } } };
+  };
+  return { ...page, context, execution, bound, navigated, imported, moduleUrl, get created() { return created; },
+    setGenerating: (value: boolean) => { generating = value; }, setScopeValid: (value: boolean) => { validScope = value; },
+    onImport: (value: () => void) => { onImport = value; }, onNavigate: (value: () => void) => { onNavigate = value; },
+    setNavigation: (value: (options: any) => Promise<any>) => { nativeNavigation = value; },
+    setResult: (value: any) => { result = value; } };
+}
+
+test("千问协作创建后侧栏零行也用当前窗口原生导航激活唯一任务", async () => {
+  const page = collaborationCreatedTaskPage(), before = page.context.location.href;
+  assert.deepEqual(page.document.querySelectorAll("[data-chat-id]"), []);
+  assert.equal(await page.client.createCollaborationSession(page.execution), "created-chat");
+  assert.equal(page.created, 1);
+  assert.deepEqual(page.imported, [page.moduleUrl]);
+  assert.equal(page.navigated.length, 1);
+  assert.equal(page.navigated[0].chatId, "created-chat");
+  assert.equal(page.navigated[0].subChatId, "created-sub");
+  assert.equal(page.navigated[0].waitForPresentation, true);
+  assert.equal(page.context.location.href, before);
+  assert.equal(page.bound[0][0], "created-sub");
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问协作创建前保留草稿和生成中任务，异步模块加载后重新核验空闲", async () => {
+  for (const generating of [false, true]) {
+    const page = collaborationCreatedTaskPage();
+    if (generating) page.setGenerating(true); else page.editor.innerText = "用户草稿";
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /未发送内容|正在生成/);
+    assert.equal(page.created, 0);
+    const changed = collaborationCreatedTaskPage();
+    changed.onImport(() => { if (generating) changed.setGenerating(true); else changed.editor.innerText = "稍后输入的草稿"; });
+    await assert.rejects(changed.client.createCollaborationSession(changed.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(changed.created, 1);
+    assert.equal(changed.navigated.length, 0);
+    assert.equal(changed.bound.length, 0);
+  }
+});
+
+test("千问协作原生导航拒绝或目标不符时保留原创建ID且不绑定", async () => {
+  for (const result of [{ status: "not-applied", reason: "close-cancelled" }, { status: "applied", chatId: "wrong-chat", subChatId: "wrong-sub" }]) {
+    const page = collaborationCreatedTaskPage(); page.setResult(result);
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作模块导入及导航期间身份scope或CDP实例变化时不绑定", async () => {
+  for (const change of [
+    (page: ReturnType<typeof collaborationCreatedTaskPage>) => page.setScopeValid(false),
+    (page: ReturnType<typeof collaborationCreatedTaskPage>) => { page.client.socket = { readyState: 1 }; },
+  ]) {
+    const importing = collaborationCreatedTaskPage(); importing.onImport(() => change(importing));
+    await assert.rejects(importing.client.createCollaborationSession(importing.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(importing.created, 1);
+    assert.equal(importing.navigated.length, 0);
+    assert.equal(importing.bound.length, 0);
+    const page = collaborationCreatedTaskPage(); page.onNavigate(() => change(page));
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 1);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作模块加载期间切换任务或窗口时不导航，未知构建和模块拒绝使用", async () => {
+  const cases: Array<{ duringImport?: boolean; change(page: ReturnType<typeof collaborationCreatedTaskPage>): void }> = [
+    { duringImport: true, change: page => page.update("other-chat", "other-sub") },
+    { duringImport: true, change: page => { page.context.location.href += "&changed=1"; } },
+    { change: page => { page.context.navigator.userAgent = "QwenWorkCN/2.4.4"; } },
+    { change: page => { page.context.performance.getEntriesByType = () => []; } },
+    { change: page => { page.context.nativeImport = async () => ({ iR: () => undefined }); } },
+  ];
+  for (const { change, duringImport } of cases) {
+    const page = collaborationCreatedTaskPage();
+    if (duringImport) page.onImport(() => change(page)); else change(page);
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 0);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作原生导航保护允许本次旧任务到目标任务，拒绝第三任务", async () => {
+  const page = collaborationCreatedTaskPage();
+  page.setNavigation(async options => {
+    assert.equal(options.isCurrent(), true);
+    page.update("created-chat", "created-sub");
+    assert.equal(options.isCurrent(), true);
+    page.update("unrelated-chat", "unrelated-sub");
+    assert.equal(options.isCurrent(), false);
+    return { status: "not-applied", reason: "source-unavailable" };
+  });
+  await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+  assert.equal(page.created, 1);
+  assert.equal(page.bound.length, 0);
+});
+
+test("千问协作取消和导航超时终止原等待，不创建第二次任务", async () => {
+  for (const cancel of [true, false]) {
+    const page = collaborationCreatedTaskPage(), controller = new AbortController();
+    page.setNavigation(options => new Promise(resolve => {
+      assert.equal(options.waitForPresentation, true);
+      if (cancel) {
+        options.signal.addEventListener("abort", () => resolve({ status: "not-applied", reason: "cancelled" }), { once: true });
+        controller.abort(new Error("取消本轮"));
+      } else setTimeout(() => resolve({ status: "not-applied", reason: "timeout" }), options.timeoutMs);
+    }));
+    await assert.rejects(page.client.createCollaborationSession(page.execution, controller.signal), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 1);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作模块导入等待可取消或超时收束，完成后也不会导航", async () => {
+  for (const cancel of [true, false]) {
+    const page = collaborationCreatedTaskPage(), controller = new AbortController();
+    let finishImport: (() => void) | undefined;
+    page.context.nativeImport = () => new Promise<void>(resolve => {
+      finishImport = resolve;
+      if (cancel) controller.abort(new Error("取消模块导入"));
+    });
+    await assert.rejects(page.client.createCollaborationSession(page.execution, controller.signal), /已创建（created-chat）.*未发送消息/);
+    finishImport?.();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 0);
+    assert.equal(page.bound.length, 0);
+    assert.equal(Object.keys(page.context.globalThis).some(key => key.startsWith("__agentBridgeQwenNavigation_")), false);
+  }
+});
+
 test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 与外观类名", async () => {
   const page = nativeTaskPage();
   assert.equal(await page.client.currentSessionId(), "native-chat");
