@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { getEventListeners } from "node:events";
+import { createContext, runInContext } from "node:vm";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { deriveCollaborationChain } from "../src-ts/plugins/aun/collaboration-context";
 import type { PluginContext } from "../src-ts/plugin";
@@ -12,6 +13,7 @@ import { AunPlugin } from "../src-ts/plugins/aun";
 import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
 import { CollaborationContextStore } from "../src-ts/plugins/aun/collaboration-context";
 import { createTaskAbility } from "../src-ts/plugins/agent-task-ability";
+import { WorkbuddyCollaborationTools, type WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
 
 const selfAid = "desktop.agentid.cn", managerAid = "manager.agentid.cn", callerAid = "caller.agentid.cn";
 async function fixture() {
@@ -31,6 +33,36 @@ async function fixture() {
     async close() { for (const id of ["personal-assistant", "qwenwork", "workbuddy", "aun"]) await manager.stop(id); await manager.logs.flush(); delete (globalThis as any)[key]; await rm(root, { recursive: true, force: true }); } };
 }
 const evidence = { nativeSessionId: "native-one", toolCallId: "tool-one" };
+
+async function workbuddyBridge(callbacks: WorkbuddyCollaborationCallbacks) {
+  const calls: Array<{ command: string; args: any[] }> = [], pending = new Set<Promise<void>>();
+  let beforeSend!: (input: { conversationId: string }) => Promise<unknown>, nativeEvent!: (event: string, payload: unknown) => void;
+  let adapter!: WorkbuddyCollaborationTools, serial = 0;
+  const sandbox: any = { setTimeout, clearTimeout, crypto: { randomUUID: () => `native-${++serial}` } };
+  sandbox.window = sandbox;
+  sandbox.wb = { conversations: { extensions: { sendPolicies: { register(policy: any) { beforeSend = policy.beforeSend; return () => undefined; } } } } };
+  sandbox.__wbEventBridge = (handler: typeof nativeEvent) => { nativeEvent = handler; return () => undefined; };
+  sandbox.__wbInvoke = async (command: string, _metadata: unknown, ...args: any[]) => {
+    calls.push({ command, args });
+    if (command === "wb:conversations:get") return { info: { id: args[0], transport: "local" }, sourceInstanceId: "instance-one" };
+  };
+  const context = createContext(sandbox);
+  adapter = new WorkbuddyCollaborationTools(async (method, params: any = {}) => {
+    if (method === "Runtime.enable") await adapter.event("Runtime.executionContextCreated", { context: { id: 17, auxData: { isDefault: true, frameId: "main" } } });
+    if (method === "Page.getFrameTree") return { result: { frameTree: { frame: { id: "main" } } } };
+    if (method === "Runtime.addBinding") sandbox[params.name] = (payload: string) => {
+      const work = adapter.event("Runtime.bindingCalled", { name: params.name, executionContextId: 17, payload });
+      pending.add(work); void work.finally(() => pending.delete(work));
+    };
+    if (method === "Runtime.evaluate") return { result: { result: { value: await runInContext(params.expression, context) } } };
+    return { result: {} };
+  }, callbacks);
+  await adapter.start();
+  return { adapter, calls, beforeSend: (id: string) => beforeSend({ conversationId: id }),
+    event: (payload: unknown) => nativeEvent("wb:conversation:clientToolInvoke", payload),
+    flush: async () => { for (let index = 0; index < 10; index++) { await Promise.resolve(); await Promise.all([...pending]); } },
+  };
+}
 
 test("宿主仅向两个桌面注入协作端口，未绑定和身份歧义均不派发", async () => {
   const f = await fixture();
@@ -268,6 +300,110 @@ test("本地原生会话等待出站call期间占用桌面，另一AID入站忙�
     await assert.rejects(invoke("local-wait-busy"), { code: "desktop_busy" });
     release(); await outbound;
     assert.deepEqual(await invoke("local-wait-released"), { text: "完成" });
+  } finally { release?.(); await f.close(); }
+});
+
+test("真实宿主与WorkBuddy桥取消后保留原请求且等待实际结束才释放桌面", async t => {
+  for (const cause of ["原生超时", "父链期限"] as const) await t.test(cause, async t => {
+    const f = await fixture();
+    let release!: () => void, bridge: Awaited<ReturnType<typeof workbuddyBridge>> | undefined;
+    try {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const secondAid = "second.agentid.cn", aun = f.context("aun"), port = f.context().desktopCollaboration!;
+      const originalConfig = f.manager.config.bind(f.manager);
+      f.manager.config = async id => id === "aun" ? { bindings: { [selfAid]: "workbuddy", [secondAid]: "workbuddy" } } : originalConfig(id);
+      (f.manager.get("workbuddy")!.instance as any).abilities = [createTaskAbility(async () => ({ text: "完成" }))];
+      const chain = deriveCollaborationChain({ selfAid: callerAid, targetAid: selfAid, requestId: "deadline-parent" });
+      chain.deadlineAt = Date.now() + 2_000;
+      const execution = cause === "父链期限" ? aun.issueAunExecutionContext!("workbuddy", { providerAid: selfAid, callerAid, requestId: "deadline-parent", chain }) : undefined;
+      bridge = await workbuddyBridge({ onSession: current => port.bind(current.nativeSessionId, execution), onTool: (current, input, signal) => port.execute(current, input, signal), onInvalidate: id => port.invalidate(id) });
+      await bridge.beforeSend(evidence.nativeSessionId);
+      let entered!: () => void, cancelled!: () => void, signal!: AbortSignal, executions = 0;
+      const started = new Promise<void>(resolve => { entered = resolve; }), aborted = new Promise<void>(resolve => { cancelled = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; }), requestId = "business-deadline-original", sent = cause === "原生超时" ? true : null;
+      f.state.execute = async (_snapshot: unknown, _input: unknown, _readContext: unknown, current: AbortSignal) => {
+        executions++; signal = current; current.addEventListener("abort", () => cancelled(), { once: true }); entered();
+        await gate;
+        return { ok: false, message: "业务可能已执行，请查询原请求", data: { request_id: requestId, sent, may_have_executed: true, result: { secret: "旧业务结果" }, next_action: { action: "result", requestId, resend_allowed: false } }, attachments: [{ data: new Uint8Array([1]) }] };
+      };
+      const providerId = bridge.calls.find(call => call.command === "wb:conversations:registerClientTools")!.args[1];
+      bridge.event({ requestId: "native-call", conversationId: evidence.nativeSessionId, providerId, toolId: "aun_call", input: { providerAid: "remote.agentid.cn", abilityPath: "agent/task/run", discoveryId: "discovery-one", params: { task: "受控调用" } }, context: { conversationId: evidence.nativeSessionId, toolCallId: evidence.toolCallId, timeout: cause === "原生超时" ? 5_000 : 30_000 } });
+      await started;
+      t.mock.timers.tick(4_000);
+      await aborted;
+      assert.equal(signal.aborted, true);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(bridge.calls.filter(call => call.command === "wb:clientTools:complete").length, 0);
+      assert.equal(f.manager.get("aun")!.tasks!.size, 1);
+      const invoke = (requestId: string) => {
+        const incoming = aun.issueAunExecutionContext!("workbuddy", { providerAid: secondAid, callerAid, requestId,
+          chain: deriveCollaborationChain({ selfAid: callerAid, targetAid: secondAid, requestId }) });
+        return aun.callPluginAbility!("workbuddy", "agent/task/run", { task: "另一个身份" }, { providerAid: secondAid, callerAid, aunExecution: incoming });
+      };
+      await assert.rejects(invoke("cancel-still-busy"), { code: "desktop_busy" });
+      release(); await bridge.flush();
+      const completed = bridge.calls.find(call => call.command === "wb:clientTools:complete")!.args[0];
+      assert.equal(completed.requestId, "native-call");
+      assert.equal(completed.result.status, "success");
+      const output = completed.result.output;
+      assert.equal(output.ok, false);
+      assert.equal(output.data.request_id, requestId);
+      assert.equal(output.data.sent, sent);
+      assert.equal(output.data.may_have_executed, true);
+      assert.deepEqual({ ...output.data.next_action }, { action: "result", requestId, resend_allowed: false });
+      assert.equal(output.data.result, undefined);
+      assert.equal(output.attachments, undefined);
+      assert.equal(executions, 1);
+      assert.equal(f.manager.get("aun")!.tasks!.size, 0);
+      assert.deepEqual(await invoke("cancel-now-released"), { text: "完成" });
+    } finally { release?.(); await bridge?.adapter.stop(); await f.close(); }
+  });
+});
+
+test("宿主撤销会话或AUN生命周期后仍收束原号且隐藏失效数据", async t => {
+  for (const cause of ["会话撤销", "AUN取消"] as const) await t.test(cause, async () => {
+    const f = await fixture();
+    let release!: () => void;
+    try {
+      const port = f.context().desktopCollaboration!;
+      await port.bind(evidence.nativeSessionId);
+      let entered!: () => void, signal!: AbortSignal;
+      const started = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+      f.state.execute = async (_snapshot: unknown, _input: unknown, _readContext: unknown, current: AbortSignal) => {
+        signal = current; entered(); await gate;
+        return { ok: true, message: "不应交付", data: { request_id: "cancelled-original", sent: true, result: "失效业务正文" }, attachments: [{ data: new Uint8Array([1]) }] };
+      };
+      const pending = port.execute(evidence, { action: "call" });
+      await started;
+      if (cause === "会话撤销") port.invalidate(evidence.nativeSessionId);
+      else f.manager.get("aun")!.cancellation!.abort(new Error("AUN 生命周期已取消"));
+      assert.equal(signal.aborted, true);
+      assert.equal(f.manager.get("aun")!.tasks!.size, 1);
+      release();
+      const response: any = await pending;
+      assert.equal(response.ok, false);
+      assert.equal(response.data.request_id, "cancelled-original");
+      assert.equal(response.data.sent, true);
+      assert.equal(response.data.result, undefined);
+      assert.equal(response.attachments, undefined);
+      assert.equal(f.manager.get("aun")!.tasks!.size, 0);
+    } finally { release?.(); await f.close(); }
+  });
+});
+
+test("普通聊天取消仍立即结束宿主等待", async () => {
+  const f = await fixture();
+  let release!: () => void;
+  try {
+    let entered!: () => void, signal!: AbortSignal;
+    const started = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+    f.manager.get("workbuddy")!.instance!.handle = async request => { signal = request.signal!; entered(); await gate; return { text: "迟到结果" }; };
+    const upstream = new AbortController(), pending = f.manager.handle("workbuddy", { task: "普通聊天", signal: upstream.signal });
+    await started;
+    upstream.abort(new Error("普通任务已取消"));
+    await assert.rejects(pending, /普通任务已取消/);
+    assert.equal(signal.aborted, true);
+    assert.equal(f.manager.get("workbuddy")!.tasks!.size, 0);
   } finally { release?.(); await f.close(); }
 });
 

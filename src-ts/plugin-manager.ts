@@ -1251,7 +1251,7 @@ export class PluginManager {
           try { executionSignal = this.requireAunExecution(session.execution, id).signal; }
           catch (error) { if (!isResult) throw error; }
         } else if ((snapshot.parent || snapshot.requestId) && !isResult) throw new AgentError("原父任务已结束，恢复会话只能查询原请求结果");
-        let signal = AbortSignal.any([lifecycle, session.controller.signal, ...(upstream ? [upstream] : []), ...(!isResult && executionSignal ? [executionSignal] : [])]);
+        let signal = AbortSignal.any([lifecycle, aun.cancellation!.signal, session.controller.signal, ...(upstream ? [upstream] : []), ...(!isResult && executionSignal ? [executionSignal] : [])]);
         const deadline = !isResult && snapshot.parent ? collaborationDeadlineSignal(snapshot.parent.chain, signal) : undefined;
         if (deadline) signal = deadline.signal;
         try {
@@ -1262,7 +1262,14 @@ export class PluginManager {
             return contexts.read(session.handle);
           };
           readContext();
-          const execute = () => this.runPluginTask(aun, signal, () => port.execute(snapshot, input, readContext, signal));
+          const execute = async () => {
+            signal.throwIfAborted();
+            // 取消后仍等 AUN 收尾，保留原请求号并保持任务和桌面占用直到实际结束。
+            const task = port.execute(snapshot, input, readContext, signal), tasks = aun.tasks!;
+            tasks.add(task);
+            try { return await task; }
+            finally { tasks.delete(task); }
+          };
           const result = (input as { action?: unknown } | null)?.action === "call" ? await this.runDesktopExecution(id, false, execute) : await execute();
           try { await refresh(); readContext(); return result; }
           catch { return maskInvalidatedCollaborationResponse((result as RemoteAbilityResponse | undefined)?.data ? result as RemoteAbilityResponse : undefined); }
