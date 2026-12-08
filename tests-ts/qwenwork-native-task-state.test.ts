@@ -26,13 +26,13 @@ test("千问 CDP 求值超时丢弃旧连接，下一次请求不会复用失效
   await assert.rejects(client.cdp("Runtime.evaluate", { expression: "true" }), /CDP 尚未连接/);
 });
 
-function nativeTaskPage(modernEditor = false) {
+function nativeTaskPage(modernEditor = false, appearance = "hero") {
   const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;
   let onQuery: (() => void) | undefined;
   const listeners = new Set<() => void>();
   let composer: { querySelector(selector: string): object | null };
-  const visible = { getClientRects: () => [1], closest: (selector?: string): object | null => selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null };
+  const visible = { getClientRects: () => [1], closest: (selector?: string): object | null => selector?.split(",").some(value => value === '[data-slot="composer"]' || value === `[data-slot="composer"][data-appearance="${appearance}"]`) ? composer : null };
   const editor = { ...visible, innerText: "", focus() {}, __reactFiberTest: {} as any };
   const update = (id?: string, subId = "native-sub") => {
     active = id; sub = subId;
@@ -96,6 +96,16 @@ test("千问只点击当前可见编辑器所在编辑区的发送按钮", async
   assert.deepEqual(await pending, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
   assert.equal(staleClicks, 0);
   assert.equal(currentClicks, 1);
+});
+
+test("千问续聊的 compact 编辑区也能发送，不受首页 hero 定位限制", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage(true, "compact");
+  const pending = page.client.complete("继续当前任务", 30_000, undefined, undefined, undefined, undefined, true)
+    .then((value: unknown) => ({ value }), (error: Error) => ({ error: error.message }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 10; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await pending, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
 });
 
 test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 与外观类名", async () => {

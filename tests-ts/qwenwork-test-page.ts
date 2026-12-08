@@ -12,7 +12,7 @@ export function qwenTestPage(client: any, context: any): (expression: string) =>
     const editor = document.querySelector(inputSelector);
     if (!editor) return [];
     editor.getClientRects ??= () => [1];
-    editor.closest ??= (selector: string) => selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null;
+    editor.closest ??= (selector: string) => selector.split(",").includes('[data-slot="composer"]') || selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null;
     const key = Object.keys(editor).find(key => key.startsWith("__reactFiber")) ?? "__reactFiberTest";
     if (!originalFibers.has(editor)) originalFibers.set(editor, editor[key]);
     const blank = Boolean(document.querySelector(".new-task-model-selector"));

@@ -18,7 +18,7 @@ function desktop(text: string) {
   let restored = 0;
   let send: { disabled: boolean; getAttribute: () => null; click(): void };
   const composer = { querySelector: (selector: string) => selector.includes('aria-label="发送消息"') ? send : null };
-  const editor = { innerText: text, focus() { active = true; }, closest: (selector: string) => selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null, querySelectorAll: () => [send] };
+  const editor = { innerText: text, focus() { active = true; }, closest: (selector: string) => selector.split(",").includes('[data-slot="composer"]') || selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null, querySelectorAll: () => [send] };
   send = { disabled: false, getAttribute: () => null, click() { if (hidden) return; sends++; editor.innerText = ""; } };
   const create = { disabled: false, textContent: "New chat", getAttribute: () => null, click() { newChat = true; } };
   const target = { getAttribute: (key: string) => key.endsWith("host-id") ? "h" : key.endsWith("thread-id") ? "target" : String(newChat), click() { newChat = true; } };

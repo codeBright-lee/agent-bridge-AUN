@@ -653,7 +653,7 @@ export class QwenCdpClient implements QwenClient {
         if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
         const readyToSubmit = `(() => {
           const input = ${this.layoutVisibleEditorExpression};
-          const composer = input.closest(${JSON.stringify(this.layoutComposerSelector)});
+          const composer = input.closest(${JSON.stringify(`${this.layoutComposerSelector},[data-slot="composer"]`)});
           const button = composer?.querySelector(${JSON.stringify(this.layoutSendSelector)});
           const generating = document.querySelector(${JSON.stringify(this.layoutStopSelector)});
           return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && composer && button && getComputedStyle(button).visibility !== 'hidden' && input.innerText.trim() === ${JSON.stringify(text.trim())}
@@ -698,7 +698,7 @@ export class QwenCdpClient implements QwenClient {
             if (!${readyToSubmit}) return false;
             const reservation = ${expectedBlankTaskToken ? "globalThis.__agentBridgeQwenBlankTask" : "undefined"};
             if (reservation) reservation.submitting = true;
-            try { ${this.layoutVisibleEditorExpression}.closest(${JSON.stringify(this.layoutComposerSelector)})?.querySelector(${JSON.stringify(this.layoutSendSelector)})?.click(); }
+            try { ${this.layoutVisibleEditorExpression}.closest(${JSON.stringify(`${this.layoutComposerSelector},[data-slot="composer"]`)})?.querySelector(${JSON.stringify(this.layoutSendSelector)})?.click(); }
             finally { if (reservation) reservation.submitting = false; }
             return true;
           })()`);
