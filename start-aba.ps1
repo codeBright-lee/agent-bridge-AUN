@@ -1,7 +1,23 @@
 ﻿param([switch]$Run)
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $env:USERPROFILE '.mab'
+$root = Join-Path $env:USERPROFILE '.agent-bridge'
+$legacyRoot = Join-Path $env:USERPROFILE '.mab'
 New-Item -ItemType Directory -Force $root | Out-Null
+if (Test-Path -LiteralPath $legacyRoot) {
+  if ((Get-Item -LiteralPath $legacyRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "旧安装配置目录是链接，未迁移：$legacyRoot" }
+  foreach ($entry in @(Get-ChildItem -LiteralPath $legacyRoot -Force)) {
+    $target = Join-Path $root $entry.Name
+    if (-not (Test-Path -LiteralPath $target)) { Move-Item -LiteralPath $entry.FullName -Destination $target -ErrorAction Stop; continue }
+    if (-not $entry.PSIsContainer -and -not (Get-Item -LiteralPath $target -Force).PSIsContainer -and (Get-FileHash -LiteralPath $entry.FullName).Hash -eq (Get-FileHash -LiteralPath $target).Hash) { Remove-Item -LiteralPath $entry.FullName -Force; continue }
+    $conflicts = Join-Path $root 'migration-conflicts\legacy-mab'
+    New-Item -ItemType Directory -Force $conflicts | Out-Null
+    $backup = Join-Path $conflicts $entry.Name
+    if (Test-Path -LiteralPath $backup) { $backup += '.' + [guid]::NewGuid().ToString('N') }
+    Move-Item -LiteralPath $entry.FullName -Destination $backup -ErrorAction Stop
+  }
+  Remove-Item -LiteralPath $legacyRoot -Force -ErrorAction Stop
+  if (Test-Path -LiteralPath $legacyRoot) { throw "旧安装配置目录删除失败，迁移未完成：$legacyRoot" }
+}
 $tokenFile = Join-Path $root 'token.txt'
 if (-not (Test-Path $tokenFile)) { [guid]::NewGuid().ToString('N') | Set-Content -Path $tokenFile -NoNewline }
 $pathsFile = Join-Path $root 'paths.json'

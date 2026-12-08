@@ -17,6 +17,7 @@
     "dist/src-ts/plugins/qwenwork/openai-adapter.js",
     "dist/src-ts/plugins/aun/fs.js",
     "dist/src-ts/plugins/aun/fs-transfer.js",
+    "dist/src-ts/plugins/aun/identity-paths.js",
     "plugins/aun/",
     "plugins/abweb/",
     "plugins/manager/",

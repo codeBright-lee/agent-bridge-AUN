@@ -2,19 +2,20 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AutomaticSetup } from "./automatic";
-import { isValidOnboardingProgress, Journal, open, paths, readJson, run, verifyPayload } from "./common";
+import { isValidOnboardingProgress, Journal, migrateLegacyUserConfig, open, paths, readJson, run, verifyPayload } from "./common";
 import { closeExistingUi, InstallerUi } from "./ui";
 import { WindowsBridge } from "./windows";
 import { ConsoleWizard } from "./console";
 
 async function main(): Promise<void> {
   const context = paths(), log = new Journal(context);
-  await mkdir(context.temp, { recursive: true });
-  process.env.TMPDIR = context.temp;
   const [operation = "setup", ...argv] = process.argv.slice(2);
   log.environment(); log.write(`执行操作：${operation}`);
   const windows = new WindowsBridge(context, log);
   try {
+    await migrateLegacyUserConfig(context.home);
+    await mkdir(context.temp, { recursive: true });
+    process.env.TMPDIR = context.temp;
     if (operation === "--launch") {
       await closeExistingUi(context);
       await new Promise<void>((resolve, reject) => {
@@ -27,7 +28,7 @@ async function main(): Promise<void> {
       return;
     }
     if (operation === "retire-exe") { await windows.retireLegacy(); return; }
-    if (operation === "stop") { await closeExistingUi(context); await windows.stop(false, argv.includes("--no-autostart") ? false : undefined); return; }
+    if (operation === "stop") { await closeExistingUi(context); const noAutostart = argv.includes("--no-autostart"); await windows.stop(noAutostart, noAutostart ? true : undefined); return; }
     if (operation === "uninstall") { await closeExistingUi(context); await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
     if (operation === "daemon") { await windows.start(); return; }
     if (operation === "cli") {

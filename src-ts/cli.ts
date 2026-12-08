@@ -2,7 +2,7 @@
 import { resolve } from "node:path";
 import { request as httpRequest } from "node:http";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
@@ -18,6 +18,8 @@ import { updateCoreAtStartup } from "./core-updater";
 import { LogStore } from "./log-store";
 import { acquireDaemonLock } from "./daemon-lock";
 import { runAbilityCommand } from "./ability-command";
+import { migrateLegacyStateDirectory, migrateLegacyUserConfig, resolveStateDirectory } from "./default-data-paths";
+import { migrateAunHome } from "./plugins/aun/identity-paths";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -28,9 +30,36 @@ const logger: PluginLogger = {
 };
 
 function stateDirectory(): string {
-  if (process.env.AGENT_BRIDGE_STATE_DIR) return resolve(process.env.AGENT_BRIDGE_STATE_DIR);
-  const appData = process.env.APPDATA ?? resolve(homedir(), ".agent-bridge");
-  return resolve(appData, "agent-bridge", "state");
+  return resolveStateDirectory();
+}
+
+async function migrateDefaultDirectories(): Promise<void> {
+  await migrateLegacyUserConfig();
+  if (!process.env.AGENT_BRIDGE_STATE_DIR) await migrateLegacyStateDirectory();
+  const configPath = resolve(stateDirectory(), "aun", "config.json");
+  let config: Record<string, unknown> = {}, hasConfig = false;
+  try { config = JSON.parse(await readFile(configPath, "utf8")); hasConfig = true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("AUN 配置必须是对象，未迁移身份");
+  let legacy: unknown = [];
+  try { legacy = JSON.parse(await readFile(resolve(stateDirectory(), "created-aids.json"), "utf8")); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  const created = [...(Array.isArray(config.created_aids) ? config.created_aids : []), ...(Array.isArray(legacy) ? legacy : [])];
+  const migration = await migrateAunHome(config, created);
+  if (hasConfig && migration.changed) {
+    const temporary = `${configPath}.${process.pid}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(config, null, 2), { mode: 0o600 });
+      await rename(temporary, configPath);
+    } finally { await rm(temporary, { force: true }); }
+  }
+}
+
+async function migrate(): Promise<number> {
+  await stopDaemon(false);
+  await migrateDefaultDirectories();
+  console.log("旧目录迁移完成：后台状态和安装配置已统一到 ~/.agent-bridge；AUN 身份按原配置迁移，外部库仅移走本工程创建账本中的身份。");
+  return 0;
 }
 
 async function selfTest(task: string): Promise<number> {
@@ -172,7 +201,7 @@ async function startUpdatedDaemon(): Promise<{ pid?: number; healthy: () => Prom
   const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1" };
   if (process.platform === "win32" && !env.AGENT_BRIDGE_TOKEN) {
     try {
-      env.AGENT_BRIDGE_TOKEN = (await readFile(resolve(process.env.USERPROFILE ?? homedir(), ".mab", "token.txt"), "utf8")).trim();
+      env.AGENT_BRIDGE_TOKEN = (await readFile(resolve(process.env.USERPROFILE ?? homedir(), ".agent-bridge", "token.txt"), "utf8")).trim();
       env.AGENT_BRIDGE_HOST ??= "0.0.0.0";
       env.AGENT_BRIDGE_PORT ??= "26107";
     } catch { /* 当前 Windows 安装未使用 ABA 启动器 */ }
@@ -215,12 +244,14 @@ function scheduleCoreUpdateCheck(): void {
 
 async function stop(): Promise<number> {
   await stopDaemon();
+  await migrateDefaultDirectories();
   console.log("旧 daemon 已停止");
   return 0;
 }
 
 async function restart(): Promise<number> {
   await stopDaemon();
+  await migrateDefaultDirectories();
   await startDaemon();
   console.log("旧 daemon 已结束，已启动新 daemon");
   return 0;
@@ -356,11 +387,16 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
+  if ((args[0] === "start" || args[0] === "--serve") && process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY !== "1") {
+    await stopDaemon(false);
+    await migrateDefaultDirectories();
+  }
   if (args[0] === "pair") return pair();
   if (args[0] === "status") return status();
   if (args[0] === "stop") return stop();
   if (args[0] === "restart") return restart();
   if (args[0] === "update") return update();
+  if (args[0] === "migrate") return migrate();
   if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
   if (args[0] === "--serve" || args[0] === "start") {
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") {

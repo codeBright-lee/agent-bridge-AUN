@@ -3,7 +3,7 @@ import { existsSync, openSync, closeSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { aidPattern, BridgeApi, daemonEnvironment, Journal, officeIds, Paths, pause, readJson, run, saveJson, systemExe, verifyPayload } from "./common";
+import { aidPattern, BridgeApi, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, run, saveJson, systemExe, verifyPayload } from "./common";
 
 export interface WindowsProcess { pid: number; created: string; exe: string; command: string; }
 const packageNames = ["mu-agent-bridge", "mu-agent-daemon", "agent-bridge-auncore", ...["aun", "abweb", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes", "manager", "personal-assistant", "feishu", "codex-cli", "claude-cli"].map(id => `agent-bridge-${id}`)];
@@ -29,7 +29,9 @@ export class WindowsBridge {
     return result;
   }
   async address(): Promise<{ pid: number; port: number } | undefined> {
-    const address = await readJson<any>(join(this.context.state, "daemon-address.json"), undefined);
+    const legacyState = process.env.APPDATA ? join(process.env.APPDATA, "agent-bridge", "state") : join(this.context.home, ".agent-bridge", "agent-bridge", "state");
+    const current = await readJson<any>(join(this.context.state, "daemon-address.json"), undefined);
+    const address = current ?? (process.env.AGENT_BRIDGE_STATE_DIR ? undefined : await readJson<any>(join(legacyState, "daemon-address.json"), undefined));
     if (!address || !Number.isInteger(address.pid) || address.pid < 1 || !Number.isInteger(address.port) || address.port < 1 || address.port > 65535) return undefined;
     return (await this.processes()).some(p => p.pid === address.pid) ? address : undefined;
   }
@@ -102,6 +104,11 @@ export class WindowsBridge {
   }
   async start(): Promise<BridgeApi> {
     this.signal?.throwIfAborted(); this.log.step = "启动包内后台";
+    if (!process.env.AGENT_BRIDGE_STATE_DIR) {
+      const legacyState = process.env.APPDATA ? join(process.env.APPDATA, "agent-bridge", "state") : join(this.context.home, ".agent-bridge", "agent-bridge", "state");
+      if (!existsSync(this.context.state) && existsSync(legacyState) && (await this.processes()).length) throw new Error(`旧后台仍在运行，未迁移其状态目录；请先停止后台后重试：${legacyState}`);
+      await migrateLegacyStateDirectory(this.context.home);
+    }
     const bundle = await verifyPayload(this.context);
     await mkdir(this.context.temp, { recursive: true });
     const output = join(this.context.local, "mu-agent-bridge", "daemon-startup.log");
@@ -211,7 +218,9 @@ export class WindowsBridge {
       const result = await new BridgeApi(address.port).request<any>("/api/plugins/aun/unbind", "POST", { aid });
       if (!result.ok) throw new Error(`解除关联失败：${aid}；${JSON.stringify(result)}`);
     }
-    await this.stop(true); this.log.step = "清理项目文件";
+    await this.stop(true);
+    await migrateLegacyStateDirectory(this.context.home);
+    this.log.step = "清理项目文件";
     config = await readJson<any>(configPath, {});
     if (removeBindings || removeData) {
       for (const [aid, id] of Object.entries(config.bindings ?? {})) if (officeIds.includes(String(id))) { delete config.bindings[aid]; if (config.binding_times) delete config.binding_times[aid]; this.log.write(`已清除关联：${aid} -> ${id}`); }
@@ -236,7 +245,7 @@ export class WindowsBridge {
       const legacy = await readJson<unknown>(join(this.context.state, "created-aids.json"), []);
       if (!Array.isArray(legacy)) throw new Error("旧 AID 创建清单格式无效，未清理身份密钥。");
       const aids = [...new Set([...(Array.isArray(config.created_aids) ? config.created_aids : []), ...legacy])].filter((aid): aid is string => typeof aid === "string" && aidPattern.test(aid));
-      const fallback = join(this.context.home, "agent-bridge", "aun");
+      const fallback = join(this.context.home, ".agent-bridge", "aun");
       const independent = (value: string): boolean => {
         if (value.split(/[\\/]+/).some(part => part.toLowerCase() === ".evolcore")) return false;
         let path = resolve(value);
@@ -249,7 +258,8 @@ export class WindowsBridge {
       const aidsRoot = resolve(aunHome, "AIDs");
       for (const aid of aids) { if (!independent(join(aidsRoot, aid))) throw new Error("AID 目录指向外部身份，未清理身份。"); await rm(join(aidsRoot, aid), { recursive: true, force: true, maxRetries: 3 }); this.log.write(`已清除本工程记录创建的 AID 本地密钥：${aid}`); }
       await rm(this.context.state, { recursive: true, force: true, maxRetries: 3 });
-      await rm(this.context.user, { recursive: true, force: true, maxRetries: 3 });
+      for (const name of ["paths.json", "token.txt", "daemon.log", "daemon-error.log", "startup-error.log"]) await rm(join(this.context.user, name), { force: true, maxRetries: 3 });
+      try { await rm(this.context.user, { recursive: false, force: true }); } catch { /* AUN 身份和后台状态仍位于统一根目录，保留非空根目录。 */ }
       for (const name of ["setup.log", "maintenance-error.log", "daemon-startup.log"]) await rm(join(this.context.local, "mu-agent-bridge", name), { force: true });
       await writeFile(this.log.file, "", "utf8");
       this.log.write("已清除 Bridge 个人数据；只保留本次卸载结果，不包含原数据。");

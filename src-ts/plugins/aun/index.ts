@@ -13,7 +13,7 @@ import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunCollaborationPort, AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
-import { assertIndependentAunPath, assertIndependentAunStore, isForeignIdentityPath, resolveAunHome } from "./identity-paths";
+import { assertIndependentAunPath, assertIndependentAunStore, isForeignIdentityPath, migrateAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
@@ -921,15 +921,10 @@ export class AunPlugin implements Plugin {
     this.sdk ??= await loadSdk();
     const requestedHome = this.config.aun_path as string | undefined;
     const candidate = requestedHome?.trim() || process.env.AUN_HOME?.trim();
-    this.identityHome = resolveAunHome(requestedHome);
+    const migration = await migrateAunHome(this.config, [...this.createdAids, ...this.legacyCreatedAids]);
+    this.identityHome = migration.path;
     this.identityHomeSource = candidate && !isForeignIdentityPath(candidate) ? requestedHome?.trim() ? "config" : "AUN_HOME" : "default";
-    const isolatedOldHome = Boolean(candidate && isForeignIdentityPath(candidate));
-    if (isolatedOldHome) {
-      this.config.aun_path = this.identityHome;
-      this.config.owner_watch_aids = [];
-      context.logger.info("AUN 已切换到独立身份目录，旧身份不迁移、不加载", { path: this.identityHome });
-    }
-    if (typeof this.config.root_ca_path === "string" && this.config.root_ca_path && isForeignIdentityPath(this.config.root_ca_path)) delete this.config.root_ca_path;
+    if (migration.changed) context.logger.info("AUN 身份目录已迁入独立目录，旧外部库仅迁移本工程创建账本中的身份", { path: this.identityHome });
     assertIndependentAunStore(this.path());
     await mkdir(this.path(), { recursive: true });
     this.bridgeBindingUnavailable = false;
@@ -1070,7 +1065,7 @@ export class AunPlugin implements Plugin {
       removedExternalIdentity = true;
       context.logger.info("AUN 已解除不在独立身份库中的旧关联，不再加载该身份", { aid });
     }
-    if (staleOwnerVerification || removedExternalIdentity || removedMissingIdentity || isolatedOldHome) await this.persist();
+    if (staleOwnerVerification || removedExternalIdentity || removedMissingIdentity || migration.changed) await this.persist();
     this.menu = new AunMenu(context.dataDir, {
       target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,

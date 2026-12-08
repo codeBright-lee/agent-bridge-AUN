@@ -49,7 +49,7 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     const { stdout: help } = await execute(process.execPath, [result.script, "--help"]);
     assert.match(help, /--no-autostart/);
     assert.match(help, /核验后移除本工程旧 mab 任务/);
-    assert.match(script, /运行 aba start 手动启动/);
+    assert.match(script, /(?:运行|使用) aba start 手动启动/);
     assert.ok(script.includes('const expectedSourceCommit = "2222222222222222222222222222222222222222"'));
     assert.doesNotMatch(script, /\.ps1|msiexec\.exe|Bridge安装维护\.msi|__INSTALLER_|__PAYLOAD_/);
     const { stdout: entries } = await execute("7z", ["l", "-ba", result.payload]);

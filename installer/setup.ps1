@@ -2,6 +2,26 @@
 $ProgressPreference = "SilentlyContinue"
 if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('mu-agent-bridge\temporary\' + [guid]::NewGuid().ToString('N')) }
 New-Item -ItemType Directory -Force $env:TMPDIR | Out-Null
+$script:AgentBridgeUserRoot = Join-Path $env:USERPROFILE '.agent-bridge'
+$script:LegacyMabRoot = Join-Path $env:USERPROFILE '.mab'
+function Move-LegacyMabConfig {
+    if (-not (Test-Path -LiteralPath $script:LegacyMabRoot)) { return }
+    if ((Get-Item -LiteralPath $script:LegacyMabRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "旧安装配置目录是链接，未迁移：$script:LegacyMabRoot" }
+    New-Item -ItemType Directory -Force $script:AgentBridgeUserRoot | Out-Null
+    foreach ($entry in @(Get-ChildItem -LiteralPath $script:LegacyMabRoot -Force)) {
+        $target = Join-Path $script:AgentBridgeUserRoot $entry.Name
+        if (-not (Test-Path -LiteralPath $target)) { Move-Item -LiteralPath $entry.FullName -Destination $target -ErrorAction Stop; continue }
+        if ($entry.PSIsContainer -eq $false -and -not (Get-Item -LiteralPath $target -Force).PSIsContainer -and (Get-FileHash -LiteralPath $entry.FullName).Hash -eq (Get-FileHash -LiteralPath $target).Hash) { Remove-Item -LiteralPath $entry.FullName -Force; continue }
+        $conflicts = Join-Path $script:AgentBridgeUserRoot 'migration-conflicts\legacy-mab'
+        New-Item -ItemType Directory -Force $conflicts | Out-Null
+        $backup = Join-Path $conflicts $entry.Name
+        if (Test-Path -LiteralPath $backup) { $backup += '.' + [guid]::NewGuid().ToString('N') }
+        Move-Item -LiteralPath $entry.FullName -Destination $backup -ErrorAction Stop
+    }
+    Remove-Item -LiteralPath $script:LegacyMabRoot -Force -ErrorAction Stop
+    if (Test-Path -LiteralPath $script:LegacyMabRoot) { throw "旧安装配置目录删除失败，迁移未完成：$script:LegacyMabRoot" }
+}
+Move-LegacyMabConfig
 . (Join-Path $PSScriptRoot 'automatic.ps1')
 . (Join-Path $PSScriptRoot 'uninstall.ps1') -LibraryOnly
 $script:SetupLog = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\setup.log'
@@ -578,7 +598,7 @@ function Stop-BridgeDaemons {
     foreach ($command in @(Get-Command aba.cmd, mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
         foreach ($packageName in @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) { $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) ('node_modules\' + $packageName) }
     }
-    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    $pathsFile = Join-Path $script:AgentBridgeUserRoot 'paths.json'
     if (Test-Path -LiteralPath $pathsFile) {
         $oldPaths = Read-SetupJsonFile $pathsFile
         if ($oldPaths.cli -match '[\\/]node_modules[\\/](?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
@@ -611,7 +631,7 @@ function Stop-BridgeDaemons {
 
 function Update-BridgeScheduledTask {
     param([string]$NodePath, [string]$CliPath)
-    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    $pathsFile = Join-Path $script:AgentBridgeUserRoot 'paths.json'
     if (Test-Path -LiteralPath $pathsFile) {
         $script:BridgeMigrationPaths = @{ File = $pathsFile; Bytes = [IO.File]::ReadAllBytes($pathsFile) }
         @{ node = $NodePath; cli = $CliPath } | ConvertTo-Json | Set-Content -LiteralPath $pathsFile -Encoding UTF8
@@ -649,7 +669,7 @@ function Remove-OldBridgeInstallations {
         if ($package.name -notin @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) { throw "旧 mab 目录包名不匹配，停止清理：$path" }
         $prefix = Split-Path (Split-Path $path -Parent) -Parent
         # npm 会清理 node_modules 内的额外目录，备份必须放在其外。
-        $backupRoot = Join-Path $prefix ('.mab-migration-' + [guid]::NewGuid().ToString('N'))
+        $backupRoot = Join-Path $prefix ('.aba-migration-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $backupRoot -ErrorAction Stop | Out-Null
         $backup = Join-Path $backupRoot (Split-Path $path -Leaf)
         Move-Item -LiteralPath $path -Destination $backup -ErrorAction Stop
@@ -962,7 +982,7 @@ try {
     Write-SetupLog '步骤：启动桥接后台。'
     $daemon = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList ('"{0}" start' -f $bridgeCli) -WorkingDirectory (Split-Path $bridgeCli -Parent) -WindowStyle Hidden -PassThru
     $script:BridgeMigrationDaemon = $daemon
-    $stateRoot = if ($env:AGENT_BRIDGE_STATE_DIR) { $env:AGENT_BRIDGE_STATE_DIR } else { Join-Path $env:APPDATA 'agent-bridge\state' }
+    $stateRoot = if ($env:AGENT_BRIDGE_STATE_DIR) { $env:AGENT_BRIDGE_STATE_DIR } else { Join-Path $env:USERPROFILE '.agent-bridge\state' }
     $addressPath = Join-Path $stateRoot 'daemon-address.json'
     $deadline = (Get-Date).AddSeconds(180)
     $address = $null

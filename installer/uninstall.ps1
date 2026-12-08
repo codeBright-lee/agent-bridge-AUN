@@ -49,7 +49,9 @@ function Get-BridgeStartupTasks {
 }
 
 function Get-BridgeMaintenanceState {
-    $state = if ($env:AGENT_BRIDGE_STATE_DIR) { [IO.Path]::GetFullPath($env:AGENT_BRIDGE_STATE_DIR) } else { Join-Path $env:APPDATA 'agent-bridge\state' }
+    $target = Join-Path $env:USERPROFILE '.agent-bridge\state'
+    $legacy = Join-Path $env:APPDATA 'agent-bridge\state'
+    $state = if ($env:AGENT_BRIDGE_STATE_DIR) { [IO.Path]::GetFullPath($env:AGENT_BRIDGE_STATE_DIR) } elseif (Test-Path -LiteralPath $target) { $target } elseif (Test-Path -LiteralPath $legacy) { $legacy } else { $target }
     $address = $null
     try { $address = Read-UninstallJson (Join-Path $state 'daemon-address.json') } catch { }
     return [pscustomobject]@{ Root = $state; Address = $address }
@@ -100,7 +102,8 @@ function New-BridgeUninstallPlan {
     }
     if ($StopOnly) { return [pscustomobject]@{ State = $state; Processes = $processes; Tasks = @($tasks | ForEach-Object { $_.Name }) } }
     $modules += @(Get-MabGlobalModules)
-    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    $pathsFile = Join-Path $env:USERPROFILE '.agent-bridge\paths.json'
+    if (-not (Test-Path -LiteralPath $pathsFile)) { $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json' }
     if (Test-Path -LiteralPath $pathsFile) {
         $paths = Read-UninstallJson $pathsFile
         $cli = Get-MabCli ('node.exe "{0}" start' -f $paths.cli)
@@ -134,7 +137,8 @@ function New-BridgeUninstallPlan {
     return [pscustomobject]@{
         State = $state; Packages = @($packages.Values); UnverifiedDirectories = $unverified; Processes = $processes; Tasks = @($tasks | ForEach-Object { $_.Name })
         Prefixes = @($modules | ForEach-Object { Split-Path $_ -Parent } | Select-Object -Unique)
-        UserDirectory = (Join-Path $env:USERPROFILE '.mab')
+        UserDirectory = (Join-Path $env:USERPROFILE '.agent-bridge')
+        LegacyUserDirectory = (Join-Path $env:USERPROFILE '.mab')
         AgentDirectory = (Join-Path $env:USERPROFILE '.agent-bridge')
         InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon')
         LegacyDirectory = (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge')
@@ -168,7 +172,7 @@ function Write-BridgeUninstallPreview {
     foreach ($directory in $Plan.UnverifiedDirectories) { Write-Output "缺少包清单，保留未核验的残留：$directory" }
     if (-not $Plan.Packages.Count) { Write-Output '未发现已安装的项目包；仍可清理本工程缓存和启动入口。' }
     Write-Output '扫描发现的安装和数据目录：'
-    foreach ($directory in @($Plan.LegacyDirectory, $Plan.InstallDirectory, $Plan.State.Root, $Plan.UserDirectory, $Plan.AgentDirectory)) {
+    foreach ($directory in @($Plan.LegacyDirectory, $Plan.InstallDirectory, $Plan.State.Root, $Plan.UserDirectory, $Plan.LegacyUserDirectory)) {
         if (Test-Path -LiteralPath $directory -PathType Container) { Write-Output $directory }
     }
     foreach ($name in $Plan.Tasks) { Write-Output "已发现本工程的 $name 启动任务。" }
@@ -271,7 +275,7 @@ function Remove-BridgeCreatedAids {
         }
         return $true
     }
-    $fallback = Join-Path $env:USERPROFILE 'agent-bridge\aun'
+    $fallback = Join-Path $env:USERPROFILE '.agent-bridge\aun'
     $candidate = if ($config.aun_path) { [string]$config.aun_path } elseif ($env:AUN_HOME) { $env:AUN_HOME } else { $fallback }
     $aunPath = if (@(([IO.Path]::GetFullPath($candidate)) -split '[\\/]' | Where-Object { $_ -ieq '.evolcore' }).Count) { $fallback } else { [IO.Path]::GetFullPath($candidate) }
     if (-not (Test-IndependentAunPath $aunPath) -or -not (Test-IndependentAunPath (Join-Path $aunPath 'AIDs'))) { throw 'AUN 数据目录必须与外部身份完全分开，未清理身份。' }
@@ -334,7 +338,7 @@ function Invoke-BridgeUninstall {
             $path = Join-Path $prefix $name
             if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi')) { Remove-BridgePath $path }
         }
-        foreach ($backup in @(Get-ChildItem -LiteralPath $prefix -Directory -Filter '.mab-migration-*' -ErrorAction SilentlyContinue)) {
+        foreach ($backup in @(Get-ChildItem -LiteralPath $prefix -Directory -Filter '.aba-migration-*' -ErrorAction SilentlyContinue)) {
             # 迁移备份中只删除已核验的本工程包和命令，不递归删除未知文件。
             foreach ($name in @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) {
                 $path = Join-Path $backup.FullName $name
@@ -358,8 +362,9 @@ function Invoke-BridgeUninstall {
     if ($RemoveAids) { Remove-BridgeCreatedAids $Plan }
     if ($RemoveUserData) {
         Remove-BridgePath $Plan.State.Root
-        Remove-BridgePath $Plan.UserDirectory
-        if ($Plan.AgentDirectory) { Remove-BridgePath $Plan.AgentDirectory }
+        foreach ($name in @('paths.json', 'token.txt', 'daemon.log', 'daemon-error.log', 'startup-error.log')) { Remove-BridgePath (Join-Path $Plan.UserDirectory $name) }
+        Remove-BridgePath $Plan.LegacyUserDirectory
+        try { [IO.Directory]::Delete($Plan.UserDirectory, $false) } catch { }
         foreach ($name in @('setup.log', 'maintenance-error.log')) { Remove-BridgePath (Join-Path $Plan.LegacyDirectory $name) }
         Write-Output '已清除 Bridge 配置、插件数据、会话、日志和本地访问凭据。共享 AID 密钥库保留。'
     } else { Write-Output '已保留 Bridge 配置、会话和 AID，重装后可继续使用。' }

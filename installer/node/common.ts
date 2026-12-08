@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir, release } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -21,7 +21,65 @@ export function paths(install = resolve(__dirname, ".."), env = process.env): Pa
   const home = env.USERPROFILE ?? homedir();
   const local = env.LOCALAPPDATA ?? join(home, "AppData", "Local");
   const temp = env.TMPDIR ?? join(local, "mu-agent-bridge", "temporary", randomUUID());
-  return { install, home, local, temp, user: join(home, ".mab"), state: resolve(env.AGENT_BRIDGE_STATE_DIR ?? join(env.APPDATA ?? join(home, "AppData", "Roaming"), "agent-bridge", "state")), node: join(install, "runtime", "node.exe"), cli: join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), host: join(install, "windows-host.exe") };
+  return { install, home, local, temp, user: join(home, ".agent-bridge"), state: resolve(env.AGENT_BRIDGE_STATE_DIR ?? join(home, ".agent-bridge", "state")), node: join(install, "runtime", "node.exe"), cli: join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), host: join(install, "windows-host.exe") };
+}
+export async function migrateLegacyUserConfig(home: string): Promise<void> {
+  const legacy = join(home, ".mab"), target = join(home, ".agent-bridge");
+  let entries;
+  try {
+    const info = await lstat(legacy);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`旧安装配置路径不是普通目录，未迁移：${legacy}`);
+    entries = await readdir(legacy, { withFileTypes: true });
+  }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+  if (existsSync(target)) {
+    const info = await lstat(target);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`新安装配置路径不是普通目录，未迁移：${target}`);
+  }
+  await mkdir(target, { recursive: true });
+  for (const entry of entries) {
+    const source = join(legacy, entry.name), destination = join(target, entry.name);
+    if (!existsSync(destination)) { await moveLegacyPath(source, destination); continue; }
+    if (entry.isFile() && (await lstat(destination)).isFile() && (await readFile(source)).equals(await readFile(destination))) { await rm(source, { force: true }); continue; }
+    const conflicts = join(target, "migration-conflicts", "legacy-mab");
+    await mkdir(conflicts, { recursive: true });
+    const backup = join(conflicts, entry.name);
+    await moveLegacyPath(source, existsSync(backup) ? `${backup}.${randomUUID()}` : backup);
+  }
+  // 旧目录删除失败时不能报告迁移成功，否则后续安装仍可能读到旧配置。
+  await rmdir(legacy);
+}
+async function moveLegacyPath(source: string, target: string): Promise<void> {
+  await mkdir(dirname(target), { recursive: true });
+  try { await rename(source, target); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    const info = await lstat(source);
+    if (info.isDirectory() && !info.isSymbolicLink()) await cp(source, target, { recursive: true, errorOnExist: true, force: false });
+    else if (info.isSymbolicLink()) throw new Error(`旧安装配置位于不同磁盘且为链接，未自动迁移：${source}`);
+    else await cp(source, target, { errorOnExist: true, force: false });
+    await rm(source, { recursive: info.isDirectory(), force: false });
+  }
+}
+export async function migrateLegacyStateDirectory(home: string, env = process.env): Promise<void> {
+  if (env.AGENT_BRIDGE_STATE_DIR) return;
+  const target = join(home, ".agent-bridge", "state");
+  const candidates = [...new Set([env.APPDATA && join(env.APPDATA, "agent-bridge", "state"), join(home, ".agent-bridge", "agent-bridge", "state")].filter((path): path is string => !!path && resolve(path) !== resolve(target) && existsSync(path)))];
+  if (!candidates.length) return;
+  if (candidates.length > 1 || existsSync(target)) throw new Error(`新旧后台状态目录同时存在，已保留全部数据，请先整理后重试：${[...candidates, ...(existsSync(target) ? [target] : [])].join("；")}`);
+  const source = candidates[0], info = await lstat(source);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`旧后台状态路径不是普通目录，未迁移：${source}`);
+  await mkdir(dirname(target), { recursive: true });
+  try { await rename(source, target); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    await cp(source, target, { recursive: true, errorOnExist: true, force: false });
+    await rm(source, { recursive: true });
+  }
+  for (const parent of [dirname(source), dirname(dirname(source))]) {
+    if (parent === resolve(home) || parent === resolve(join(home, ".agent-bridge"))) continue;
+    try { await rmdir(parent); } catch { /* 只清理由迁移留下的空父目录。 */ }
+  }
 }
 export class Journal {
   readonly file: string;
@@ -73,7 +131,10 @@ export class BridgeApi implements Api {
 export function daemonEnvironment(context: Paths): NodeJS.ProcessEnv {
   // 后台沿用包内 Node/npm；Windows 自带工具也使用明确目录，客户 PATH 不参与环境准备。
   const windows = process.env.SystemRoot ?? "C:\\Windows";
-  return { ...process.env, TMPDIR: context.temp, AGENT_BRIDGE_STATE_DIR: context.state, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", PATH: [dirname(context.node), join(windows, "System32"), windows, join(windows, "System32", "WindowsPowerShell", "v1.0"), process.env.PATH ?? ""].join(";") };
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: context.temp, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", PATH: [dirname(context.node), join(windows, "System32"), windows, join(windows, "System32", "WindowsPowerShell", "v1.0"), process.env.PATH ?? ""].join(";") };
+  if (process.env.AGENT_BRIDGE_STATE_DIR) env.AGENT_BRIDGE_STATE_DIR = context.state;
+  else delete env.AGENT_BRIDGE_STATE_DIR;
+  return env;
 }
 export async function verifyPayload(context: Paths): Promise<{ version: string; installerVersion: string; sourceCommit: string }> {
   const bundle = await readJson<any>(join(context.install, "bundle.json"));

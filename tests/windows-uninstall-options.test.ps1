@@ -30,10 +30,9 @@ try {
         [IO.File]::WriteAllText((Join-Path $state 'created-aids.json'), (ConvertTo-Json -InputObject @('legacy-created.agentid.cn')), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'installer-onboarding.json'), (@{ agents = @{ workbuddy = @{ aid = 'created.agentid.cn'; status = 'bound' } } } | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'daemon-address.json'), '{}', [Text.Encoding]::UTF8)
-        New-Item -ItemType Directory -Force (Join-Path $profile '.mab') | Out-Null
         New-Item -ItemType Directory -Force (Join-Path $profile '.agent-bridge') | Out-Null
         [IO.File]::WriteAllText((Join-Path $profile '.agent-bridge\keep.txt'), '保留的插件配置', [Text.Encoding]::UTF8)
-        [IO.File]::WriteAllText((Join-Path $profile '.mab\token.txt'), 'keep-me', [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $profile '.agent-bridge\token.txt'), 'keep-me', [Text.Encoding]::UTF8)
         $script:prefix = Join-Path $appData 'npm'
         $script:customPrefix = Join-Path $root 'custom-npm'
         foreach ($entry in @(
@@ -49,7 +48,7 @@ try {
             [IO.File]::WriteAllText((Join-Path $directory 'package.json'), (@{ name = $entry.name } | ConvertTo-Json), [Text.Encoding]::UTF8)
         }
         $cli = Join-Path $script:customPrefix 'node_modules\mu-agent-bridge\dist\src-ts\cli.js'
-        [IO.File]::WriteAllText((Join-Path $profile '.mab\paths.json'), (@{ cli = $cli } | ConvertTo-Json), [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $profile '.agent-bridge\paths.json'), (@{ cli = $cli } | ConvertTo-Json), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $script:prefix 'mab.cmd'), 'node "%~dp0\node_modules\mu-agent-daemon\dist\src-ts\cli.js" %*', [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $script:prefix 'agent-bridge.cmd'), 'node unrelated-tool\cli.js', [Text.Encoding]::UTF8)
     }
@@ -63,7 +62,7 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $state 'aun\config.json'))) { throw '默认卸载错误删除了 Bridge 配置。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\created.agentid.cn'))) { throw '默认卸载错误删除了 AID 私钥。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn'))) { throw '默认卸载错误删除了旧清单 AID 私钥。' }
-    if (-not (Test-Path -LiteralPath (Join-Path $profile '.mab\token.txt'))) { throw '默认卸载错误删除了用户凭据。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge\token.txt'))) { throw '默认卸载错误删除了用户凭据。' }
     if (-not (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge\keep.txt'))) { throw '默认卸载错误删除了插件配置。' }
     if (Test-Path -LiteralPath (Join-Path $state 'npm')) { throw '默认卸载没有删除插件缓存。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\nodejs')) { throw '默认卸载没有删除安装器下载的便携 Node.js。' }
@@ -97,13 +96,13 @@ try {
     if (Test-Path -LiteralPath (Join-Path $aun 'AIDs\created.agentid.cn')) { throw '清除个人数据后仍保留本工程创建的 AID。' }
     if (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn')) { throw '清除个人数据后仍保留旧清单中的 AID。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\unrelated.agentid.cn'))) { throw '清除个人数据误删了其它 AID。' }
-    if (Test-Path -LiteralPath (Join-Path $profile '.mab')) { throw '清除个人数据后仍保留 .mab 用户目录。' }
-    if (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge')) { throw '清除个人数据后仍保留 .agent-bridge 用户目录。' }
+    if (Test-Path -LiteralPath (Join-Path $profile '.mab')) { throw '清除个人数据后仍保留旧 .mab 用户目录。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $profile '.agent-bridge\keep.txt'))) { throw '清除本工程数据时误删了 .agent-bridge 中未归本工程管理的文件。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log')) { throw '清除个人数据后仍保留旧安装日志。' }
     foreach ($source in @('config', 'environment', 'default')) {
         Write-TestFixture
         $external = Join-Path $profile '.evolcore'
-        $independent = Join-Path $profile 'agent-bridge\aun'
+        $independent = Join-Path $profile '.agent-bridge\aun'
         foreach ($homeRoot in @($external, $independent)) {
             New-Item -ItemType Directory -Force (Join-Path $homeRoot 'AIDs\created.agentid.cn') | Out-Null
             [IO.File]::WriteAllText((Join-Path $homeRoot 'AIDs\created.agentid.cn\sentinel'), '外部身份保留')

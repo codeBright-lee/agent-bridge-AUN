@@ -1,6 +1,6 @@
 # ABA 统一命令与最小安装设计
 
-用户已确定：主包为 `agent-bridge-aun`，AUN 插件为 `agent-bridge-auncore`，短命令由 `mab` 改为 `aba`。离线载荷只保留后台、AUN、ABWeb 与 `agent-bridge-manager`，不包含 Feishu；桌面插件按本机实际安装情况联网下载。保留 `agent-bridge` 长命令及已有配置、身份和会话路径，不迁移 `.mab` 数据。
+用户已确定：主包为 `agent-bridge-aun`，AUN 插件为 `agent-bridge-auncore`，短命令由 `mab` 改为 `aba`。离线载荷只保留后台、AUN、ABWeb 与 `agent-bridge-manager`，不包含 Feishu；桌面插件按本机实际安装情况联网下载。保留 `agent-bridge` 长命令；AUN 身份、后台状态、安装器配置和令牌统一迁入 `~/.agent-bridge`，旧 `.mab` 文件迁移并保留冲突副本。
 
 ## 交付边界
 
@@ -18,9 +18,9 @@ Skill 首次一次性收集 Owner AID、是否允许必要的 WorkBuddy 重启�
 
 Windows 辅助程序保持原有进程身份核验、SID、注册表和 UAC 能力，通过去除符号和体积优化缩小，不增加运行库依赖。
 
-## EvolCore 清理
+## EvolCore 身份目录边界
 
-只修改本仓库。移除生成的管家持久技能中 EvolCore 专有命令、目录和提权指导，改为调用端原生技能接口。保留 AUN 标准通信、历史兼容字段、外部身份目录隔离校验及历史验收记录，不加载、不迁移或修改 EvolCore 身份。
+只修改本仓库，不修改 EvolCore 工程。EvolCore 的 `EVOLCORE_HOME` 默认是 `~/.evolcore`，其 AUN 身份库与其它 EvolCore 数据共用该根目录。若旧版 Agent Bridge AUN 配置把 `aun_path` 指向此处，新版本首次启动时读取 Agent Bridge 自己的 `created_aids` 和旧版 `created-aids.json` 创建账本，只迁移这些账本明确记录的 `AIDs/<AID>` 子目录；迁移成功后删除对应源子目录。EvolCore 创建或未在本工程账本记录的 AID、`.evolcore` 根目录及共享文件全部留在原处。目标冲突时停止而不覆盖。WorkBuddy 安装 Skill 升级到新后台后会在首次启动自动执行，不要求用户人工挑选身份或逐项确认。
 
 ## 验证与追溯
 

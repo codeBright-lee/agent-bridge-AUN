@@ -84,7 +84,9 @@ test("Windows 安装包包括三个基础插件、桌面按需发现和 per-user
   assert.doesNotMatch(setup, /Get-Content[^\n]*ConvertFrom-Json/);
   assert.match(setup, /schtasks\.exe \/End \/TN \$entry\.Name/);
   assert.doesNotMatch(setup, /Disable-ScheduledTask -TaskName 'mab'/);
-  assert.match(setup, /\.mab[\\\\]paths\.json/);
+  assert.match(setup, /AgentBridgeUserRoot/);
+  assert.match(setup, /\.agent-bridge/);
+  assert.match(setup, /Move-LegacyMabConfig/);
   assert.match(setup, /清理旧 mab 目录/);
   assert.match(setup, /CheckedListBox/);
   assert.match(setup, /DataGridViewComboBoxColumn/);

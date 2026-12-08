@@ -145,7 +145,7 @@ async function addAbilityUnlocked(root: string, plugin: string, path: string, na
 
 async function addAbility(root: string, plugin: string, path: string, name: string): Promise<string> {
   await assertSourceRoot(root, plugin);
-  const lockPath = join(root, "src-ts", "plugins", plugin, "ability", "generated", ".mab-ability.lock");
+  const lockPath = join(root, "src-ts", "plugins", plugin, "ability", "generated", ".aba-ability.lock");
   for (let attempt = 0; attempt < 500; attempt++) {
     try {
       await mkdir(lockPath);

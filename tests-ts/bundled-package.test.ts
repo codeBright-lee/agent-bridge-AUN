@@ -24,7 +24,8 @@ test("主包仅发布三个基础插件并提供统一的 aba 命令", async () 
   assert.equal(files.some(file => /^dist\/(tests-ts|installer|packages)\//.test(file)), false);
   assert.equal(files.includes("dist/src-ts/plugins/workbuddy/index.js"), false);
   assert.ok(files.includes("dist/src-ts/plugins/workbuddy/executable.js"));
-  assert.equal(files.some(file => file.startsWith("dist/src-ts/plugins/aun/") && !["dist/src-ts/plugins/aun/fs.js", "dist/src-ts/plugins/aun/fs-transfer.js"].includes(file)), false);
+  assert.ok(files.includes("dist/src-ts/plugins/aun/identity-paths.js"), "CLI 迁移入口必须携带 AUN 路径模块");
+  assert.equal(files.some(file => file.startsWith("dist/src-ts/plugins/aun/") && !["dist/src-ts/plugins/aun/fs.js", "dist/src-ts/plugins/aun/fs-transfer.js", "dist/src-ts/plugins/aun/identity-paths.js"].includes(file)), false);
   assert.equal(meta.dependencies["@anthropic-ai/claude-agent-sdk"], undefined);
   assert.equal(meta.dependencies["@larksuiteoapi/node-sdk"], undefined);
 });

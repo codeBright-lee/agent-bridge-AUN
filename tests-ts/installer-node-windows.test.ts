@@ -4,10 +4,30 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Journal, paths, pause, readJson, run, saveJson } from "../installer/node/common";
+import { tmpdir } from "node:os";
+import { Journal, migrateLegacyStateDirectory, migrateLegacyUserConfig, paths, pause, readJson, run, saveJson } from "../installer/node/common";
 import { WindowsBridge, WindowsProcess } from "../installer/node/windows";
 
 const available = process.platform === "win32" && !!process.env.MAB_INSTALLER_NATIVE_HELPER;
+test("安装器默认配置与后台状态都位于 .agent-bridge", async () => {
+  const home = await mkdtemp(join(tmpdir(), "node-path-defaults-"));
+  try {
+    const context = paths(join(home, "install"), { USERPROFILE: home, APPDATA: join(home, "Roaming") });
+    assert.equal(context.user, join(home, ".agent-bridge"));
+    assert.equal(context.state, join(home, ".agent-bridge", "state"));
+    await mkdir(join(home, ".mab"), { recursive: true });
+    await writeFile(join(home, ".mab", "token.txt"), "令牌");
+    await migrateLegacyUserConfig(home);
+    assert.equal(await readFile(join(context.user, "token.txt"), "utf8"), "令牌");
+    assert.equal(existsSync(join(home, ".mab")), false);
+    await mkdir(join(home, ".agent-bridge", "agent-bridge", "state"), { recursive: true });
+    await writeFile(join(home, ".agent-bridge", "agent-bridge", "state", "keep.txt"), "状态");
+    await migrateLegacyStateDirectory(home, {});
+    assert.equal(await readFile(join(context.state, "keep.txt"), "utf8"), "状态");
+    assert.equal(existsSync(join(home, ".agent-bridge", "agent-bridge")), false);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test("Windows 安装器识别 Codex 版本目录中的桌面程序", { skip: !available }, async () => {
   assert.ok(process.env.TMPDIR);
   const root = await mkdtemp(join(process.env.TMPDIR, "node-codex-"));
@@ -53,6 +73,7 @@ test("Windows Node 卸载保留数据、仅解除关联及清除个人数据三�
       const config = join(context.state, "aun", "config.json");
       const aids = join(fixture, "shared-aids");
       await saveJson(config, { aun_path: aids, created_aids: ["created.agentid.cn"], bindings: { "wb12345.agentid.cn": "workbuddy", "bridge.agentid.cn": "manager" }, binding_times: { "wb12345.agentid.cn": 123 } });
+      await mkdir(context.user, { recursive: true }); await writeFile(join(context.user, "user-data.txt"), "保留其它 AUN 数据");
       await mkdir(join(aids, "AIDs", "created.agentid.cn"), { recursive: true }); await mkdir(join(aids, "AIDs", "other.agentid.cn"));
       const packageRoot = join(process.env.APPDATA!, "npm", "node_modules", "agent-bridge-aun");
       await saveJson(join(packageRoot, "package.json"), { name: "agent-bridge-aun" });
@@ -70,6 +91,7 @@ test("Windows Node 卸载保留数据、仅解除关联及清除个人数据三�
       assert.equal(existsSync(join(aids, "AIDs", "other.agentid.cn")), true);
       assert.equal(existsSync(join(aids, "AIDs", "created.agentid.cn")), !data);
       assert.equal(existsSync(join(context.state, "workbuddy", "session.json")), !data);
+      assert.equal(existsSync(join(context.user, "user-data.txt")), true);
       if (!data) { const actual = await readJson<any>(config); assert.equal(actual.bindings["bridge.agentid.cn"], "manager"); assert.equal(actual.bindings["wb12345.agentid.cn"], bindings ? undefined : "workbuddy"); }
     }
   } finally {
@@ -83,7 +105,7 @@ test("卸载不再按旧配置或环境变量清理 .evolcore 身份", async () 
   const root = await mkdtemp(join(process.env.TMPDIR ?? "/tmp", "uninstall-aun-home-"));
   try {
     for (const source of ["default", "config", "environment"]) {
-      const fixture = join(root, source), external = join(fixture, ".evolcore"), independent = join(fixture, "agent-bridge", "aun");
+      const fixture = join(root, source), external = join(fixture, ".evolcore"), independent = join(fixture, ".agent-bridge", "aun");
       const context = paths(join(fixture, "install"), { USERPROFILE: fixture, LOCALAPPDATA: join(fixture, "Local"), APPDATA: join(fixture, "Roaming"), TMPDIR: fixture });
       process.env.APPDATA = join(fixture, "Roaming"); process.env.PATH = ""; process.env.EVOLCORE_HOME = external;
       if (source === "environment") process.env.AUN_HOME = external; else delete process.env.AUN_HOME;

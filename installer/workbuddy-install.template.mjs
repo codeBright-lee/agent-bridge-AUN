@@ -133,7 +133,7 @@ async function main() {
     const oldNode = join(installRoot, "runtime", "node.exe");
     const oldEntry = join(installRoot, "node", "entry.js");
     if (config.noAutostart) {
-      await status("正在停止 Bridge 后台；按 --no-autostart 跳过计划任务查询和修改，不清理既有任务。重启电脑后请在新终端运行 aba start 手动启动。");
+      await status("正在停止 Bridge 后台，并核验移除 aba 与旧 mab 登录任务；重启后可使用 aba start 手动启动。");
       await runCaptured(node, [entry, "stop", "--no-autostart"], "停止 Bridge 后台");
     } else {
       try {

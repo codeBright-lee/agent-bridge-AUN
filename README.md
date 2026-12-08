@@ -18,20 +18,20 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 千问办公插件使用 CDP `9228`；没有运行千问办公时，daemon 仍会启动，qwenwork 会显示为失败状态，
 可以通过管理 API 重载。
 
-安装后使用 `aba start` 启动。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
+安装后使用 `aba start` 启动。首次升级也可先运行 `aba migrate`，它会先停止本工程后台，再迁移旧目录；成功后删除原旧目录，删除失败会报告迁移未完成，发生身份或状态目录冲突时保留两边并报告。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 如果 26107 被旧的 aba 进程占用，可执行 `aba restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`aba stop` 只停止 daemon，
 `aba update` 和 ABWeb 的后台升级按钮使用相同规则：npmjs 的 `agent-bridge-aun@latest` 高于当前版本时升级，旧包名在同版本时也可迁移，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
-本机 AID 来自独立身份库，默认目录为 `~/agent-bridge/aun`，可通过 `aun_path` 或 `AUN_HOME` 指定独立目录。
-AUN 使用独立身份目录，不读取或迁移其它旧身份库；旧路径会自动切换，旧关联不会恢复。
+本机 AID 来自独立身份库，默认目录为 `~/.agent-bridge/aun`，可通过 `aun_path` 或 `AUN_HOME` 指定独立目录。当前配置使用默认路径时，旧默认目录 `~/agent-bridge/aun` 首次启动时迁入新位置并保留身份；旧配置指向 `.evolcore` 时不会搬动这份旧默认库。
+AUN 默认使用独立身份目录。升级后首次启动或运行 `aba migrate` 时，若旧配置指向 `.evolcore`，AUN 会按本工程的 `created_aids` 和旧版创建账本自动迁移本工程创建的 AID 子目录，恢复这些身份的现有关联；不会搬动或删除 EvolCore 根目录、共享数据或未列入本工程创建账本的身份。
 插件启动时只连接本工程在独立目录创建并明确关联的身份。
 创建新 AID 必须填写 Owner AID，并安装、启动 AUN 插件；创建与通信由该插件完成。
 已连接身份保存在 AUN 插件自身的密钥库和配置中。关联 AID 到 Agent 时，由 AUN 插件直接保持连接并转发来信和回复。
 其他 Agent 插件可关联 AUN 插件自己创建的身份，由通道直接转发来信和回复。
 Windows 可运行 `start-aba.ps1` 注册并启动 `aba` 登录任务；令牌保存在
-`%USERPROFILE%\.mab\token.txt`，页面输入该令牌即可使用管理 API。
+`%USERPROFILE%\.agent-bridge\token.txt`，页面输入该令牌即可使用管理 API。
 
 本机打开 `http://127.0.0.1:26107/abweb/` 无需配置码。局域网管理页可用一次性配置码配对。
 在 Windows 主机运行 `aba pair`，将显示的 6 位码输入
@@ -41,7 +41,7 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 
 环境变量：`AGENT_BRIDGE_PORT`、`AGENT_BRIDGE_HOST`、`AGENT_BRIDGE_TOKEN`、
 `AGENT_BRIDGE_PLUGINS_DIR`、`AGENT_BRIDGE_STATE_DIR`。默认插件目录是仓库的 `plugins/`，状态目录
-是 Windows 的 `%APPDATA%\agent-bridge\state`。
+统一为 `~/.agent-bridge/state`，Windows 对应 `%USERPROFILE%\.agent-bridge\state`。
 
 跨会话读取默认 `allowFrom: []`（白名单留空），允许所有 Peer 查询本机各来源的 AUN/飞书归档和插件已提供的原生历史，可通过独立无工具端点总结。归档采集默认关闭；读取范围仍受各插件历史能力限制。个人助理也默认接受所有 Peer、允许调用所有已就绪的普通 Agent；需要限制时可配置名单。配置与 `/sessions` 命令见[跨会话读取说明](docs/cross-session-reading.md)。
 
@@ -65,7 +65,7 @@ aba start
 插件候选包校验通过后，最多等待旧任务两小时；到期以 `PLUGIN_UPGRADE_WAIT_TIMEOUT` 结束桥接任务，最多再给旧插件五秒清理，然后继续升级，失败仍回滚。升级清理会要求保留桌面进程；千问、豆包和 ChatGPT 需使用支持该选项的配套插件。桌面原生生成可能继续，核心会拦截迟到回复；普通停止和重载不套用此期限。详见[升级等待设计](docs/superpowers/specs/2026-10-30-plugin-upgrade-deadline-design.md)。
 
 可用 `aba status` 查看后台、插件以及 AUN 已连接 AID 和关联 Agent 的状态。AUN 插件自己加载本地
-`~/agent-bridge/aun/AIDs` 并建立连接，由 AUN 插件自身管理身份与连接。
+`~/.agent-bridge/aun/AIDs` 并建立连接，由 AUN 插件自身管理身份与连接。
 
 插件更新策略可在 ABWeb 的“版本管理”中选择：默认“自动下载并安装”；“自动下载，手动安装”会把新版本缓存到状态目录并等待页面操作；“手动下载和安装”只检查版本。策略保存在 `state/update-policy.json`，插件下载缓存位于 `state/downloads`。
 
@@ -145,7 +145,7 @@ $env:CODEBUDDY_NPM_DIR = 'C:\path\to\node_modules\@tencent-ai\codebuddy-code'
 ```
 
 千问工作区默认使用 `%APPDATA%\QwenWorkCN\workspace`，可用 `$env:QWEN_WORKSPACE`
-覆盖；AUN 数据默认使用用户目录下的 `agent-bridge/aun`，可通过 `$env:AUN_HOME` 指定独立目录。
+覆盖；AUN 数据默认使用用户目录下的 `.agent-bridge/aun`，可通过 `$env:AUN_HOME` 指定独立目录。
 千问 CDP 端口默认为 `9228`，也可用 `$env:QWEN_CDP_PORT` 或 `$env:AGENT_BRIDGE_QWEN_CDP_PORT` 覆盖。守护进程注入端口优先级最高，用来覆盖插件配置中的冲突端口；之后依次读取插件配置、环境变量和默认值。守护进程默认保持监听端口 26107；被其他程序占用时报告错误，仅显式配置 `AGENT_BRIDGE_FALLBACK_PORTS` 才允许回退。豆包和 WorkBuddy 分别使用 `DOUBAO_CDP_PORT`、`WORKBUDDY_CDP_PORT`，也支持对应的 `AGENT_BRIDGE_*_CDP_PORT`。
 
 ## 自检与运行
@@ -209,4 +209,4 @@ Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README
 
 abweb“版本管理”显示各包 npm 最新版本的“最新更新时间”，取该版本的发布时间；本地化显示，无有效数据时为“未知”，不会用检查时间代替。
 
-默认主包仅携带 AUN、ABWeb 与 manager。安装器仅为本机检测到的桌面客户端下载对应插件；其它可选插件可在 ABWeb 中显式安装。原 `.mab` 数据目录保留。
+默认主包仅携带 AUN、ABWeb 与 manager。安装器仅为本机检测到的桌面客户端下载对应插件；其它可选插件可在 ABWeb 中显式安装。旧 `.mab` 配置首次运行时迁入 `.agent-bridge`，冲突文件保存在 `migration-conflicts/legacy-mab`。
