@@ -1,7 +1,7 @@
 // .246 隔离验收：真实 AUN 加密卡片和 App 同格式回调；只执行测试就绪查询，不接触在线授权账本。
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const { join, resolve } = require("node:path");
+const { dirname, join, resolve } = require("node:path");
 const { homedir } = require("node:os");
 const { randomUUID } = require("node:crypto");
 const root = resolve(process.argv[2]), installed = resolve(process.argv[3]), sourceCommit = process.argv[4];
@@ -33,7 +33,9 @@ async function main() {
     const { AunPlugin } = require(join(installed, "dist/src-ts/plugins/aun/index.js"));
     const { abilityDefinitionId } = require(join(installed, "dist/src-ts/plugins/aun/ability-publication.js"));
     const { loadAunSdkPackage } = require(join(installed, "dist/src-ts/plugins/aun/sdk-loader.js"));
-    const sdk = await loadAunSdkPackage(join(installed, "node_modules/@agentunion/fastaun"));
+    const sdkPath = [join(installed, "node_modules/@agentunion/fastaun"), join(dirname(installed), "@agentunion/fastaun")].find(path => require("node:fs").existsSync(path));
+    assert.ok(sdkPath, "候选包缺少 AUN SDK 依赖");
+    const sdk = await loadAunSdkPackage(sdkPath);
     const aunPath = join(homedir(), "agent-bridge", "aun");
     require(require("node:path").join(installed, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
     process.env.AUN_LOG_INI_DISABLE = "1";
