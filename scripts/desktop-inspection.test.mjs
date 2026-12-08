@@ -95,6 +95,18 @@ test('同窗其它请求的无验收码错误不能误归属巡检', () => {
   assert.equal(result.rows[1].status, 'unverified');
 });
 
+test('阶段和错误码格式的千问失败回执计为失败，且仍遵守同窗请求归属保护', () => {
+  const qwenError = '消息处理失败（阶段：执行 Agent 任务，错误码：QWEN_SESSION_BIND_FAILED）：千问未确认消息已提交';
+  const failed = collect([request('qw246'), reply('qw246', 46_000, qwenError)]);
+  assert.equal(failed.rows[1].status, 'error');
+  assert.match(formatReport(failed).text, /qw246 \| 目标返回错误/);
+
+  const attempt = { ts: new Date(base + 30_000).toISOString(), event: 'message.send', self_aid: 'devproj.agentid.cn',
+    data: { to: 'qw246.agentid.cn', payload: { type: 'text', text: '另一项工作' } } };
+  const ambiguous = collect([request('qw246'), attempt, reply('qw246', 80_000, qwenError)]);
+  assert.equal(ambiguous.rows[1].status, 'unverified');
+});
+
 test('日志跨文件轮转及追加后仍能完整收集，目录不存在时明确失败', async () => {
   assert.ok(process.env.TMPDIR, '必须使用会话 TMPDIR');
   const directory = await mkdtemp(join(process.env.TMPDIR, 'inspection-logs-'));

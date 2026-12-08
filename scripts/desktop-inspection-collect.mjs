@@ -64,7 +64,7 @@ export function collectEvidence(records, { date, now }) {
     const result = (status, reply, detail) => ({ ...base, status, replyId: reply?.id, receivedAt: reply?.time, encrypted: reply?.encrypted, detail });
     if (success) return result(success.time <= base.deadline ? 'passed' : 'passed_late', success, success.text);
     // 无验收码的错误只有在本窗没有其它请求时才可归属，避免读错其它任务的错误。
-    const error = replies.find(message => /^消息处理失败[：:]/.test(message.text ?? '') && message.time <= base.deadline
+    const error = replies.find(message => /^消息处理失败(?:(?:[：:])|(?:[（(].*?[）)]\s*[：:]))/.test(message.text ?? '') && message.time <= base.deadline
       && requests.length === 1 && !attempts.some(other => other.to === aid && other.time > request.time && other.time <= message.time && !other.text.includes(code)));
     if (error) return result('error', error, error.text);
     if (matched.length) return result('incomplete', matched[0], matched[0].text);
