@@ -170,13 +170,13 @@ test("豆包历史目录 has_more 但游标缺失时报告不完整", async () =
   assert.ok(page.missingReasons.some(reason => reason.includes("游标")));
 });
 
-function currentHistoryRuntime(apis: Record<string, { marker: string; invoke: (query: Record<string, unknown>) => Promise<unknown> }>) {
+function currentHistoryRuntime(apis: Record<string, { marker: string; invoke?: (query: Record<string, unknown>) => Promise<unknown>; exports?: Record<string, unknown> }>) {
   const factories = Object.fromEntries(Object.entries(apis).map(([id, api]) => {
     const factory = () => {};
     factory.toString = () => api.marker;
     return [id, factory];
   }));
-  const require = Object.assign((id: string) => ({ native: apis[id].invoke }), { m: factories });
+  const require = Object.assign((id: string) => apis[id].exports ?? { native: apis[id].invoke }, { m: factories });
   const chunks: unknown[] = [[[], factories]];
   chunks.push = (...items: unknown[]) => {
     for (const item of items) ((item as unknown[])[2] as (require: unknown) => void)(require);
@@ -256,6 +256,39 @@ test("豆包 2.32 历史接口特征不唯一时拒绝选择模块", async () =>
   const execute = runInNewContext(`(${doubaoHistoryPageScript})`, { window }) as (cursor: string, limit: number) => Promise<{ error?: string }>;
   assert.ok((await execute("", 5)).error);
   assert.equal(calls, 0);
+});
+
+for (const ambiguous of [undefined, "request", "command"] as const) test(`豆包 2.39 历史目录复用原生请求工厂${ambiguous ? `并拒绝不唯一的${ambiguous === "request" ? "工厂" : "协议枚举"}` : "及协议枚举，保留分页参数"}`, async () => {
+  let calls = 0;
+  const command = { PULL_RECENT_CONV_CHAIN: 3200, 3200: "PULL_RECENT_CONV_CHAIN" };
+  const factory = {
+    marker: 'let{url:i,cmd:s,uplinkKey:o,downlinkKey:l}=e;uplink_body:{[o]:n};method:"POST";status_code:u',
+    exports: { U: (spec: Record<string, unknown>) => {
+      assert.deepEqual(JSON.parse(JSON.stringify(spec)), { url: "/im/chain/recent_conv", cmd: 3200, uplinkKey: "pull_recent_conv_chain_uplink_body", downlinkKey: "pull_recent_conv_chain_downlink_body" });
+      return async (query: Record<string, any>) => {
+        calls++;
+        assert.equal(query.conv_version, 1792555770000000);
+        assert.equal(query.direction, 1);
+        assert.equal(query.limit, 5);
+        assert.equal(query.message_count_per_conv, 100);
+        assert.equal(query.option.not_need_message, false);
+        return { code: 0, data: { cells: [{ conversation: rawConversation }], has_more: true, next_conv_version: "1792555702000000" } };
+      };
+    } },
+  };
+  const enumeration = { marker: 'i[i.PULL_RECENT_CONV_CHAIN=3200]="PULL_RECENT_CONV_CHAIN"', exports: { FE: command } };
+  const window = currentHistoryRuntime({ factory, enumeration, ...(ambiguous === "request" ? { other: { ...factory, exports: { U: (spec: Record<string, unknown>) => factory.exports.U(spec) } } } : ambiguous === "command" ? { other: { ...enumeration, exports: { FE: { ...command } } } } : {}) });
+  const page = await runInNewContext(`(${doubaoHistoryPageScript})`, { window })("1792555770000000", 5);
+  if (ambiguous) {
+    assert.ok(page.error);
+    assert.equal(calls, 0);
+  } else {
+    assert.equal(page.error, undefined);
+    assert.equal(page.conversations[0].id, "conv-1");
+    assert.equal(page.nextCursor, "1792555702000000");
+    assert.equal(page.complete, true);
+    assert.equal(calls, 1);
+  }
 });
 
 test("豆包目录分页消除相邻页重叠边界，仍拒绝页内重复", async () => {
