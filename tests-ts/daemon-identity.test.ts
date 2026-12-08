@@ -8,6 +8,7 @@ import { PluginManager } from "../src-ts/plugin-manager";
 test("后台和管理员名称、入口与内置清单一致，个人助理显示 AI管家", async () => {
   const core = JSON.parse(await readFile("package.json", "utf8"));
   assert.equal(core.name, "agent-bridge-aun");
+  assert.deepEqual(Object.keys(core.bin).sort(), ["aba", "agent-bridge"]);
   const aun = JSON.parse(await readFile("packages/aun/package.json", "utf8"));
   assert.equal(aun.name, "agent-bridge-auncore");
   assert.equal(aun.agentBridge.id, "aun");

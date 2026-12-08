@@ -1,6 +1,6 @@
 import { AunThreadError, topicStatus, type ThreadContext } from "./thread-types";
 
-export const AUN_THREAD_USAGE = "用法：mab aun thread <peers|list|show|history|create|rename|label|status|delete|summary|check-index|rebuild-index> [参数] --self <AID>；summary 支持 show/log/set/clear，set 必须传 --name <名称或->。";
+export const AUN_THREAD_USAGE = "用法：aba aun thread <peers|list|show|history|create|rename|label|status|delete|summary|check-index|rebuild-index> [参数] --self <AID>；summary 支持 show/log/set/clear，set 必须传 --name <名称或->。";
 export interface ThreadCommand { command: string; values: string[]; options: Record<string, string | boolean>; }
 const common = ["self", "format", "json"];
 const allowed: Record<string, string[]> = {
@@ -81,7 +81,7 @@ export function threadTime(value: string, now = Date.now()): number {
 
 /** 文本只分词，不执行 shell；未闭合引号明确报错，避免命令落入模型。 */
 export function threadTextArgv(text: string): string[] | undefined {
-  const match = text.trim().match(/^(?:\/thread|ec[ \t]+thread|mab[ \t]+aun[ \t]+thread)(?:\s|$)/);
+  const match = text.trim().match(/^(?:\/thread|aba[ \t]+aun[ \t]+thread)(?:\s|$)/);
   if (!match) return undefined;
   const input = text.trim().slice(match[0].length), result: string[] = [];
   let index = 0;

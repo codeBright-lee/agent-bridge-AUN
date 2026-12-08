@@ -1,6 +1,6 @@
 {
   "id": "feishu",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "type": "channel",
   "displayName": "飞书通道",
   "entry": "dist/src-ts/plugins/feishu/index.js",

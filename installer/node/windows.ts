@@ -33,46 +33,56 @@ export class WindowsBridge {
     if (!address || !Number.isInteger(address.pid) || address.pid < 1 || !Number.isInteger(address.port) || address.port < 1 || address.port > 65535) return undefined;
     return (await this.processes()).some(p => p.pid === address.pid) ? address : undefined;
   }
-  async taskXml(): Promise<string | undefined> {
+  async taskXml(name = "aba"): Promise<string | undefined> {
     // 无任务时只会有其他本工程进程或旧安装路径；查询错误作为诊断保存。
-    try { return await run(systemExe("schtasks.exe"), ["/Query", "/TN", "mab", "/XML"]); }
+    try { return await run(systemExe("schtasks.exe"), ["/Query", "/TN", name, "/XML"]); }
     catch (error) {
       const csv = await run(systemExe("schtasks.exe"), ["/Query", "/FO", "CSV", "/NH"]);
-      if (/"\\mab"/i.test(csv)) throw error;
+      if (new RegExp(`"\\\\${name}"`, "i").test(csv)) throw error;
       return undefined;
     }
   }
-  assertTask(content: string): void {
+  assertTask(content: string, name = "aba"): void {
     const command = unxml(content.match(/<Command>([\s\S]*?)<\/Command>/)?.[1] ?? "");
     const args = unxml(content.match(/<Arguments>([\s\S]*?)<\/Arguments>/)?.[1] ?? "");
-    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === `"${join(this.context.install, "node", "entry.js")}" daemon`)) throw new Error("mab 任务不属于已核验的 Bridge 启动入口，未修改或删除。");
+    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === `"${join(this.context.install, "node", "entry.js")}" daemon`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
   }
   async changeTask(argv: string[]): Promise<void> {
-    try { await run(systemExe("schtasks.exe"), argv); }
-    catch (error) {
-      this.log.error(error); this.log.write("修改旧 mab 任务需要 Windows 管理员授权，等待 UAC 确认。");
-      await run(this.context.host, ["task-admin", ...argv], 15 * 60_000);
+    await this.changeTasks([argv]);
+  }
+  async changeTasks(commands: string[][]): Promise<void> {
+    for (let index = 0; index < commands.length; index++) {
+      try { await run(systemExe("schtasks.exe"), commands[index]); }
+      catch (error) {
+        this.log.error(error); this.log.write("批量修改登录启动任务需要 Windows 管理员授权，等待一次 UAC 确认。");
+        await run(this.context.host, ["task-admin-batch", ...commands.slice(index).flatMap((args, offset) => offset ? ["--next", ...args] : args)], 15 * 60_000);
+        return;
+      }
     }
   }
   async registerTask(): Promise<void> {
-    const previous = await this.taskXml(); if (previous) this.assertTask(previous);
+    const current = await this.taskXml(); if (current) this.assertTask(current);
+    const previous = await this.taskXml("mab");
+    if (previous) this.assertTask(previous, "mab");
     const sid = (await run(this.context.host, ["sid"])).trim();
     if (!/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("无法确认 Windows 用户 SID，未登记启动任务。");
     await mkdir(this.context.temp, { recursive: true });
-    const file = join(this.context.temp, `mab-task-${randomUUID()}.xml`);
+    const file = join(this.context.temp, `aba-task-${randomUUID()}.xml`);
     const content = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${sid}</UserId></LogonTrigger></Triggers><Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings><Actions Context="Author"><Exec><Command>${xml(this.context.node)}</Command><Arguments>${xml(`"${join(this.context.install, "node", "entry.js")}" daemon`)}</Arguments><WorkingDirectory>${xml(this.context.install)}</WorkingDirectory></Exec></Actions></Task>`;
     try {
       await writeFile(file, "\uFEFF" + content, "utf16le");
-      await this.changeTask(["/Create", "/TN", "mab", "/XML", file, "/F"]);
+      await this.changeTasks([["/Create", "/TN", "aba", "/XML", file, "/F"], ...(previous ? [["/Delete", "/TN", "mab", "/F"]] : [])]);
       const actual = await this.taskXml(); if (!actual) throw new Error("启动任务登记后无法回读。"); this.assertTask(actual);
     } finally { await rm(file, { force: true }); }
     await saveJson(join(this.context.user, "paths.json"), { node: this.context.node, cli: this.context.cli });
-    this.log.write("mab 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
+    this.log.write("aba 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
   }
   async stop(removeTask = false, inspectTask?: boolean): Promise<void> {
     this.log.step = "停止旧后台";
     const inspect = inspectTask ?? (await readJson<any>(join(this.context.user, "paths.json"), {})).autostart !== false;
-    const task = inspect ? await this.taskXml() : undefined; if (task) this.assertTask(task);
+    const currentTask = inspect ? await this.taskXml() : undefined;
+    const legacyTask = inspect ? await this.taskXml("mab") : undefined;
+    if (currentTask) this.assertTask(currentTask); if (legacyTask) this.assertTask(legacyTask, "mab");
     const processes = await this.processes();
     const address = await this.address();
     if (address) {
@@ -85,7 +95,10 @@ export class WindowsBridge {
       if ((await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await run(this.context.host, ["stop", String(old.pid), old.created, old.exe, old.command]);
       this.log.write(`后台已停止：PID=${old.pid}；${old.cli}`);
     }
-    if (removeTask && task) await this.changeTask(["/Delete", "/TN", "mab", "/F"]);
+    if (removeTask) await this.changeTasks([
+      ...(currentTask ? [["/Delete", "/TN", "aba", "/F"]] : []),
+      ...(legacyTask ? [["/Delete", "/TN", "mab", "/F"]] : []),
+    ]);
   }
   async start(): Promise<BridgeApi> {
     this.signal?.throwIfAborted(); this.log.step = "启动包内后台";
@@ -115,32 +128,53 @@ export class WindowsBridge {
   }
   async install(registerAutostart = true): Promise<BridgeApi> {
     await verifyPayload(this.context);
-    const previousTask = registerAutostart ? await this.taskXml() : undefined; if (previousTask) this.assertTask(previousTask);
+    const currentTask = await this.taskXml();
+    const legacyTask = await this.taskXml("mab");
+    if (currentTask) this.assertTask(currentTask); if (legacyTask) this.assertTask(legacyTask, "mab");
     const pathsFile = join(this.context.user, "paths.json");
     const previousPaths = existsSync(pathsFile) ? await readFile(pathsFile) : undefined;
-    await this.stop(false, registerAutostart);
+    const prefix = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
+    const shims = new Map<string, string | undefined>();
+    for (const name of ["aba.cmd", "agent-bridge.cmd", "mab", "mab.cmd", "mab.ps1"]) {
+      const file = join(prefix, name), content = existsSync(file) ? await readFile(file, "utf8") : undefined;
+      if (content && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(content)) {
+        if (name.startsWith("mab")) continue;
+        throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
+      }
+      shims.set(file, content);
+    }
     try {
+      await this.stop(!registerAutostart, true);
       const api = await this.start();
       if (registerAutostart) await this.registerTask();
       else this.log.write("已按 --no-autostart 跳过登录启动任务；后台仅在本次运行期间启动。");
-      const prefix = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
       await mkdir(prefix, { recursive: true });
-      for (const name of ["mab.cmd", "agent-bridge.cmd"]) {
+      for (const name of ["aba.cmd", "agent-bridge.cmd"]) {
         const file = join(prefix, name);
         if (existsSync(file) && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
         await writeFile(file, `@echo off\r\n:: mu-agent-bridge-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
       }
       await this.addPath(prefix);
       await saveJson(pathsFile, { node: this.context.node, cli: this.context.cli, autostart: registerAutostart });
+      for (const name of ["mab", "mab.cmd", "mab.ps1"]) if (shims.has(join(prefix, name))) await rm(join(prefix, name), { force: true });
       return api;
     } catch (error) {
       await this.stop(false, registerAutostart).catch(failure => this.log.error(failure));
+      for (const [file, content] of shims) { if (content !== undefined) await writeFile(file, content); else await rm(file, { force: true }); }
       if (previousPaths) await writeFile(pathsFile, previousPaths); else await rm(pathsFile, { force: true });
-      if (previousTask) {
-        const backup = join(this.context.temp, `mab-restore-${randomUUID()}.xml`);
-        try { await writeFile(backup, "\uFEFF" + previousTask.replace(/^\uFEFF/, ""), "utf16le"); await this.changeTask(["/Create", "/TN", "mab", "/XML", backup, "/F"]); await run(systemExe("schtasks.exe"), ["/Run", "/TN", "mab"]); }
-        finally { await rm(backup, { force: true }); }
-        this.log.write("新后台环境准备失败，已恢复旧启动任务和路径配置。");
+      {
+        const backups: string[] = [], commands: string[][] = [];
+        try {
+          for (const [name, content] of [["aba", currentTask], ["mab", legacyTask]]) {
+            if (content) {
+              const backup = join(this.context.temp, `${name}-restore-${randomUUID()}.xml`); backups.push(backup);
+              await writeFile(backup, "\uFEFF" + content.replace(/^\uFEFF/, ""), "utf16le");
+              commands.push(["/Create", "/TN", name!, "/XML", backup, "/F"]);
+            } else if (registerAutostart && await this.taskXml(name)) commands.push(["/Delete", "/TN", name!, "/F"]);
+          }
+          await this.changeTasks(commands);
+          this.log.write("已恢复原登录启动任务和路径配置。");
+        } finally { for (const backup of backups) await rm(backup, { force: true }); }
       }
       throw error;
     }
@@ -186,14 +220,14 @@ export class WindowsBridge {
     for (const file of packages) {
       await rm(file, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
       const prefix = resolve(file, "..", "..");
-      for (const name of ["mab", "mab.cmd", "mab.ps1", "agent-bridge", "agent-bridge.cmd", "agent-bridge.ps1"]) {
+      for (const name of ["aba", "aba.cmd", "aba.ps1", "mab", "mab.cmd", "mab.ps1", "agent-bridge", "agent-bridge.cmd", "agent-bridge.ps1"]) {
         const shim = join(prefix, name);
         if (existsSync(shim) && /(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(shim, "utf8"))) await rm(shim, { force: true });
       }
       this.log.write(`已移除本工程包：${file}`);
     }
     const commands = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
-    for (const name of ["mab.cmd", "agent-bridge.cmd"]) {
+    for (const name of ["aba.cmd", "mab.cmd", "agent-bridge.cmd"]) {
       const file = join(commands, name);
       if (existsSync(file) && /mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) await rm(file, { force: true });
     }

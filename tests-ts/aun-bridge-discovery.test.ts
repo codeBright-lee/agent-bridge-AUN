@@ -153,7 +153,7 @@ test("Bridge 命令解析备注登记与只读定位，不再支持撤销自定�
   assert.throws(() => parseBridgeCommand(["resolve", "--host", "246"]), /需要 --self/);
   assert.throws(() => parseBridgeCommand(["resolve", "--host", "246", "--self", owner, "--json", "--format", "json"]), /参数无效/);
   assert.deepEqual(parseBridgeCommand(["register", bridge, "--alias", "246桌面桥接", "--self", owner]), { action: "register", aid: bridge, alias: "246桌面桥接", selfAid: owner });
-  assert.throws(() => parseBridgeCommand(["unregister", bridge, "--self", owner]), /mab aun bridge/);
+  assert.throws(() => parseBridgeCommand(["unregister", bridge, "--self", owner]), /aba aun bridge/);
 });
 
 test("Bridge 多候选、屏蔽、内部范围和缺少用途时不猜测目标", async t => {

@@ -145,9 +145,29 @@ int wmain(int argc, wchar_t** argv) {
         return result > 32 ? 0 : (int)result;
     }
     if (action == L"error" && argc == 3) { MessageBoxW(nullptr, argv[2], L"Bridge 操作未完成", MB_OK | MB_ICONERROR); return 0; }
-    if (action == L"task-admin" && argc >= 3) {
+    if (action == L"task-run-batch" && argc >= 3) {
+        wchar_t system[32768]; if (!GetSystemDirectoryW(system, 32768)) return (int)GetLastError();
+        std::wstring exe = std::wstring(system) + L"\\schtasks.exe";
+        for (int begin = 2; begin < argc; ) {
+            std::wstring command = quote(exe); int end = begin;
+            while (end < argc && std::wstring(argv[end]) != L"--next") { command += L" " + quote(argv[end]); end++; }
+            if (end == begin || end == argc - 1 && std::wstring(argv[end]) == L"--next") return 87;
+            STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.dwFlags = STARTF_USESHOWWINDOW; startup.wShowWindow = SW_HIDE;
+            PROCESS_INFORMATION process{};
+            if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) return (int)GetLastError();
+            WaitForSingleObject(process.hProcess, INFINITE); DWORD code = 1; GetExitCodeProcess(process.hProcess, &code); CloseHandle(process.hProcess); CloseHandle(process.hThread);
+            if (code) return (int)code;
+            begin = end + 1;
+        }
+        return 0;
+    }
+    if ((action == L"task-admin" || action == L"task-admin-batch") && argc >= 3) {
         wchar_t system[32768]; if (!GetSystemDirectoryW(system, 32768)) return (int)GetLastError();
         std::wstring exe = std::wstring(system) + L"\\schtasks.exe", args;
+        if (action == L"task-admin-batch") {
+            wchar_t self[32768]; if (!GetModuleFileNameW(nullptr, self, 32768)) return (int)GetLastError();
+            exe = self; args = L"task-run-batch ";
+        }
         for (int i = 2; i < argc; i++) { if (i > 2) args += L" "; args += quote(argv[i]); }
         SHELLEXECUTEINFOW info{}; info.cbSize = sizeof(info); info.fMask = SEE_MASK_NOCLOSEPROCESS;
         info.lpVerb = L"runas"; info.lpFile = exe.c_str(); info.lpParameters = args.c_str(); info.nShow = SW_HIDE;

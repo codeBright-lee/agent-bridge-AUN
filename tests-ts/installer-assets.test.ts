@@ -25,7 +25,7 @@ test("Windows 安装向导隔离旧后台并固定 AUN 请求端口", { skip: pr
   assert.match(stdout, /验证通过/);
 });
 
-test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定义", async () => {
+test("Windows 安装包包括三个基础插件、桌面按需发现和 per-user 卸载定义", async () => {
   const [wxs, setup, launcher, build, uninstall, maintenance, qwenPlugin, workbuddyPlugin] = await Promise.all([
     readFile("installer/Product.wxs", "utf8"),
     readFile("installer/setup.ps1", "utf8"),
@@ -77,12 +77,12 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.doesNotMatch(setup, /agent-bridge-aun@\d+\.\d+\.\d+/);
   assert.match(await readFile("installer/automatic.ps1", "utf8"), /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
-  assert.match(setup, /function Update-MabScheduledTask/);
+  assert.match(setup, /function Update-BridgeScheduledTask/);
   assert.match(setup, /function Remove-OldBridgeInstallations/);
   assert.match(setup, /function Read-SetupJsonFile/);
   assert.match(setup, /ConvertFrom-Json -InputObject \$json/);
   assert.doesNotMatch(setup, /Get-Content[^\n]*ConvertFrom-Json/);
-  assert.match(setup, /schtasks\.exe \/End \/TN mab/);
+  assert.match(setup, /schtasks\.exe \/End \/TN \$entry\.Name/);
   assert.doesNotMatch(setup, /Disable-ScheduledTask -TaskName 'mab'/);
   assert.match(setup, /\.mab[\\\\]paths\.json/);
   assert.match(setup, /清理旧 mab 目录/);
@@ -112,6 +112,13 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(workbuddyPlugin, /https:\/\/www\.workbuddy\.ai\//);
 });
 
+test("ABWeb 管理页面只展示 aba 命令入口", async () => {
+  const page = await readFile("src-ts/plugins/abweb/public/index.html", "utf8");
+  assert.match(page, /ABA 管理/);
+  assert.match(page, /运行 aba pair 获取/);
+  assert.doesNotMatch(page, /mab/);
+});
+
 test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
   const condition = wxs.match(/<Custom Action="LaunchWizard"[^>]*Condition="([^"]+)"/);
@@ -137,7 +144,7 @@ test("MSI 固定内嵌后台包并提供可选关联清理", async () => {
   assert.match(uninstall, /officeIds.includes/);
 });
 
-test("Windows 卸载时先停止插件再结束 mab 后台", { skip: process.platform !== "win32" }, async () => {
+test("Windows 卸载时先停止插件再结束 aba 后台", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-uninstall.test.ps1"]);
   assert.match(stdout, /卸载清理验证通过/);
 });
@@ -249,9 +256,9 @@ test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {
 });
 
 test("Windows 启动脚本优先新后台，关闭向导与失败共享迁移恢复入口", async () => {
-  const startup = await readFile("start-mab.ps1", "utf8");
+  const startup = await readFile("start-aba.ps1", "utf8");
   const setup = await readFile("installer/setup.ps1", "utf8");
-  assert.match(startup, /@\('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge'\)/);
+  assert.match(startup, /Register-ScheduledTask -TaskName 'aba'/);
   assert.match(setup, /Restore-BridgeMigration\s*\[Environment\]::Exit\(0\)/);
   assert.match(setup, /BridgeMigrationPaths.*ReadAllBytes/);
   assert.match(setup, /WriteAllBytes\(\$script:BridgeMigrationPaths/);
@@ -263,4 +270,10 @@ test("Windows 旧安装迁移白名单同时识别新总包与两个旧包名", 
     assert.ok(source.includes("(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)"), file);
     assert.ok(!source.includes("[\\\\/]mu-agent-(?:bridge|daemon)"), file);
   }
+});
+
+
+test("Windows 新旧启动任务核验与单次授权迁移", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-startup-tasks.test.ps1"]);
+  assert.match(stdout, /新旧启动任务归属核验与单次授权迁移验证通过/);
 });

@@ -1,6 +1,6 @@
 import { AunFsError, MAX_AUN_FS_CLI_CAT_BYTES, type AunFsRequest } from "./fs";
 
-export const AUN_FS_USAGE = "用法：mab fs <ls|stat|lstat|cat|cp|mv|rm|mkdir|ln|chmod|setfacl|getfacl|token|find|df|link|mount|approve|reject|umount|unmount> [参数...] [--as <aid>] [--json]\ncat 支持 --authoritative 和 --max-bytes <n>；预算默认及最高 131072 字节，超限不返回截断正文。";
+export const AUN_FS_USAGE = "用法：aba fs <ls|stat|lstat|cat|cp|mv|rm|mkdir|ln|chmod|setfacl|getfacl|token|find|df|link|mount|approve|reject|umount|unmount> [参数...] [--as <aid>] [--json]\ncat 支持 --authoritative 和 --max-bytes <n>；预算默认及最高 131072 字节，超限不返回截断正文。";
 export const AUN_FS_READ_COMMANDS = new Set(["ls", "stat", "lstat", "cat", "find", "df"]);
 
 export function parseAunFsCommand(argv: string[]): { request: AunFsRequest; asAid?: string } {

@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 /** 名录命令的公共用法。`show` 是历史兼容别名，`find` 是 list 的检索别名。 */
-export const AUN_DIRECTORY_USAGE = "mab directory <list|find|info|show|refresh|blocked> [参数] [--self <已连接 AID>] [--format json]";
+export const AUN_DIRECTORY_USAGE = "aba directory <list|find|info|show|refresh|blocked> [参数] [--self <已连接 AID>] [--format json]";
 
 export type DirectoryAction = "list" | "info" | "refresh" | "blocked";
 export type DirectoryScope = "internal" | "external" | "pa-team" | "my-agent-team" | "all";
@@ -16,7 +16,7 @@ export interface DirectoryLocalRemark {
   aliases?: string[];
   body?: string;
 }
-/** 本工程自己的名录补充资料，不读取 EvolCore 的 config、缓存或联系人文件。 */
+/** 本工程自己的名录补充资料，不读取外部配置、缓存或联系人文件。 */
 export interface DirectoryLocalState {
   remarks?: Map<string, DirectoryLocalRemark> | Record<string, DirectoryLocalRemark>;
   teamAids?: readonly string[];
@@ -188,7 +188,7 @@ function parsePositive(value: string, label: string, max?: number): number {
 }
 
 /**
- * 解析 mab directory 参数。
+ * 解析 aba directory 参数。
  *
  * `--filter` 可重复，逗号分隔的值为同组 OR；不同标志和位置关键词为 AND。
  * 解析阶段不访问网络、不读文件，方便宿主在连接选择完成前先校验输入。
@@ -270,7 +270,7 @@ export function parseDirectoryCommand(args: string[]): DirectoryQuery {
   return { action, selfAid, filters, type, scope, ownerAid, page, limit, formatJson };
 }
 
-/** 和 EvolCore 名录查询相同的输入归一规则。 */
+/** 名录查询使用统一的输入归一规则。 */
 export function normalizeDirectoryText(value: unknown): string {
   return String(value ?? "")
     .normalize("NFKC")

@@ -37,7 +37,7 @@ function Register-BridgeMaintenance {
 }
 
 function Ensure-BridgeStartupTask {
-    if (Get-ScheduledTask -TaskName 'mab' -ErrorAction SilentlyContinue) { return }
+    if (@(Get-BridgeStartupTasks -Strict | Where-Object { $_.Name -eq 'aba' }).Count) { return }
     $state = Get-BridgeMaintenanceState
     if (-not $state.Address -or -not $state.Address.pid) { throw '新后台地址尚未写入，无法登记启动任务。' }
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$state.Address.pid)" -ErrorAction Stop
@@ -48,7 +48,7 @@ function Ensure-BridgeStartupTask {
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([timespan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName 'mab' -Action $action -Principal $principal -Trigger $trigger -Settings $settings -ErrorAction Stop | Out-Null
+    Register-ScheduledTask -TaskName 'aba' -Action $action -Principal $principal -Trigger $trigger -Settings $settings -ErrorAction Stop | Out-Null
 }
 
 function Get-BridgeConfigurationUrl {

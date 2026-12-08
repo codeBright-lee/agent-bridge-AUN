@@ -311,7 +311,7 @@ App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_servi
 | `tests-ts/aun-thread-{commands,store,menu,history}.test.ts` | 分阶段新增功能回归；history 随第二阶段增加 |
 | `tests-ts/aun-{messages,menu,receive-queue,plugin}.test.ts` | 扩展已有调用链和原功能回归 |
 
-命令形态建议为 `mab aun thread <子命令> … --self <aid>`，外层 `--json` 沿用动态 CLI 的 `{ok,message,data}` 封装。Android 的 `--format json` 是受限远端 argv 合同，两者不能直接混用输出层。若增加聊天 `/thread` 或字面文本 `ec thread …`，应在 AUN 插件内按已认证信封解析并明确返回结果；这不等于在桌面 Agent 的 shell 安装了 `ec`。
+命令形态建议为 `aba aun thread <子命令> … --self <aid>`，外层 `--json` 沿用动态 CLI 的 `{ok,message,data}` 封装。Android 的 `--format json` 是受限远端 argv 合同，两者不能直接混用输出层。若增加聊天 `/thread` 或字面文本 `ec thread …`，应在 AUN 插件内按已认证信封解析并明确返回结果；这不等于在桌面 Agent 的 shell 安装了 `ec`。
 
 ## 11. 实施顺序与验收
 

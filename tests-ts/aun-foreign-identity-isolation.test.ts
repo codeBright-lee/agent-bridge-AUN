@@ -10,7 +10,7 @@ const own = "created.agentid.cn";
 const legacy = "legacy.agentid.cn";
 
 async function fixture(config: Record<string, unknown> = {}) {
-  const root = await mkdtemp(join(tmpdir(), "aun-evolcore-isolation-"));
+  const root = await mkdtemp(join(tmpdir(), "aun-foreign-identity-isolation-"));
   const dataDir = join(root, "state");
   await mkdir(dataDir);
   await writeFile(join(root, "created-aids.json"), JSON.stringify([legacy]));
@@ -44,7 +44,7 @@ async function fixture(config: Record<string, unknown> = {}) {
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
 }
 
-test("AUN 升级先持久清除 EvolCore 旧关联再连接本工程身份，重载不恢复旧关联", async () => {
+test("AUN 升级清除外部身份旧关联后只连接本工程身份", async () => {
   const state = await fixture({ aid: external, identities: [external, own, legacy],
     bindings: { [external]: "workbuddy", [own]: "dsh", [legacy]: "qwenwork" },
     binding_times: { [external]: "旧时间", [own]: "保留时间" },
@@ -70,7 +70,7 @@ test("AUN 升级先持久清除 EvolCore 旧关联再连接本工程身份，重
   } finally { await state.close(); }
 });
 
-test("AUN 禁止重新关联 EvolCore 身份，也禁止通过创建入口复用该身份", async () => {
+test("AUN 禁止重新关联外部身份，也禁止通过创建入口复用该身份", async () => {
   const state = await fixture();
   try {
     await assert.rejects(state.plugin.identity.bind("workbuddy", external, 26107), /不能关联/);

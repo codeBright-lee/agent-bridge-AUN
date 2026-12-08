@@ -596,7 +596,7 @@
       pairCodeNode.value = result.code;
       node<HTMLElement>("#pair-status").textContent = "已获取本机配置码，请点击“配对登录”；登录后可管理历史绑定。";
       error("");
-    }).catch((cause) => error(`${cause instanceof Error ? cause.message : String(cause)}。请在后台所在电脑运行 mab pair 获取配置码，再在此配对。`)).finally(() => { button.disabled = false; });
+    }).catch((cause) => error(`${cause instanceof Error ? cause.message : String(cause)}。请在后台所在电脑运行 aba pair 获取配置码，再在此配对。`)).finally(() => { button.disabled = false; });
   };
   node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
   packageSearchNode.onkeydown = (event) => { if (event.key === "Enter") void loadCatalog().catch((cause) => error(String(cause))); };

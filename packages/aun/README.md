@@ -4,18 +4,18 @@
 
 ## Bridge 上级管家绑定
 
-本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`；EvolCore 与 Android App（ACP-APP）仅作只读参考。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
+本插件通过 AUN SDK 运行。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
 
 AUN 身份页将关联 `manager` 的身份置于首个“Agent 管理员”标签，其他 Agent 和未关联身份集中在同一级的“桌面 Agent”子标签；切换分类和自动刷新不会清除创建草稿。身份表格按行交替底色显示，通道级配置不再在网页中展示。
 
-在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，在“上级管家 AID”填写管家 Agent 自身的 AID（例如 EvolCore 的 Agent AID），核对桌面范围和完整会话历史读取权限后，点击“授权并生成邀请”。这一步已作出该目标 AID 的授权决定；目标 Agent 执行一次临时技能，通过认证后自动保存准入并进入 `bound`，无需再点击“允许绑定”。无需填写桥别名。新预授权邀请有效期为 24 小时，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或修改权限。
+在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，在“上级管家 AID”填写管家 Agent 自身的 AID，核对桌面范围和完整会话历史读取权限后，点击“授权并生成邀请”。这一步已作出该目标 AID 的授权决定；目标 Agent 执行一次临时技能，通过认证后自动保存准入并进入 `bound`，无需再点击“允许绑定”。无需填写桥别名。新预授权邀请有效期为 24 小时，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或修改权限。
 
 ```bash
-mab aun pair create --self bridge.agentid.cn --caller steward.agentid.cn --json
-mab aun pair list --json
-mab aun pair reject <邀请ID> --json
-mab aun pair unbind <绑定ID或邀请ID> --json
-mab aun pair skill <绑定ID> --json
+aba aun pair create --self bridge.agentid.cn --caller steward.agentid.cn --json
+aba aun pair list --json
+aba aun pair reject <邀请ID> --json
+aba aun pair unbind <绑定ID或邀请ID> --json
+aba aun pair skill <绑定ID> --json
 ```
 
 页面和 CLI 共用 `POST /api/plugins/aun/commands`，请求为 `{ "protocolVersion": 1, "argv": ["pair", "list"] }`，响应为 `{ok,message,data}`。所有绑定命令要求本机回环来源或已认证管理身份；生成授权邀请、取消邀请、解绑及兼容旧记录的批准还必须持有有效的 `managementSession`，写入前重验会话和生命周期。授权会话在生成邀请前一次校验，目标 Agent 申请后无需再次批准。CLI 可使用已有管理配对会话，没有有效会话时请使用已登录页面。页面沿用 `mab-login-token` 对应的 Bearer 管理登录，邀请不能代替登录。`pair approve <邀请ID> --json` 仅保留旧账本人工批准兼容；`pair revoke <绑定ID或邀请ID> --json` 保留为解绑的旧命令。
@@ -34,7 +34,7 @@ mab aun pair skill <绑定ID> --json
 
 调用端验证新会话能发现技能后，以自身 AID 发送 `/bridge ready <绑定ID> <技能名> <模板版本>`。`callerSetupStatus=reported_ready` 仅表示管家自报就绪，Bridge 未独立核验远端磁盘，仍需真实调用验收；尚未报告时不能视为双端完成。回包丢失可通过 `/bridge status <邀请ID或绑定ID>` 恢复业务状态，不应重新绑定或重复执行状态未知的桌面任务。
 
-身份库默认位于 `~/agent-bridge/aun`，可使用独立的 `aun_path` 或 `AUN_HOME`。不读取 `EVOLCORE_HOME`，不创建、枚举、加载或迁移 `.evolcore` 中的 AID；旧配置指向该目录时切换到独立默认目录并清除旧关联。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告当前运行实例的实际路径；来源为 `config`、`AUN_HOME` 或 `default`。旧身份需要在独立目录重新创建，不能直接沿用。
+身份库默认位于 `~/agent-bridge/aun`，可使用独立的 `aun_path` 或 `AUN_HOME`。旧配置指向隔离身份目录时切换到独立默认目录并清除旧关联。`aba aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告当前运行实例的实际路径；来源为 `config`、`AUN_HOME` 或 `default`。旧身份需要在独立目录重新创建，不能直接沿用。
 
 操作与新会话验证见仓库文档 `docs/bridge-steward-binding-validation.md`，其中包含用户可直接发送的测试话术、真实桌面通过条件及解绑重绑说明。
 
@@ -42,24 +42,24 @@ mab aun pair skill <绑定ID> --json
 
 关联 `codex-tunnel` 后，已确认 Owner 可在选定话题发送 `/history` 或 `/resume`，读取最近 20 条 Codex 用户与助理文字。支持 `/history 10` 和按回包中的游标读取更早消息；不会调用模型或打开终端。只读取当前话题对应的原生线程，读取、分片发送及重连重试前均重新核验权限与绑定。切换话题本身不自动拉取历史。
 
-本候选支持话题目录、详情、名称/分类/业务状态、软删除、通信历史与摘要版本；CLI 使用 `mab aun thread --help`，Android 使用现有 topic Menu 和受限摘要 cli.exec。管理入口目前要求共识 Owner。真实历史分叉、retained subtasks、renew、群与其他角色仍待实现，Android UI 尚未验收；本候选不代表完整 EvolCore 行为一致。
+本候选支持话题目录、详情、名称/分类/业务状态、软删除、通信历史与摘要版本；CLI 使用 `aba aun thread --help`，Android 使用现有 topic Menu 和受限摘要 cli.exec。管理入口目前要求共识 Owner。真实历史分叉、retained subtasks、renew、群与其他角色仍待实现，Android UI 尚未验收；本候选明确列出已实现的功能与待实现范围。
 
 ## 名录与旧身份修复
 
 ```bash
-mab directory list --self agentrouter.agentid.cn --page 1 --limit 20 --format json
-mab directory show test001.agentid.cn --self agentrouter.agentid.cn --format json
-mab aun repair-owner old.agentid.cn --owner owner.agentid.cn --json
-mab aun repair-old-aids --json
+aba directory list --self agentrouter.agentid.cn --page 1 --limit 20 --format json
+aba directory show test001.agentid.cn --self agentrouter.agentid.cn --format json
+aba aun repair-owner old.agentid.cn --owner owner.agentid.cn --json
+aba aun repair-old-aids --json
 ```
 
-`mab aun directory` 与 `mab directory` 等价；新核心提供快捷入口，旧核心可使用前者。`show` 支持完整 AID（可带 `@`）或完整名称，`info` 与 `show` 等价。`--format json` 与 `--json` 等价，输出 `{ok,message,data}`；失败码在 `data.code`，SDK 拒绝读取时附带 `data.sdkCode`。只有一个连接时可省略 `--self`，多连接必须指定。
+`aba aun directory` 与 `aba directory` 等价；新核心提供快捷入口，旧核心可使用前者。`show` 支持完整 AID（可带 `@`）或完整名称，`info` 与 `show` 等价。`--format json` 与 `--json` 等价，输出 `{ok,message,data}`；失败码在 `data.code`，SDK 拒绝读取时附带 `data.sdkCode`。只有一个连接时可省略 `--self`，多连接必须指定。
 
-查询仅使用所选身份的 SDK Storage 权限读取远端 Owner 名录，不使用 ec 命令或 Evolcore 名录缓存。名录不存在、未授权、签名未通过、归属 pending 均明确报错；不会自动创建名录或改写权限。
+查询仅使用所选身份的 SDK Storage 权限读取远端 Owner 名录。名录不存在、未授权、签名未通过、归属 pending 均明确报错；不会自动创建名录或改写权限。
 
 旧 AID 修复不重新注册、不替换密钥、不改变 Agent 关联、不重启桌面。拥有本地 Owner 私钥时走 SDK 双边修复，否则提交正式请求等待合法 Owner 确认。仅新鲜共识核验成功才返回 `data.status: repaired`；SDK 任务返回 completed 而共识未完成时仍返回 `pending`。`data.directorySync` 单独报告名录同步结果；用户已有的 PA 限制与屏蔽项会保留。
 
-`mab aun repair-old-aids --json` 会串行扫描已连接且关联桌面 Agent 的 AID，按每个 AID 的新鲜签名 Owner 声明执行同一修复流程。只会处理同 Owner 旧关系；无签名 Owner 声明的 AID 会跳过，Owner 需要确认时返回操作号，单项失败不会中断整批操作。CLI 连接关闭后不会启动后续 AID 的修复；已经进入的 SDK 操作不支持取消，仍可能完成当前 AID。
+`aba aun repair-old-aids --json` 会串行扫描已连接且关联桌面 Agent 的 AID，按每个 AID 的新鲜签名 Owner 声明执行同一修复流程。只会处理同 Owner 旧关系；无签名 Owner 声明的 AID 会跳过，Owner 需要确认时返回操作号，单项失败不会中断整批操作。CLI 连接关闭后不会启动后续 AID 的修复；已经进入的 SDK 操作不支持取消，仍可能完成当前 AID。
 
 `agent-bridge-auncore`（插件 ID 为 `aun`）为 `agent-bridge-aun` 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
@@ -69,9 +69,9 @@ mab aun repair-old-aids --json
 
 创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`。注册、连接成功与 Owner 双边共识是不同状态；Owner 声明仍可能为 `single_sided/pending`，不能把“已创建”解释为归属已激活。创建后先读取新鲜签名归属；关联请求已送达但 Owner 尚未确认时，接口返回 `202`、`status: "等待 Owner 确认"`，页面和 CLI 仅给普通提醒，日志为 `info`，不重复注册或发送邀请，也不尝试用 Owner 公钥登录。仅共识成立后尝试把新 AID 加入 Owner 名录，默认 `allow_pa_use: true`；只有本地拥有 Owner 私钥且 Storage 可用时才能同步，失败通过 `directorySync` 单独返回。Gateway 信任根使用随插件提供并校验指纹的 AUN 根证书，不从 Gateway 下载未经验证的 CA 链。
 
-核心支持插件命令后，可运行 `mab aun status`、`mab aun list`、`mab aun agents`、`mab aun default-owner`、`mab aun default-owner set <owner-aid>`、`mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]`、`mab aun bind <aid> <plugin-id>` 和 `mab aun unbind <aid>`。关联或解绑只修改指定 AID，不会影响同一 Agent 下的其它 AID，也不会写入 Agent 全局 AID 配置。`default-owner` 不带参数显示当前配置，`default-owner set <owner-aid>` 校验格式并持久化新的默认值。`create` 明确传入 `--owner` 时优先使用该值；省略时回退到同一配置中的 `owner_aid`，两者都没有时返回错误，不会创建 AID。创建新身份时，实际使用的 Owner 会保存为下次默认值。ABWeb 从同一插件配置读取 `owner_aid` 并预填创建表单，因此 CLI 和 ABWeb 共用默认 Owner。Agent 从当前已就绪的插件动态发现。创建后连接或关联失败时，响应会标明 AID 已创建；先用 `mab aun list` 检查，不要重试创建。运行日志不记录原始参数或 Owner AID；默认 Owner 查询会在终端显示当前值。
+核心支持插件命令后，可运行 `aba aun status`、`aba aun list`、`aba aun agents`、`aba aun default-owner`、`aba aun default-owner set <owner-aid>`、`aba aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]`、`aba aun bind <aid> <plugin-id>` 和 `aba aun unbind <aid>`。关联或解绑只修改指定 AID，不会影响同一 Agent 下的其它 AID，也不会写入 Agent 全局 AID 配置。`default-owner` 不带参数显示当前配置，`default-owner set <owner-aid>` 校验格式并持久化新的默认值。`create` 明确传入 `--owner` 时优先使用该值；省略时回退到同一配置中的 `owner_aid`，两者都没有时返回错误，不会创建 AID。创建新身份时，实际使用的 Owner 会保存为下次默认值。ABWeb 从同一插件配置读取 `owner_aid` 并预填创建表单，因此 CLI 和 ABWeb 共用默认 Owner。Agent 从当前已就绪的插件动态发现。创建后连接或关联失败时，响应会标明 AID 已创建；先用 `aba aun list` 检查，不要重试创建。运行日志不记录原始参数或 Owner AID；默认 Owner 查询会在终端显示当前值。
 
-当创建命令指定的 Owner 是本工程已关联 `manager`、已连接且持有本地私钥的 `agent` AID，插件在注册前临时监听 SDK 已认证的 `ownership.request`。仅匹配本次创建的 subject、Owner、发起者和 bind 操作；核验双方签名名片后，由管理员调用 `acceptOwnershipRequest(operation_id)` 自动回复批准，再读取新鲜共识后同步名录。监听随本次创建结束释放；外部申请、human Owner、非管理员或缺少私钥继续保留明确确认流程，未收到请求最多等待十秒且不重发注册。示例：`mab aun create dbao_bridge_owner.agentid.cn --owner bridge246.agentid.cn --agent doubao`。
+当创建命令指定的 Owner 是本工程已关联 `manager`、已连接且持有本地私钥的 `agent` AID，插件在注册前临时监听 SDK 已认证的 `ownership.request`。仅匹配本次创建的 subject、Owner、发起者和 bind 操作；核验双方签名名片后，由管理员调用 `acceptOwnershipRequest(operation_id)` 自动回复批准，再读取新鲜共识后同步名录。监听随本次创建结束释放；外部申请、human Owner、非管理员或缺少私钥继续保留明确确认流程，未收到请求最多等待十秒且不重发注册。示例：`aba aun create dbao_bridge_owner.agentid.cn --owner bridge246.agentid.cn --agent doubao`。
 
 该插件依赖 `@agentunion/fastaun`，要求 Node.js 22.16 或更高版本。
 
@@ -91,13 +91,13 @@ Owner 没有关联 Agent 时，可在 AUN 插件配置增加 `"owner_watch_aids"
 
 ## 原生文件命令
 
-`mab fs` 与 `mab aun fs` 共用 AUN 插件当前连接，不要求安装或运行 EvolCore。`--as` 只能选择后台已连接的身份；只有一个连接时可省略，多连接时必须指定。远端后端根据经过验证的名片类型选择，不依赖 Owner 名录同步。
+`aba fs` 与 `aba aun fs` 共用 AUN 插件当前连接。`--as` 只能选择后台已连接的身份；只有一个连接时可省略，多连接时必须指定。远端后端根据经过验证的名片类型选择，不依赖 Owner 名录同步。
 
 ```bash
-mab fs stat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --json
-mab fs cat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --authoritative --json
-mab fs cp ./说明.txt devproj.agentid.cn:/docs/说明.txt --as devproj.agentid.cn
-mab fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.cn
+aba fs stat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --json
+aba fs cat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --authoritative --json
+aba fs cp ./说明.txt devproj.agentid.cn:/docs/说明.txt --as devproj.agentid.cn
+aba fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.cn
 ```
 
 命令包括 `ls`、`stat`、`lstat`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`ln -s`、`chmod`、`setfacl`、`getfacl`、`token`、`find`、`df`、`link`、`mount`、`approve`、`reject` 和 `umount`（也接受 `unmount`）。SDK 后端没有对应能力时返回 `UNSUPPORTED`。群空间当前不支持正文读取、软链、可见性修改、令牌、分享链接或挂载审批；个人空间不支持跨 AID 移动，跨 personal/group 的复制或移动也会拒绝。`stat` 默认不跟随末级软链，`-L` 才跟随。
@@ -106,19 +106,19 @@ mab fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.
 
 ## AUN 私聊中的兼容入口
 
-私聊可以发送一条完整、单行的 `ec fs cat <AID:/路径>` （可选 `--format json`）。插件直接解析参数，不执行 shell，不安装或替换本机 `ec`。普通聊天提及、引用、代码块和多条命令不会触发执行；消息里的 `--as` 不能选择宿主身份。
+私聊可以发送一条完整、单行的 `aba fs cat <AID:/路径>` （可选 `--format json`）。插件直接解析参数。普通聊天提及、引用、代码块和多条命令不会触发执行；消息里的 `--as` 不能选择宿主身份。
 
 兼容入口只读取能够匿名公开访问的文件，不借用宿主对私有对象的权限。公开正文走有大小限制的匿名 HTTPS 读取；`stat`、`lstat`、目录、配额和 ACL 没有可证明的匿名视图，当前返回 `UNSUPPORTED`。私聊兼容入口不接受 `--token` 或 `--authoritative`。文件写入、删除、权限、令牌及挂载变更会提示需要 Owner 在本机明确操作，不接受远端文本自报授权。回复保留原私聊话题。
 
 文件可读只证明 FS 发布可访问。还需核对 L1 的 `publisher`、`capabilities` 和每个精确 `detail_ref` 对应的 L3；在线发现及真实 Ability 调用分别验收，不能以索引可读代替执行成功。
 
-附件回复按图片、视频和普通文件分组发送，并保留原话题和请求引用。图片使用不带普通说明正文的 `type: "image"` 消息，说明和下载链接另发加密文本，兼容 AUN 网页的图片卡片显示规则；MIME 类型为 `video/*` 的附件使用 `type: "video"`，普通文件使用 `type: "file"`，二者正文均附下载链接。三类附件参考 EvolCore 的标准附件格式，由插件直接通过 AUN SDK 上传可公开读取的对象，发送不带受限分享 URL 的标准对象引用，便于接收端取得下载票据及播放器分段读取。持有对象地址者可读取附件；旧版本已发送的私有分享不会自动改为公开。发送失败或状态未确认时仍向原 Peer 提供下载链接，不自动重发附件。图片已发送而说明失败时明确报告说明发送阶段，不误报 FS 上传失败。附件链路不调用 `ec` 命令，也不依赖 EvolCore 运行。
+附件回复按图片、视频和普通文件分组发送，并保留原话题和请求引用。图片使用不带普通说明正文的 `type: "image"` 消息，说明和下载链接另发加密文本，兼容 AUN 网页的图片卡片显示规则；MIME 类型为 `video/*` 的附件使用 `type: "video"`，普通文件使用 `type: "file"`，二者正文均附下载链接。三类附件由插件直接通过 AUN SDK 上传可公开读取的对象，发送不带受限分享 URL 的标准对象引用，便于接收端取得下载票据及播放器分段读取。持有对象地址者可读取附件；旧版本已发送的私有分享不会自动改为公开。发送失败或状态未确认时仍向原 Peer 提供下载链接，不自动重发附件。图片已发送而说明失败时明确报告说明发送阶段，不误报 FS 上传失败。
 
-ABWeb 的 AUN 设置只展示独立身份库中的已连接 AID，全部归入“本工程”；不再展示或加载 `.evolcore` 身份。连接和关联由 AUN 插件直接管理。列表先显示已关联 Agent 的身份，各组按最近成功关联的时间倒序排列，时间相同或旧记录没有时间时按 AID 名称排序。关联时间保存在插件配置的 `binding_times` 中，刷新或重启后保留；旧记录不补造时间，再次关联成功后开始记录。
+ABWeb 的 AUN 设置只展示独立身份库中的已连接 AID，全部归入“本工程”。连接和关联由 AUN 插件直接管理。列表先显示已关联 Agent 的身份，各组按最近成功关联的时间倒序排列，时间相同或旧记录没有时间时按 AID 名称排序。关联时间保存在插件配置的 `binding_times` 中，刷新或重启后保留；旧记录不补造时间，再次关联成功后开始记录。
 
 AUN 独立包支持核心后台每五分钟检测更新；可信提供者在自动安装策略下会下载新副本并重载通道。
 
-关联和解绑只修改本工程的 AID 路由，不调用 `ec`，不接管或改写外部 Agent。旧路径切换后，旧身份关联、监听和创建记录会持久清除，重载后不会恢复。
+关联和解绑只修改本工程的 AID 路由，不接管或改写外部 Agent。旧路径切换后，旧身份关联、监听和创建记录会持久清除，重载后不会恢复。
 
 ## Ability Owner 确认
 

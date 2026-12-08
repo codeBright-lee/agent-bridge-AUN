@@ -23,7 +23,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
     await manager.start("feishu");
     const page = await fetch(`http://${address.host}:${address.port}/abweb/index.html`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /mab 管理/);
+    assert.match(await page.text(), /ABA 管理/);
     const plugins = await (await fetch(`http://${address.host}:${address.port}/api/plugins`)).json() as { plugins: Array<{ id: string; manifest: { managementPage?: string } }> };
     assert.equal(plugins.plugins.find((plugin) => plugin.id === "feishu")?.manifest.managementPage, "/abweb/channels/feishu");
     const feishuPage = await fetch(`http://${address.host}:${address.port}/abweb/channels/feishu`);

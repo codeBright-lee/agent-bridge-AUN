@@ -22,9 +22,9 @@ const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
 const logger: PluginLogger = {
-  info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("info", message, fields, "mab"); },
-  warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("warn", message, fields, "mab"); },
-  error(message, fields) { console.error(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("error", message, fields, "mab"); },
+  info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("info", message, fields, "aba"); },
+  warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("warn", message, fields, "aba"); },
+  error(message, fields) { console.error(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("error", message, fields, "aba"); },
 };
 
 function stateDirectory(): string {
@@ -154,14 +154,14 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
     }
   }
   if (stopTask && process.platform === "win32") {
-    try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000, windowsHide: true }); } catch { /* 任务不存在或已停止 */ }
+    for (const name of ["aba", "mab"]) try { await execFileAsync("schtasks.exe", ["/End", "/TN", name], { timeout: 15_000, windowsHide: true }); } catch { /* 任务不存在或已停止 */ }
   }
   try { await rm(resolve(stateDirectory(), "daemon-address.json"), { force: true }); } catch { /* 忽略清理失败 */ }
 }
 
 async function startDaemon(): Promise<void> {
   if (process.platform === "win32") {
-    try { await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"], { timeout: 15_000, windowsHide: true }); return; } catch { /* 计划任务不存在时回退到直接启动 */ }
+    for (const name of ["aba", "mab"]) try { await execFileAsync("schtasks.exe", ["/Run", "/TN", name], { timeout: 15_000, windowsHide: true }); return; } catch { /* 计划任务不存在时继续兼容旧名称 */ }
   }
   const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
@@ -175,7 +175,7 @@ async function startUpdatedDaemon(): Promise<{ pid?: number; healthy: () => Prom
       env.AGENT_BRIDGE_TOKEN = (await readFile(resolve(process.env.USERPROFILE ?? homedir(), ".mab", "token.txt"), "utf8")).trim();
       env.AGENT_BRIDGE_HOST ??= "0.0.0.0";
       env.AGENT_BRIDGE_PORT ??= "26107";
-    } catch { /* 当前 Windows 安装未使用 mab 启动器 */ }
+    } catch { /* 当前 Windows 安装未使用 ABA 启动器 */ }
   }
   child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true, env });
   let launchFailed = false;

@@ -1,6 +1,6 @@
 # AUN 通道插件
 
-话题（thread）管理迁移的源码调研与 Android 调用合同见 [话题管理迁移方案](THREAD-MIGRATION.md)，具体实施与验收任务见 [实施计划](../../../docs/superpowers/plans/2026-11-12-aun-thread-evolcore-parity.md)。Android App 与 EvolCore 全程只读，适配在本工程完成，并以相同条件下的参考行为为验收标准。当前分支已实现私聊话题基础管理；完整行为一致和 Android 真机验收仍未完成。
+当前分支已实现私聊话题基础管理；Android 真机验收仍未完成。
 
 ## 话题管理
 
@@ -13,13 +13,13 @@
 现有 Android 的 `topic` Menu 支持目录、详情、改名、分类、状态和软删除；摘要面板使用受限的 `cli.exec`，仅接受 `thread summary show/log`，不执行 shell。Menu 和聊天管理命令目前要求新鲜共识确认的 Owner，复用现有加密、token 和设备定向检查。
 
 ```sh
-mab aun thread list owner.agentid.cn --self agent.agentid.cn --json
-mab aun thread create owner.agentid.cn --name '实现话题管理' --self agent.agentid.cn
-mab aun thread summary set owner.agentid.cn/thread-1794473502577-6332-0e1d '已完成基础实现，待真机验收' --name - --self agent.agentid.cn
-mab aun thread check-index --self agent.agentid.cn
+aba aun thread list owner.agentid.cn --self agent.agentid.cn --json
+aba aun thread create owner.agentid.cn --name '实现话题管理' --self agent.agentid.cn
+aba aun thread summary set owner.agentid.cn/thread-1794473502577-6332-0e1d '已完成基础实现，待真机验收' --name - --self agent.agentid.cn
+aba aun thread check-index --self agent.agentid.cn
 ```
 
-`mab aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。Owner 可在当前加密私聊直接发送 `/thread …`、字面文本 `ec thread …` 或 `mab aun thread …`，此时 `current` 指当前话题；宿主终端没有可信的当前话题，必须明确目标。这些入口不依赖 EvolCore 可执行程序。
+`aba aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。Owner 可在当前加密私聊直接发送 `/thread …` 或 `aba aun thread …`，此时 `current` 指当前话题；宿主终端没有可信的当前话题，必须明确目标。
 
 关联 `codex-tunnel` 后，已确认 Owner 可在对应原生话题发送 `/hs`、`/history` 或 `/resume`，只读显示该 Codex 线程最近 20 条用户和助理文字；支持 `/hs 10` 及回复给出的更早页游标。此入口也支持由 AUN 新建并已保存原生线程映射的话题。命令不会调用模型或打开新终端；读取及每片加密回传前校验 Owner、线程映射和插件关联。其他 Peer 无权读取 Owner 的原生线程历史；普通 `/thread history` 仍只读取桥接层保存的消息。
 
@@ -59,9 +59,9 @@ ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话
 
 创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`。注册、连接成功与 Owner 双边共识是不同状态；Owner 声明仍可能为 `single_sided/pending`，不能把“已创建”解释为归属已激活。创建后先读取新鲜签名归属；关联请求已送达但 Owner 尚未确认时，接口返回 `202`、`status: "等待 Owner 确认"`，页面和 CLI 仅给普通提醒，日志为 `info`，不重复注册或发送邀请，也不尝试用 Owner 公钥登录。仅共识成立后尝试把新 AID 加入 Owner 名录，默认 `allow_pa_use: true`；只有本地拥有 Owner 私钥且 Storage 可用时才能同步，失败通过 `directorySync` 单独返回。Gateway 信任根使用随插件提供并校验指纹的 AUN 根证书，不从 Gateway 下载未经验证的 CA 链。
 
-插件命令支持 `mab aun default-owner` 查询默认 Owner，以及 `mab aun default-owner set <owner-aid>` 校验并保存默认值。`mab aun create <aid> [--owner <owner-aid>]` 的显式 `--owner` 优先；省略时读取配置中的 `owner_aid`，没有显式值且没有默认值时返回错误。ABWeb 创建表单读取同一插件配置并显示 `owner_aid`，不另存一份默认值，因此两种入口保持一致。
+插件命令支持 `aba aun default-owner` 查询默认 Owner，以及 `aba aun default-owner set <owner-aid>` 校验并保存默认值。`aba aun create <aid> [--owner <owner-aid>]` 的显式 `--owner` 优先；省略时读取配置中的 `owner_aid`，没有显式值且没有默认值时返回错误。ABWeb 创建表单读取同一插件配置并显示 `owner_aid`，不另存一份默认值，因此两种入口保持一致。
 
-当创建命令指定的 Owner 是本工程已关联 `manager`、已连接且持有本地私钥的 `agent` AID，插件在注册前临时监听 SDK 已认证的 `ownership.request`。仅匹配本次创建的 subject、Owner、发起者和 bind 操作；核验双方签名名片后，由管理员调用 `acceptOwnershipRequest(operation_id)` 自动回复批准，再读取新鲜共识后同步名录。监听随本次创建结束释放；外部申请、human Owner、非管理员或缺少私钥继续保留明确确认流程，未收到请求最多等待十秒且不重发注册。示例：`mab aun create dbao_bridge_owner.agentid.cn --owner bridge246.agentid.cn --agent doubao`。
+当创建命令指定的 Owner 是本工程已关联 `manager`、已连接且持有本地私钥的 `agent` AID，插件在注册前临时监听 SDK 已认证的 `ownership.request`。仅匹配本次创建的 subject、Owner、发起者和 bind 操作；核验双方签名名片后，由管理员调用 `acceptOwnershipRequest(operation_id)` 自动回复批准，再读取新鲜共识后同步名录。监听随本次创建结束释放；外部申请、human Owner、非管理员或缺少私钥继续保留明确确认流程，未收到请求最多等待十秒且不重发注册。示例：`aba aun create dbao_bridge_owner.agentid.cn --owner bridge246.agentid.cn --agent doubao`。
 
 该插件依赖 `@agentunion/fastaun`，要求 Node.js 22.16 或更高版本。
 
@@ -76,12 +76,12 @@ ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话
 已有 Bridge 可立即通过现有 CLI 修改名称和描述：
 
 ```sh
-mab aun agentmd set bridge246.agentid.cn name 'bridge246 桌面桥接' --json
-mab aun agentmd set bridge246.agentid.cn description '本机桌面桥接：先 /abhelp 或 /ablist --json 查询可用桌面，再 /abcall 派发任务；遵循现有调用授权。' --json
-mab aun agentmd get bridge246.agentid.cn --json
+aba aun agentmd set bridge246.agentid.cn name 'bridge246 桌面桥接' --json
+aba aun agentmd set bridge246.agentid.cn description '本机桌面桥接：先 /abhelp 或 /ablist --json 查询可用桌面，再 /abcall 派发任务；遵循现有调用授权。' --json
+aba aun agentmd get bridge246.agentid.cn --json
 ```
 
-Owner 名录或其 `directory.md` 投影可显示 `bridge246 桌面桥接 | bridge246.agentid.cn`，它是发现和展示资料。本工程 `mab aun bridge resolve --host 246 --self <已连接AID> --json` 支持按标准名称或 Owner 备注唯一定位，再核验当前签名名称、描述和归属。数字称呼 `246` 可命中 `bridge246`，不会命中 `1246` 或 `2460`。Owner `remark` 是可选称呼；其登记仍需 Owner 身份，不能用它的写权限要求阻断 Bridge 自身的名片发布。
+Owner 名录或其 `directory.md` 投影可显示 `bridge246 桌面桥接 | bridge246.agentid.cn`，它是发现和展示资料。本工程 `aba aun bridge resolve --host 246 --self <已连接AID> --json` 支持按标准名称或 Owner 备注唯一定位，再核验当前签名名称、描述和归属。数字称呼 `246` 可命中 `bridge246`，不会命中 `1246` 或 `2460`。Owner `remark` 是可选称呼；其登记仍需 Owner 身份，不能用它的写权限要求阻断 Bridge 自身的名片发布。
 
 已连接的 Agent 身份在连接前订阅 SDK 的 `owned_agentmd.changed`。子 AID 使用 SDK `AIDStore.uploadAgentMd()` 更新名片后，SDK 自动通知其当前 Owner；插件以 Owner 身份刷新 `/data/directories/v2/contacts.json` 中的资料，保留用户自定义名称、备注、屏蔽项、PA 权限和未知字段。签名时间及 `agent_md_etag` 表示已同步版本；更新后的能力说明仍由对应 AID 的 `agent.md` 提供，不把名片正文混入联系人权限。
 
@@ -101,23 +101,21 @@ CLI 或个人助理已明确配置的模型可以显示配置值；桌面客户�
 
 当前参考 App 的 `agent_relation_config_batch.dart` 仍将基座限制为 `claude/codex/gemini/ecagent/dsh`，`agent_session_settings_sheet.dart` 会在模型查询前拒绝其它基座；`agent_model_cache_service.dart` 也不将 `source=client` 当作具体模型。因而 WorkBuddy 等桌面插件虽可通过 Menu 返回信息，现有 App 模型行仍可能显示未获取；需要 App 支持扩展基座及未上报模型的展示，或桌面插件真正提供模型遥测。AUN 插件保留真实关联名，不通过伪装基座或默认模型规避此限制。状态、活跃对端及 Owner 的只读对话模式不受此基座白名单影响。
 
-本机 CLI 同样支持名片更新，走现有 `mab` 动态插件命令通道，不调用 `ec`，也不需要改共享 CLI。目标必须是本工程当前已连接的 AID；调用需要宿主认可的本机或已认证管理身份。CLI 与 App 共用写锁、身份字段保护、上传前版本核验和远端读回确认。
+本机 CLI 同样支持名片更新，走现有 `aba` 动态插件命令通道。目标必须是本工程当前已连接的 AID；调用需要宿主认可的本机或已认证管理身份。CLI 与 App 共用写锁、身份字段保护、上传前版本核验和远端读回确认。
 
 ```bash
-mab aun help agentmd
-mab aun agentmd get doubao246.agentid.cn --json
-mab aun agentmd set doubao246.agentid.cn name '代码助手 doubao246'
-mab aun agentmd set doubao246.agentid.cn description '阅读、修改并验证指定项目的代码'
-mab aun agentmd set doubao246.agentid.cn tags '["代码","编程","项目分析"]'
-mab aun agentmd set doubao246.agentid.cn body '# 我的能力
+aba aun help agentmd
+aba aun agentmd get doubao246.agentid.cn --json
+aba aun agentmd set doubao246.agentid.cn name '代码助手 doubao246'
+aba aun agentmd set doubao246.agentid.cn description '阅读、修改并验证指定项目的代码'
+aba aun agentmd set doubao246.agentid.cn tags '["代码","编程","项目分析"]'
+aba aun agentmd set doubao246.agentid.cn body '# 我的能力
 
 可阅读指定项目代码、解释调用关系，并按需求修改和验证。
 请提供项目位置、目标和约束。'
 ```
 
 `set body` 只替换 Markdown 正文，其余 `set` 支持 `name/description/version/tags/exttype`。`tags` 取 JSON 字符串数组。`put <aid> <完整Markdown>` 接收一个完整正文参数，保留从 `get` 取得的身份和归属字段。此命令不接受文件路径，不会借用 daemon 读取任意本机文件；不加 `--json` 时，`get` 直接输出未签名的可编辑名片。发布默认以执行时远端基线为准，CLI 和 App 都不会自动发布 Ability 索引。
-
-EvolCore 的参考命令是 `ec aid agentmd get/set/put`：`get` 下载并验签，`set` 修改字段后签名上传，`put` 读取 SDK 本地名片后上传；其 App Menu 与 CLI 也复用名片服务。MAB 使用已连接身份与显式正文参数，不读取 EvolCore 的受保护名片目录。
 
 ### 手机聊天中的兼容命令
 
@@ -134,29 +132,29 @@ EvolCore 的参考命令是 `ec aid agentmd get/set/put`：`get` 下载并验签
 在手机 App 与目标 Agent 的加密私聊中，当前协议 Owner 可以直接发送：
 
 ```text
-ec aid agentmd get doubao246.agentid.cn
-ec aid agentmd set doubao246.agentid.cn description '代码阅读、修改与验证助手'
-ec aid agentmd set doubao246.agentid.cn tags '["代码","编程"]'
-ec aid agentmd set doubao246.agentid.cn body '# 我的能力
+aba aun agentmd get doubao246.agentid.cn
+aba aun agentmd set doubao246.agentid.cn description '代码阅读、修改与验证助手'
+aba aun agentmd set doubao246.agentid.cn tags '["代码","编程"]'
+aba aun agentmd set doubao246.agentid.cn body '# 我的能力
 
 支持阅读项目代码、解释调用关系，并按需求修改和验证。
 请提供项目位置、目标和约束。'
 ```
 
-同样接受 `mab aun agentmd ...` 前缀。`get/set/put` 共用 CLI 与 App Menu 的名片服务；`get` 获取当前名片，`set body` 替换红框正文，`put <当前AID> <完整Markdown>` 发布完整名片，尾部可加 `--json` 或 `--format json`。与 `ec put` 的本地文件读取不同，手机 `put` 必须显式提供完整 Markdown，不能传宿主文件路径；从 `get` 结果保留身份归属头部。推荐优先使用 `set body`，避免手工修改头部。
+`get/set/put` 共用 CLI 与 App Menu 的名片服务；`get` 获取当前名片，`set body` 替换正文，`put <当前AID> <完整Markdown>` 发布完整名片，尾部可加 `--json` 或 `--format json`。手机 `put` 必须显式提供完整 Markdown，不能传宿主文件路径；从 `get` 结果保留身份归属头部。推荐优先使用 `set body`，避免手工修改头部。
 
-单引号参数支持真实换行；双引号参数按 JSON 字符串解析，可使用 `\n` 表达换行。命令必须从消息开头开始且占整条消息，不接收附件，不执行 shell，不接受第三方 AID 目标，也不把解析失败的指令转发给模型。成功和错误返回原话题。每次写入都核验当前 Owner 的新鲜共识，普通聊天、群聊和未加密消息不会执行；不需要先发 Menu token 请求。此兼容入口不调用本机 `ec`，也不修改参考项目。
+单引号参数支持真实换行；双引号参数按 JSON 字符串解析，可使用 `\n` 表达换行。命令必须从消息开头开始且占整条消息，不接收附件，不执行 shell，不接受第三方 AID 目标，也不把解析失败的指令转发给模型。成功和错误返回原话题。每次写入都核验当前 Owner 的新鲜共识，普通聊天、群聊和未加密消息不会执行；不需要先发 Menu token 请求。
 
 Android 官方 App 的主体详情页把 `agent.md` 的 Markdown 正文显示在“查看原始 Markdown”上方。这里适合介绍自己的用途、能力、输入要求和使用示例；它不自动读取 Ability 索引。资料头部的 `description` 是一句话简介，`tags` 是关键词，正文用于详细说明。不要把 Owner 归属声明复制到正文，也不要用文字介绍代替结构化能力发布。
 
-AUN 插件支持现有 App 名片编辑器的 Menu 子集，无需安装或运行 EvolCore：
+AUN 插件支持现有 App 名片编辑器的 Menu 子集：
 
 1. 当前协议 Owner 用 App 打开该 Agent 的资料页，使用名片编辑入口。App 先进行加密的 `menu.token.request`，再查询 `menu.list`、`name=menu`、`args.view=catalog`、`args.context.kind=agent`。
 2. 插件返回 `aid.agentmd` 的 `query/action` 可用状态；App 通过 `menu.query`、`name=aid`、`args.view=agentmd` 取得验签名片、ETag 和归属版本。
 3. Owner 编辑简介、标签和 Markdown 正文，或导入 Markdown；发布走 `menu.action`、`name=aid`、`action=agentmd.publish`，携带 `content`、`expectedEtag`、`expectedRelationVersion`。
 4. 插件使用当前 Agent 自己的 SDK 身份签名上传，重新读取远端验签名片，确认正文、资料字段和归属版本后才返回成功。App 随后刷新 SDK 名片缓存和页面投影；已有 Owner 名录同步沿用 SDK 变更通知。
 
-每次请求重新核验 SDK 的新鲜 Ownership 共识、锁定状态、Owner AID 和名片 ETag；本机 `owner_aid`、`ability_owners` 配置不能授予名片编辑权。身份、类型和归属字段禁止修改。Menu token 绑定 Provider、认证对端及 SDK 发送设备，保存在内存中，重载后由 App 重新申请。响应定向到请求设备，不进入桌面模型会话。仅支持普通 Agent 的名片编辑，不宣称实现全部 EvolCore Menu。
+每次请求重新核验 SDK 的新鲜 Ownership 共识、锁定状态、Owner AID 和名片 ETag；本机 `owner_aid`、`ability_owners` 配置不能授予名片编辑权。身份、类型和归属字段禁止修改。Menu token 绑定 Provider、认证对端及 SDK 发送设备，保存在内存中，重载后由 App 重新申请。响应定向到请求设备，不进入桌面模型会话。仅支持普通 Agent 的名片编辑。
 
 同一 AID 的名片请求串行处理；旧 ETag 或归属版本会提示重新读取。SDK 0.5.31 没有公开条件上传参数，因此 `atomicVersionCheck=false`：上传前的版本核验不能消除其他客户端同时更新造成的竞态。回包未确认时先刷新资料核对，不自动重复上传。
 
@@ -180,17 +178,15 @@ AUN 插件支持现有 App 名片编辑器的 Menu 子集，无需安装或运�
 
 当前参考 App 的联系人搜索只匹配名称/备注和 AID，不匹配正文、`description`、`tags` 或 Ability 索引。想让现有搜索按用途找到 Agent，可在显示名称中加入准确的用途关键词，例如“代码助手 doubao246”。完整的能力搜索、能力卡片或调用按钮需要 App 对应界面支持，不能单靠通道插件让现有 Markdown 区域变成原生操作面板。
 
-参考代码只读核查位置：`ACP-APP/evol/lib/pages/agent_md_page.dart`（正文展示）、`services/agent_md_editor_service.dart`（Menu 编辑协议）、`models/agent_md_editor_models.dart`（编辑器校验）、`pages/search_page.dart`（联系人搜索）、`services/agent_md_sync_service.dart`（资料刷新）；`evolcore/src/core/command/agentmd-menu.ts`（参考服务端约定）。本工程不修改这些参考项目。
-
 ## 原生文件命令
 
-`mab fs` 与 `mab aun fs` 共用 AUN 插件当前连接，不要求安装或运行 EvolCore。`--as` 只能选择后台已连接的身份；只有一个连接时可省略，多连接时必须指定。远端后端根据经过验证的名片类型选择，不依赖 Owner 名录同步。
+`aba fs` 与 `aba aun fs` 共用 AUN 插件当前连接。`--as` 只能选择后台已连接的身份；只有一个连接时可省略，多连接时必须指定。远端后端根据经过验证的名片类型选择，不依赖 Owner 名录同步。
 
 ```bash
-mab fs stat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --json
-mab fs cat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --authoritative --json
-mab fs cp ./说明.txt devproj.agentid.cn:/docs/说明.txt --as devproj.agentid.cn
-mab fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.cn
+aba fs stat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --json
+aba fs cat 209530905.agentid.cn:/.well-known/ability/index.json --as devproj.agentid.cn --authoritative --json
+aba fs cp ./说明.txt devproj.agentid.cn:/docs/说明.txt --as devproj.agentid.cn
+aba fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.cn
 ```
 
 命令包括 `ls`、`stat`、`lstat`、`cat`、`cp`、`mv`、`rm`、`mkdir`、`ln -s`、`chmod`、`setfacl`、`getfacl`、`token`、`find`、`df`、`link`、`mount`、`approve`、`reject` 和 `umount`（也接受 `unmount`）。SDK 后端没有对应能力时返回 `UNSUPPORTED`。群空间当前不支持正文读取、软链、可见性修改、令牌、分享链接或挂载审批；个人空间不支持跨 AID 移动，跨 personal/group 的复制或移动也会拒绝。`stat` 默认不跟随末级软链，`-L` 才跟随。
@@ -199,17 +195,17 @@ mab fs cp devproj.agentid.cn:/docs/说明.txt ./下载.txt --as devproj.agentid.
 
 ## AUN 私聊中的兼容入口
 
-私聊可以发送一条完整、单行的 `ec fs cat <AID:/路径>` （可选 `--format json`）。插件直接解析参数，不执行 shell，不安装或替换本机 `ec`。普通聊天提及、引用、代码块和多条命令不会触发执行；消息里的 `--as` 不能选择宿主身份。
+私聊可以发送一条完整、单行的 `aba fs cat <AID:/路径>` （可选 `--format json`）。插件直接解析参数，不执行 shell。普通聊天提及、引用、代码块和多条命令不会触发执行；消息里的 `--as` 不能选择宿主身份。
 
 兼容入口只读取能够匿名公开访问的文件，不借用宿主对私有对象的权限。公开正文走有大小限制的匿名 HTTPS 读取；`stat`、`lstat`、目录、配额和 ACL 没有可证明的匿名视图，当前返回 `UNSUPPORTED`。私聊兼容入口不接受 `--token` 或 `--authoritative`。文件写入、删除、权限、令牌及挂载变更会提示需要 Owner 在本机明确操作，不接受远端文本自报授权。回复保留原私聊话题。
 
 文件可读只证明 FS 发布可访问。还需核对 L1 的 `publisher`、`capabilities` 和每个精确 `detail_ref` 对应的 L3；在线发现及真实 Ability 调用分别验收，不能以索引可读代替执行成功。
 
-附件回复沿用 `ec msg` 的标准可公开读取对象上传方式。图片和视频分别发送 `type: "image"`、`type: "video"` 及标准对象引用，由支持媒体预览的对话客户端显示；普通文件发送 `type: "file"`，正文附下载链接。发送失败或状态未确认时仍提供下载链接，不自动重发附件。持有对象地址者可读取新上传的附件，旧私有分享不自动更改权限；插件直接使用 AUN SDK，不依赖 EvolCore 运行。
+附件回复使用 AUN SDK 上传可公开读取的对象。图片和视频分别发送 `type: "image"`、`type: "video"` 及标准对象引用，由支持媒体预览的对话客户端显示；普通文件发送 `type: "file"`，正文附下载链接。发送失败或状态未确认时仍提供下载链接，不自动重发附件。持有对象地址者可读取新上传的附件，旧私有分享不自动更改权限。
 
-AUN 身份库默认使用 `~/agent-bridge/aun`，身份数据库位于 `AIDs/<AID>/aun.db`，SDK 日志位于 `logs/`。合法的独立目录可通过 `aun_path` 或 `AUN_HOME` 配置；不读取 `EVOLCORE_HOME`，禁止直接或通过目录别名访问 `.evolcore`。旧配置指向该目录时自动切换到默认独立目录，不复制旧身份，不再显示、加载或恢复其关联。插件数据目录保存配置、会话和经指纹验证的内置信任根证书。
+AUN 身份库默认使用 `~/agent-bridge/aun`，身份数据库位于 `AIDs/<AID>/aun.db`，SDK 日志位于 `logs/`。合法的独立目录可通过 `aun_path` 或 `AUN_HOME` 配置；必须使用独立目录；拒绝复用其他 Agent 的身份目录或通过目录别名绕过检查。旧配置指向该目录时自动切换到默认独立目录，不复制旧身份，不再显示、加载或恢复其关联。插件数据目录保存配置、会话和经指纹验证的内置信任根证书。
 
-插件启动时只连接独立身份库中由本工程创建并明确关联的身份；不存在于该库的旧创建记录与关联会清除。创建新 AID 必须提供 Owner AID。关联和解绑只针对指定 AID，同一 Agent 可关联多个 AID；关联时间保存在 `binding_times`，刷新和重启后保留。管理接口只读取插件身份信息，不再另外扫描外部目录，也不调用 `ec` 或修改其他工程的配置。
+插件启动时只连接独立身份库中由本工程创建并明确关联的身份；不存在于该库的旧创建记录与关联会清除。创建新 AID 必须提供 Owner AID。关联和解绑只针对指定 AID，同一 Agent 可关联多个 AID；关联时间保存在 `binding_times`，刷新和重启后保留。管理接口只读取插件身份信息，不扫描其他目录或修改其他工程的配置。
 
 ## Ability Owner 确认
 

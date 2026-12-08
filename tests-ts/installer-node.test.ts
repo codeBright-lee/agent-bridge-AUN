@@ -52,10 +52,38 @@ class FakeApi implements Api {
   }
 }
 
+test("精简安装仅下载检测到的桌面插件，单项失败不阻断其它客户端", async () => {
+  const f = await fixture();
+  const installed = [{ id: "manager", displayName: "管理员", status: "ready" }];
+  const api = new class extends FakeApi {
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      if (path === "/api/plugins") return { plugins: installed } as T;
+      if (path === "/api/agents/availability") return { agents: [] } as T;
+      if (path === "/api/plugins/install") {
+        this.calls.push([path, method, body]);
+        if (body.packageName === "agent-bridge-qwenwork") throw new Error("下载暂时失败");
+        const plugin = { id: "workbuddy", displayName: "WorkBuddy", status: "ready" };
+        installed.push(plugin); return plugin as T;
+      }
+      return super.request<T>(path, method, body);
+    }
+  }();
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
+    const result = await setup.run();
+    assert.equal(result.completed, false);
+    assert.equal(result.failures?.length, 1);
+    assert.ok(Object.values(api.bindings).includes("workbuddy"));
+    assert.deepEqual(api.calls.filter(([path]) => path === "/api/plugins/install").map(([, , body]: any) => body.packageName).sort(), ["agent-bridge-qwenwork", "agent-bridge-workbuddy"]);
+    await setup.run();
+    assert.equal(api.calls.filter(([path, , body]: any) => path === "/api/plugins/install" && body.packageName === "agent-bridge-workbuddy").length, 1);
+  } finally { await f.close(); }
+});
+
 test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重复执行不新增身份", async () => {
   const f = await fixture(), api = new FakeApi();
   try {
-    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe");
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
     const result = await setup.run();
     assert.equal(result.completed, true); assert.equal(api.created.length, 3);
     assert.equal(api.created[0][3], "owner.agentid.cn");
@@ -94,7 +122,7 @@ test("自动安装不关联 DSH Chrome，续装也不恢复其旧计划", async 
     }
   }();
   try {
-    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe");
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
     const result = await setup.run();
     assert.equal(result.completed, true);
     assert.equal(Object.values(api.bindings).includes("dsh-chrome"), false);
@@ -122,7 +150,7 @@ test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", a
   } finally { await f.close(); }
 });
 
-test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍登记登录任务", async () => {
+test("无自启安装会核验并清理本工程任务，默认安装登记 aba 登录任务", async () => {
   const f = await fixture();
   const previousAppData = process.env.APPDATA;
   process.env.APPDATA = join(f.root, "Roaming");
@@ -138,7 +166,7 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
     class TestWindowsBridge extends WindowsBridge {
       taskQueries = 0;
       registrations = 0;
-      denyTaskQuery = true;
+      denyTaskQuery = false;
       failStart = false;
       async taskXml(): Promise<string | undefined> { this.taskQueries++; if (this.denyTaskQuery) throw new Error("schtasks.exe 被测试策略拦截"); return undefined; }
       async processes(): Promise<Array<any>> { return []; }
@@ -150,7 +178,7 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
 
     const bridge = new TestWindowsBridge(f.context, f.log);
     await bridge.install(false);
-    assert.equal(bridge.taskQueries, 0);
+    assert.equal(bridge.taskQueries, 4);
     assert.equal(bridge.registrations, 0);
     assert.match(await readFile(f.log.file, "utf8"), /跳过登录启动任务/);
     const pathsFile = join(f.context.user, "paths.json");
@@ -158,21 +186,22 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
     assert.equal(JSON.parse(previousPaths).autostart, false);
     await bridge.stop();
     await bridge.stop(true);
-    assert.equal(bridge.taskQueries, 0);
+    assert.equal(bridge.taskQueries, 4);
 
     bridge.failStart = true;
     await assert.rejects(bridge.install(false), /模拟后台启动失败/);
-    assert.equal(bridge.taskQueries, 0);
+    assert.equal(bridge.taskQueries, 8);
     assert.equal(await readFile(pathsFile, "utf8"), previousPaths);
     bridge.failStart = false;
 
+    bridge.denyTaskQuery = true;
     await assert.rejects(bridge.install(), /schtasks.exe 被测试策略拦截/);
-    assert.equal(bridge.taskQueries, 1);
+    assert.equal(bridge.taskQueries, 9);
     assert.equal(bridge.registrations, 0);
 
     bridge.denyTaskQuery = false;
     await bridge.install();
-    assert.equal(bridge.taskQueries, 3);
+    assert.equal(bridge.taskQueries, 13);
     assert.equal(bridge.registrations, 1);
     assert.equal((await readJson<any>(pathsFile)).autostart, true);
   } finally {
@@ -181,10 +210,21 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
   }
 });
 
+test("任务迁移仅接受原有 Bridge 命令入口", async () => {
+  const f = await fixture();
+  try {
+    const bridge = new WindowsBridge(f.context, f.log);
+    const xml = "<Task><Exec><Command>" + f.context.node + "</Command><Arguments>\"" + join(f.context.install, "node", "entry.js") + "\" daemon</Arguments></Exec></Task>";
+    assert.doesNotThrow(() => bridge.assertTask(xml, "mab"));
+    assert.doesNotThrow(() => bridge.assertTask(xml, "aba"));
+    assert.throws(() => bridge.assertTask(xml.replace("entry.js", "other.js"), "mab"), /未修改或删除/);
+  } finally { await f.close(); }
+});
+
 test("Node 安装器保留用户已有关联，并且中断重试复用原计划 AID", async () => {
   const f = await fixture(), api = new FakeApi(); api.bindings["existing.agentid.cn"] = "workbuddy"; api.failure = "create";
   try {
-    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe");
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
     const partial = await setup.run(); assert.equal(partial.completed, false); assert.equal(partial.failures?.length, 1);
     const state = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
     assert.equal(state.agents.workbuddy.aid, "existing.agentid.cn"); assert.equal(state.agents.workbuddy.status, "preserved");
@@ -199,7 +239,7 @@ test("Node 安装器保留用户已有关联，并且中断重试复用原计划
 test("Node 安装器检测到 Owner 变化时不扫描、不创建办公身份", async () => {
   const f = await fixture(), api = new FakeApi(); api.failure = "owner";
   try {
-    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe").run(), /Owner 声明已改变/);
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).run(), /Owner 声明已改变/);
     assert.equal(api.created.length, 1); assert.equal(api.calls.some(([path]) => path.includes("availability")), false);
   } finally { await f.close(); }
 });
@@ -232,7 +272,7 @@ test("Node 安装器记录 AUN 身份接口的阶段和超时类型，不记录�
 test("Node WorkBuddy 需要切换时保留确认，并且重启后不重复启动", async () => {
   const f = await fixture(), api = new FakeApi(); api.workbuddyTransport = "cli";
   try {
-    await new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe").initialize("workbuddy");
+    await new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).initialize("workbuddy");
     assert.equal(f.questions.length, 1);
     assert.equal(api.calls.filter(([path]) => path.endsWith("/restart-desktop")).length, 1);
     assert.equal(api.calls.some(([path]) => path.endsWith("/start")), false);
@@ -296,7 +336,7 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
   const configure = async () => {
     runs++;
     if (runs === 2) await new Promise<void>(done => { release = done; });
-    const state = await new AutomaticSetup(api, f.context, f.log, ui, async () => "ChatGPT.exe").run();
+    const state = await new AutomaticSetup(api, f.context, f.log, ui, async id => ["chatgpt", "doubao"].includes(id) ? "ChatGPT.exe" : undefined).run();
     ui.finish("http://127.0.0.1:26107/abweb/", !state.completed);
   };
   try {
@@ -353,7 +393,7 @@ test("办公处理期间 Owner 变化仍中止，不作为可跳过的客户端�
     return original(args);
   };
   try {
-    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe").run(), /Owner 声明已改变/);
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).run(), /Owner 声明已改变/);
     assert.equal(api.created.some(args => args[1].startsWith("wb")), false);
   } finally { await f.close(); }
 });

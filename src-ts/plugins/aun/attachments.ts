@@ -244,7 +244,7 @@ export async function uploadAunAttachments(client: { storage: Pick<AunStorage, "
     const objectKey = `shared/${randomUUID()}/${filename.replace(/[^A-Za-z0-9._-]/g, "_")}`;
     const sha256 = digest(item.data);
     const contentType = item.contentType.toLowerCase();
-    // 会话媒体控件不携带 AID 凭据，沿用 ec msg 的标准可读对象上传方式。
+    // 会话媒体控件不携带 AID 凭据，使用标准公开对象引用上传方式。
     const ref = { ownerAid, bucket: "default", objectKey, filename, contentType, sizeBytes: item.data.byteLength, sha256 };
     const uploaded = await client.storage.writeBytes(`/${objectKey}`, item.data, { contentType, public: true, overwrite: true })
       .catch(error => { throw new AgentOperationError("AUN_FS_UPLOAD_FAILED", `上传 AUN FS 文件“${filename}”`, error); });

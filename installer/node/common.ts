@@ -9,6 +9,13 @@ import { inspect, promisify } from "node:util";
 export const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 export const aidPattern = /^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$/;
 export const officeIds = ["workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes"];
+export function isValidOnboardingProgress(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const state = value as Record<string, any>, agents = state.agents;
+  return state.schemaVersion === 1 && typeof state.ownerAid === "string" && aidPattern.test(state.ownerAid) && typeof state.bridgeAid === "string" && aidPattern.test(state.bridgeAid)
+    && !!agents && typeof agents === "object" && !Array.isArray(agents)
+    && Object.entries(agents).every(([id, agent]: [string, any]) => officeIds.includes(id) && !!agent && typeof agent === "object" && !Array.isArray(agent) && typeof agent.aid === "string" && aidPattern.test(agent.aid) && typeof agent.status === "string");
+}
 export interface Paths { install: string; state: string; user: string; local: string; home: string; temp: string; node: string; cli: string; host: string; }
 export function paths(install = resolve(__dirname, ".."), env = process.env): Paths {
   const home = env.USERPROFILE ?? homedir();

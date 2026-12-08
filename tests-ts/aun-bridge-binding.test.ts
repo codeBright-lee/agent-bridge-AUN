@@ -87,7 +87,8 @@ test("绑定引导可直接作为文本执行，原生技能登记区分合法�
   const bound = await store.approve(created.pending.invitationId, approval, async () => {});
   const skill = await store.skill(bound.bindingId!);
   for (const material of [created.temporarySkill, skill.files["SKILL.md"]]) {
-    for (const phrase of ["ec skill load ec-skill", "ec skill install", "--level agent", "ec skill refresh", "daemonowner", "visitor/readonly", "personal/skills/", "不会自动进入", "cli/exec"]) assert.ok(material.includes(phrase), phrase);
+    for (const phrase of ["原生持久技能接口", "仅当前 Agent", "读回", "不重新绑定"]) assert.ok(material.includes(phrase), phrase);
+    assert.doesNotMatch(material, /EvolCore|\bec skill\b|personal\/skills|daemonowner/);
     assert.doesNotMatch(material, /不通过 shell 或平台 CLI 安装/);
   }
   assert.match(created.temporarySkill, /普通文本/);

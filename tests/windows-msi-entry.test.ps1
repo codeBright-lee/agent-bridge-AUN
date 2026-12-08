@@ -49,7 +49,7 @@ $process = Start-Process -FilePath $node.Source -ArgumentList '-e "setInterval((
 try {
     Start-Sleep -Milliseconds 300
     $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.Id)"
-    Stop-MabForUninstall ([pscustomobject]@{ State = [pscustomobject]@{ Address = $null }; Processes = @($current); OwnsTask = $false })
+    Stop-MabForUninstall ([pscustomobject]@{ State = [pscustomobject]@{ Address = $null }; Processes = @($current); Tasks = @() })
     if (-not $process.WaitForExit(5000)) { throw '无业务子进程未能退出。' }
     'Windows 真实进程退出等待验证通过。'
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }

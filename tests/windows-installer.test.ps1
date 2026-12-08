@@ -8,7 +8,7 @@ $tokens = $null
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-WizardNpmInstall', 'Get-NpmGlobalDirectory', 'Update-MabScheduledTask', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-WizardNpmInstall', 'Get-NpmGlobalDirectory', 'Update-BridgeScheduledTask', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
@@ -201,6 +201,7 @@ $script:waited = @()
 $script:killMode = 'delayed'
 $script:daemonProcesses = @{}
 function Get-ScheduledTask { return $null }
+function Get-BridgeStartupTasks { return @() }
 function Get-Process {
     param([int]$Id)
     $item = $script:daemonProcesses[$Id]
@@ -254,9 +255,9 @@ Remove-Item Function:Get-Process, Function:Wait-Process, Function:Stop-Process, 
 Remove-Item -LiteralPath $script:unpackedRoot -Recurse -Force
 
 # 原任务权限不足时需提权修正旧入口，不能继续保留旧版启动路径。
-$script:BridgeTask = [pscustomobject]@{ Settings = [pscustomobject]@{ Enabled = $true } }
+$script:BridgeTasks = @([pscustomobject]@{ Name = 'mab'; Xml = '<Task><Actions><Exec><Command>node.exe</Command><Arguments>old.js start</Arguments><WorkingDirectory>C:\old</WorkingDirectory></Exec></Actions></Task>' })
 function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory) return [pscustomobject]@{} }
-function Set-ScheduledTask { throw '拒绝访问' }
+function Register-ScheduledTask { throw '拒绝访问' }
 function Enable-ScheduledTask { throw '拒绝访问' }
 $script:repairCalls = 0
 $script:repairExit = 0
@@ -268,18 +269,18 @@ function Start-Process {
     $repair = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
     $repairErrors = $null; $repairTokens = $null
     [void][Management.Automation.Language.Parser]::ParseInput($repair, [ref]$repairTokens, [ref]$repairErrors)
-    if ($repairErrors.Count -or $repair -notmatch 'Set-ScheduledTask' -or $repair -notmatch 'Enable-ScheduledTask') { throw '提权任务脚本无效。' }
+    if ($repairErrors.Count -or $repair -notmatch 'Register-ScheduledTask' -or $repair -notmatch 'Unregister-ScheduledTask') { throw '提权任务脚本无效。' }
     return [pscustomobject]@{ ExitCode = $script:repairExit }
 }
 $script:setupMessages = @()
-Update-MabScheduledTask 'C:\node.exe' $cli
+Update-BridgeScheduledTask 'C:\node.exe' $cli
 if ($script:repairCalls -ne 1) { throw '计划任务更新失败后没有提权修正旧入口。' }
 $script:repairExit = 1
 $failed = $false
-try { Update-MabScheduledTask 'C:\node.exe' $cli } catch { $failed = $true }
+try { Update-BridgeScheduledTask 'C:\node.exe' $cli } catch { $failed = $true }
 if (-not $failed) { throw '旧启动任务未修正时不应继续安装。' }
 Remove-Item Function:Start-Process
-$script:BridgeTask = $null
+$script:BridgeTasks = @()
 
 $script:failure = $false
 function Invoke-RestMethod {

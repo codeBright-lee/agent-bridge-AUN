@@ -28,7 +28,7 @@ function parseTransfer(args: string[]): { source: string; destination: string; a
     } else if (argument.startsWith("-")) throw new TransferError(`文件传输不支持参数：${argument}`, 2);
     else argv.push(argument);
   }
-  if (argv[0] !== "cp" || argv.length !== 3 || remotePath(argv[1]) === remotePath(argv[2])) throw new TransferError("文件传输用法：mab fs cp <本地文件> <AID:/路径> 或 mab fs cp <AID:/路径> <本地文件> [--as AID]", 2);
+  if (argv[0] !== "cp" || argv.length !== 3 || remotePath(argv[1]) === remotePath(argv[2])) throw new TransferError("文件传输用法：aba fs cp <本地文件> <AID:/路径> 或 aba fs cp <AID:/路径> <本地文件> [--as AID]", 2);
   try {
     parseAunFsPath(remotePath(argv[1]) ? argv[1] : argv[2]);
     if (asAid !== undefined) parseAunFsPath(`${asAid}:/identity`);

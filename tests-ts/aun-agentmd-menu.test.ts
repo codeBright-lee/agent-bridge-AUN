@@ -157,7 +157,7 @@ test("AUN 名片 CLI 更新正文与标签，保留 SDK 身份及归属字段", 
   assert.match(f.content, /支持代码分析/);
 });
 
-test("mab 动态 CLI 发现名片命令，执行 get/set 并返回远端确认结果", async () => {
+test("aba 动态 CLI 发现名片命令，执行 get/set 并返回远端确认结果", async () => {
   const f = await fixture();
   const plugin = new AunPlugin({ sdk: f.sdk }) as any;
   plugin.context = { managementActor: () => "local" };
@@ -186,14 +186,16 @@ test("mab 动态 CLI 发现名片命令，执行 get/set 并返回远端确认�
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });
 
-test("手机名片命令解析支持 ec/mab、中文正文与换行，普通讨论不执行", () => {
-  assert.deepEqual(parseAgentMdCommand(`ec aid agentmd set ${aid} body '# 我的能力\n\n支持代码分析。' --format json`), { verb: "set", aid, values: ["body", "# 我的能力\n\n支持代码分析。"], json: true });
-  assert.deepEqual(parseAgentMdCommand(`mab aun agentmd set ${aid} tags '["代码","分析"]'`), { verb: "set", aid, values: ["tags", '["代码","分析"]'], json: false });
-  assert.equal(parseAgentMdCommand(`请解释 ec aid agentmd get ${aid}`), undefined);
-  assert.equal(parseAgentMdCommand(`\`ec aid agentmd get ${aid}\``), undefined);
+test("手机名片命令仅支持 aba、中文正文和换行，普通讨论不执行", () => {
+  assert.deepEqual(parseAgentMdCommand(`aba aun agentmd set ${aid} tags '["代码","分析"]'`), { verb: "set", aid, values: ["tags", '["代码","分析"]'], json: false });
+  assert.deepEqual(parseAgentMdCommand(`aba aun agentmd set ${aid} body '# 我的能力\n\n支持代码分析。' --format json`), { verb: "set", aid, values: ["body", "# 我的能力\n\n支持代码分析。"], json: true });
+  assert.equal(parseAgentMdCommand(`ec aid agentmd get ${aid}`), undefined);
+  assert.equal(parseAgentMdCommand(`mab aun agentmd get ${aid}`), undefined);
+  assert.equal(parseAgentMdCommand(`请解释 aba aun agentmd get ${aid}`), undefined);
+  assert.equal(parseAgentMdCommand(`\`aba aun agentmd get ${aid}\``), undefined);
 });
 
-test("手机 Owner 通过入站 ec 名片命令更新正文并在原话题收到确认", async () => {
+test("手机 Owner 通过入站 aba 名片命令更新正文并在原话题收到确认", async () => {
   const f = await fixture();
   const plugin = new AunPlugin({ sdk: f.sdk }) as any;
   const sent: any[] = [];
@@ -201,17 +203,17 @@ test("手机 Owner 通过入站 ec 名片命令更新正文并在原话题收到
   plugin.agentMdPort = () => f.port;
   plugin.callAunWithRecovery = async (_aid: string, params: any) => { sent.push(params); return { status: "delivered" }; };
   const receive = (text: string) => plugin.onMessage({ from: owner, to: aid, encrypted: true, payload: { type: "text", text, thread_id: "phone-topic" } }, aid);
-  await receive(`ec aid agentmd set ${aid} body '# 我的能力\n\n支持阅读代码。'`);
+  await receive(`aba aun agentmd set ${aid} body '# 我的能力\n\n支持阅读代码。'`);
   assert.equal(f.writes, 1);
   assert.match(f.content, /# 我的能力\n\n支持阅读代码/);
   assert.match(sent[0].payload.text, /远端读回确认/);
   assert.equal(sent[0].to, owner);
   assert.equal(sent[0].encrypt, true);
   assert.equal(sent[0].payload.thread_id, "phone-topic");
-  await receive(`ec aid agentmd get ${aid} --format json`);
+  await receive(`aba aun agentmd get ${aid} --format json`);
   assert.equal(JSON.parse(sent[1].payload.text).data.content, f.content);
   const next = f.content.replace("支持阅读代码", "支持项目分析");
-  await receive(`ec aid agentmd put ${aid} ${JSON.stringify(next)}`);
+  await receive(`aba aun agentmd put ${aid} ${JSON.stringify(next)}`);
   assert.equal(f.writes, 2);
   assert.match(f.content, /支持项目分析/);
   assert.equal(plugin.pendingMessages.size, 0);

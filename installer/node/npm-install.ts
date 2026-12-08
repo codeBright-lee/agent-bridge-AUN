@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { AutomaticSetup } from "./automatic";
-import { aidPattern, Api, Journal, paths, Paths, readJson, run, saveJson } from "./common";
+import { aidPattern, Api, isValidOnboardingProgress, Journal, paths, Paths, readJson, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 
@@ -24,7 +24,7 @@ export function npmInstallOptions(argv: string[]) {
 
 export async function checkNpmInstall(context: Paths, source: string, ownerAid: string) {
   const previous = await readJson<any>(join(context.state, "installer-onboarding.json"), undefined);
-  if (previous && (previous.schemaVersion !== 1 || !aidPattern.test(previous.ownerAid ?? "") || !aidPattern.test(previous.bridgeAid ?? "") || !previous.agents || Array.isArray(previous.agents))) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
+  if (previous !== undefined && !isValidOnboardingProgress(previous)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
   if (ownerAid && previous?.ownerAid && ownerAid !== previous.ownerAid) throw new Error("输入的 Owner 与原安装进度不同，未停止后台或转移归属。");
   const metadata = await readJson<any>(join(source, "install-source.json"));
   const actual = createHash("sha256").update(await readFile(join(source, "windows-host.exe"))).digest("hex");
@@ -44,7 +44,7 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
     if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
     await readFile(join(root, "dist", "src-ts", "cli.js"));
     const ids = await readdir(join(root, "plugins"));
-    if (!["aun", "manager", "abweb"].every(id => ids.includes(id))) throw new Error("后台包缺少 AUN、管理员或 ABWeb 内置插件。");
+    if (ids.length !== 3 || !["aun", "manager", "abweb"].every(id => ids.includes(id))) throw new Error("后台包不符合 AUN、管理员与 ABWeb 三插件清单。");
     for (const id of ids) {
       const pluginRoot = join(root, "plugins", id);
       const manifest = await readJson<any>(join(pluginRoot, "plugin.json"));
@@ -94,9 +94,10 @@ async function npmCli(): Promise<string> {
   throw new Error("未找到 npm。请先安装官方 Node.js LTS（包含 npm），再重试同一 Skill。");
 }
 
-export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status">): Promise<void> {
+export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status">): Promise<string[]> {
   const { versions } = await api.request<any>("/api/versions/check", "POST");
   const { plugins } = await api.request<any>("/api/plugins");
+  const failures: string[] = [];
   for (const version of versions) {
     const plugin = plugins.find((item: any) => item.packageName === version.packageName);
     if (!plugin) continue;
@@ -104,11 +105,13 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
       wizard.status(`插件 ${plugin.id} 原本未就绪，本次保留现状，继续其它插件和办公关联。`);
       continue;
     }
-    if (version.state === "error") throw new Error(`无法确认插件 ${plugin.id} 的 npm 版本：${version.error}`);
+    if (version.state === "error") { failures.push(`${plugin.id}：无法确认 npm 版本：${version.error}`); wizard.status(`插件 ${plugin.id} 版本检查失败，本次继续安装其它桌面 Agent。`); continue; }
     if (version.state !== "update-available") continue;
     wizard.status(`从 npm 更新插件 ${plugin.id} 至 ${version.latestVersion}。`);
-    await api.request(`/api/plugins/${plugin.id}/update`, "POST", { packageName: version.packageName, version: version.latestVersion }, 600_000);
+    try { await api.request(`/api/plugins/${plugin.id}/update`, "POST", { packageName: version.packageName, version: version.latestVersion }, 600_000); }
+    catch (error) { failures.push(`${plugin.id}：${error instanceof Error ? error.message : String(error)}`); wizard.status(`插件 ${plugin.id} 更新失败，本次继续安装其它桌面 Agent。`); }
   }
+  return failures;
 }
 
 export async function npmInstallMain(source: string, argv = process.argv.slice(2)): Promise<void> {
@@ -141,8 +144,11 @@ export async function npmInstallMain(source: string, argv = process.argv.slice(2
     wizard.status(`后台 ${download.version} 下载并校验完成，正在切换安装。`);
     const worker = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log, wizard.signal);
     const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart);
-    await updatePlugins(api, wizard);
+    const pluginFailures = await updatePlugins(api, wizard);
     const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured)).run();
+    result.failures = [...pluginFailures, ...(result.failures ?? [])];
+    if (pluginFailures.length) result.completed = false;
+    await saveJson(join(context.state, "installer-onboarding.json"), result);
     console.log(JSON.stringify({ type: "result", ...result, daemonVersion: download.version, logPath: log.file }));
     process.exitCode = result.completed ? 0 : 2;
   } catch (error) { log.error(error); throw error; }

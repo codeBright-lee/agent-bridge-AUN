@@ -50,7 +50,7 @@
     "aun_path": {
       "type": "string",
       "minLength": 1,
-      "description": "独立身份目录，默认 ~/agent-bridge/aun；禁止使用 .evolcore，旧路径自动切换且不迁移身份。"
+      "description": "独立身份目录，默认 ~/agent-bridge/aun；禁止复用外部身份目录，旧路径自动切换且不迁移身份。"
     },
     "encryption_seed": {
       "type": "string"

@@ -151,6 +151,7 @@ test("受信任提供者的新插件自动安装启动且重复检查不覆盖",
     } } as any);
     try {
       await manager.discover();
+      await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "personal-assistant": "allow" } });
       await (manager as any).discoverTrustedPackages();
       assert.equal(manager.list()[0]?.id, "personal-assistant");
       assert.equal(manager.list()[0]?.status, "ready");
@@ -178,7 +179,7 @@ test("自动发现遵守手动、仅下载、提供者拒绝及插件拒绝", { 
       assert.equal(searches, 0);
       await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "personal-assistant": "deny" } }); await (manager as any).discoverTrustedPackages();
       assert.equal(manager.list().length, 0);
-      await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: {} });
+      await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "personal-assistant": "allow" } });
       await manager.saveUpdatePolicy({ mode: "download-only" }); await (manager as any).discoverTrustedPackages();
       assert.equal(manager.list().length, 0);
       assert.ok(await manager.cachedPackage("agent-bridge-pa", "1.0.1"));
@@ -223,7 +224,7 @@ test("自动安装完成后新增拒绝不会启动插件", { skip: process.plat
     const install = manager.installPackage.bind(manager);
     manager.installPackage = async name => { const record = await install(name); await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "personal-assistant": "deny" } }); return record; };
     try {
-      await manager.discover(); await manager.discoverTrustedPackages();
+      await manager.discover(); await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "personal-assistant": "allow" } }); await manager.discoverTrustedPackages();
       assert.equal(manager.list()[0]?.status, "discovered");
       assert.equal(manager.get("personal-assistant")?.instance, undefined);
     } finally { if (manager.get("personal-assistant")?.instance) await manager.stop("personal-assistant"); await manager.logs.flush(); }
@@ -2099,4 +2100,14 @@ test("插件安装和下载拒绝已改作总包的 AUN 旧名称", async () => 
     await assert.rejects(manager.installPackage("agent-bridge-aun@1.0.84"), /是总包/);
     await assert.rejects(manager.downloadPackage("agent-bridge-aun", "1.0.84"), /是总包/);
   } finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
+ test("提供者信任不会自动下载未选择的插件或不存在的桌面客户端", async () => {
+  assert.ok(process.env.TMPDIR);
+  const root = await mkdtemp(join(process.env.TMPDIR, "minimal-discovery-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui", catalogResolver: async () => [{ name: "agent-bridge-pa", id: "personal-assistant", version: "1.0.1", description: "", type: "agent" }] });
+  let downloads = 0;
+  manager.installPackage = async () => { downloads++; throw new Error("不应下载"); };
+  try { await manager.discover(); await manager.discoverTrustedPackages(); assert.equal(downloads, 0); }
+  finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
 });

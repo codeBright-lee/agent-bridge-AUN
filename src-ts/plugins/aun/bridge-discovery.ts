@@ -3,7 +3,7 @@ import { parseDocument } from "yaml";
 import { BridgeDirectoryError, normalizeBridgeHostAlias, OWNER_CONTACTS_PATH } from "./owner-directory";
 import type { readAunOwnership } from "./ownership";
 
-export const AUN_BRIDGE_USAGE = "mab aun bridge register <BridgeAID> --alias <联系人备注名> --self <已连接OwnerAID> [--json]\n      mab aun bridge resolve --host <主机标识> --self <本工程已连接AID> [--json]";
+export const AUN_BRIDGE_USAGE = "aba aun bridge register <BridgeAID> --alias <联系人备注名> --self <已连接OwnerAID> [--json]\n      aba aun bridge resolve --host <主机标识> --self <本工程已连接AID> [--json]";
 
 export interface BridgeCommand {
   action: "resolve" | "register";

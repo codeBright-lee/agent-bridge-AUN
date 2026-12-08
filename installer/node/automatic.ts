@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { aidPattern, Api, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
+import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
 
 export interface Wizard {
   signal: AbortSignal;
@@ -90,8 +90,8 @@ export class AutomaticSetup {
     this.ui.progress({ id: "bridge", label: "Bridge 身份与审批", status: "running", detail: "准备创建或恢复身份，等待 Owner 批准。" });
     const file = join(this.context.state, "installer-onboarding.json");
     let state = await readJson<Progress | undefined>(file, undefined);
-    if (state) {
-      if (state.schemaVersion !== 1 || !aidPattern.test(state.ownerAid) || !aidPattern.test(state.bridgeAid) || !state.agents || Array.isArray(state.agents)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
+    if (state !== undefined) {
+      if (!isValidOnboardingProgress(state)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
       this.log.write(`继续原进度：Bridge ${state.bridgeAid}，Owner ${state.ownerAid}。`);
     } else {
       const list = await this.api.command<any>(["list"]);
@@ -123,14 +123,30 @@ export class AutomaticSetup {
     const plugins = (await this.api.request<any>("/api/plugins")).plugins as any[];
     const available = (await this.api.request<any>("/api/agents/availability")).agents as any[];
     const detected: any[] = [];
-    for (const plugin of plugins.filter(p => officeIds.includes(p.id) && p.id !== "dsh-chrome")) {
-      const config = await this.api.request<any>(`/api/plugins/${plugin.id}/config`);
-      if (available.find(a => a.id === plugin.id)?.available || await this.findExecutable(plugin.id, config.executablePath) || plugin.id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend"))) detected.push(plugin);
+    const failures: string[] = [];
+    for (const id of officeIds.filter(id => id !== "dsh-chrome")) {
+      try {
+        let plugin = plugins.find(p => p.id === id);
+        const config = plugin ? await this.api.request<any>(`/api/plugins/${id}/config`) : {};
+        const executable = await this.findExecutable(id, config.executablePath);
+        if (!available.find(a => a.id === id)?.available && !executable && !(id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend")))) continue;
+        if (!plugin) {
+          this.ui.status(`检测到 ${id}，正在下载对应插件。`);
+          plugin = await this.api.request<any>("/api/plugins/install", "POST", { packageName: `agent-bridge-${id}` }, 600_000);
+          if (plugin?.id !== id) throw new Error("安装返回的插件 ID 与请求不一致。");
+        }
+        detected.push(plugin);
+      } catch (error) {
+        this.ui.signal.throwIfAborted();
+        const detail = this.log.error(error);
+        failures.push(`${id}：${detail}`);
+        this.ui.progress({ id, label: id, status: "failed", detail: "插件探测或下载未完成，其它客户端继续配置。", error: detail });
+      }
     }
     this.log.write(`检测到：${detected.map(p => p.id).join("、") || "没有已安装的办公客户端"}`);
     this.ui.progress({ id: "discovery", label: "查找办公 AI", status: "done", detail: `发现 ${detected.length} 个办公客户端。` });
     for (const plugin of detected) this.ui.progress({ id: plugin.id, label: plugin.displayName, status: "pending", detail: "等待检查关联。" });
-    let created = 0, preserved = 0; const failures: string[] = [];
+    let created = 0, preserved = 0;
     for (const plugin of detected.sort((a, b) => a.id.localeCompare(b.id))) {
       this.ui.signal.throwIfAborted();
       const id: string = plugin.id;

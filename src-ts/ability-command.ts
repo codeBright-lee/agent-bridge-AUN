@@ -7,7 +7,7 @@ import type { PluginAbilityDefinition } from "./plugin";
 interface RegistryEntry { path: string; slug: string; }
 interface RegistryManifest { schema: string; entries: RegistryEntry[]; }
 
-const usage = "用法：mab ability add <plugin> <path> --name <名称>";
+const usage = "用法：aba ability add <plugin> <path> --name <名称>";
 const pathPattern = /^[a-z][a-z0-9_-]*(\/[a-z][a-z0-9_-]*)+$/;
 const reservedNamespaces = new Set(["protocol", "definitions", "releases"]);
 
@@ -156,7 +156,7 @@ async function addAbility(root: string, plugin: string, path: string, name: stri
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   }
-  throw new Error("能力生成目录被其他 mab ability 命令占用，请稍后重试");
+  throw new Error("能力生成目录被其他 aba ability 命令占用，请稍后重试");
 }
 
 export async function runAbilityCommand(args: string[], cwd = process.cwd()): Promise<CliOutput> {

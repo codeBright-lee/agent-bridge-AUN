@@ -40,7 +40,7 @@ export function wireThread(self: string, peer: string, value?: string): string |
 }
 export function topicStatus(value: unknown): TopicStatus {
   if (value === "active" || value === "closed" || value === "archived") return value;
-  // EvolCore 将历史任务状态读作 active；不让旧 AUN 数据阻塞新客户端创建话题。
+  // 兼容协议将历史任务状态读作 active；不让旧 AUN 数据阻塞新客户端创建话题。
   if (value === "pending" || value === "in_progress" || value === "completed") return "active";
   throw new AunThreadError("INVALID_ARGS", "topicStatus 必须是 active、closed 或 archived");
 }
