@@ -76,7 +76,21 @@
       }
     ],
     "allRepliesEncrypted": true,
-    "queueEmptyAfterTest": true
+    "queueEmptyAfterTest": true,
+    "formal": {
+      "version": "1.0.47",
+      "updateMode": "现有后台自动升级",
+      "status": "ready",
+      "filesVerified": 23,
+      "mainPid": 9112,
+      "desktopRestarted": false,
+      "requestId": "m-94cbdbfd69cb48728fdfd310f84ea1e4",
+      "replyId": "m-edc46b44178f4679bf50d39c5ec9e961",
+      "sequence": 9926,
+      "replyText": "本次验收只记录不要回复 QWEN_RELEASE_1047_20261208 4",
+      "encrypted": true,
+      "durationMs": 42412
+    }
   },
   "published": true,
   "registryVerified": true,
