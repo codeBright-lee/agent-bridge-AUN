@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-08",
+  "package": "agent-bridge-qwenwork",
+  "previousVersion": "1.0.46",
+  "version": "1.0.47",
+  "sourceCommit": "83a36d7bc323be36aba896a7eacff18d997828fa",
+  "tag": "agent-bridge-qwenwork@1.0.47",
+  "versionComparison": {
+    "npmBeforePublish": "1.0.46",
+    "main": "1.0.47-test.20261208.1",
+    "246": "1.0.47-test.20261208.1",
+    "225": "未在标准插件安装目录安装",
+    "141": "未在标准插件安装目录安装",
+    "candidate": "1.0.47"
+  },
+  "artifact": {
+    "filename": "agent-bridge-qwenwork-1.0.47.tgz",
+    "files": 23,
+    "sha256": "6e37dcf72a9e2bea9b578411584f4cf3a5d9a26e10b5364476ad667efeea6e92",
+    "shasum": "e5e132b7b433888fe90b64e48597d60bd1e867cb",
+    "integrity": "sha512-qghnHRUcd8dLvBzKlZlJTLu/yAqVHHzbJhnxsu7WoEFZ+ykV1Sa1eVraT8wIl5dzeXc8E4OYfiZ9iaN09XLv0Q==",
+    "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.47.tgz",
+    "latest": "1.0.47"
+  },
+  "candidateComparison": {
+    "candidate": "1.0.47-test.20261208.1",
+    "files": 23,
+    "onlyVersionFieldsDiffer": true
+  },
+  "tests": {
+    "qwen": {
+      "tests": 233,
+      "pass": 233,
+      "fail": 0,
+      "skip": 0
+    },
+    "full": {
+      "tests": 2910,
+      "pass": 2879,
+      "fail": 0,
+      "cancelled": 0,
+      "skip": 31,
+      "skipReason": "当前 Linux 主机跳过平台相关用例"
+    }
+  },
+  "realMachine": {
+    "host": "192.168.31.246",
+    "testVersion": "1.0.47-test.20261208.1",
+    "health": "ready",
+    "restartCount": 0,
+    "desktopRestarted": false,
+    "flow": [
+      {
+        "scenario": "同一新会话发送首条消息",
+        "requestId": "m-76083977d36e442d858c160ed4ce031a",
+        "replyId": "m-29c33444d5e64286b1a38c531a0ebe99",
+        "sequence": 9921,
+        "chatId": "mxe6rzxhmxlbttzb",
+        "durationMs": 28171
+      },
+      {
+        "scenario": "同一会话续聊",
+        "requestId": "m-75b8394755d4406d9d3eccfb07e6c8e9",
+        "replyId": "m-819683b68d97443981f04e626ec58ffc",
+        "sequence": 9922,
+        "chatId": "mxe6rzxhmxlbttzb",
+        "durationMs": 30616
+      },
+      {
+        "scenario": "保留草稿后 /new 再发送",
+        "requestId": "m-f957d09554cc4469841d1fd5176b9371",
+        "replyId": "m-e10d52cd420d4a7b8d16ce8d8d0fe512",
+        "sequence": 9925,
+        "chatId": "mxe77fini3rxo0k3",
+        "durationMs": 24523
+      }
+    ],
+    "allRepliesEncrypted": true,
+    "queueEmptyAfterTest": true
+  },
+  "published": true,
+  "registryVerified": true,
+  "installedFromRegistry": true,
+  "previousNpmTarballDiff": {
+    "previousFiles": 23,
+    "files": 23,
+    "added": [],
+    "removed": [],
+    "changed": [
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/desktop-runtime.js",
+      "dist/src-ts/plugins/qwenwork/cdp-client.js",
+      "dist/src-ts/plugins/qwenwork/index.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "registryRegression": {
+    "test": "qwenwork-native-task-state",
+    "tests": 60,
+    "pass": 60,
+    "fail": 0,
+    "skip": 0
+  }
+}
