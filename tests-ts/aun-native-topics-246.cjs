@@ -80,7 +80,7 @@ async function invoke(path, params, invocation = {}) {
   if (invocation.expiresAt !== undefined) fail(Number.isSafeInteger(invocation.expiresAt) && invocation.expiresAt > Date.now(), "能力已过期，未执行");
   assert.equal((await state.backend.health()).status, "ready", "隔离桌面能力未就绪");
   if (invocation.expiresAt !== undefined) fail(invocation.expiresAt > Date.now(), "能力开始前已过期，未执行");
-  invocation.beforeStart?.();
+  await invocation.beforeStart?.();
   let result;
   try {
     result = await ability.handler(structuredClone(params), {

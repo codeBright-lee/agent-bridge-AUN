@@ -56,6 +56,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
   let actor = true;
   let sessionId = "管理会话甲";
   let currentOwner = ownerAid;
+  let peerOwner = "peer-owner.agentid.cn";
   let executions = 0;
   const invokedCallerAids: Array<string | undefined> = [];
   const invocations: any[] = [];
@@ -86,9 +87,9 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     AIDStore: class {
       list() { return { ok: true, data: { identities: [{ aid: providerAid }] } }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
-      async resolve() { return { ok: true, data: {
-        agent_md: { aid: providerAid, verification: { status: "verified" }, content: `---\naid: ${providerAid}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${providerAid}\n---\n` },
-        ownership: { status: "consensus", sub_aid: providerAid, owner_aid: currentOwner, cached: false },
+      async resolve(aid: string) { const resolvedOwner = aid === providerAid ? currentOwner : peerOwner; return { ok: true, data: {
+        agent_md: { aid, verification: { status: "verified" }, content: `---\naid: ${aid}\ntype: agent\nowner: ${resolvedOwner}\nownership:\n  statement:\n    owner_aid: ${resolvedOwner}\n    sub_aid: ${aid}\n---\n` },
+        ownership: { status: "consensus", sub_aid: aid, owner_aid: resolvedOwner, cached: false },
       } }; }
       close() {}
     },
@@ -96,7 +97,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
       storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
       on(_event: string, listener: typeof receive) { receive = payload => receiveAunMessage(plugin, listener, payload); return { unsubscribe() {} }; }
       async connect() {} async close() {}
-      async checkOwnershipConsensus() { return { status: "consensus", sub_aid: providerAid, owner_aid: currentOwner, cached: false }; }
+      async checkOwnershipConsensus(aid = providerAid) { return { status: "consensus", sub_aid: aid, owner_aid: aid === providerAid ? currentOwner : peerOwner, cached: false }; }
       async call(_method: string, params: Record<string, any>) {
         if (params.to === ownerAid) {
           ownerNoticeParts++;
@@ -121,7 +122,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
         assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
         if (hostFailure) throw hostFailure;
         if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
-        invocation.beforeStart?.();
+        await invocation.beforeStart?.();
         invocations.push(invocation);
         invokedCallerAids.push(invocation.callerAid);
         executions++; return handler(invocation);
@@ -129,6 +130,17 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     } as any);
   };
   await activate();
+  let contactAllowed = true;
+  let afterContactAccess: (() => void) | undefined;
+  const menu = (plugin as any).menu;
+  const bindingAccess = menu.bindingAccess.bind(menu);
+  menu.bindingAccess = async (aid: string, peer: string) => {
+    const access = await bindingAccess(aid, peer);
+    if (aid !== providerAid || peer !== callerAid) return access;
+    const result = { ...access, allowed: contactAllowed, blocked: !contactAllowed };
+    afterContactAccess?.();
+    return result;
+  };
   const http = async (method: string, path: string, body?: unknown) => {
     const route = routes.get(`${method} /api/plugins/aun/abilities${path}`);
     assert.ok(route, `缺少 Ability 管理路由：${method} ${path}`);
@@ -167,7 +179,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
     setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: (invocation?: any) => Promise<unknown>) { handler = value; },
     setOwnerNoticeStatus(value: string) { ownerNoticeStatus = value; },
-    setConsensusOwner(value: string) { currentOwner = value; },
+    setConsensusOwner(value: string) { currentOwner = value; }, setPeerOwner(value: string) { peerOwner = value; }, setContactAllowed(value: boolean) { contactAllowed = value; }, setAfterContactAccess(value: () => void) { afterContactAccess = value; },
     failOwnerPart(part: number) { failOwnerNoticePart = ownerNoticeParts + part; },
     delayOwnerNotice() { ownerNoticeGate = new Promise<void>(resolve => { releaseOwnerNotice = resolve; }); ownerNoticeEntered = new Promise<void>(resolve => { enteredOwnerNotice = resolve; }); },
     waitForOwnerNotice(part = 1) { return part === 1 ? ownerNoticeEntered : ownerNoticeParts >= part ? Promise.resolve() : new Promise<void>(resolve => ownerNoticeWaiters.push({ part, resolve })); }, releaseOwnerNotice() { releaseOwnerNotice?.(); ownerNoticeGate = undefined; },
@@ -844,6 +856,62 @@ test("持久 Owner 验证仍要求有效管理会话逐次批准，结果持久�
     assert.equal(state.sent.at(-1)?.payload.call_id, "重投一");
     assert.deepEqual(state.sent.at(-1)?.payload.result, { status: "ready" });
     assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("AUN 同 Owner 内部联系人发起的协作 Ability 自动逐次确认，不建立持续授权", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    await state.call("internal-collaboration", "internal-collaboration-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.executions(), 1);
+    assert.deepEqual(await state.pending(), []);
+    assert.equal(state.sent.at(-1)?.to, callerAid);
+    assert.deepEqual(state.sent.at(-1)?.payload.result, { status: "ready" });
+    assert.deepEqual((await state.http("GET", "/grants")).body.grants, []);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload?.type === "action_card"), false);
+  } finally { await state.close(); }
+});
+
+test("AUN 同 Owner 联系人策略拒绝时不自动确认，仍保留原逐次审批", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    state.setContactAllowed(false);
+    await state.call("blocked-internal-collaboration", "blocked-internal-collaboration-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.executions(), 0);
+    assert.equal((await state.pending()).length, 1);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload?.type === "action_card"), true);
+  } finally { await state.close(); }
+});
+
+test("AUN 同 Owner 联系人的普通 Ability 调用仍需原逐次审批", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    await state.call("ordinary-internal", "ordinary-internal-call");
+    assert.equal(state.executions(), 0);
+    assert.equal((await state.pending()).length, 1);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload?.type === "action_card"), true);
+  } finally { await state.close(); }
+});
+
+test("AUN 自动确认协作调用前重新核验 Owner 联系人准入", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    state.setAfterContactAccess(() => state.setContactAllowed(false));
+    await state.call("revoked-internal-collaboration", "revoked-internal-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.executions(), 0);
+    assert.deepEqual(await state.pending(), []);
+    assert.equal(state.sent.at(-1)?.to, callerAid);
+    assert.equal(state.sent.at(-1)?.payload.error.code, "permission_denied");
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "not_executed");
+    assert.deepEqual((await state.http("GET", "/grants")).body.grants, []);
   } finally { await state.close(); }
 });
 

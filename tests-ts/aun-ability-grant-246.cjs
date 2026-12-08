@@ -60,7 +60,7 @@ async function main() {
       await plugin.activate({ dataDir, config, logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", pluginVersion: () => "1.0.0",
         managementActor: () => "local", managementSession: () => ({ id: topic, expiresAt: Date.now() + 60000 }),
         listPluginAbilities: async () => [definition], callPlugin: async () => { throw new Error("不得调用桌面任务"); },
-        callPluginAbility: async (id, path, params, invocation) => { assert.equal(id, "approval-test"); assert.equal(path, definition.path); assert.deepEqual(params, {}); invocation.beforeStart(); executions++; return { status: "ready" }; },
+        callPluginAbility: async (id, path, params, invocation) => { assert.equal(id, "approval-test"); assert.equal(path, definition.path); assert.deepEqual(params, {}); await invocation.beforeStart(); executions++; return { status: "ready" }; },
         http: { register(route) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
       assert.equal((await plugin.health()).status, "ready");
     };

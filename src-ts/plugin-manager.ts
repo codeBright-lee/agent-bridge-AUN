@@ -1369,7 +1369,7 @@ export class PluginManager {
     if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
     return this.abilityDefinitions(target);
   }
-  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void | Promise<void>, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {
     const issued = aunExecution ? this.requireAunExecution(aunExecution, targetId) : undefined;
     let deadline: ReturnType<typeof collaborationDeadlineSignal> | undefined;
     try {
@@ -1393,7 +1393,7 @@ export class PluginManager {
         if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
         taskSignal.throwIfAborted();
         if (aunExecution) this.requireAunExecution(aunExecution, targetId);
-        beforeStart?.();
+        await beforeStart?.();
         let active = true;
         const checkActive = () => {
           taskSignal.throwIfAborted();

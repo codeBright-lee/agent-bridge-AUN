@@ -106,7 +106,7 @@ async function invoke(path, params, invocation = {}) {
   if (invocation.expiresAt !== undefined) assert.ok(invocation.expiresAt > Date.now(), "能力调用已过期");
   const ability = backend.abilities.find(item => item.definition.path === path);
   assert.ok(ability, `候选 Claude 缺少能力：${path}`);
-  invocation.beforeStart?.();
+  await invocation.beforeStart?.();
   const result = await ability.handler(structuredClone(params), { providerAid: self, callerAid: owner, path, signal: AbortSignal.any([lifecycle.signal, AbortSignal.timeout(180000)]), uploadAttachments: async () => { throw new Error("纯文本验收不允许上传附件"); } });
   report.calls.push({ path, sessionId: params.sessionId, count: result.sessions?.length, textHash: result.text ? hash(result.text) : undefined });
   return result;

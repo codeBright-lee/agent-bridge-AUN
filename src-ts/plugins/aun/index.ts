@@ -1675,7 +1675,7 @@ export class AunPlugin implements Plugin {
     } catch (error) { this.json(response, error instanceof AunCommandError ? error.statusCode : 409, { error: safeError(error) }); }
   };
 
-  private async decideAbilityOperation(key: string, fingerprint: string, approved: boolean, authorized: () => boolean, providerAid?: string, options: { grantDurationMs?: number | null; grantId?: string; deliver?: boolean } = {}): Promise<Record<string, unknown>> {
+  private async decideAbilityOperation(key: string, fingerprint: string, approved: boolean, authorized: () => boolean, providerAid?: string, options: { grantDurationMs?: number | null; grantId?: string; deliver?: boolean; beforeStart?: (entry: AbilityOperationEntry) => void | Promise<void> } = {}): Promise<Record<string, unknown>> {
     const store = this.abilityOperations;
     if (!store || this.abilityAuditUnavailable) throw new AunCommandError("持久操作账本不可用", 503);
     const original = await store.get(key);
@@ -1715,12 +1715,13 @@ export class AunPlugin implements Plugin {
         } else {
           const context = this.context!;
           const confirmed = entry;
-          const beforeStart = () => {
+          const beforeStart = async () => {
             if (grantId !== undefined && !store.grantActive(grantId, confirmed)) throw Object.assign(new Error("持续授权已到期或撤销，本次能力没有执行"), { code: "grant_unavailable" });
             if (this.context !== context || this.abilityOperations !== store || this.abilityAuditUnavailable || !this.acceptingMessages || !authorized() || !this.isAbilityOwnerVerified(confirmed.providerAid, ownerAid) || this.abilityOwners[confirmed.providerAid] !== ownerAid) throw Object.assign(new Error("管理会话、Owner 证明或操作账本已失效，本次能力没有执行"), { code: "confirmation_unavailable" });
             const pluginId = String(confirmed.executionTarget.pluginId);
             const rules = String(this.config.allow_from ?? "").split(",").map(value => value.trim()).filter(Boolean);
             if ((this.abilityRevisions.get(confirmed.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(confirmed.providerAid) || !this.clients.has(confirmed.providerAid) || this.bindings[confirmed.providerAid] !== pluginId || this.abilityOwners[confirmed.providerAid] !== confirmed.executionTarget.ownerAid || (context.pluginVersion?.(pluginId) ?? "") !== confirmed.executionTarget.pluginVersion || context.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[confirmed.providerAid]?.includes(confirmed.path) || this.abilityLedgers[confirmed.providerAid]?.[confirmed.path]?.definition_id !== confirmed.definitionId || (rules.length && !rules.includes("*") && !rules.includes(confirmed.authenticatedCaller))) throw Object.assign(new Error("Provider 发布、Owner policy 或执行目标已改变，本次能力没有执行"), { code: "provider_invalidated" });
+            await options.beforeStart?.(confirmed);
             handlerAuthorized = true;
           };
           const value = await this.callPluginAbility(String(entry.executionTarget.pluginId), entry.path, entry.params, {
@@ -4204,6 +4205,19 @@ export class AunPlugin implements Plugin {
                     const decision = await this.decideAbilityOperation(draft.entry.key, draft.entry.confirmationFingerprint, true, authorized, aid, { grantId: grant.id, deliver: false });
                     result = (decision.result as Record<string, unknown> | undefined) ?? result;
                     this.context?.logger.info("AUN Ability 使用已存在的持续授权", { aid, callerAid, path, operationId: payload.operation_id, grantId: grant.id, stage: "持续授权准入" });
+                  } else if (await this.isInternalCollaborationContact(draft.entry)) {
+                    const context = this.context;
+                    const authorized = () => this.context === context && this.abilityOperations === store && this.acceptingMessages
+                      && !this.revokingAbilityAids.has(aid) && this.clients.has(aid) && this.bindings[aid] === pluginId
+                      && this.abilityOwners[aid] === ownerAid && this.isAbilityOwnerVerified(aid, ownerAid);
+                    const decision = await this.decideAbilityOperation(draft.entry.key, draft.entry.confirmationFingerprint, true, authorized, aid, {
+                      deliver: false,
+                      beforeStart: async entry => {
+                        if (!await this.isInternalCollaborationContact(entry)) throw Object.assign(new Error("同 Owner 联系人准入已变化，本次协作调用不会执行"), { code: "permission_denied" });
+                      },
+                    });
+                    result = (decision.result as Record<string, unknown> | undefined) ?? result;
+                    this.context?.logger.info("AUN Ability 同 Owner 联系人协作调用已自动逐次确认", { aid, callerAid, path, operationId: payload.operation_id, stage: "内部协作准入" });
                   } else ownerNotice = draft.entry;
                 }
               }
@@ -4250,6 +4264,16 @@ export class AunPlugin implements Plugin {
     } catch (error) {
       this.context?.logger.warn("AUN Ability Owner 申请通知发送失败，请用 /ability pending 读取保留的待确认请求", { aid: entry.providerAid, ownerAid, callerAid: entry.authenticatedCaller, path: entry.path, operationId: entry.operationId, stage: "Owner 申请通知", error: safeError(errorDetails(error)) });
     }
+  }
+
+  private async isInternalCollaborationContact(entry: AbilityOperationEntry): Promise<boolean> {
+    const ownerAid = this.abilityOwners[entry.providerAid];
+    if (!entry.collaboration || !ownerAid || !this.isAbilityOwnerVerified(entry.providerAid, ownerAid) || !this.menu) return false;
+    try {
+      if (await this.resolveAunOwner(entry.authenticatedCaller, entry.providerAid) !== ownerAid) return false;
+      const access = await this.menu.bindingAccess(entry.providerAid, entry.authenticatedCaller);
+      return access.ownerAid === ownerAid && access.allowed && !access.blocked;
+    } catch { return false; }
   }
 
   private async abilityInvocationFailure(aid: string, callerAid: string, path: string, definitionId: string, params: Record<string, unknown>): Promise<{ code: string; message: string } | undefined> {

@@ -201,7 +201,7 @@ export class AunNativeTopics {
     });
   }
 
-  async call(ctx: NativeTopicsContext, path: string, params: unknown, signal: AbortSignal, guard?: NativeTopicsGuard, beforeStart?: () => void, expiresAt?: number, startGuard?: () => void): Promise<unknown> {
+  async call(ctx: NativeTopicsContext, path: string, params: unknown, signal: AbortSignal, guard?: NativeTopicsGuard, beforeStart?: () => void | Promise<void>, expiresAt?: number, startGuard?: () => void): Promise<unknown> {
     const snapshot = this.snapshot(ctx);
     if (typeof path !== "string" || !/^[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?)+$/.test(path)) throw new Error("Ability 路径无效");
     if (!record(params)) throw new Error("Ability 参数必须为对象");
@@ -385,7 +385,7 @@ export class AunNativeTopics {
   }
 
   private async invoke(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal,
-    path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void, expiresAt?: number, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<unknown> {
+    path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void | Promise<void>, expiresAt?: number, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<unknown> {
     if (!abilities.has(path)) throw new Error(`桌面 Agent 未声明能力：${path}`);
     signal.throwIfAborted();
     if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
@@ -396,7 +396,7 @@ export class AunNativeTopics {
         ...(snapshot.aunExecution ? { aunExecution: snapshot.aunExecution } : {}),
         ...(onMessage ? { onMessage } : {}),
         ...(expiresAt === undefined ? {} : { expiresAt }),
-        beforeStart: () => { signal.throwIfAborted(); startGuard?.(); signal.throwIfAborted(); beforeStart?.(); },
+        beforeStart: async () => { signal.throwIfAborted(); startGuard?.(); signal.throwIfAborted(); await beforeStart?.(); signal.throwIfAborted(); },
       });
     } catch (error) {
       signal.throwIfAborted();

@@ -601,7 +601,7 @@ async function fixture(options: { signal?: AbortSignal; resolveError?: () => { c
     const params = rawParams as Record<string, unknown>;
     abilityCalls.push({ path, params, callerAid: invocation.callerAid });
     await options.beforeAbilityStart?.(path);
-    invocation.beforeStart?.();
+    await invocation.beforeStart?.();
     if (path === "agent/session/files") return options.fileDelivery ? options.fileDelivery(params) : { sessionId: params.sessionId, text: params.text };
     if (path === "agent/session/events") return options.goalEvents ? options.goalEvents(params) : { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "complete", running: false, events: [] };
     if (path === "agent/session/status" || path === "agent/session/exit" || path === "agent/session/goal") return { sessionId: params.sessionId,

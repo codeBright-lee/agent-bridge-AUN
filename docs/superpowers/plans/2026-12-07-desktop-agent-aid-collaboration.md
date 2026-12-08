@@ -10,6 +10,8 @@
 
 **技术栈：**现有 TypeScript、Node.js、fastaun、JSON Schema、CDP 与客户端原生 MCP；不增加模型服务或通用调度平台。
 
+**Owner 审批补充：**AUN 核验到有效协作链中的调用方与 Provider 属于同一 Owner，且 Provider 的内部联系人策略允许时，可自动批准本次调用；启动前重新核验，且不创建持续授权。外部调用、策略拒绝和普通非协作调用保留原 Owner 逐次审批。
+
 **需求依据：**[已确认的需求与用例](../specs/2026-12-07-desktop-agent-aid-collaboration-design.md)。
 
 ## 工作区与现状
@@ -154,6 +156,12 @@ WorkBuddy 反向真机调用暴露旧底层工具注册旁路了原生 runtime �
 独立 `external-20261208-03` 的外部 Owner → WorkBuddy → 千问 → WorkBuddy → Owner 整轮原脚本通过（退出码 0、`report.ok=true`）。根请求 `call-8268a33a-ae04-4113-a3a1-48b7a77fc861`、下一跳 `call-99749af7-27c7-462a-90ea-94376ed66383`；两 handler 各一次，两跳共享根请求和截止时刻，认证身份、父链、祖先、逐级回投及两条建议原句采纳全部通过，原号查询不重跑。真实组合为外部 Owner 加两个桌面，不扩张为三个不同桌面客户端的实测结论。
 
 `wb-recovery-20261208-04` 重载原 TC-02 插件状态后，在同一原生会话完成 `self` 和两次原号 `result`，退出码 0、原报告通过。身份、scope、绑定版本、完整账本与原结果一致；千问未启动，无新增业务、发布、审批或会话。结合千问 TC-05 原号恢复，双端重载查询已实测。前述历史失败记录保留，当前完成状态以这些后续证据为准。
+
+## 同 Owner 内部协作的逐次确认
+
+按用户补充，协作 AID 若是同一 Owner 的内部联系人，管理员应自动确认本次协作请求。实现限定为包含有效 AUN 协作链、Provider Owner 已验证、Peer 的内部联系人策略允许且未屏蔽；使用原操作账本记录一次批准，不生成持续授权。Ability 真正启动前再次读取新鲜 AID Owner 共识与联系人准入，条件变化则本次不执行。普通无协作字段的调用继续 Owner 逐次审批，外部 Owner 来电也继续原审批。
+
+回归位于 `tests-ts/aun-ability-confirmation.test.ts`：覆盖内部协作自动执行且 grant 列表为空、联系人策略拒绝、普通调用仍待审、启动前联系人撤销后不执行。`decideAbilityOperation` 和宿主/AUN 原生话题启动回调支持等待异步准入检查；`plugin-manager` 保持先完成回调再启动 handler 的顺序。
 
 ## 验收映射与交付
 

@@ -502,6 +502,21 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
       await assert.rejects(revokedCall, error => error === revoked);
       assert.equal(handlerCalls, 0, "前置异步检查期间撤销授权后不能执行 handler");
     } finally { manager.config = originalConfig; releaseAuthorizationConfig(); }
+    let releaseBeforeStart!: () => void, enterBeforeStart!: () => void;
+    const beforeStartGate = new Promise<void>(resolve => { releaseBeforeStart = resolve; });
+    const beforeStartEntered = new Promise<void>(resolve => { enterBeforeStart = resolve; });
+    try {
+      const guardedCall = currentAunContext.callPluginAbility("sample", "agent/status/readiness", {}, {
+        providerAid: "owner.agentid.cn", beforeStart: async () => { enterBeforeStart(); await beforeStartGate; },
+      });
+      guardedCall.catch(() => undefined);
+      await beforeStartEntered;
+      assert.equal(handlerCalls, 0, "异步启动前校验完成前不能执行 handler");
+      releaseBeforeStart();
+      await guardedCall;
+      assert.equal(handlerCalls, 1);
+      handlerCalls = 0;
+    } finally { releaseBeforeStart(); }
     const expiresAt = Date.now() + 1_000;
     let clock = expiresAt - 500;
     t.mock.method(Date, "now", () => clock);

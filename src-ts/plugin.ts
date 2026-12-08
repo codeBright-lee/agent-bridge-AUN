@@ -139,7 +139,7 @@ export interface PluginContext {
   /** 仅 AUN 通道可为认证入站请求签发上下文，不能由业务参数声明身份。 */
   readonly issueAunExecutionContext?: (id: string, input: AunExecutionInput) => AunExecutionContext;
   /** AUN 专用：按精确 path 调用已绑定 Agent 的 handler。 */
-  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void; onMessage?: AgentRequest["onMessage"]; signal?: AbortSignal; aunExecution?: AunExecutionContext }) => Promise<unknown>;
+  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void | Promise<void>; onMessage?: AgentRequest["onMessage"]; signal?: AbortSignal; aunExecution?: AunExecutionContext }) => Promise<unknown>;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }
