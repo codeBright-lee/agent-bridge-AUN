@@ -31,7 +31,8 @@ function nativeTaskPage(modernEditor = false) {
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;
   let onQuery: (() => void) | undefined;
   const listeners = new Set<() => void>();
-  const visible = { getClientRects: () => [1], closest: (_selector?: string): object | null => null };
+  let composer: { querySelector(selector: string): object | null };
+  const visible = { getClientRects: () => [1], closest: (selector?: string): object | null => selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null };
   const editor = { ...visible, innerText: "", focus() {}, __reactFiberTest: {} as any };
   const update = (id?: string, subId = "native-sub") => {
     active = id; sub = subId;
@@ -44,13 +45,15 @@ function nativeTaskPage(modernEditor = false) {
     if (!active) update("created-chat", "created-sub");
     sent = true; editor.innerText = "";
   } };
+  composer = { querySelector: selector => selector.includes('aria-label="发送消息"') ? send : null };
+  let globalSend: object = send;
   let editors = [editor], messages: any[] = [], rows: any[] = [], replyParts = [message];
   const editorMatches = (selector: string) => selector.split(",").map(value => value.trim()).includes(modernEditor
     ? '[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]'
     : '.chat-input-editor-text[contenteditable="true"]');
   const document = {
     hidden: false,
-    querySelector: (selector: string) => editorMatches(selector) ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? send : null,
+    querySelector: (selector: string) => editorMatches(selector) ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? globalSend : null,
     querySelectorAll: (selector: string) => editorMatches(selector) ? editors : selector.includes("data-message-id") ? sent ? replyParts : messages : selector === "[data-chat-id]" ? rows : [],
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
     removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
@@ -72,11 +75,28 @@ function nativeTaskPage(modernEditor = false) {
   client.cdp = async (_method: string, params: { text: string }) => { editor.innerText = params.text; };
   client.readArtifacts = async () => [];
   return { client, editor, document, context, send, queries, update, listeners,
+    setGlobalSend: (value: object) => { globalSend = value; },
     setEditors: (value: typeof editors) => { editors = value; }, setMessages: (value: any[]) => { messages = value; },
     setReplyParts: (texts: string[]) => { replyParts = texts.map(text => ({ ...message, innerText: text })); },
     setRows: (value: any[]) => { rows = value; },
     onQuery: (value: () => void) => { onQuery = value; } };
 }
+
+test("千问只点击当前可见编辑器所在编辑区的发送按钮", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  let staleClicks = 0, currentClicks = 0;
+  page.setGlobalSend({ disabled: false, getAttribute: () => null, click() { staleClicks++; } });
+  const click = page.send.click;
+  page.send.click = () => { currentClicks++; click(); };
+  const pending = page.client.complete("只发送到当前编辑区", 30_000, undefined, undefined, undefined, undefined, true)
+    .then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await pending, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
+  assert.equal(staleClicks, 0);
+  assert.equal(currentClicks, 1);
+});
 
 test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 与外观类名", async () => {
   const page = nativeTaskPage();

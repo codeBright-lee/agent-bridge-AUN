@@ -16,8 +16,10 @@ function desktop(text: string) {
   let sends = 0;
   let hidden = false;
   let restored = 0;
-  const editor = { innerText: text, focus() { active = true; }, querySelectorAll: () => [send] };
-  const send = { disabled: false, getAttribute: () => null, click() { if (hidden) return; sends++; editor.innerText = ""; } };
+  let send: { disabled: boolean; getAttribute: () => null; click(): void };
+  const composer = { querySelector: (selector: string) => selector.includes('aria-label="发送消息"') ? send : null };
+  const editor = { innerText: text, focus() { active = true; }, closest: (selector: string) => selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null, querySelectorAll: () => [send] };
+  send = { disabled: false, getAttribute: () => null, click() { if (hidden) return; sends++; editor.innerText = ""; } };
   const create = { disabled: false, textContent: "New chat", getAttribute: () => null, click() { newChat = true; } };
   const target = { getAttribute: (key: string) => key.endsWith("host-id") ? "h" : key.endsWith("thread-id") ? "target" : String(newChat), click() { newChat = true; } };
   const document = {
@@ -73,7 +75,7 @@ test("千问确认首次点击尚未发生时只再次检查提交，不重复�
   let clickChecks = 0;
   const evaluate = qwenTestPage(client, page.context);
   (client as any).evaluate = async (expression: string) => {
-    if (expression.includes(`document.querySelector(${JSON.stringify('button[aria-label="发送消息"]')})?.click()`) && ++clickChecks === 1) page.hidden = true;
+    if (expression.includes(".click()") && ++clickChecks === 1) page.hidden = true;
     return evaluate(expression);
   };
   (client as any).cdp = async (_method: string, params: { text: string }) => { inserts++; page.editor.innerText += params.text; };
