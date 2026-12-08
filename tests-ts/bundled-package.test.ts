@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { execFile } from "node:child_process";
@@ -25,9 +25,26 @@ test("主包仅发布三个基础插件并提供统一的 aba 命令", async () 
   assert.equal(files.includes("dist/src-ts/plugins/workbuddy/index.js"), false);
   assert.ok(files.includes("dist/src-ts/plugins/workbuddy/executable.js"));
   assert.ok(files.includes("dist/src-ts/plugins/aun/identity-paths.js"), "CLI 迁移入口必须携带 AUN 路径模块");
-  assert.equal(files.some(file => file.startsWith("dist/src-ts/plugins/aun/") && !["dist/src-ts/plugins/aun/fs.js", "dist/src-ts/plugins/aun/fs-transfer.js", "dist/src-ts/plugins/aun/identity-paths.js"].includes(file)), false);
+  for (const file of ["attachments.js", "collaboration-context.js", "collaboration-mcp.js", "collaboration-service.js", "peer-messaging.js", "remote-ability-cli.js"]) {
+    const path = `dist/src-ts/plugins/aun/${file}`;
+    assert.ok(files.includes(path), `总包 CLI 的运行时依赖必须包含 ${path}`);
+  }
+  const aunRuntimeFiles = ["attachments.js", "collaboration-context.js", "collaboration-mcp.js", "collaboration-service.js", "fs.js", "fs-transfer.js", "identity-paths.js", "peer-messaging.js", "remote-ability-cli.js"];
+  assert.equal(files.some(file => file.startsWith("dist/src-ts/plugins/aun/") && !aunRuntimeFiles.includes(file.slice("dist/src-ts/plugins/aun/".length))), false);
   assert.equal(meta.dependencies["@anthropic-ai/claude-agent-sdk"], undefined);
   assert.equal(meta.dependencies["@larksuiteoapi/node-sdk"], undefined);
+  const packedRoot = await mkdtemp(join(process.cwd(), "dist", "package-runtime-check-"));
+  try {
+    for (const file of files) {
+      const target = join(packedRoot, file);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(join(process.cwd(), file), target);
+    }
+    const packedRequire = createRequire(join(packedRoot, "package.json"));
+    assert.doesNotThrow(() => packedRequire(join(packedRoot, "dist/src-ts/plugin-manager.js")), "总包发布内容必须可以加载后台核心的完整静态依赖");
+  } finally {
+    await rm(packedRoot, { recursive: true, force: true });
+  }
 });
 
 test("管理员宿主约束兼容旧后台识别的依赖键与 1.0.82 基线", async () => {
