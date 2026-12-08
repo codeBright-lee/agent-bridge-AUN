@@ -1,6 +1,6 @@
 # ABA 统一命令与最小安装设计
 
-用户已确定：主包为 `agent-bridge-aun`，AUN 插件为 `agent-bridge-auncore`，短命令由 `mab` 改为 `aba`。离线载荷保留后台、AUN、ABWeb 与 `agent-bridge-manager`；桌面插件按本机实际安装情况联网下载。保留 `agent-bridge` 长命令及已有配置、身份和会话路径，不迁移 `.mab` 数据。
+用户已确定：主包为 `agent-bridge-aun`，AUN 插件为 `agent-bridge-auncore`，短命令由 `mab` 改为 `aba`。离线载荷只保留后台、AUN、ABWeb 与 `agent-bridge-manager`，不包含 Feishu；桌面插件按本机实际安装情况联网下载。保留 `agent-bridge` 长命令及已有配置、身份和会话路径，不迁移 `.mab` 数据。
 
 ## 交付边界
 
