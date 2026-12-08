@@ -4,6 +4,8 @@ import test from "node:test";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 
+test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false); });
+
 test("首次启动未就绪后定时检查不再启动，收到消息才恢复并只提交一次任务", async () => {
   let available = false;
   let connected = false;
@@ -75,7 +77,7 @@ test("停止千问插件会结束由插件托管启动的桌面进程", async ()
   const terminated: unknown[] = [];
   const find = mock.method(desktopLaunch, "findWindowsExecutable", async () => "C:\\QwenWorkCN.exe");
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async () => 9338);
-  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => { args[5](child); return true; });
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => { args[4](child); return true; });
   const terminate = mock.method(desktopLaunch, "terminateOwnedProcess", async (process: unknown) => { terminated.push(process); });
   const plugin = new QwenworkPlugin({ client: { connect: async () => {}, close() {}, connected: () => true, direct: async () => "完成", send: async () => undefined } });
   try {

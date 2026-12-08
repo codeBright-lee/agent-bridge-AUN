@@ -6,12 +6,13 @@ export function qwenTestPage(client: any, context: any): (expression: string) =>
   const document = context.document;
   const queryAll = document.querySelectorAll?.bind(document) ?? (() => []);
   const originalFibers = new WeakMap<object, any>();
+  const composer = { querySelector: (selector: string) => document.querySelector(selector) ?? null };
   document.querySelectorAll = (selector: string) => {
     if (selector !== inputSelector) return queryAll(selector);
     const editor = document.querySelector(inputSelector);
     if (!editor) return [];
     editor.getClientRects ??= () => [1];
-    editor.closest ??= () => null;
+    editor.closest ??= (selector: string) => selector.split(",").includes('[data-slot="composer"]') || selector === '[data-slot="composer"][data-appearance="hero"]' ? composer : null;
     const key = Object.keys(editor).find(key => key.startsWith("__reactFiber")) ?? "__reactFiberTest";
     if (!originalFibers.has(editor)) originalFibers.set(editor, editor[key]);
     const blank = Boolean(document.querySelector(".new-task-model-selector"));

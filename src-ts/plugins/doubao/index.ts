@@ -14,7 +14,6 @@ import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
 import { createDoubaoAbilities } from "./ability";
-import { ensureDoubaoLoginState } from "./login-state";
 
 export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data")): Promise<string | undefined> {
   const runtime = join(root, "sandbox_runtime");
@@ -236,22 +235,20 @@ export class DoubaoPlugin {
           if (!isRecoverableCdpError(first) && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
-          const profile = join(this.dataDir ?? join(homedir(), ".agent-bridge", "doubao"), "desktop-profile");
           await (context.desktop ?? { recover: recoverDesktop }).recover({
-            executable, preferredPort: this.activeCdpPort, forceNewPort: true, ownedProcess: this.ownedProcess, profileDirectory: profile,
+            executable, preferredPort: this.activeCdpPort, forceNewPort: true, ownedProcess: this.ownedProcess,
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {
               this.activeCdpPort = port;
               (this.client as DoubaoCdpClient).setPort(port);
               this.sandboxRecoveryPorts = { ...context.runtime?.ports, doubao: port };
-              await ensureDoubaoLoginState(profile);
               if (this.dataDir) {
                 await mkdir(this.dataDir, { recursive: true });
                 const path = join(this.dataDir, "desktop-cdp.json");
                 await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort: this.preferredCdpPort, port }), { mode: 0o600 });
                 await rename(`${path}.tmp`, path);
               }
-              context.logger?.warn?.(`正在使用持久化登录目录启动豆包：${profile}，等待 CDP ${port}`);
+              context.logger?.warn?.(`正在使用豆包原有用户目录启动客户端，等待 CDP ${port}`);
             },
             connect: () => this.client!.connect(), timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000,
             onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,

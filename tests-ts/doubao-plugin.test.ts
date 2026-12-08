@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { runInNewContext } from "node:vm";
-import childProcess = require("node:child_process");
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { mkdirSync, readFileSync, writeFileSync, type PathLike } from "node:fs";
+import { readFileSync, type PathLike } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fsPromises = require("node:fs/promises");
@@ -12,6 +11,8 @@ import { DoubaoPlugin, quarantineDoubaoSandboxRuntime } from "../src-ts/plugins/
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
 import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/doubao/attachments";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
+
+test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false); });
 
 const imageUrl = "https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc_gen_image/test.png?signature=test";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
@@ -1226,7 +1227,7 @@ test("豆包插件在下一次任务前重新执行连接和启动流程", async
   } finally { await plugin.deactivate(); }
 });
 
-test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
+test("豆包启动沿用客户端默认目录且不创建副本", async (t) => {
   t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-default-profile-"));
   const executable = join(root, "Doubao.exe");
@@ -1234,12 +1235,12 @@ test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   await writeFile(executable, "");
   let connections = 0;
-  const profiles: unknown[] = [];
+  const launchArgs: string[][] = [];
   const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => {
     connections++;
     if (connections === 1) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   });
-  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => { profiles.push(args[2]); });
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => { launchArgs.push(args[1]); });
   const preparePort = mock.method(desktopLaunch, "prepareDesktopPort", async (path: string, port: number) => {
     assert.equal(path, executable);
     assert.equal(port, 9227);
@@ -1249,7 +1250,8 @@ test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
   const plugin = new DoubaoPlugin();
   try {
     await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.deepEqual(profiles, [join(dataDir, "desktop-profile")]);
+    assert.equal(launchArgs.length, 1);
+    assert.ok(!launchArgs[0].some(argument => argument.startsWith("--user-data-dir=")));
     assert.equal(preparePort.mock.callCount(), 1);
     assert.equal(restart.mock.calls[0].arguments[1][0], "--remote-debugging-port=9230");
   } finally {
@@ -1317,7 +1319,7 @@ test("豆包非端口连接错误不结束人工进程", async () => {
   let restarted = false;
   const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => { throw new Error("豆包页面协议错误"); });
   const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { terminated = true; return []; });
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async () => { restarted = true; });
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async () => { restarted = true; });
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DoubaoPlugin();
   try {
@@ -1352,8 +1354,8 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
   const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
     assert.equal(args[0], executable);
     restarted = true; connected = true;
-    args[5]?.({ pid: 12345, exitCode: null, signalCode: null, unref() {} });
-    await args[3]();
+    args[4]?.({ pid: 12345, exitCode: null, signalCode: null, unref() {} });
+    await args[2]();
   });
   const complete = mock.method(DoubaoCdpClient.prototype, "complete", async (_text: string, _signal?: AbortSignal, _attachments?: any, conversationId?: string) => {
     assert.ok(connected);
@@ -1384,163 +1386,9 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
   }
 });
 
-test("豆包首次启动先迁移已有登录状态且只启动一个持久化实例", async (t) => {
+for (const existingCopy of [false, true]) test(`豆包复用原登录目录，不复制或修改${existingCopy ? "已有" : "新的"}副本`, async t => {
   t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
-  const root = await mkdtemp(join(tmpdir(), "doubao-profile-fallback-"));
-  const executable = join(root, "Doubao.exe");
-  const localAppData = join(root, "local-app-data");
-  const dataDir = join(root, "state");
-  const defaultProfile = join(localAppData, "Doubao", "User Data");
-  const cookieFile = join(defaultProfile, "Default", "Network", "Cookies");
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  const previousLocalAppData = process.env.LOCALAPPDATA;
-  await mkdir(join(defaultProfile, "Default", "Network"), { recursive: true });
-  await writeFile(executable, "");
-  await writeFile(cookieFile, "logged-in-cookie");
-  process.env.LOCALAPPDATA = localAppData;
-  let connections = 0;
-  const profiles: unknown[] = [];
-  const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => {
-    connections++;
-    if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
-  });
-  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
-    profiles.push(args[2]);
-  });
-  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
-  Object.defineProperty(process, "platform", { value: "win32" });
-  const plugin = new DoubaoPlugin();
-  try {
-    await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.deepEqual(profiles, [join(dataDir, "desktop-profile")]);
-    assert.equal(await readFile(join(String(profiles[0]), "Default", "Network", "Cookies"), "utf8"), "logged-in-cookie");
-  } finally {
-    await plugin.deactivate();
-    prepare.mock.restore();
-    restart.mock.restore();
-    connect.mock.restore();
-    Object.defineProperty(process, "platform", platform);
-    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-    else process.env.LOCALAPPDATA = previousLocalAppData;
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("豆包已有持久化登录状态时不再复制默认目录", async (t) => {
-  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
-  const root = await mkdtemp(join(tmpdir(), "doubao-locked-profile-"));
-  const executable = join(root, "Doubao.exe");
-  const localAppData = join(root, "local-app-data");
-  const dataDir = join(root, "state");
-  const defaultProfile = join(localAppData, "Doubao", "User Data");
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  const previousLocalAppData = process.env.LOCALAPPDATA;
-  await mkdir(defaultProfile, { recursive: true });
-  await mkdir(join(dataDir, "desktop-profile"), { recursive: true });
-  await writeFile(executable, "");
-  await writeFile(join(defaultProfile, "Local State"), "logged-in-state");
-  await writeFile(join(dataDir, "desktop-profile", "Local State"), "existing-login-state");
-  process.env.LOCALAPPDATA = localAppData;
-  let connections = 0;
-  const profiles: unknown[] = [];
-  const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => {
-    connections++;
-    if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
-  });
-  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
-    profiles.push(args[2]);
-  });
-  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
-  const copy = mock.method(fsPromises, "cp", async () => {
-    throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
-  });
-  Object.defineProperty(process, "platform", { value: "win32" });
-  const plugin = new DoubaoPlugin();
-  try {
-    await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.equal(profiles.length, 1);
-    assert.equal(copy.mock.callCount(), 0);
-    assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "existing-login-state");
-  } finally {
-    await plugin.deactivate();
-    copy.mock.restore();
-    prepare.mock.restore();
-    restart.mock.restore();
-    connect.mock.restore();
-    Object.defineProperty(process, "platform", platform);
-    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-    else process.env.LOCALAPPDATA = previousLocalAppData;
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("豆包登录文件被占用时从同一快照复制密钥和 Cookies", async (t) => {
-  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
-  const root = await mkdtemp(join(tmpdir(), "doubao-backup-profile-"));
-  const executable = join(root, "Doubao.exe");
-  const localAppData = join(root, "local-app-data");
-  const dataDir = join(root, "state");
-  const defaultProfile = join(localAppData, "Doubao", "User Data");
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  const previousLocalAppData = process.env.LOCALAPPDATA;
-  await mkdir(join(defaultProfile, "Default", "Network"), { recursive: true });
-  await writeFile(executable, "");
-  await writeFile(join(defaultProfile, "Local State"), "logged-in-state");
-  await writeFile(join(defaultProfile, "Default", "Network", "Cookies"), "logged-in-cookie");
-  process.env.LOCALAPPDATA = localAppData;
-  let connections = 0;
-  const profiles: unknown[] = [];
-  const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => {
-    connections++;
-    if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
-  });
-  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
-    profiles.push(args[2]);
-  });
-  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
-  const originalCopy = fsPromises.cp;
-  const copy = mock.method(fsPromises, "cp", async (...args: Parameters<typeof fsPromises.cp>) => {
-    if (String(args[0]).endsWith("Network")) throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
-    return originalCopy(...args);
-  });
-  const snapshot = mock.method(childProcess, "execFile", (file: string, args: string[], _options: unknown, callback: (error: Error | null) => void) => {
-    assert.equal(file, "powershell.exe");
-    const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
-    assert.match(script, /Win32_ShadowCopy/);
-    assert.match(script, /finally[\s\S]*Remove-CimInstance/);
-    assert.match(script, /Get-FileHash/);
-    const spec = JSON.parse(Buffer.from(/FromBase64String\('([^']+)'\)/.exec(script)![1], "base64").toString());
-    assert.equal(spec.source, defaultProfile);
-    mkdirSync(join(spec.target, "Default", "Network"), { recursive: true });
-    writeFileSync(join(spec.target, "Local State"), "snapshot-key");
-    writeFileSync(join(spec.target, "Default", "Network", "Cookies"), "snapshot-cookie");
-    callback(null);
-    return {} as any;
-  });
-  Object.defineProperty(process, "platform", { value: "win32" });
-  const plugin = new DoubaoPlugin();
-  try {
-    await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.equal(profiles.length, 1);
-    assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "snapshot-key");
-    assert.equal(await readFile(join(dataDir, "desktop-profile", "Default", "Network", "Cookies"), "utf8"), "snapshot-cookie");
-  } finally {
-    await plugin.deactivate();
-    snapshot.mock.restore();
-    copy.mock.restore();
-    prepare.mock.restore();
-    restart.mock.restore();
-    connect.mock.restore();
-    Object.defineProperty(process, "platform", platform);
-    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-    else process.env.LOCALAPPDATA = previousLocalAppData;
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("豆包登录迁移失败拒绝启动，保留原目录且下次完整重试", async t => {
-  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
-  const root = await mkdtemp(join(tmpdir(), "doubao-login-copy-failed-"));
+  const root = await mkdtemp(join(tmpdir(), "doubao-original-profile-"));
   const executable = join(root, "Doubao.exe");
   const localAppData = join(root, "local-app-data");
   const source = join(localAppData, "Doubao", "User Data");
@@ -1549,37 +1397,36 @@ test("豆包登录迁移失败拒绝启动，保留原目录且下次完整重�
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   const previousLocalAppData = process.env.LOCALAPPDATA;
   await mkdir(join(source, "Default", "Network"), { recursive: true });
-  await mkdir(target, { recursive: true });
   await writeFile(executable, "");
-  await writeFile(join(source, "Local State"), "source-key");
-  await writeFile(join(source, "Default", "Network", "Cookies"), "source-cookie");
-  await writeFile(join(target, "用户文件"), "保留");
-  const originalCopy = fsPromises.cp;
-  let locked = true, launched = 0;
-  t.mock.method(fsPromises, "cp", async (...args: Parameters<typeof fsPromises.cp>) => {
-    if (locked && String(args[0]).endsWith("Network")) throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
-    return originalCopy(...args);
+  await writeFile(join(source, "Local State"), "原登录状态");
+  await writeFile(join(source, "Default", "Network", "Cookies"), "原 Cookie");
+  if (existingCopy) {
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, "Local State"), "旧登录副本");
+    await writeFile(join(target, "用户文件"), "保留");
+  }
+  const copy = t.mock.method(fsPromises, "cp", async () => { assert.fail("不得复制客户端数据"); });
+  let connects = 0;
+  t.mock.method(DoubaoCdpClient.prototype, "connect", async () => {
+    if (++connects === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
   });
-  t.mock.method(childProcess, "execFile", (_file: string, _args: string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
-    callback(Object.assign(new Error("快照权限不足"), { code: 9 }), "", "快照权限不足"); return {} as any;
-  });
-  t.mock.method(DoubaoCdpClient.prototype, "connect", async () => { throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" }); });
   t.mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
-  t.mock.method(desktopLaunch, "launchManagedAndWait", async () => { launched++; });
+  const launch = t.mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    assert.ok(!(args[1] as string[]).some(argument => argument.startsWith("--user-data-dir=")));
+  });
   process.env.LOCALAPPDATA = localAppData;
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DoubaoPlugin();
   try {
-    await assert.rejects(plugin.activate({ config: { executablePath: executable }, dataDir }), /登录|快照/);
-    assert.equal(launched, 0);
-    await assert.rejects(readFile(join(target, "Local State")), { code: "ENOENT" });
-    assert.equal(await readFile(join(target, "用户文件"), "utf8"), "保留");
-    locked = false;
     await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.equal(launched, 1);
-    assert.equal(await readFile(join(target, "Default", "Network", "Cookies"), "utf8"), "source-cookie");
-    assert.equal(await readFile(join(source, "Default", "Network", "Cookies"), "utf8"), "source-cookie");
-    assert.equal(await readFile(join(target, "用户文件"), "utf8"), "保留");
+    assert.equal(launch.mock.callCount(), 1);
+    assert.equal(copy.mock.callCount(), 0);
+    assert.equal(await readFile(join(source, "Local State"), "utf8"), "原登录状态");
+    assert.equal(await readFile(join(source, "Default", "Network", "Cookies"), "utf8"), "原 Cookie");
+    if (existingCopy) {
+      assert.equal(await readFile(join(target, "Local State"), "utf8"), "旧登录副本");
+      assert.equal(await readFile(join(target, "用户文件"), "utf8"), "保留");
+    } else await assert.rejects(readFile(join(target, "Local State")), { code: "ENOENT" });
   } finally {
     await plugin.deactivate();
     Object.defineProperty(process, "platform", platform);

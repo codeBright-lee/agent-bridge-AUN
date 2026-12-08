@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdir, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -78,7 +78,8 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
 export async function isWindowsExecutableRunning(executable: string, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<boolean> {
   if (platform !== "win32") return false;
   const target = resolve(executable).replace(/'/g, "''");
-  const script = `$ErrorActionPreference='Stop';$target='${target}';$running=Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target } | Select-Object -First 1;if($running){'true'}else{'false'}`;
+  // WorkBuddy 启动器转交版本进程后退出，仍需保护同一安装目录中的窗口。
+  const script = `$ErrorActionPreference='Stop';$target='${target}';$versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null};$running=Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1;if($running){'true'}else{'false'}`;
   const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
   const result = stdout.trim().toLowerCase();
   if (result !== "true" && result !== "false") throw new Error("无法确认桌面进程状态，已跳过自动启动");
@@ -163,11 +164,9 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
   return waitFor(connect, timeoutMs, 250);
 }
 
-export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
+export async function launchManagedAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
-  if (profileDirectory) await mkdir(profileDirectory, { recursive: true });
-  signal?.throwIfAborted();
-  const child = launch(executable, profileDirectory ? [...args, `--user-data-dir=${profileDirectory}`] : args);
+  const child = launch(executable, args);
   // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。
   const events = child as ChildProcess;
   const started = typeof events.once === "function" ? new Promise<void>((resolve, reject) => {
@@ -191,12 +190,6 @@ export async function launchManagedAndWait<T>(executable: string, args: string[]
     onProcess(undefined);
     throw error;
   } finally { if (signal && onAbort) signal.removeEventListener("abort", onAbort); }
-}
-
-export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, signal?: AbortSignal): Promise<T> {
-  await terminateOwnedProcess(child);
-  onProcess(undefined);
-  return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess, undefined, signal);
 }
 
 export async function selectDesktopPort(preferred: number, forceNew = false): Promise<number> {

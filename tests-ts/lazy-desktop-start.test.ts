@@ -13,6 +13,8 @@ import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import type { PluginContext } from "../src-ts/plugin";
 
+test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false); });
+
 test("千问定时状态检查不启动桌面，收到任务时才按需启动", async () => {
   let connected = true;
   let starts = 0;
@@ -59,7 +61,7 @@ test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async t
   const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
     launches++;
     connected = true;
-    await args[3]();
+    await args[2]();
   });
   const clientMethods = {
     activeSession: async () => "session-1",
@@ -107,7 +109,7 @@ for (const failure of [new Error("DSH CDP /json HTTP 404"), ...["ECONNRESET", "U
     launches++;
     assert.deepEqual(args[1], ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9333"]);
     connected = true;
-    await args[3]();
+    await args[2]();
   });
   const methods = [
     ["activeSession", async () => "session-1"],

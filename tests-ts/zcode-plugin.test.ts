@@ -6,6 +6,8 @@ import { ZcodeCdpClient } from "../src-ts/plugins/zcode/cdp-client";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import { AgentOperationError, errorDetails } from "../src-ts/agent";
 
+test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktop, "isWindowsExecutableRunning", async () => false); });
+
 function startupFixture(error = new TypeError("fetch failed", { cause: Object.assign(new Error("端口拒绝连接"), { code: "ECONNREFUSED" }) })) {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });

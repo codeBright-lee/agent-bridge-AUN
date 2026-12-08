@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,6 +14,8 @@ import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
 import { ChatgptCdpClient } from "../src-ts/plugins/chatgpt/cdp-client";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import { ZcodeCdpClient } from "../src-ts/plugins/zcode/cdp-client";
+
+test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktop, "isWindowsExecutableRunning", async () => false); });
 
 const cases = [
   { name: "豆包", create: () => new DoubaoPlugin(), client: DoubaoCdpClient.prototype },
@@ -53,12 +55,12 @@ for (const entry of cases) {
         if (mode === "unknown-owner") throw new Error("无法确认有效 CDP 对应的桌面进程树");
         return [];
       });
-      for (const method of ["launchAndWait", "launchManagedAndWait", "restartOwnedAndWait"] as const) {
+      for (const method of ["launchAndWait", "launchManagedAndWait"] as const) {
         t.mock.method(desktop, method, async (...args: any[]) => {
-          const executableIndex = method === "restartOwnedAndWait" ? 1 : 0;
-          calls.push(["launch", args[executableIndex], args[executableIndex + 1]]);
+          calls.push(["launch", args[0], args[1]]);
+          assert.ok(!(args[1] as string[]).some(argument => argument.startsWith("--user-data-dir=")), "沿用客户端原目录");
           connected = true;
-          await args[method === "launchAndWait" ? 2 : method === "launchManagedAndWait" ? 3 : 4]();
+          await args[2]();
         });
       }
       Object.defineProperty(process, "platform", { value: "win32" });
@@ -72,6 +74,8 @@ for (const entry of cases) {
           } else await assert.rejects(activation, mode === "unknown-owner" ? /无法确认有效 CDP/ : /旧桌面无法退出/);
         }
         else await activation;
+        assert.deepEqual((await readdir(dataDir)).filter(name => /desktop|mab-copy/.test(name) && name !== "desktop-cdp.json"), ["desktop-profile"]);
+        assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "保留原有登录状态");
         if (mode === "restart" || mode === "nested" || mode === "occupied") {
           assert.deepEqual(calls.map(call => call[0]), ["prepare", "launch", "cleanup"]);
           assert.equal(calls[1][1], process.execPath);

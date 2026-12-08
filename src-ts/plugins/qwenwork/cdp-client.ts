@@ -883,9 +883,10 @@ export class QwenCdpClient implements QwenClient {
         const inputMatches = collaborationInput ? `${collaborationInput} === ${JSON.stringify(text)}` : `input.innerText.trim() === ${JSON.stringify(text.trim())}`;
         const readyToSubmit = `(() => {
           const input = ${this.layoutVisibleEditorExpression};
-          const button = document.querySelector(${JSON.stringify(this.layoutSendSelector)});
+          const composer = input.closest(${JSON.stringify(`${this.layoutComposerSelector},[data-slot="composer"]`)});
+          const button = composer?.querySelector(${JSON.stringify(this.layoutSendSelector)});
           const generating = document.querySelector(${JSON.stringify(this.layoutStopSelector)});
-          return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && ${inputMatches}
+          return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && composer && button && getComputedStyle(button).visibility !== 'hidden' && ${inputMatches}
             && ${this.taskGuard(task)}
             && ${expectedBlankTaskToken ? `globalThis.__agentBridgeQwenBlankTask?.token === ${JSON.stringify(expectedBlankTaskToken)} && globalThis.__agentBridgeQwenBlankTask?.editor === input && document.querySelectorAll('[data-message-id]').length === 0` : "true"}
             && button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !generating);
@@ -933,7 +934,7 @@ export class QwenCdpClient implements QwenClient {
             if (!${readyToSubmit}) return false;
             const reservation = ${expectedBlankTaskToken ? "globalThis.__agentBridgeQwenBlankTask" : "undefined"};
             if (reservation) reservation.submitting = true;
-            try { document.querySelector(${JSON.stringify(this.layoutSendSelector)})?.click(); }
+            try { ${this.layoutVisibleEditorExpression}.closest(${JSON.stringify(`${this.layoutComposerSelector},[data-slot="composer"]`)})?.querySelector(${JSON.stringify(this.layoutSendSelector)})?.click(); }
             finally { if (reservation) reservation.submitting = false; }
             return true;
           })()`);

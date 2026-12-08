@@ -28,12 +28,13 @@ test("千问 CDP 求值超时丢弃旧连接，下一次请求不会复用失效
   await assert.rejects(client.cdp("Runtime.evaluate", { expression: "true" }), /CDP 尚未连接/);
 });
 
-function nativeTaskPage(modernEditor = false) {
+function nativeTaskPage(modernEditor = false, appearance = "hero") {
   const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;
   let onQuery: (() => void) | undefined;
   const listeners = new Set<() => void>();
-  const visible = { getClientRects: () => [1], closest: (_selector?: string): object | null => null };
+  let composer: { querySelector(selector: string): object | null };
+  const visible = { getClientRects: () => [1], closest: (selector?: string): object | null => selector?.split(",").some(value => value === '[data-slot="composer"]' || value === `[data-slot="composer"][data-appearance="${appearance}"]`) ? composer : null };
   const editor = { ...visible, innerText: "", focus() {}, __reactFiberTest: {} as any };
   const update = (id?: string, subId = "native-sub") => {
     active = id; sub = subId;
@@ -46,13 +47,15 @@ function nativeTaskPage(modernEditor = false) {
     if (!active) update("created-chat", "created-sub");
     sent = true; editor.innerText = "";
   } };
+  composer = { querySelector: selector => selector.includes('aria-label="发送消息"') ? send : null };
+  let globalSend: object = send;
   let editors = [editor], messages: any[] = [], rows: any[] = [], replyParts = [message];
   const editorMatches = (selector: string) => selector.split(",").map(value => value.trim()).includes(modernEditor
     ? '[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]'
     : '.chat-input-editor-text[contenteditable="true"]');
   const document = {
     hidden: false,
-    querySelector: (selector: string) => editorMatches(selector) ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? send : null,
+    querySelector: (selector: string) => editorMatches(selector) ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? globalSend : null,
     querySelectorAll: (selector: string) => editorMatches(selector) ? editors : selector.includes("data-message-id") ? sent ? replyParts : messages : selector === "[data-chat-id]" ? rows : [],
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
     removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
@@ -74,6 +77,7 @@ function nativeTaskPage(modernEditor = false) {
   client.cdp = async (_method: string, params: { text: string }) => { editor.innerText = params.text; };
   client.readArtifacts = async () => [];
   return { client, editor, document, context, send, queries, update, listeners,
+    setGlobalSend: (value: object) => { globalSend = value; },
     setEditors: (value: typeof editors) => { editors = value; }, setMessages: (value: any[]) => { messages = value; },
     setReplyParts: (texts: string[]) => { replyParts = texts.map(text => ({ ...message, innerText: text })); },
     setRows: (value: any[]) => { rows = value; },
@@ -459,6 +463,32 @@ test("千问普通任务保留原DOM核验，不采用协作controller提交值"
   assert.equal((await pending).text, "本轮原生回复");
   assert.equal(page.inserts, 1);
   assert.equal(page.clicks, 1);
+});
+
+test("千问只点击当前可见编辑器所在编辑区的发送按钮", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  let staleClicks = 0, currentClicks = 0;
+  page.setGlobalSend({ disabled: false, getAttribute: () => null, click() { staleClicks++; } });
+  const click = page.send.click;
+  page.send.click = () => { currentClicks++; click(); };
+  const pending = page.client.complete("只发送到当前编辑区", 30_000, undefined, undefined, undefined, undefined, true)
+    .then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await pending, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
+  assert.equal(staleClicks, 0);
+  assert.equal(currentClicks, 1);
+});
+
+test("千问续聊的 compact 编辑区也能发送，不受首页 hero 定位限制", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage(true, "compact");
+  const pending = page.client.complete("继续当前任务", 30_000, undefined, undefined, undefined, undefined, true)
+    .then((value: unknown) => ({ value }), (error: Error) => ({ error: error.message }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 10; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await pending, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
 });
 
 test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 与外观类名", async () => {

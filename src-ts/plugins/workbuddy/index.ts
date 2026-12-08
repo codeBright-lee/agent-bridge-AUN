@@ -759,10 +759,9 @@ export class WorkbuddyPlugin {
 
   private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string, preferredPort = port): Promise<void> {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
-    const profile = join(dataDir ?? join(homedir(), ".agent-bridge", "workbuddy"), "desktop");
     let activePort = port;
     const launch = (file: string, args: string[]) => {
-      const child = launchWorkbuddyDesktop(file, args, profile, activePort);
+      const child = launchWorkbuddyDesktop(file, args, activePort);
       this.registerDesktopProcess?.(child);
       return child;
     };
@@ -773,7 +772,7 @@ export class WorkbuddyPlugin {
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
         await (this.desktop ?? { recover: recoverDesktop }).recover({
-          executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process, profileDirectory: profile,
+          executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process,
           args: port => [`--remote-debugging-port=${port}`],
           beforeLaunch: async port => {
             activePort = port;
@@ -785,7 +784,7 @@ export class WorkbuddyPlugin {
               await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
               await rename(`${path}.tmp`, path);
             }
-            logger.info(`WorkBuddy CDP ${port} 不可用，启动唯一桥接实例`);
+            logger.info(`使用 WorkBuddy 原有用户目录启动客户端，等待 CDP ${port}`);
           },
           connect: () => this.client!.connect(), timeoutMs, launch,
           onProcess: child => { this.process = child; }, signal: this.startupSignal,

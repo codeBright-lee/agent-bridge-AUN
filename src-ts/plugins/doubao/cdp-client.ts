@@ -695,6 +695,26 @@ export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
       if (request || candidates.length !== 1) throw Error('豆包历史目录模块不唯一');
       request = candidates[0];
     }
+    if (modern && !request) {
+      // 2.39 移除目录专用包装，沿用客户端原生请求工厂和协议枚举。
+      const adapters = new Set(), commands = new Set();
+      for (const [id, factory] of factories()) {
+        const source = String(factory);
+        if (['uplinkKey:', 'downlinkKey:', 'uplink_body:', 'status_code:'].every(marker => source.includes(marker))) {
+          const candidates = Object.values(require(id) || {}).filter(value => typeof value === 'function');
+          if (candidates.length !== 1) throw Error('豆包历史请求工厂不唯一');
+          adapters.add(candidates[0]);
+        }
+        if (/\.PULL_RECENT_CONV_CHAIN\s*=/.test(source)) {
+          for (const value of Object.values(require(id) || {})) {
+            if (value && typeof value === 'object' && Number.isSafeInteger(value.PULL_RECENT_CONV_CHAIN) && value[value.PULL_RECENT_CONV_CHAIN] === 'PULL_RECENT_CONV_CHAIN') commands.add(value);
+          }
+        }
+      }
+      if (adapters.size !== 1 || commands.size !== 1) throw Error('豆包历史原生请求工厂或协议枚举不唯一');
+      request = [...adapters][0]({ url: '/im/chain/recent_conv', cmd: [...commands][0].PULL_RECENT_CONV_CHAIN, uplinkKey: 'pull_recent_conv_chain_uplink_body', downlinkKey: 'pull_recent_conv_chain_downlink_body' });
+      if (typeof request !== 'function') throw Error('豆包历史原生请求工厂未返回接口');
+    }
     if (!modern) {
       // 旧版固定导出仅作为兼容路径，仍由 webpack 模块自身提供实现。
       request = require(55807)?.V;

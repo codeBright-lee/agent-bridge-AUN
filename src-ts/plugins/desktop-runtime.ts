@@ -1,4 +1,4 @@
-import { launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
+import { isWindowsExecutableRunning, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
 
 export interface DesktopRecoveryRequest<T> {
   executable: string;
@@ -7,7 +7,6 @@ export interface DesktopRecoveryRequest<T> {
   /** 沙盒修复等明确要求重启的操作，不复用排队期间恢复的连接。 */
   forceRestart?: boolean;
   ownedProcess?: ManagedDesktopProcess;
-  profileDirectory?: string;
   args(port: number): string[];
   beforeLaunch?(port: number): Promise<void> | void;
   connect(): Promise<T>;
@@ -25,6 +24,10 @@ export interface DesktopRuntime {
 export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Promise<T> {
   const { signal } = request;
   signal?.throwIfAborted();
+  const ownsRunningProcess = request.ownedProcess && request.ownedProcess.exitCode == null && !request.ownedProcess.signalCode;
+  if (!ownsRunningProcess && !request.forceRestart && await isWindowsExecutableRunning(request.executable)) {
+    throw new Error(`客户端已运行但 CDP 不可用，请关闭客户端后重试以开启 CDP；已保留原窗口和用户数据：${request.executable}`);
+  }
   if (request.ownedProcess) {
     await terminateOwnedProcess(request.ownedProcess);
     request.onProcess(undefined);
@@ -36,7 +39,7 @@ export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Pro
   signal?.throwIfAborted();
   await request.beforeLaunch?.(port);
   signal?.throwIfAborted();
-  return launchManagedAndWait(request.executable, request.args(port), request.profileDirectory, request.connect, request.timeoutMs, request.onProcess, request.launch, signal);
+  return launchManagedAndWait(request.executable, request.args(port), request.connect, request.timeoutMs, request.onProcess, request.launch, signal);
 }
 
 export async function retainDesktop(executable: string, port: number): Promise<void> {
