@@ -67,9 +67,10 @@ async function main() {
     await activate();
     await send({ type: "text", text: "/ability help", thread_id: topic });
     await poll(async () => (await http("GET", "")).abilities[provider].ownerVerified, "真实测试 Owner 验证");
-    const call = async () => {
+    const call = async (collaboration = false) => {
       const id = randomUUID(); operations.add(id);
-      await send({ type: "ability", role: "call", call_id: id, operation_id: id, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 300 });
+      await send({ type: "ability", role: "call", call_id: id, operation_id: id, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 300,
+        ...(collaboration ? { agent_bridge_collaboration: { version: 1, rootRequestId: id, parentRequestId: id, ancestors: [owner], deadlineAt: Date.now() + 600000, maxDepth: 3 } } : {}) });
       return id;
     };
     const pending = id => poll(async () => (await http("GET", "/pending")).operations.find(item => item.operationId === id), "待确认申请");
@@ -109,6 +110,18 @@ async function main() {
     const finalId = await call(); await poll(() => received.find(raw => raw.payload?.operation_id === finalId && raw.payload.role === "result"), "补存后自动执行");
     assert.equal(executions, 6); assert.equal(chats, 0);
     report.checks.push("旧授权撤销后新申请可单次完成再补永久授权，补存不重跑，审批未进入模型");
+    for (const grant of grants) await http("POST", "/grants/revoke", { aid: provider, grantId: grant.id });
+    assert.deepEqual((await http("GET", "/grants")).grants, []);
+    const noticesBeforeCollaboration = received.filter(raw => raw.payload?.type === "action_card").length;
+    const internalId = await call(true);
+    const internalResult = await poll(() => received.find(raw => raw.payload?.operation_id === internalId && raw.payload.role === "result"), "同 Owner 协作自动确认");
+    assert.equal(internalResult.payload.ok, true); assert.equal(internalResult.payload.execution_state, "completed");
+    assert.deepEqual(internalResult.payload.result, { status: "ready" });
+    assert.equal(executions, 7); assert.equal(chats, 0);
+    assert.equal(received.filter(raw => raw.payload?.type === "action_card").length, noticesBeforeCollaboration);
+    assert.deepEqual((await http("GET", "/pending")).operations, []);
+    assert.deepEqual((await http("GET", "/grants")).grants, []);
+    report.checks.push("同 Owner 内部联系人协作调用真实加密回包、自动逐次确认，无审批卡片和持续授权");
     report.ok = true;
   } catch (error) { report.ok = false; report.error = error.message; process.exitCode = 1; }
   finally {
