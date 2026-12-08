@@ -38,12 +38,12 @@ export function createTaskAbility(handle: (request: AgentRequest) => Promise<Age
       auth_required: true, require_confirm: true, idempotency: "keyed",
       allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600,
     },
-    handler: async (params, { signal, uploadAttachments, onMessage }) => {
+    handler: async (params, { signal, uploadAttachments, onMessage, aunExecution }) => {
       signal.throwIfAborted();
       const task = (params as { task?: unknown } | null)?.task;
       if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["task", ...(acceptsImages ? ["attachments"] : [])].includes(key)) || typeof task !== "string" || !task.trim() || task.length > 20_000) throw new Error("任务参数必须包含 1 至 20,000 字符的非空 task，且不能包含未声明字段");
       const images = acceptsImages ? inputImages((params as { attachments?: unknown }).attachments) : [];
-      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(images.length ? { attachments: images } : {}), ...(onMessage ? { onMessage } : {}) }), signal);
+      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(aunExecution ? { aunExecution } : {}), ...(images.length ? { attachments: images } : {}), ...(onMessage ? { onMessage } : {}) }), signal);
       const items = response.attachments?.length ? response.attachments : asAttachments(response.images);
       validateAttachments(items);
       let text = response.text?.trim() ? (onMessage ? response.text : response.text.trim()) : "";

@@ -263,3 +263,12 @@ test("任务能力保留流式回调和正文空白，最终结果可以按已�
   assert.deepEqual(chunks, ["\n第一段"]);
   assert.deepEqual(result, { text: "\n第一段\n最终结果\n" });
 });
+
+
+test("任务能力保留宿主签发的 AUN 执行上下文引用", async () => {
+  const aunExecution = Object.freeze({ providerAid: "desktop.agentid.cn", callerAid: "peer.agentid.cn", requestId: "current-call" });
+  let forwarded: AgentRequest | undefined;
+  const ability = createTaskAbility(async request => { forwarded = request; return { text: "完成" }; });
+  await ability.handler({ task: "协作任务" }, { providerAid: aunExecution.providerAid, path: ability.definition.path, signal: new AbortController().signal, aunExecution } as any);
+  assert.equal((forwarded as any).aunExecution, aunExecution);
+});

@@ -87,6 +87,20 @@ test("桌面独立包携带受限布局运行时且不捆绑宿主 schema 服务
   await assert.rejects(access(join("packages", "aun", "dist/src-ts/desktop-layouts/profile.js")), { code: "ENOENT" });
 });
 
+test("千问、WorkBuddy 及复用其客户端的独立包携带协作工具定义", async () => {
+  const load = createRequire(__filename);
+  for (const id of ["qwenwork", "workbuddy", "zcode"]) {
+    for (const root of ["packages", "plugins"]) {
+      const directory = join(process.cwd(), root, id, "dist/src-ts/plugins/aun");
+      const artifact = join(directory, "collaboration-mcp.js");
+      await access(artifact);
+      assert.equal(load(artifact).COLLABORATION_TOOLS.length, 6);
+      await assert.rejects(access(join(directory, "collaboration-service.js")), { code: "ENOENT" });
+      await assert.rejects(access(join(directory, "remote-ability-cli.js")), { code: "ENOENT" });
+    }
+  }
+});
+
 test("五个桌面插件的安装清单声明模型来源能力", async () => {
   for (const id of ["chatgpt", "doubao", "dsh", "qwenwork", "workbuddy"]) {
     for (const root of ["packages", "plugins"]) {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -32,7 +33,7 @@ test("AUN 配置 Schema 接受有效 Owner 验证映射并拒绝无效 AID", asy
   assert.equal(validate({ ability_owner_verifications: { [providerAid]: "invalid" } }), false);
 });
 
-async function fixture(corruptStore = false, ownerConfigured = true, definitions = [definition]) {
+async function fixture(corruptStore = false, ownerConfigured = true, definitions = [definition], collaborationHost = false) {
   const root = await mkdtemp(join(tmpdir(), "aun-confirmation-"));
   if (corruptStore) await writeFile(join(root, "ability-operations.json"), "账本损坏", "utf8");
   const routes = new Map<string, any>();
@@ -55,8 +56,10 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
   let actor = true;
   let sessionId = "管理会话甲";
   let currentOwner = ownerAid;
+  let peerOwner = "peer-owner.agentid.cn";
   let executions = 0;
   const invokedCallerAids: Array<string | undefined> = [];
+  const invocations: any[] = [];
   let failSend = false;
   let failOwnerNotice = false;
   let ownerNoticeStatus = "delivered";
@@ -74,18 +77,19 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
   let enteredDefinitionRead!: () => void;
   let definitionReadEntered: Promise<void> | undefined;
   let definitionReadGate: Promise<void> | undefined;
+  let hostFailure: Error | undefined;
   let handlerStartEntered: Promise<void> | undefined;
   let handlerStartGate: Promise<void> | undefined;
   let enteredHandlerStart!: () => void;
   let releaseHandlerStart!: () => void;
-  let handler: () => Promise<unknown> = async () => ({ status: "ready" });
+  let handler: (invocation?: any) => Promise<unknown> = async () => ({ status: "ready" });
   let plugin = new AunPlugin({ sdk: {
     AIDStore: class {
       list() { return { ok: true, data: { identities: [{ aid: providerAid }] } }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
-      async resolve() { return { ok: true, data: {
-        agent_md: { aid: providerAid, verification: { status: "verified" }, content: `---\naid: ${providerAid}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${providerAid}\n---\n` },
-        ownership: { status: "consensus", sub_aid: providerAid, owner_aid: currentOwner, cached: false },
+      async resolve(aid: string) { const resolvedOwner = aid === providerAid ? currentOwner : peerOwner; return { ok: true, data: {
+        agent_md: { aid, verification: { status: "verified" }, content: `---\naid: ${aid}\ntype: agent\nowner: ${resolvedOwner}\nownership:\n  statement:\n    owner_aid: ${resolvedOwner}\n    sub_aid: ${aid}\n---\n` },
+        ownership: { status: "consensus", sub_aid: aid, owner_aid: resolvedOwner, cached: false },
       } }; }
       close() {}
     },
@@ -93,7 +97,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
       storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
       on(_event: string, listener: typeof receive) { receive = payload => receiveAunMessage(plugin, listener, payload); return { unsubscribe() {} }; }
       async connect() {} async close() {}
-      async checkOwnershipConsensus() { return { status: "consensus", sub_aid: providerAid, owner_aid: currentOwner, cached: false }; }
+      async checkOwnershipConsensus(aid = providerAid) { return { status: "consensus", sub_aid: aid, owner_aid: aid === providerAid ? currentOwner : peerOwner, cached: false }; }
       async call(_method: string, params: Record<string, any>) {
         if (params.to === ownerAid) {
           ownerNoticeParts++;
@@ -110,19 +114,33 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     let activeConfig = config;
     try { activeConfig = JSON.parse(await readFile(join(root, "config.json"), "utf8")); } catch { /* 首次启动使用测试配置 */ }
     await plugin.activate({
+      ...(collaborationHost ? { aunCollaborationVersion: 1, issueAunExecutionContext: (_id: string, input: any) => Object.freeze(structuredClone(input)) } : {}),
       dataDir: root, config: activeConfig, logger: { info() {}, warn(message: string, details: Record<string, unknown>) { warnings.push({ message, details }); }, error() {} }, callPlugin: async () => ({ text: "" }),
       pluginStatus: () => "ready", pluginVersion: () => "1.0.0", managementActor: () => actor ? "local" : undefined,
       managementSession: () => actor ? { id: sessionId, expiresAt: Date.now() + 60_000 } : undefined,
       listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return definitions; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
         assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
+        if (hostFailure) throw hostFailure;
         if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
-        invocation.beforeStart?.();
+        await invocation.beforeStart?.();
+        invocations.push(invocation);
         invokedCallerAids.push(invocation.callerAid);
-        executions++; return handler();
+        executions++; return handler(invocation);
       }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} },
     } as any);
   };
   await activate();
+  let contactAllowed = true;
+  let afterContactAccess: (() => void) | undefined;
+  const menu = (plugin as any).menu;
+  const bindingAccess = menu.bindingAccess.bind(menu);
+  menu.bindingAccess = async (aid: string, peer: string) => {
+    const access = await bindingAccess(aid, peer);
+    if (aid !== providerAid || peer !== callerAid) return access;
+    const result = { ...access, allowed: contactAllowed, blocked: !contactAllowed };
+    afterContactAccess?.();
+    return result;
+  };
   const http = async (method: string, path: string, body?: unknown) => {
     const route = routes.get(`${method} /api/plugins/aun/abilities${path}`);
     assert.ok(route, `缺少 Ability 管理路由：${method} ${path}`);
@@ -132,7 +150,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     return response;
   };
   return {
-    root, plugin, sent, warnings, storage, http, invokedCallerAids, executions: () => executions, chats: () => chats,
+    root, plugin, sent, warnings, storage, http, invokedCallerAids, invocations, executions: () => executions, chats: () => chats,
     call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
     receive: (value: unknown) => receive(value),
     ownerCommand: (text: string, threadId = "", overrides: Record<string, unknown> = {}) => receive({ from: ownerAid, to: providerAid, encrypted: true, payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) }, ...overrides }),
@@ -157,16 +175,18 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     },
     async pending() { const response = await http("GET", "/pending"); assert.equal(response.statusCode, 200); return response.body.operations as Array<Record<string, any>>; },
     confirm: (entry: Record<string, unknown>, approved = true) => http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved }),
+    confirmWithSignal: async (entry: Record<string, unknown>, signal: AbortSignal) => { (plugin as any).context.signal = signal; try { return await http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true }); } finally { (plugin as any).context.signal = undefined; } },
     setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
-    setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: () => Promise<unknown>) { handler = value; },
+    setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: (invocation?: any) => Promise<unknown>) { handler = value; },
     setOwnerNoticeStatus(value: string) { ownerNoticeStatus = value; },
-    setConsensusOwner(value: string) { currentOwner = value; },
+    setConsensusOwner(value: string) { currentOwner = value; }, setPeerOwner(value: string) { peerOwner = value; }, setContactAllowed(value: boolean) { contactAllowed = value; }, setAfterContactAccess(value: () => void) { afterContactAccess = value; },
     failOwnerPart(part: number) { failOwnerNoticePart = ownerNoticeParts + part; },
     delayOwnerNotice() { ownerNoticeGate = new Promise<void>(resolve => { releaseOwnerNotice = resolve; }); ownerNoticeEntered = new Promise<void>(resolve => { enteredOwnerNotice = resolve; }); },
     waitForOwnerNotice(part = 1) { return part === 1 ? ownerNoticeEntered : ownerNoticeParts >= part ? Promise.resolve() : new Promise<void>(resolve => ownerNoticeWaiters.push({ part, resolve })); }, releaseOwnerNotice() { releaseOwnerNotice?.(); ownerNoticeGate = undefined; },
     delayNextExecutionValidation() { blockingRead = definitionReads + 2; definitionReadGate = new Promise<void>(resolve => { releaseDefinitionRead = resolve; }); definitionReadEntered = new Promise<void>(resolve => { enteredDefinitionRead = resolve; }); },
     waitForExecutionValidation() { return definitionReadEntered; },
     releaseExecutionValidation() { releaseDefinitionRead?.(); },
+    setHostFailure(error: Error) { hostFailure = error; },
     delayHandlerStart() { handlerStartGate = new Promise<void>(resolve => { releaseHandlerStart = resolve; }); handlerStartEntered = new Promise<void>(resolve => { enteredHandlerStart = resolve; }); },
     waitForHandlerStart() { return handlerStartEntered; },
     releaseHandlerStart() { releaseHandlerStart?.(); },
@@ -839,6 +859,62 @@ test("持久 Owner 验证仍要求有效管理会话逐次批准，结果持久�
   } finally { await state.close(); }
 });
 
+test("AUN 同 Owner 内部联系人发起的协作 Ability 自动逐次确认，不建立持续授权", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    await state.call("internal-collaboration", "internal-collaboration-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.executions(), 1);
+    assert.deepEqual(await state.pending(), []);
+    assert.equal(state.sent.at(-1)?.to, callerAid);
+    assert.deepEqual(state.sent.at(-1)?.payload.result, { status: "ready" });
+    assert.deepEqual((await state.http("GET", "/grants")).body.grants, []);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload?.type === "action_card"), false);
+  } finally { await state.close(); }
+});
+
+test("AUN 同 Owner 联系人策略拒绝时不自动确认，仍保留原逐次审批", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    state.setContactAllowed(false);
+    await state.call("blocked-internal-collaboration", "blocked-internal-collaboration-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.executions(), 0);
+    assert.equal((await state.pending()).length, 1);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload?.type === "action_card"), true);
+  } finally { await state.close(); }
+});
+
+test("AUN 同 Owner 联系人的普通 Ability 调用仍需原逐次审批", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    await state.call("ordinary-internal", "ordinary-internal-call");
+    assert.equal(state.executions(), 0);
+    assert.equal((await state.pending()).length, 1);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload?.type === "action_card"), true);
+  } finally { await state.close(); }
+});
+
+test("AUN 自动确认协作调用前重新核验 Owner 联系人准入", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    state.setPeerOwner(ownerAid);
+    state.setAfterContactAccess(() => state.setContactAllowed(false));
+    await state.call("revoked-internal-collaboration", "revoked-internal-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.executions(), 0);
+    assert.deepEqual(await state.pending(), []);
+    assert.equal(state.sent.at(-1)?.to, callerAid);
+    assert.equal(state.sent.at(-1)?.payload.error.code, "permission_denied");
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "not_executed");
+    assert.deepEqual((await state.http("GET", "/grants")).body.grants, []);
+  } finally { await state.close(); }
+});
+
 test("AUN 从认证信封保存调用者，重载后仍向能力传递账本身份", async () => {
   const state = await fixture();
   try {
@@ -1420,4 +1496,166 @@ test("App 卡片点击不受随后新申请影响，重载后仍按原申请保�
     assert.equal((await state.http("GET", "/grants")).body.grants[0]?.operationKey, old.key);
     assert.equal(state.chats(), 0);
   } finally { await state.close(); }
+});
+
+
+const collaborationChain = (deadlineAt = Date.now() + 60_000) => ({ version: 1, rootRequestId: "root-call", parentRequestId: "upstream-call", ancestors: [callerAid], deadlineAt, maxDepth: 3 });
+
+test("旧宿主不宣告协作且显式拒绝协作扩展", async () => {
+  const state = await fixture();
+  try {
+    await state.call("unsupported", "unsupported-call", { agent_bridge_collaboration: collaborationChain() });
+    assert.equal(state.sent.at(-1)?.payload.error.code, "collaboration_unsupported");
+    assert.deepEqual(await state.pending(), []);
+  } finally { await state.close(); }
+});
+
+test("协作请求保存完整调用链，批准转发当前 call_id，终态过期重放不重跑", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    const chain = collaborationChain(Date.now() + 5000);
+    await state.call("collaboration-operation", "current-call", { agent_bridge_collaboration: chain });
+    const [entry] = await state.pending();
+    const saved = JSON.parse(await readFile(join(state.root, "ability-operations.json"), "utf8")).entries[0];
+    assert.deepEqual(saved.collaboration, chain);
+    await state.confirm(entry);
+    assert.deepEqual(state.invocations[0].aunExecution, { providerAid, callerAid, requestId: "current-call", chain });
+    assert.equal(state.invocations[0].expiresAt, chain.deadlineAt);
+    await state.call("collaboration-operation", "changed-call", { agent_bridge_collaboration: { ...chain, parentRequestId: "changed" } });
+    assert.equal(state.sent.at(-1)?.payload.error.code, "idempotency_conflict");
+    const originalNow = Date.now;
+    Date.now = () => chain.deadlineAt + 1;
+    try { await state.call("collaboration-operation", "replay-call", { agent_bridge_collaboration: chain }); }
+    finally { Date.now = originalNow; }
+    assert.equal(state.sent.at(-1)?.payload.ok, true);
+    assert.equal(state.executions(), 1);
+    await state.receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: "discover-chain", operation_id: "discover-chain", ability_path: "protocol/discover", params: { spec_version: "aid-ability/2", window_seconds: 5 }, ttl: 5 } });
+    assert.deepEqual(state.sent.at(-1)?.payload.result.protocol.agent_bridge_collaboration, { versions: [1] });
+  } finally { await state.close(); }
+});
+
+for (const patch of [{ ancestors: ["other.agentid.cn"] }, { ancestors: [providerAid, callerAid] }, { maxDepth: 0 }, { version: 2 }]) test(`协作请求在申请前拒绝无效链 ${JSON.stringify(patch)}`, async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.call("invalid-chain", "invalid-chain", { agent_bridge_collaboration: { ...collaborationChain(), ...patch } });
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "not_executed");
+    assert.match(state.sent.at(-1)?.payload.error.code, /COLLABORATION_/);
+    assert.deepEqual(await state.pending(), []);
+  } finally { await state.close(); }
+});
+
+
+test("协作总时限穿透原生桥取消 handler 和等待，终态不自动重发", async () => {
+  const state = await fixture(false, true, [definition], true);
+  const keepAlive = setTimeout(() => {}, 2000);
+  try {
+    await state.proveOwner();
+    const chain = collaborationChain(Date.now() + 300);
+    await state.call("timed-operation", "timed-call", { agent_bridge_collaboration: chain });
+    const [entry] = await state.pending();
+    let reached: AbortSignal | undefined;
+    state.setHandler(invocation => { reached = invocation.signal; return new Promise((_, reject) => invocation.signal.addEventListener("abort", () => reject(invocation.signal.reason), { once: true })); });
+    const result = await state.confirm(entry);
+    assert.equal(reached?.aborted, true);
+    assert.equal(result.body.result.execution_state, "failed");
+    await state.call("timed-operation", "timed-replay", { agent_bridge_collaboration: chain });
+    assert.equal(state.executions(), 1);
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "failed");
+  } finally { clearTimeout(keepAlive); await state.close(); }
+});
+
+test("协作等待超时在 handler 开始前明确记录未执行", async () => {
+  const state = await fixture(false, true, [definition], true);
+  const keepAlive = setTimeout(() => {}, 2000);
+  try {
+    await state.proveOwner();
+    await state.call("queued-operation", "queued-call", { agent_bridge_collaboration: collaborationChain(Date.now() + 250) });
+    const [entry] = await state.pending();
+    state.delayHandlerStart();
+    const confirmation = state.confirm(entry);
+    await state.waitForHandlerStart();
+    const result = await confirmation;
+    assert.equal(result.body.result.execution_state, "not_executed");
+    assert.equal(result.body.result.error.code, "COLLABORATION_EXPIRED");
+    state.releaseHandlerStart();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.executions(), 0);
+  } finally { clearTimeout(keepAlive); state.releaseHandlerStart(); await state.close(); }
+});
+
+test("持续授权复用范围但每次保留各自协作链和当前请求 ID", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    await state.call("grant-first", "grant-first-call", { agent_bridge_collaboration: collaborationChain() });
+    const [entry] = await state.pending();
+    await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs: 43_200_000 });
+    const chain = { ...collaborationChain(), rootRequestId: "another-root", parentRequestId: "another-parent" };
+    await state.call("grant-next", "grant-current-call", { agent_bridge_collaboration: chain });
+    assert.equal(state.executions(), 2);
+    assert.deepEqual(state.invocations[1].aunExecution, { providerAid, callerAid, requestId: "grant-current-call", chain });
+    const grant = (await state.http("GET", "/grants")).body.grants[0];
+    assert.equal(Object.hasOwn(grant, "collaboration"), false);
+  } finally { await state.close(); }
+});
+
+
+test("重启形成未知状态的协作操作过期后仅回投原记录", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    const chain = collaborationChain(Date.now() + 5000);
+    await state.call("unknown-operation", "unknown-call", { agent_bridge_collaboration: chain });
+    const file = join(state.root, "ability-operations.json");
+    const snapshot = JSON.parse(await readFile(file, "utf8"));
+    snapshot.entries[0].state = "executing";
+    await writeFile(file, JSON.stringify(snapshot));
+    const originalNow = Date.now;
+    Date.now = () => chain.deadlineAt + 1;
+    try {
+      await state.restart();
+      await state.call("unknown-operation", "unknown-replay", { agent_bridge_collaboration: chain });
+    } finally { Date.now = originalNow; }
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "unknown");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+
+test("宿主在 handler 之前拒绝调用时记录未执行", async () => {
+  const state = await fixture(false, true, [definition], true);
+  try {
+    await state.proveOwner();
+    await state.call("host-rejected", "host-rejected-call", { agent_bridge_collaboration: collaborationChain() });
+    const [entry] = await state.pending();
+    state.setHostFailure(new Error("宿主目标已不可用"));
+    const result = await state.confirm(entry);
+    assert.equal(result.body.result.execution_state, "not_executed");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+
+test("AUN Ability 正常 handler 完成后释放 deadline 计时器和上游监听", async t => {
+  const state = await fixture(false, true, [definition], true);
+  const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let created = 0;
+  t.mock.method(globalThis, "setTimeout", ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+    const timer = originalSet(callback, ms, ...args); if (ms && ms >= 60_000 - 10_000 && ms <= 60_000) { timers.add(timer); created++; } return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); originalClear(timer); }) as typeof clearTimeout);
+  try {
+    await state.proveOwner();
+    const chain = collaborationChain(Date.now() + 60_000);
+    await state.call("dispose-deadline", "dispose-call", { agent_bridge_collaboration: chain });
+    const [entry] = await state.pending();
+    const upstream = new AbortController();
+    const listeners = getEventListeners(upstream.signal, "abort").length;
+    await state.confirmWithSignal(entry, upstream.signal);
+    assert.ok(created > 0, "必须实际创建过截止计时器");
+    assert.equal(timers.size, 0);
+    assert.equal(getEventListeners(upstream.signal, "abort").length, listeners);
+    assert.equal(upstream.signal.aborted, false);
+  } finally { for (const timer of timers) originalClear(timer); await state.close(); }
 });

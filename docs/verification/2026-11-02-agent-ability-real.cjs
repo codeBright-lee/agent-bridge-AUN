@@ -38,7 +38,7 @@ async function main() {
   const invokeReadiness = async (id, path, params, context) => {
     assert.equal(id, 'workbuddy'); assert.equal(path, readiness.definition.path); assert.equal(context.providerAid, providerAid);
     if (Date.now() >= context.expiresAt) throw Object.assign(new Error('能力调用已过期'), { code: 'message_expired' });
-    context.beforeStart?.();
+    await context.beforeStart?.();
     if (Date.now() >= context.expiresAt) throw Object.assign(new Error('能力调用已过期'), { code: 'message_expired' });
     calls++;
     return readiness.handler(params, { providerAid, path, signal: AbortSignal.timeout(10000) });

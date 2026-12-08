@@ -94,3 +94,16 @@ test("重载时在途选择不能重新写回，排队旧操作不能在新实�
   await assert.rejects(queued, /重载/);
   assert.equal(started, false);
 });
+
+
+test("通用任务包装保留宿主执行对象供原生会话绑定核验", async () => {
+  const f = fixture();
+  const aunExecution = Object.freeze({ providerAid: "desktop.agentid.cn", callerAid: "peer.agentid.cn", requestId: "adapter-call" });
+  let forwarded: any;
+  let invocation: any;
+  f.adapter.run = async (request, _id, context) => { forwarded = request; invocation = context; return { text: "完成", sessionId: "native-session" }; };
+  const ability = f.tasks.abilities.find(item => item.definition.path === "agent/task/run")!;
+  await ability.handler({ task: "调用" }, { ...aunExecution, aunExecution, path: ability.definition.path, signal: new AbortController().signal } as any);
+  assert.equal(forwarded.aunExecution, aunExecution);
+  assert.equal(invocation.aunExecution, aunExecution);
+});

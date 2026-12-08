@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QwenCdpClient, inputSelector } from "../src-ts/plugins/qwenwork/cdp-client";
 
@@ -81,6 +83,387 @@ function nativeTaskPage(modernEditor = false, appearance = "hero") {
     setRows: (value: any[]) => { rows = value; },
     onQuery: (value: () => void) => { onQuery = value; } };
 }
+
+function collaborationCreatedTaskPage() {
+  const page = nativeTaskPage(), client = page.client;
+  const address = "file:///C:/Users/test/AppData/Local/Programs/QwenWorkCN/2.4.3-26120204/resources/app.asar/out/renderer/index.html#windowId=window-2&windowStorageId=fixture-window";
+  const moduleUrl = new URL("./assets/http-feedback-adapter-2pnxPZkj.js", address).href;
+  const execution = { providerAid: "qwen.agentid.cn", requestId: "本次原请求", chain: { version: 1 } };
+  const bound: any[] = [], navigated: any[] = [], imported: string[] = [];
+  let created = 0, validScope = true, onImport: (() => void) | undefined, onNavigate: (() => void) | undefined;
+  let result: any = { status: "applied", chatId: "created-chat", subChatId: "created-sub" };
+  let nativeNavigation: ((options: any) => Promise<any>) | undefined;
+  let generating = false;
+  const context = page.context as any;
+  context.location.href = address;
+  context.navigator = { userAgent: "Windows NT QwenWorkCN/2.4.3" };
+  context.performance = { getEntriesByType: () => [{ name: moduleUrl }] };
+  context.AbortController = AbortController;
+  context.setTimeout = setTimeout; context.clearTimeout = clearTimeout;
+  const querySelector = page.document.querySelector;
+  page.document.querySelector = (selector: string): any => selector.includes("停止") && generating ? {} : querySelector(selector);
+  async function navigateToChat(chatId: string, options: any) {
+    navigated.push({ chatId, ...options });
+    onNavigate?.();
+    if (nativeNavigation) return nativeNavigation(options);
+    if (result.status === "applied") page.update(result.chatId, result.subChatId);
+    return result;
+  }
+  function getCurrentView() { return { type: "chat", ...page.editor.__reactFiberTest.memoizedProps }; }
+  context.nativeImport = async (url: string) => { imported.push(url); onImport?.(); return { iR: navigateToChat, hE: getCurrentView }; };
+  // VM 不加载 Windows 安装目录，模块加载作为 I/O 边界；其余导航表达式原样执行。
+  client.evaluate = async (expression: string) => runInNewContext(expression.replace("import(moduleUrl.href)", "nativeImport(moduleUrl.href)"), context);
+  client.socket = { readyState: 1 };
+  client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  const trpc = client.trpc;
+  client.trpc = async (path: string, type: string, input: any) => {
+    let data: any;
+    if (path === "projects.getOrCreateDefaultWorkspace") data = { id: "project" };
+    else if (path === "chats.create") { created++; data = { id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] }; }
+    else if (path === "auth.checkLocalIdentityScope") data = { valid: validScope };
+    else if (path === "chats.get" && input.id === "created-chat") data = { id: "created-chat", subChats: [{ id: "created-sub", chatId: "created-chat" }] };
+    else return trpc(path, type, input);
+    page.queries.push({ path, input });
+    return { result: { type: "data", data: { json: data } } };
+  };
+  return { ...page, context, execution, bound, navigated, imported, moduleUrl, get created() { return created; },
+    setGenerating: (value: boolean) => { generating = value; }, setScopeValid: (value: boolean) => { validScope = value; },
+    onImport: (value: () => void) => { onImport = value; }, onNavigate: (value: () => void) => { onNavigate = value; },
+    setNavigation: (value: (options: any) => Promise<any>) => { nativeNavigation = value; },
+    setResult: (value: any) => { result = value; } };
+}
+
+test("千问协作创建后侧栏零行也用当前窗口原生导航激活唯一任务", async () => {
+  const page = collaborationCreatedTaskPage(), before = page.context.location.href;
+  assert.deepEqual(page.document.querySelectorAll("[data-chat-id]"), []);
+  assert.equal(await page.client.createCollaborationSession(page.execution), "created-chat");
+  assert.equal(page.created, 1);
+  assert.deepEqual(page.imported, [page.moduleUrl]);
+  assert.equal(page.navigated.length, 1);
+  assert.equal(page.navigated[0].chatId, "created-chat");
+  assert.equal(page.navigated[0].subChatId, "created-sub");
+  assert.equal(page.navigated[0].waitForPresentation, true);
+  assert.equal(page.context.location.href, before);
+  assert.equal(page.bound[0][0], "created-sub");
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问协作导航模块按已核验静态导入定位，不依赖 performance 资源历史", async () => {
+  const page = collaborationCreatedTaskPage(), before = page.context.location.href;
+  page.context.performance.getEntriesByType = () => [];
+  assert.equal(await page.client.createCollaborationSession(page.execution), "created-chat");
+  assert.equal(page.created, 1);
+  assert.deepEqual(page.imported, [page.moduleUrl]);
+  assert.equal(page.navigated.length, 1);
+  assert.equal(page.context.location.href, before);
+  assert.equal(page.bound[0][0], "created-sub");
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问协作创建前保留草稿和生成中任务，异步模块加载后重新核验空闲", async () => {
+  for (const generating of [false, true]) {
+    const page = collaborationCreatedTaskPage();
+    if (generating) page.setGenerating(true); else page.editor.innerText = "用户草稿";
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /未发送内容|正在生成/);
+    assert.equal(page.created, 0);
+    const changed = collaborationCreatedTaskPage();
+    changed.onImport(() => { if (generating) changed.setGenerating(true); else changed.editor.innerText = "稍后输入的草稿"; });
+    await assert.rejects(changed.client.createCollaborationSession(changed.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(changed.created, 1);
+    assert.equal(changed.navigated.length, 0);
+    assert.equal(changed.bound.length, 0);
+  }
+});
+
+test("千问协作原生导航拒绝或目标不符时保留原创建ID且不绑定", async () => {
+  for (const result of [{ status: "not-applied", reason: "close-cancelled" }, { status: "applied", chatId: "wrong-chat", subChatId: "wrong-sub" }]) {
+    const page = collaborationCreatedTaskPage(); page.setResult(result);
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作模块导入及导航期间身份scope或CDP实例变化时不绑定", async () => {
+  for (const change of [
+    (page: ReturnType<typeof collaborationCreatedTaskPage>) => page.setScopeValid(false),
+    (page: ReturnType<typeof collaborationCreatedTaskPage>) => { page.client.socket = { readyState: 1 }; },
+  ]) {
+    const importing = collaborationCreatedTaskPage(); importing.onImport(() => change(importing));
+    await assert.rejects(importing.client.createCollaborationSession(importing.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(importing.created, 1);
+    assert.equal(importing.navigated.length, 0);
+    assert.equal(importing.bound.length, 0);
+    const page = collaborationCreatedTaskPage(); page.onNavigate(() => change(page));
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 1);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作模块加载期间切换任务或窗口时不导航，未知构建和模块拒绝使用", async () => {
+  const cases: Array<{ duringImport?: boolean; change(page: ReturnType<typeof collaborationCreatedTaskPage>): void }> = [
+    { duringImport: true, change: page => page.update("other-chat", "other-sub") },
+    { duringImport: true, change: page => { page.context.location.href += "&changed=1"; } },
+    { change: page => { page.context.navigator.userAgent = "QwenWorkCN/2.4.4"; } },
+    { change: page => {
+      page.context.location.href = page.context.location.href.replace("/QwenWorkCN/", "/UnverifiedClient/");
+      page.context.navigator.userAgent = "QwenWorkCN/2.4.3-26120204";
+      page.context.performance.getEntriesByType = () => [{ name: new URL("./assets/http-feedback-adapter-2pnxPZkj.js", page.context.location.href).href }];
+    } },
+    { change: page => { page.context.nativeImport = async () => ({ iR: () => undefined }); } },
+  ];
+  for (const { change, duringImport } of cases) {
+    const page = collaborationCreatedTaskPage();
+    if (duringImport) page.onImport(() => change(page)); else change(page);
+    await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 0);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作原生导航保护允许本次旧任务到目标任务，拒绝第三任务", async () => {
+  const page = collaborationCreatedTaskPage();
+  page.setNavigation(async options => {
+    assert.equal(options.isCurrent(), true);
+    page.update("created-chat", "created-sub");
+    assert.equal(options.isCurrent(), true);
+    page.update("unrelated-chat", "unrelated-sub");
+    assert.equal(options.isCurrent(), false);
+    return { status: "not-applied", reason: "source-unavailable" };
+  });
+  await assert.rejects(page.client.createCollaborationSession(page.execution), /已创建（created-chat）.*未发送消息/);
+  assert.equal(page.created, 1);
+  assert.equal(page.bound.length, 0);
+});
+
+test("千问协作取消和导航超时终止原等待，不创建第二次任务", async () => {
+  for (const cancel of [true, false]) {
+    const page = collaborationCreatedTaskPage(), controller = new AbortController();
+    page.setNavigation(options => new Promise(resolve => {
+      assert.equal(options.waitForPresentation, true);
+      if (cancel) {
+        options.signal.addEventListener("abort", () => resolve({ status: "not-applied", reason: "cancelled" }), { once: true });
+        controller.abort(new Error("取消本轮"));
+      } else setTimeout(() => resolve({ status: "not-applied", reason: "timeout" }), options.timeoutMs);
+    }));
+    await assert.rejects(page.client.createCollaborationSession(page.execution, controller.signal), /已创建（created-chat）.*未发送消息/);
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 1);
+    assert.equal(page.bound.length, 0);
+  }
+});
+
+test("千问协作模块导入等待可取消或超时收束，完成后也不会导航", async () => {
+  for (const cancel of [true, false]) {
+    const page = collaborationCreatedTaskPage(), controller = new AbortController();
+    let finishImport: (() => void) | undefined;
+    page.context.nativeImport = () => new Promise<void>(resolve => {
+      finishImport = resolve;
+      if (cancel) controller.abort(new Error("取消模块导入"));
+    });
+    await assert.rejects(page.client.createCollaborationSession(page.execution, controller.signal), /已创建（created-chat）.*未发送消息/);
+    finishImport?.();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(page.created, 1);
+    assert.equal(page.navigated.length, 0);
+    assert.equal(page.bound.length, 0);
+    assert.equal(Object.keys(page.context.globalThis).some(key => key.startsWith("__agentBridgeQwenNavigation_")), false);
+  }
+});
+
+function collaborationSubmitPage() {
+  const page = nativeTaskPage(true), execution = { providerAid: "qwen.agentid.cn", requestId: "协作发送原请求", chain: { version: 1 } };
+  const bound: any[] = [];
+  let value: unknown = "", inserts = 0, clicks = 0;
+  const controller = { getValue: () => value, getParts: () => [], setValue: (next: string) => { value = next; }, clear() { value = ""; page.editor.innerText = ""; } };
+  const editorRef = { current: controller };
+  const inputFiber = { memoizedProps: { ref: editorRef }, ref: editorRef, return: { memoizedProps: { chatId: "native-chat", subChatId: "native-sub", editorRef }, return: null } };
+  page.editor.__reactFiberTest = { memoizedProps: {}, return: inputFiber };
+  page.client.socket = { readyState: 1 };
+  page.client.collaborationHost = { bind: async (...args: any[]) => { bound.push(args); }, invalidate() {} };
+  page.client.cdp = async (_method: string, params: { text: string }) => { inserts++; value = params.text; page.editor.innerText = params.text; };
+  const click = page.send.click;
+  page.send.click = () => { clicks++; value = ""; click(); };
+  const complete = (text: string, signal?: AbortSignal) => page.client.complete(text, 30_000, signal, undefined, undefined, undefined, true, undefined, "native-chat", execution)
+    .then((response: any) => ({ response }), (error: Error) => ({ error }));
+  return { ...page, execution, bound, controller, editorRef, inputFiber, complete, setValue: (next: unknown) => { value = next; },
+    get inserts() { return inserts; }, get clicks() { return clicks; } };
+}
+
+test("千问协作富文本列表按官方提交值逐字核验，DOM展示差异不阻断发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const lostReceipt of [false, true]) {
+    const page = collaborationSubmitPage(), text = "任务说明\n\n5. 保留列表标记和空白";
+    let connects = 0;
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => {
+      await insert(method, params);
+      page.editor.innerText = "任务说明\n\n\n保留列表标记和空白";
+      if (lostReceipt) throw new Error("CDP Input.insertText 超时");
+    };
+    page.client.connect = async () => { connects++; page.client.socket = { readyState: 1 }; };
+    const pending = page.complete(text);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    const actual = await pending;
+    assert.equal(actual.error, undefined);
+    assert.equal(actual.response.text, "本轮原生回复");
+    assert.equal(page.inserts, 1);
+    assert.equal(page.clicks, 1);
+    assert.equal(connects, Number(lostReceipt));
+    assert.equal(page.bound[0][1], page.execution);
+    assert.equal(page.bound[0][1].requestId, "协作发送原请求");
+  }
+});
+
+test("千问协作官方提交值的正文或空白变化均不发送，不能由DOM相同替代", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const changed of ["任务正文不同", " 任务正文", "任务正文 ", "任务\n正文", 1]) {
+    const page = collaborationSubmitPage();
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); page.setValue(changed); };
+    const pending = page.complete("任务正文");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.ok((await pending).error);
+    assert.equal(page.clicks, 0);
+    assert.equal(page.inserts, 1);
+  }
+});
+
+for (const changed of ["5. 任务正文", "任务正文 "]) {
+  test(`千问协作发送失败保留${changed.endsWith(" ") ? "空白" : "正文"}不同而DOM相同的原生草稿`, async () => {
+    const page = collaborationSubmitPage(), text = "任务正文";
+    const dataDir = await mkdtemp(join(tmpdir(), "qwen-collaboration-draft-"));
+    page.client.options.dataDir = dataDir;
+    (page.document as any).URL = page.context.location.href;
+    let clears = 0;
+    const clear = page.controller.clear, insert = page.client.cdp;
+    page.controller.clear = () => { clears++; clear(); };
+    page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); page.setValue(changed); };
+    try {
+      assert.match((await page.complete(text)).error?.message ?? "", /输入校验失败/);
+      assert.equal(page.inserts, 1);
+      assert.equal(page.clicks, 0);
+      assert.equal(page.controller.getValue(), changed);
+      assert.equal(page.editor.innerText, text);
+      assert.equal(clears, 0);
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
+  });
+}
+
+test("千问普通任务发送失败仍清理本次插入的原生草稿", async () => {
+  const page = collaborationSubmitPage();
+  const dataDir = await mkdtemp(join(tmpdir(), "qwen-normal-draft-"));
+  page.client.options.dataDir = dataDir;
+  (page.document as any).URL = page.context.location.href;
+  let clears = 0;
+  const clear = page.controller.clear;
+  page.controller.clear = () => { clears++; clear(); };
+  page.client.waitFor = async () => { throw new Error("千问发送按钮不可用"); };
+  try {
+    await assert.rejects(page.client.complete("任务正文", 30_000, undefined, undefined, undefined, undefined, true, undefined, "native-chat"), /发送按钮不可用/);
+    assert.equal(page.inserts, 1);
+    assert.equal(page.clicks, 0);
+    assert.equal(clears, 1);
+    assert.equal(page.controller.getValue(), "");
+    assert.equal(page.editor.innerText, "");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("千问协作官方controller缺失或关联歧义时不回退DOM发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const change of [
+    (page: ReturnType<typeof collaborationSubmitPage>) => { delete (page.controller as any).getValue; },
+    (page: ReturnType<typeof collaborationSubmitPage>) => { page.inputFiber.return.memoizedProps.editorRef = { current: { ...page.controller } }; },
+    (page: ReturnType<typeof collaborationSubmitPage>) => { delete (page.inputFiber.return.memoizedProps as any).editorRef; },
+    (page: ReturnType<typeof collaborationSubmitPage>) => { (page.inputFiber.return as any).return = { memoizedProps: { editorRef: { current: {} } }, return: null }; },
+  ]) {
+    const page = collaborationSubmitPage(); change(page);
+    const pending = page.complete("任务正文");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.ok((await pending).error);
+    assert.equal(page.clicks, 0);
+  }
+});
+
+test("千问协作原生仍有草稿而DOM为空时保留草稿，不插入或发送", async () => {
+  const page = collaborationSubmitPage();
+  page.setValue("5. 用户未发送的列表");
+  assert.ok((await page.complete("任务正文")).error);
+  assert.equal(page.controller.getValue(), "5. 用户未发送的列表");
+  assert.equal(page.inserts, 0);
+  assert.equal(page.clicks, 0);
+});
+
+test("千问协作getValue读取期间controller关联失效时不发送", async () => {
+  const page = collaborationSubmitPage(), read = page.controller.getValue;
+  page.controller.getValue = () => {
+    const value = read();
+    if (value) page.inputFiber.return.memoizedProps.editorRef = { current: { ...page.controller } };
+    return value;
+  };
+  assert.ok((await page.complete("任务正文")).error);
+  assert.equal(page.clicks, 0);
+});
+
+test("千问协作输入回执丢失后原生值改变时不重放输入或发送", async () => {
+  const page = collaborationSubmitPage(), insert = page.client.cdp;
+  page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); throw new Error("CDP Input.insertText 超时"); };
+  page.client.connect = async () => { page.setValue("任务正文 "); page.client.socket = { readyState: 1 }; };
+  assert.match((await page.complete("任务正文")).error?.message ?? "", /草稿内容未确认/);
+  assert.equal(page.inserts, 1);
+  assert.equal(page.clicks, 0);
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问协作读取官方值时任务变化、连接变化或取消均不发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const change of [
+    (page: ReturnType<typeof collaborationSubmitPage>, _signal: AbortController) => page.update("other-chat", "other-sub"),
+    (page: ReturnType<typeof collaborationSubmitPage>, _signal: AbortController) => { page.client.socket = { readyState: 1 }; },
+    (_page: ReturnType<typeof collaborationSubmitPage>, signal: AbortController) => signal.abort(new Error("取消协作提交")),
+  ]) {
+    const page = collaborationSubmitPage(), signal = new AbortController();
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => { await insert(method, params); change(page, signal); };
+    const pending = page.complete("任务正文", signal.signal);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    assert.ok((await pending).error);
+    assert.equal(page.clicks, 0);
+    assert.equal(page.inserts, 1);
+  }
+});
+
+test("千问协作点击回执未知不重发，保留原执行引用", async () => {
+  const page = collaborationSubmitPage(), evaluate = page.client.evaluate;
+  page.client.evaluate = async (expression: string) => {
+    const result = await evaluate(expression);
+    if (expression.includes("?.click()")) throw new Error("发送点击回执丢失");
+    return result;
+  };
+  assert.match((await page.complete("任务正文")).error?.message ?? "", /回执丢失/);
+  assert.equal(page.inserts, 1);
+  assert.equal(page.clicks, 1);
+  assert.equal(page.bound[0][1], page.execution);
+});
+
+test("千问普通任务保留原DOM核验，不采用协作controller提交值", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = collaborationSubmitPage();
+  page.controller.getValue = () => "普通任务不使用此值";
+  const pending = page.client.complete("普通任务", 30_000, undefined, undefined, undefined, undefined, true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.equal((await pending).text, "本轮原生回复");
+  assert.equal(page.inserts, 1);
+  assert.equal(page.clicks, 1);
+});
 
 test("千问只点击当前可见编辑器所在编辑区的发送按钮", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });

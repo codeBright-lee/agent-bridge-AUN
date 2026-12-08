@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import { parseCollaborationChain, type CollaborationChain } from "./collaboration-context";
+
 export type AbilityOperationState = "pending_confirmation" | "executing" | "succeeded" | "failed" | "unknown";
 const confirmationLifetimeMs = 12 * 60 * 60 * 1000;
 
@@ -18,6 +20,7 @@ export interface AbilityOperationInput {
   dedupeRetentionSeconds: number;
   expiresAt: number;
   async?: boolean;
+  collaboration?: CollaborationChain;
 }
 
 export interface AbilityOperationEntry extends AbilityOperationInput {
@@ -72,7 +75,7 @@ export function abilityOperationKey(input: Pick<AbilityOperationInput, "provider
 
 function operationFingerprint(input: AbilityOperationInput): string {
   return digest({ providerAid: input.providerAid, authenticatedCaller: input.authenticatedCaller, operationId: input.operationId,
-    path: input.path, definitionId: input.definitionId, params: input.params, effects: input.effects, executionTarget: input.executionTarget, async: input.async ?? false });
+    path: input.path, definitionId: input.definitionId, params: input.params, effects: input.effects, executionTarget: input.executionTarget, async: input.async ?? false, ...(input.collaboration === undefined ? {} : { collaboration: input.collaboration }) });
 }
 
 function confirmationFingerprint(input: AbilityOperationInput, fingerprint: string, confirmationExpiresAt: number): string {
@@ -83,7 +86,7 @@ function legacyConfirmationFingerprint(input: AbilityOperationInput, fingerprint
   return digest({ key: abilityOperationKey(input), fingerprint, expiresAt: input.expiresAt });
 }
 
-function validateInput(input: AbilityOperationInput): void {
+function validateInput(input: AbilityOperationInput, now = Date.now()): void {
   for (const field of ["providerAid", "authenticatedCaller", "operationId", "callId", "path", "definitionId"] as const) {
     if (typeof input[field] !== "string" || !input[field] || input[field].length > 512 || /[\u0000-\u001f\u007f]/.test(input[field])) throw failure("params_invalid", `操作字段 ${field} 无效`);
   }
@@ -96,6 +99,7 @@ function validateInput(input: AbilityOperationInput): void {
     || (input.async !== undefined && typeof input.async !== "boolean")) throw failure("params_invalid", "操作契约、参数或过期时间无效");
   if (Buffer.byteLength(canonical(input.params)) > 256 * 1024) throw failure("params_invalid", "操作参数超过 256 KiB");
   canonical(input.executionTarget);
+  parseCollaborationChain(input.collaboration, input.authenticatedCaller, input.providerAid, now, { allowExpired: true });
 }
 
 function response(entry: AbilityOperationEntry, code: string, message: string, executionState = "not_executed"): Record<string, unknown> {
@@ -103,13 +107,13 @@ function response(entry: AbilityOperationEntry, code: string, message: string, e
     ok: false, execution_state: executionState, error: { code, message } };
 }
 
-function validEntry(value: unknown): value is AbilityOperationEntry {
+function validEntry(value: unknown, now: number): value is AbilityOperationEntry {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const raw = value as AbilityOperationEntry;
   const legacy = raw.confirmationExpiresAt === undefined;
   const entry = legacy ? { ...raw, confirmationExpiresAt: raw.expiresAt } : raw;
   try {
-    validateInput(entry);
+    validateInput(entry, now);
     if (entry.key !== abilityOperationKey(entry) || entry.fingerprint !== operationFingerprint(entry)
       || !Number.isSafeInteger(entry.confirmationExpiresAt) || entry.confirmationExpiresAt <= 0
       || entry.confirmationFingerprint !== (legacy ? legacyConfirmationFingerprint(entry, entry.fingerprint) : confirmationFingerprint(entry, entry.fingerprint, entry.confirmationExpiresAt))
@@ -149,7 +153,7 @@ export class AbilityOperationStore {
     let snapshot: { version?: unknown; entries?: unknown; grants?: unknown };
     try { snapshot = JSON.parse(raw); }
     catch { throw failure("operation_store_corrupt", "操作账本损坏，已停止新的执行"); }
-    if (!snapshot || ![1, 2].includes(snapshot.version as number) || !Array.isArray(snapshot.entries) || !snapshot.entries.every(validEntry)
+    if (!snapshot || ![1, 2].includes(snapshot.version as number) || !Array.isArray(snapshot.entries) || !snapshot.entries.every(entry => validEntry(entry, store.now()))
       || (snapshot.version === 2 && !Array.isArray(snapshot.grants))
       || (snapshot.grants !== undefined && (!Array.isArray(snapshot.grants) || !snapshot.grants.every(validGrant)))) throw failure("operation_store_corrupt", "操作账本格式无效，已停止新的执行");
     let migrated = false;
@@ -213,7 +217,7 @@ export class AbilityOperationStore {
 
   draft(input: AbilityOperationInput): Promise<{ created: boolean; entry: AbilityOperationEntry }> {
     return this.serial(async () => {
-      validateInput(input);
+      validateInput(input, this.now());
       const copied = JSON.parse(canonical(input)) as AbilityOperationInput;
       const key = abilityOperationKey(copied);
       const fingerprint = operationFingerprint(copied);
@@ -226,6 +230,8 @@ export class AbilityOperationStore {
         if (existing.fingerprint !== fingerprint) throw failure("idempotency_conflict", "相同 operation_id 的请求内容已改变");
         return { created: false, entry: structuredClone(existing) };
       }
+      const collaboration = parseCollaborationChain(copied.collaboration, copied.authenticatedCaller, copied.providerAid, now);
+      if (collaboration) copied.expiresAt = Math.min(copied.expiresAt, collaboration.deadlineAt);
       const retainUntil = now + copied.dedupeRetentionSeconds * 1000;
       const confirmationExpiresAt = now + confirmationLifetimeMs;
       if (!Number.isSafeInteger(retainUntil) || !Number.isSafeInteger(confirmationExpiresAt)) throw failure("params_invalid", "操作保留期无效");

@@ -1,4 +1,4 @@
-import { AgentAttachment, AgentRequest, AgentResponse, SessionControlRequest } from "./agent";
+import { AgentAttachment, AgentRequest, AgentResponse, AunExecutionContext, AunExecutionInput, SessionControlRequest } from "./agent";
 import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
@@ -7,6 +7,20 @@ import type { AunDesktopLayoutsPort } from "./plugins/aun/desktop-layouts";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import type { DesktopRuntime } from "./plugins/desktop-runtime";
 import type { DesktopLayoutsContext, DesktopLayoutAdapter } from "./desktop-layouts/service";
+import type { CollaborationSessionSnapshot } from "./plugins/aun/collaboration-context";
+
+/** 仅可信桌面适配器可绑定原生会话，模型工具只传入业务参数。 */
+export interface DesktopCollaborationPort {
+  bind(nativeSessionId: string, execution?: AunExecutionContext): Promise<void>;
+  execute(evidence: { nativeSessionId: string; toolCallId: string }, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  invalidate(nativeSessionId?: string): void;
+}
+export interface AunCollaborationBinding { pluginId: string; selfAid: string; managerAid: string; bindingVersion: string; runtimeVersion?: string; }
+/** 宿主与 AUN 插件之间的专用端口，不提供给模型或管理 CLI。 */
+export interface AunCollaborationPort {
+  bindings(pluginId: string): Promise<AunCollaborationBinding[]>;
+  execute(snapshot: Readonly<CollaborationSessionSnapshot>, input: unknown, readContext: () => Readonly<CollaborationSessionSnapshot>, signal?: AbortSignal): Promise<unknown>;
+}
 
 export interface AgentAbility {
   id: string;
@@ -64,6 +78,7 @@ export interface PluginAbilityDefinition {
 }
 export interface PluginAbilityInvocation {
   providerAid: string; callerAid?: string; path: string; signal: AbortSignal;
+  readonly aunExecution?: AunExecutionContext;
   /** 仅在当前调用内回传正文；delta 表示最终结果中已经发送的前缀。 */
   onMessage?: AgentRequest["onMessage"];
   /** 宿主固定认证 Provider 与 Peer，仅在当前调用内上传回传附件。 */
@@ -97,6 +112,7 @@ export interface PluginContext {
   readonly desktop?: DesktopRuntime;
   /** 仅对明确声明 desktop-layouts 能力的桌面插件注入。 */
   readonly desktopLayouts?: DesktopLayoutsContext;
+  readonly desktopCollaboration?: DesktopCollaborationPort;
   readonly desktopLayoutPublication?: import("./desktop-layouts/service").DesktopLayoutPublicationHost;
   readonly logger: PluginLogger;
   readonly config: Readonly<Record<string, unknown>>;
@@ -118,8 +134,12 @@ export interface PluginContext {
   readonly managementSession?: (request: IncomingMessage) => import("./plugin-http-auth").ManagementSession | undefined;
   /** AUN 专用：仅读取当前 Provider AID 已绑定 Agent 的契约，不返回 handler。 */
   readonly listPluginAbilities?: (id: string, providerAid?: string) => Promise<PluginAbilityDefinition[]>;
+  /** 仅宿主已实现可信上下文与整链取消时声明。 */
+  readonly aunCollaborationVersion?: 1;
+  /** 仅 AUN 通道可为认证入站请求签发上下文，不能由业务参数声明身份。 */
+  readonly issueAunExecutionContext?: (id: string, input: AunExecutionInput) => AunExecutionContext;
   /** AUN 专用：按精确 path 调用已绑定 Agent 的 handler。 */
-  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void; onMessage?: AgentRequest["onMessage"] }) => Promise<unknown>;
+  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void | Promise<void>; onMessage?: AgentRequest["onMessage"]; signal?: AbortSignal; aunExecution?: AunExecutionContext }) => Promise<unknown>;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }
@@ -142,6 +162,7 @@ export interface PluginDeactivateOptions {
   preserveDesktop?: boolean;
 }
 export interface Plugin {
+  readonly aunCollaboration?: AunCollaborationPort;
   /** 升级等待指定 Agent 的入站消息及回包；不取消仍在运行的会话。 */
   waitForPendingMessages?(agentPlugin: string, signal: AbortSignal): Promise<void>;
   readonly manifest: import("./plugin-manifest").PluginManifest;

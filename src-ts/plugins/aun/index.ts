@@ -11,7 +11,7 @@ import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse, AgentToolCall } from "../../agent";
 import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
-import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
+import type { AunCollaborationPort, AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { assertIndependentAunPath, assertIndependentAunStore, isEvolcorePath, resolveAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
@@ -26,6 +26,8 @@ import { AunDesktopLayouts, type AunDesktopLayoutsPort } from "./desktop-layouts
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
+import { AunCollaborationService, maskInvalidatedCollaborationResponse } from "./collaboration-service";
+import type { CollaborationSessionSnapshot } from "./collaboration-context";
 import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
 import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
@@ -48,6 +50,7 @@ import { AunThreadError, isTopicAid, isTopicId, mainTopicId, wireThread, type Th
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
+import { collaborationDeadlineSignal, parseCollaborationChain, type CollaborationChain } from "./collaboration-context";
 import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
@@ -210,6 +213,9 @@ export class AunPlugin implements Plugin {
   private readonly abilityOwnerVerificationWrites = new Map<string, Promise<void>>();
   private abilityOperations?: AbilityOperationStore;
   private peerMessages?: AunPeerMessagingStore;
+  private readonly collaborationServices = new Map<string, { service: AunCollaborationService; context: PluginContext; store: object; messages: object; connection: object; manager: object }>();
+  private readonly collaborationCalls = new AsyncLocalStorage<{ readContext: () => Readonly<CollaborationSessionSnapshot>; signal?: AbortSignal }>();
+  private readonly collaborationConnections = new WeakMap<object, string>();
   private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown }>();
   private abilityAuditUnavailable = false;
   private bridgeBindings?: BridgeBindingStore;
@@ -376,6 +382,107 @@ export class AunPlugin implements Plugin {
 
   readonly aunPeerMessaging: AunPeerMessagingPort = this.createPeerMessagingPort();
   private readonly cliPeerMessaging: AunPeerMessagingPort = this.createPeerMessagingPort(true);
+
+  readonly aunCollaboration: AunCollaborationPort = {
+    bindings: async pluginId => {
+      if (!["workbuddy", "qwenwork"].includes(pluginId)) throw new Error("当前插件不支持桌面协作");
+      const selfAids = Object.keys(this.bindings).filter(aid => this.bindings[aid] === pluginId);
+      const managers = Object.keys(this.bindings).filter(aid => this.bindings[aid] === "manager");
+      if (!selfAids.length) throw Object.assign(new Error("当前桌面尚未配置 AUN 身份"), { code: "COLLABORATION_NOT_CONFIGURED" });
+      if (!managers.length) throw Object.assign(new Error("桌面协作尚未配置管理员 AID"), { code: "COLLABORATION_NOT_CONFIGURED" });
+      if (managers.length !== 1) throw new Error("桌面协作存在多个管理员 AID，身份无法唯一确定");
+      if (!this.acceptingMessages || !this.store || !this.peerMessages) throw new Error("AUN 协作服务或消息账本不可用");
+      if ([...selfAids, ...managers].some(aid => !this.clients.has(aid))) throw new Error("已配置的桌面或管理员 AID 尚未连接");
+      const managerAid = managers[0], manager = this.clients.get(managerAid)!, managerTime = this.bindingTimes[managerAid];
+      const context = this.context, store = this.store, messages = this.peerMessages;
+      const managerOwner = await this.threadOwner(managerAid);
+      if (!managerOwner) throw new Error("管理员 AID 的新鲜 Owner 共识不可用");
+      const candidates = selfAids.map(aid => [aid, this.clients.get(aid)!] as const);
+      const result = [];
+      for (const [selfAid, connection] of candidates) {
+        const bindingTime = this.bindingTimes[selfAid], selfOwner = await this.threadOwner(selfAid);
+        if (!selfOwner) throw new Error("桌面 AID 的新鲜 Owner 共识不可用");
+        if (!this.acceptingMessages || this.context !== context || this.store !== store || this.peerMessages !== messages
+          || this.clients.get(selfAid) !== connection || this.bindings[selfAid] !== pluginId || this.bindingTimes[selfAid] !== bindingTime
+          || this.clients.get(managerAid) !== manager || this.bindings[managerAid] !== "manager" || this.bindingTimes[managerAid] !== managerTime
+          || Object.values(this.bindings).filter(id => id === "manager").length !== 1
+          || Object.values(this.bindings).filter(id => id === pluginId).length !== selfAids.length) throw new Error("协作身份连接或绑定已改变");
+        // Owner 可以不同，目录准入仍由管理员原有 allowedPeers 或同 Owner 规则决定。
+        const bindingVersion = createHash("sha256").update(JSON.stringify([pluginId, bindingTime ?? "", selfOwner, managerAid, managerTime ?? "", managerOwner])).digest("hex");
+        const runtimeVersion = [connection, manager, store, messages].map(value => {
+          let version = this.collaborationConnections.get(value);
+          if (!version) { version = randomUUID(); this.collaborationConnections.set(value, version); }
+          return version;
+        }).join(":");
+        result.push({ pluginId, selfAid, managerAid, bindingVersion, runtimeVersion });
+      }
+      return result;
+    },
+    execute: async (snapshot, input, readContext, signal) => {
+      const context = this.context, store = this.store, messages = this.peerMessages;
+      const connection = this.clients.get(snapshot.selfAid), manager = this.clients.get(snapshot.managerAid);
+      if (!context || !store || !messages || !connection || !manager) throw new Error("AUN 协作身份尚未连接");
+      const guard = async () => {
+        const call = this.collaborationCalls.getStore();
+        if (!call) throw new Error("AUN 协作调用上下文已结束");
+        call.signal?.throwIfAborted();
+        const current = call.readContext();
+        if (current.scopeId !== snapshot.scopeId || current.selfAid !== snapshot.selfAid || current.managerAid !== snapshot.managerAid || current.bindingVersion !== snapshot.bindingVersion) throw new Error("AUN 协作会话范围已改变");
+        const bindings = await this.aunCollaboration.bindings(snapshot.pluginId);
+        call.signal?.throwIfAborted(); call.readContext();
+        if (!this.acceptingMessages || this.context !== context || this.store !== store || this.peerMessages !== messages
+          || this.clients.get(snapshot.selfAid) !== connection || this.clients.get(snapshot.managerAid) !== manager
+          || !bindings.some(binding => binding.selfAid === snapshot.selfAid && binding.managerAid === snapshot.managerAid && binding.bindingVersion === snapshot.bindingVersion)) throw new Error("AUN 协作身份归属、连接或绑定已改变");
+      };
+      return this.collaborationCalls.run({ readContext, signal }, async () => {
+        await guard();
+        const cached = this.collaborationServices.get(snapshot.scopeId);
+        let service = cached?.context === context && cached.store === store && cached.messages === messages && cached.connection === connection && cached.manager === manager ? cached.service : undefined;
+        if (!service) {
+          const fixedSelf = (selfAid: string) => { if (selfAid !== snapshot.selfAid) throw new Error("协作发件身份必须为当前桌面 AID"); };
+          const port: AunPeerMessagingPort = {
+            send: async request => {
+              fixedSelf(request.selfAid); await guard();
+              const result = await messages.send(request, async params => { await guard(); return connection.client.call("message.send", params); });
+              await guard(); return result;
+            },
+            query: async request => {
+              fixedSelf(request.selfAid); await guard();
+              const record = await messages.query(request);
+              if (request.attachmentOutput === true) {
+                const response = record.response;
+                if (record.selfAid !== snapshot.selfAid || record.peerAid !== request.peerAid || record.payload.type !== "ability" || record.payload.role !== "call"
+                  || record.payload.call_id !== request.requestId || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true
+                  || !["completed", "succeeded"].includes(String(response.execution_state))) throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
+                for (const field of ["call_id", "operation_id", "ability_path", "definition_id"]) if (typeof record.payload[field] !== "string" || response[field] !== record.payload[field]) throw new Error("Ability 结果与原请求不匹配，不能读取附件");
+                const refs = (response.result as { attachments?: unknown } | undefined)?.attachments ?? [];
+                if (!Array.isArray(refs)) throw new Error("Ability 结果附件列表无效");
+                const parsed = refs.map(parseAunAttachment);
+                if (parsed.some(ref => ref.ownerAid !== request.peerAid) || !connection.client.storage) throw new Error("Ability 附件归属或文件读取服务不可用");
+                record.attachments = await downloadAunAttachments({ storage: connection.client.storage }, parsed);
+              }
+              await guard(); return record;
+            },
+          };
+          service = new AunCollaborationService({ dataDir: context.dataDir,
+            readContext: () => {
+              const call = this.collaborationCalls.getStore();
+              if (!call) throw new Error("AUN 协作调用上下文已结束");
+              call.signal?.throwIfAborted(); return call.readContext();
+            },
+            readAunFile: async (provider, path, options) => {
+              await guard();
+              const result = await this.readAunFile(provider, path, { ...options, sourceAid: snapshot.selfAid });
+              await guard(); return result;
+            }, peerMessaging: port });
+          this.collaborationServices.set(snapshot.scopeId, { service, context, store, messages, connection, manager });
+        }
+        const result = await service.execute(input, signal);
+        try { await guard(); return result; }
+        catch { return maskInvalidatedCollaborationResponse(result); }
+      });
+    },
+  };
 
   readonly aunManagement: AunManagement = {
     list: async () => {
@@ -1248,6 +1355,7 @@ export class AunPlugin implements Plugin {
     this.bridgeBindings = undefined;
     this.bridgeBindingUnavailable = false;
     this.peerMessages = undefined;
+    this.collaborationServices.clear();
     this.abilityAuditUnavailable = false;
     for (const dispose of this.unregister.splice(0)) dispose();
     this.context?.http.unregister("aun");
@@ -1567,7 +1675,7 @@ export class AunPlugin implements Plugin {
     } catch (error) { this.json(response, error instanceof AunCommandError ? error.statusCode : 409, { error: safeError(error) }); }
   };
 
-  private async decideAbilityOperation(key: string, fingerprint: string, approved: boolean, authorized: () => boolean, providerAid?: string, options: { grantDurationMs?: number | null; grantId?: string; deliver?: boolean } = {}): Promise<Record<string, unknown>> {
+  private async decideAbilityOperation(key: string, fingerprint: string, approved: boolean, authorized: () => boolean, providerAid?: string, options: { grantDurationMs?: number | null; grantId?: string; deliver?: boolean; beforeStart?: (entry: AbilityOperationEntry) => void | Promise<void> } = {}): Promise<Record<string, unknown>> {
     const store = this.abilityOperations;
     if (!store || this.abilityAuditUnavailable) throw new AunCommandError("持久操作账本不可用", 503);
     const original = await store.get(key);
@@ -1607,24 +1715,25 @@ export class AunPlugin implements Plugin {
         } else {
           const context = this.context!;
           const confirmed = entry;
-          const beforeStart = () => {
+          const beforeStart = async () => {
             if (grantId !== undefined && !store.grantActive(grantId, confirmed)) throw Object.assign(new Error("持续授权已到期或撤销，本次能力没有执行"), { code: "grant_unavailable" });
             if (this.context !== context || this.abilityOperations !== store || this.abilityAuditUnavailable || !this.acceptingMessages || !authorized() || !this.isAbilityOwnerVerified(confirmed.providerAid, ownerAid) || this.abilityOwners[confirmed.providerAid] !== ownerAid) throw Object.assign(new Error("管理会话、Owner 证明或操作账本已失效，本次能力没有执行"), { code: "confirmation_unavailable" });
             const pluginId = String(confirmed.executionTarget.pluginId);
             const rules = String(this.config.allow_from ?? "").split(",").map(value => value.trim()).filter(Boolean);
             if ((this.abilityRevisions.get(confirmed.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(confirmed.providerAid) || !this.clients.has(confirmed.providerAid) || this.bindings[confirmed.providerAid] !== pluginId || this.abilityOwners[confirmed.providerAid] !== confirmed.executionTarget.ownerAid || (context.pluginVersion?.(pluginId) ?? "") !== confirmed.executionTarget.pluginVersion || context.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[confirmed.providerAid]?.includes(confirmed.path) || this.abilityLedgers[confirmed.providerAid]?.[confirmed.path]?.definition_id !== confirmed.definitionId || (rules.length && !rules.includes("*") && !rules.includes(confirmed.authenticatedCaller))) throw Object.assign(new Error("Provider 发布、Owner policy 或执行目标已改变，本次能力没有执行"), { code: "provider_invalidated" });
+            await options.beforeStart?.(confirmed);
             handlerAuthorized = true;
           };
           const value = await this.callPluginAbility(String(entry.executionTarget.pluginId), entry.path, entry.params, {
-            providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, expiresAt: entry.expiresAt, beforeStart,
+            providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, requestId: entry.callId, ...(entry.collaboration ? { chain: entry.collaboration } : {}), expiresAt: entry.expiresAt, beforeStart,
           });
           result = { type: "ability", role: "result", ok: true, execution_state: "completed", result: value }; state = "succeeded";
         }
       } catch (error) {
         this.context?.logger.warn("AUN Ability 执行失败，结果将持久保存", { aid: entry.providerAid, path: entry.path, error: safeError(error) });
         const code = (error as { code?: string }).code;
-        const notExecuted = !handlerAuthorized && ["message_expired", "confirmation_expired", "provider_invalidated", "confirmation_unavailable", "grant_unavailable"].includes(code ?? "");
-        result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, notExecuted ? code! : "execution_failed", notExecuted ? (code === "message_expired" ? "调用已超过最晚启动时间" : code === "confirmation_expired" ? "Owner 确认申请已过期，不会执行" : code === "grant_unavailable" ? "持续授权已到期或撤销，本次能力没有执行" : "管理会话或 Provider 状态已改变，本次能力没有执行") : "能力执行失败，请检查 Provider 运行日志；不会自动重试"), execution_state: notExecuted ? "not_executed" : "failed" }; state = "failed";
+        const notExecuted = !handlerAuthorized;
+        result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, notExecuted ? code ?? "execution_failed" : "execution_failed", notExecuted ? (code === "message_expired" ? "调用已超过最晚启动时间" : code === "confirmation_expired" ? "Owner 确认申请已过期，不会执行" : code === "grant_unavailable" ? "持续授权已到期或撤销，本次能力没有执行" : "管理会话或 Provider 状态已改变，本次能力没有执行") : "能力执行失败，请检查 Provider 运行日志；不会自动重试"), execution_state: notExecuted ? "not_executed" : "failed" }; state = "failed";
       }
       entry = await store.finish(entry.key, state, result);
     }
@@ -3847,20 +3956,27 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async callPluginAbility(pluginId: string, path: string, params: unknown, invocation: { providerAid: string; callerAid: string; expiresAt?: number; beforeStart?: () => void }): Promise<unknown> {
+  private async callPluginAbility(pluginId: string, path: string, params: unknown, invocation: { providerAid: string; callerAid: string; requestId: string; chain?: CollaborationChain; expiresAt?: number; beforeStart?: () => void }): Promise<unknown> {
     const context = this.context;
     if (!context?.callPluginAbility) throw new Error("宿主不支持调用 Agent 能力");
-    const association = this.bindingTimes[invocation.providerAid] ?? "";
-    const nativeTopics = this.nativeTopics;
-    if (!nativeTopics) return context.callPluginAbility(pluginId, path, params, invocation);
-    const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association };
-    const guard = () => {
-      if (this.context !== context || !this.acceptingMessages || this.bindings[invocation.providerAid] !== pluginId
-        || (this.bindingTimes[invocation.providerAid] ?? "") !== association || context.pluginStatus(pluginId) !== "ready") throw Object.assign(new Error("Agent 能力调用期间绑定或通道状态已变化"), { code: "provider_invalidated" });
-    };
-    return nativeTopics.call(nativeContext, path, params, new AbortController().signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
+    if (invocation.chain && (context.aunCollaborationVersion !== 1 || !context.issueAunExecutionContext)) throw Object.assign(new Error("当前宿主不支持协作调用链，请先升级宿主"), { code: "collaboration_unsupported" });
+    const chain = parseCollaborationChain(invocation.chain, invocation.callerAid, invocation.providerAid);
+    const deadline = chain ? collaborationDeadlineSignal(chain, context.signal) : undefined;
+    const signal = deadline?.signal ?? context.signal ?? new AbortController().signal;
+    try {
+      const aunExecution = context.issueAunExecutionContext?.(pluginId, { providerAid: invocation.providerAid, callerAid: invocation.callerAid, requestId: invocation.requestId, ...(chain ? { chain } : {}) });
+      const forwarded = { ...invocation, signal, ...(aunExecution ? { aunExecution } : {}) };
+      const association = this.bindingTimes[invocation.providerAid] ?? "";
+      const nativeTopics = this.nativeTopics;
+      if (!nativeTopics) return await abortable(context.callPluginAbility(pluginId, path, params, forwarded), signal);
+      const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association, ...(aunExecution ? { aunExecution } : {}) };
+      const guard = () => {
+        if (this.context !== context || !this.acceptingMessages || this.bindings[invocation.providerAid] !== pluginId
+          || (this.bindingTimes[invocation.providerAid] ?? "") !== association || context.pluginStatus(pluginId) !== "ready") throw Object.assign(new Error("Agent 能力调用期间绑定或通道状态已变化"), { code: "provider_invalidated" });
+      };
+      return await nativeTopics.call(nativeContext, path, params, signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
+    } finally { deadline?.dispose(); }
   }
-
   private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
     if (!/^(?:\/thread|ec[ \t]+thread|mab[ \t]+aun[ \t]+thread)(?:\s|$)/.test(message.text.trim())) return false;
     try {
@@ -4020,7 +4136,17 @@ export class AunPlugin implements Plugin {
     const rules = String(this.config.allow_from ?? "").split(",").map(value => value.trim()).filter(Boolean);
     let result: Record<string, unknown>;
     let ownerNotice: AbilityOperationEntry | undefined;
+    let collaboration: CollaborationChain | undefined;
+    let collaborationFailure: { code: string; message: string } | undefined;
+    if (Object.hasOwn(payload, "agent_bridge_collaboration")) {
+      if (this.context?.aunCollaborationVersion !== 1) collaborationFailure = { code: "collaboration_unsupported", message: "当前宿主不支持协作调用链，请先升级宿主" };
+      else try {
+        if (payload.agent_bridge_collaboration === undefined) throw Object.assign(new Error("协作调用链格式无效"), { code: "COLLABORATION_CHAIN_INVALID" });
+        collaboration = parseCollaborationChain(payload.agent_bridge_collaboration, callerAid, aid, receivedAt, { allowExpired: true });
+      } catch (error) { collaborationFailure = { code: (error as { code: string }).code, message: (error as Error).message }; }
+    }
     if (rules.length && !rules.includes("*") && !rules.includes(callerAid)) result = abilityFailureResult(payload, "permission_denied", "调用来源不在 AUN 允许名单中");
+    else if (collaborationFailure) result = abilityFailureResult(payload, collaborationFailure.code, collaborationFailure.message);
     else if (payload.ability_path === "protocol/discover") {
       const params = payload.params as Record<string, unknown> | undefined;
       const window = params?.window_seconds;
@@ -4032,7 +4158,7 @@ export class AunPlugin implements Plugin {
             const published = this.abilityLedgers[aid][definition.path];
             return { ...definition, definition_id: published.definition_id, release_id: published.release_id, plugin_version: published.plugin_version, detail_ref: `${aid}:/ability/definitions/${published.definition_id}/${definition.path}.json` };
           }) : [];
-        result = { type: "ability", role: "result", call_id: payload.call_id, operation_id: payload.operation_id, ability_path: "protocol/discover", ok: true, execution_state: "completed", result: { protocol: { spec_version: "aid-ability/2" }, spec_version: "aid-ability/2", capabilities } };
+        result = { type: "ability", role: "result", call_id: payload.call_id, operation_id: payload.operation_id, ability_path: "protocol/discover", ok: true, execution_state: "completed", result: { protocol: { spec_version: "aid-ability/2", ...(this.context?.aunCollaborationVersion === 1 ? { agent_bridge_collaboration: { versions: [1] } } : {}) }, spec_version: "aid-ability/2", capabilities } };
       }
     } else {
       try {
@@ -4041,10 +4167,11 @@ export class AunPlugin implements Plugin {
         const key = abilityOperationKey({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id) });
         const existing = await store?.get(key);
         if (existing) {
-          const expected = { path: existing.path, definitionId: existing.definitionId, params: existing.params, async: existing.async ?? false };
-          const incoming = { path: payload.ability_path, definitionId: payload.definition_id, params: payload.params ?? {}, async: payload.async ?? false };
+          const expected = { path: existing.path, definitionId: existing.definitionId, params: existing.params, async: existing.async ?? false, ...(existing.collaboration === undefined ? {} : { collaboration: existing.collaboration }) };
+          const incoming = { path: payload.ability_path, definitionId: payload.definition_id, params: payload.params ?? {}, async: payload.async ?? false, ...(collaboration === undefined ? {} : { collaboration }) };
           result = abilityDefinitionId(expected) === abilityDefinitionId(incoming) ? this.abilityOperationResponse((await store!.replay(key, String(payload.call_id)))!) : abilityFailureResult(payload, "idempotency_conflict", "相同 operation_id 的请求内容已改变");
         } else {
+          parseCollaborationChain(collaboration, callerAid, aid);
           const path = String(payload.ability_path);
           const params = payload.params as Record<string, unknown> ?? {};
           const revision = this.abilityRevisions.get(aid) ?? 0;
@@ -4057,7 +4184,8 @@ export class AunPlugin implements Plugin {
           else {
             const sentAt = payload.sent_at;
             const ttl = payload.ttl;
-            const expiresAt = (sentAt === undefined ? receivedAt : Math.min(receivedAt, Number(sentAt))) + Number(ttl) * 1000;
+            const messageExpiresAt = (sentAt === undefined ? receivedAt : Math.min(receivedAt, Number(sentAt))) + Number(ttl) * 1000;
+            const expiresAt = collaboration ? Math.min(messageExpiresAt, collaboration.deadlineAt) : messageExpiresAt;
             if ((sentAt !== undefined && (!Number.isSafeInteger(sentAt) || Number(sentAt) < 0)) || !Number.isSafeInteger(ttl) || Number(ttl) < 1 || Number(ttl) > 3600 || !Number.isSafeInteger(expiresAt) || (payload.async !== undefined && typeof payload.async !== "boolean")) result = abilityFailureResult(payload, "invalid_params", "调用需有效的 1–3600 秒 ttl；sent_at 和布尔 async 可省略");
             else if (expiresAt <= Date.now()) result = abilityFailureResult(payload, "message_expired", "调用已超过最晚启动时间");
             else {
@@ -4065,7 +4193,7 @@ export class AunPlugin implements Plugin {
               if ((this.abilityRevisions.get(aid) ?? 0) !== revision || !this.acceptingMessages || this.abilityAuditUnavailable || this.revokingAbilityAids.has(aid) || this.abilityOperations !== store || this.bindings[aid] !== pluginId || this.abilityOwners[aid] !== ownerAid || (this.context?.pluginVersion?.(pluginId) ?? "") !== pluginVersion || this.context?.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[aid]?.includes(path) || this.abilityLedgers[aid]?.[path]?.definition_id !== payload.definition_id) result = abilityFailureResult(payload, "provider_invalidated", "Provider 发布或 Owner policy 已改变，本次调用不会执行");
               else if (!definition || abilityDefinitionId({ ...definition }) !== payload.definition_id) result = abilityFailureResult(payload, "contract_changed", "能力契约已变更，请重新发现后确认");
               else {
-                const draft = await store.draft({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id), callId: String(payload.call_id), path, definitionId: String(payload.definition_id), params, effects: definition.effects, dedupeRetentionSeconds: definition.dedupe_retention_seconds, executionTarget: { pluginId, pluginVersion, ownerAid }, expiresAt, ...(payload.async === undefined ? {} : { async: payload.async as boolean }) });
+                const draft = await store.draft({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id), callId: String(payload.call_id), path, definitionId: String(payload.definition_id), params, effects: definition.effects, dedupeRetentionSeconds: definition.dedupe_retention_seconds, executionTarget: { pluginId, pluginVersion, ownerAid }, expiresAt, ...(collaboration ? { collaboration } : {}), ...(payload.async === undefined ? {} : { async: payload.async as boolean }) });
                 result = this.abilityOperationResponse(draft.entry);
                 if (draft.created) {
                   const grant = await store.activeGrant(draft.entry);
@@ -4077,6 +4205,19 @@ export class AunPlugin implements Plugin {
                     const decision = await this.decideAbilityOperation(draft.entry.key, draft.entry.confirmationFingerprint, true, authorized, aid, { grantId: grant.id, deliver: false });
                     result = (decision.result as Record<string, unknown> | undefined) ?? result;
                     this.context?.logger.info("AUN Ability 使用已存在的持续授权", { aid, callerAid, path, operationId: payload.operation_id, grantId: grant.id, stage: "持续授权准入" });
+                  } else if (await this.isInternalCollaborationContact(draft.entry)) {
+                    const context = this.context;
+                    const authorized = () => this.context === context && this.abilityOperations === store && this.acceptingMessages
+                      && !this.revokingAbilityAids.has(aid) && this.clients.has(aid) && this.bindings[aid] === pluginId
+                      && this.abilityOwners[aid] === ownerAid && this.isAbilityOwnerVerified(aid, ownerAid);
+                    const decision = await this.decideAbilityOperation(draft.entry.key, draft.entry.confirmationFingerprint, true, authorized, aid, {
+                      deliver: false,
+                      beforeStart: async entry => {
+                        if (!await this.isInternalCollaborationContact(entry)) throw Object.assign(new Error("同 Owner 联系人准入已变化，本次协作调用不会执行"), { code: "permission_denied" });
+                      },
+                    });
+                    result = (decision.result as Record<string, unknown> | undefined) ?? result;
+                    this.context?.logger.info("AUN Ability 同 Owner 联系人协作调用已自动逐次确认", { aid, callerAid, path, operationId: payload.operation_id, stage: "内部协作准入" });
                   } else ownerNotice = draft.entry;
                 }
               }
@@ -4123,6 +4264,16 @@ export class AunPlugin implements Plugin {
     } catch (error) {
       this.context?.logger.warn("AUN Ability Owner 申请通知发送失败，请用 /ability pending 读取保留的待确认请求", { aid: entry.providerAid, ownerAid, callerAid: entry.authenticatedCaller, path: entry.path, operationId: entry.operationId, stage: "Owner 申请通知", error: safeError(errorDetails(error)) });
     }
+  }
+
+  private async isInternalCollaborationContact(entry: AbilityOperationEntry): Promise<boolean> {
+    const ownerAid = this.abilityOwners[entry.providerAid];
+    if (!entry.collaboration || !ownerAid || !this.isAbilityOwnerVerified(entry.providerAid, ownerAid) || !this.menu) return false;
+    try {
+      if (await this.resolveAunOwner(entry.authenticatedCaller, entry.providerAid) !== ownerAid) return false;
+      const access = await this.menu.bindingAccess(entry.providerAid, entry.authenticatedCaller);
+      return access.ownerAid === ownerAid && access.allowed && !access.blocked;
+    } catch { return false; }
   }
 
   private async abilityInvocationFailure(aid: string, callerAid: string, path: string, definitionId: string, params: Record<string, unknown>): Promise<{ code: string; message: string } | undefined> {

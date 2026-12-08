@@ -60,7 +60,7 @@ async function fixture(agentPlugin = "workbuddy", native?: (path: string, params
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
     ...(native ? { listPluginAbilities: async () => ["new", "switch", "run", ...(recent ? ["recent"] : [])].map(action => ({ path: `agent/task/${action}` })),
       callPluginAbility: async (_plugin: string, path: string, params: unknown, invocation: any) => {
-        invocation.beforeStart?.(); return native(path, params);
+        await invocation.beforeStart?.(); return native(path, params);
       } } : {}),
     managementActor: () => management ? "local" : undefined, runtime: { controlUrl: `http://127.0.0.1:${port}/` },
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } } as any);

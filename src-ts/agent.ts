@@ -17,8 +17,19 @@ export interface AgentToolCall {
   exitCode?: number;
 }
 
+declare const aunExecutionBrand: unique symbol;
+export interface AunExecutionInput {
+  providerAid: string;
+  callerAid: string;
+  requestId: string;
+  chain?: import("./plugins/aun/collaboration-context").CollaborationChain;
+}
+/** 仅宿主签发；对象引用是原生会话关联的认证证据，不能复制或从任务参数重建。 */
+export interface AunExecutionContext extends Readonly<AunExecutionInput> { readonly [aunExecutionBrand]: true; }
+
 export interface AgentRequest {
   task: string;
+  readonly aunExecution?: AunExecutionContext;
   sessionId?: string;
   /** 首轮由后端分配真实会话 ID，不能把逻辑 ID 当作续聊目标。 */
   newSession?: boolean;

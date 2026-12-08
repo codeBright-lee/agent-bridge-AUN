@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { AgentRequest, AunExecutionContext } from "../src-ts/agent";
+import type { WorkbuddyClient } from "../src-ts/plugins/workbuddy/cdp-client";
+import type { WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
+import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
+
+async function fixture() {
+  let nativeId: string | undefined = "old-session";
+  let callbacks: WorkbuddyCollaborationCallbacks | undefined;
+  const events: Array<{ name: string; id?: string; execution?: AunExecutionContext; input?: unknown }> = [];
+  const client: WorkbuddyClient = {
+    connect: async () => undefined, close: () => { events.push({ name: "close" }); }, connected: () => true, direct: async () => "旧入口",
+    conversationId: async () => nativeId, createTask: async () => { nativeId = undefined; events.push({ name: "create" }); },
+    createCollaborationTask: async () => { nativeId = "native-created"; events.push({ name: "native-create" }); return nativeId; },
+    setCollaborationTools: async value => { callbacks = value; events.push({ name: value ? "start" : "stop" }); },
+    complete: async (request: AgentRequest) => {
+      events.push({ name: "send", id: nativeId, execution: request.aunExecution });
+      if (!nativeId) nativeId = "legacy-created";
+      await callbacks?.onSession({ nativeSessionId: nativeId, sourceInstanceId: "renderer-a" });
+      return { text: "结果" };
+    },
+  };
+  const plugin = new WorkbuddyPlugin({ client });
+  await plugin.activate({ config: { transport: "cdp", dailyPoints: false }, logger: { info() {}, warn() {}, error() {} }, desktopCollaboration: {
+    bind: async (id, execution) => { events.push({ name: "bind", id, execution }); },
+    execute: async (evidence, input) => { events.push({ name: "execute", id: evidence.nativeSessionId, input }); return { ok: true }; },
+    invalidate: id => { events.push({ name: "invalidate", id }); },
+  } });
+  return { plugin, client, events, callbacks: () => callbacks };
+}
+
+test("WorkBuddy 将原生回调接到宿主专用端口，停用先注销再关闭", async () => {
+  const f = await fixture();
+  assert.ok(f.callbacks());
+  await f.callbacks()!.onSession({ nativeSessionId: "local-ui", sourceInstanceId: "renderer-a" });
+  await f.callbacks()!.onTool({ nativeSessionId: "local-ui", sourceInstanceId: "renderer-a", toolCallId: "tool-a" }, { action: "self" }, new AbortController().signal);
+  assert.deepEqual(f.events.filter(item => item.name === "bind"), [{ name: "bind", id: "local-ui", execution: undefined }]);
+  assert.deepEqual(f.events.find(item => item.name === "execute")!.input, { action: "self" });
+  await f.plugin.deactivate("reload");
+  assert.ok(f.events.findIndex(item => item.name === "stop") < f.events.findIndex(item => item.name === "close"));
+});
+
+test("WorkBuddy 新协作任务先取得真实会话，再绑定原始入站上下文并发送", async () => {
+  const f = await fixture();
+  const execution = { providerAid: "workbuddy.agentid.cn", callerAid: "caller.agentid.cn", requestId: "request-a", chain: { version: 1, rootRequestId: "root-a", parentRequestId: "parent-a", ancestors: ["caller.agentid.cn"], deadlineAt: Date.now() + 60000, maxDepth: 3 } } as AunExecutionContext;
+  await f.plugin.handle({ task: "处理协作任务", sessionId: "logical-session", aunExecution: execution });
+  const binding = f.events.find(item => item.name === "bind" && item.execution);
+  assert.equal(binding?.id, "native-created");
+  assert.equal(binding?.execution, execution);
+  assert.ok(f.events.indexOf(binding!) < f.events.findIndex(item => item.name === "send"));
+  assert.equal(f.events.some(item => item.name === "create"), false);
+  await f.plugin.deactivate("reload");
+});
+
+test("WorkBuddy 原生桥不可用时旧无链任务保留入口且撤下工具，带链任务拒绝发送", async () => {
+  const f = await fixture();
+  f.client.collaborationAvailable = () => false;
+  const execution = { providerAid: "workbuddy.agentid.cn", callerAid: "caller.agentid.cn", requestId: "old-a" } as AunExecutionContext;
+  await f.plugin.handle({ task: "旧任务", sessionId: "old-logical", aunExecution: execution });
+  assert.equal(f.events.some(item => item.name === "create"), true);
+  assert.equal(f.events.some(item => item.name === "native-create"), false);
+  assert.equal(f.events.some(item => item.name === "bind"), false);
+  assert.ok(f.events.findIndex(item => item.name === "stop") < f.events.findIndex(item => item.name === "send"));
+  const count = f.events.filter(item => item.name === "send").length;
+  const chain = { version: 1, rootRequestId: "root-a", parentRequestId: "parent-a", ancestors: ["caller.agentid.cn"], deadlineAt: Date.now() + 60000, maxDepth: 3 } as const;
+  await assert.rejects(f.plugin.handle({ task: "新协作", sessionId: "chain-logical", aunExecution: { ...execution, chain } as unknown as AunExecutionContext }), /不支持.*协作/);
+  assert.equal(f.events.filter(item => item.name === "send").length, count);
+  await f.plugin.deactivate("reload");
+});

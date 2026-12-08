@@ -90,9 +90,9 @@ test("Codex 精确会话能力使不同话题独立执行且不用共享选择",
   } finally { release(); await Promise.allSettled([busy, ...(next ? [next] : [])]); }
 });
 
-function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown> } = {}) {
+function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown>; awaitBeforeStart?: boolean } = {}) {
   const calls: Array<{ path: string; params: unknown }> = [];
-  const invocations: Array<{ expiresAt?: number; beforeStart?: () => void }> = [];
+  const invocations: Array<{ expiresAt?: number; beforeStart?: () => void | Promise<void>; signal?: AbortSignal; aunExecution?: unknown }> = [];
   const listed: Array<[string, string | undefined]> = [];
   const plugin: PluginContext = {
     dataDir: "/tmp",
@@ -105,6 +105,7 @@ function fixture(options: { available?: string[]; list?: () => Promise<string[]>
     callPluginAbility: async (_id, path, params, invocation) => {
       calls.push({ path, params });
       invocations.push(invocation ?? {});
+      if (options.awaitBeforeStart) await invocation?.beforeStart?.();
       return options.handle ? options.handle(path, params) : defaultResult(path, params);
     },
   };
@@ -259,16 +260,30 @@ test("create 对无效句柄、无原生 ID 和取消不重复新建，也不误
 });
 
 test("call 共享队列并保留宿主确认回调和过期时间", async () => {
-  const f = fixture();
+  const f = fixture({ awaitBeforeStart: true });
   let beforeStart = 0;
   await f.topics.call(context, "agent/task/switch", { sessionId: "topic-a" }, new AbortController().signal, undefined, () => { beforeStart++; }, 1234567890);
   assert.equal(f.invocations[0].expiresAt, 1234567890);
-  f.invocations[0].beforeStart?.();
   assert.equal(beforeStart, 1);
 });
 
+test("call 等待异步宿主启动前校验后再调用 Agent", async () => {
+  let release!: () => void, enter!: () => void, handled = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  const f = fixture({ awaitBeforeStart: true, handle: async () => { handled = true; return {}; } });
+  try {
+    const pending = f.topics.call(context, "agent/task/switch", { sessionId: "topic-a" }, new AbortController().signal, undefined, async () => { enter(); await gate; });
+    await entered;
+    assert.equal(handled, false);
+    release();
+    await pending;
+    assert.equal(handled, true);
+  } finally { release(); }
+});
+
 test("call 保留宿主启动前拒绝的错误码", async () => {
-  const f = fixture({ handle: async () => { f.invocations.at(-1)?.beforeStart?.(); return {}; } });
+  const f = fixture({ handle: async () => { await f.invocations.at(-1)?.beforeStart?.(); return {}; } });
   await assert.rejects(f.topics.call(context, "agent/task/switch", { sessionId: "topic-a" }, new AbortController().signal,
     undefined, () => { throw Object.assign(new Error("管理会话已失效"), { code: "confirmation_unavailable" }); }),
   error => (error as { code?: string }).code === "confirmation_unavailable");
@@ -284,7 +299,7 @@ test("原生调用在宿主排队期间取消后，启动前回调拒绝实际�
     enter();
     await blocked;
     try {
-      f.invocations.at(-1)?.beforeStart?.();
+      await f.invocations.at(-1)?.beforeStart?.();
       executed = true;
       return defaultResult(path, params);
     } finally { finish(); }
@@ -324,7 +339,7 @@ test("宿主排队后绑定变化时，启动前同步 guard 拒绝原生任务"
   const f = fixture({ handle: async (path, params) => {
     entered();
     await blocked;
-    f.invocations.at(-1)?.beforeStart?.();
+    await f.invocations.at(-1)?.beforeStart?.();
     executed = true;
     return defaultResult(path, params);
   } });
@@ -415,4 +430,18 @@ test("取消中的调用等原 Ability 完成后释放队列", async () => {
   await assert.rejects(run);
   await queued;
   assert.deepEqual(order, ["agent/task/switch", "agent/task/switch"]);
+});
+
+
+test("原生能力转发同一执行上下文和取消信号，并拒绝等待期间替换上下文", async () => {
+  const aunExecution = Object.freeze({ providerAid: context.providerAid, callerAid: context.callerAid, requestId: "native-call" });
+  const ctx: any = { ...context, aunExecution };
+  const stop = new AbortController();
+  const f = fixture();
+  await f.topics.call(ctx, "agent/task/switch", { sessionId: "s1" }, stop.signal);
+  assert.equal(f.invocations[0].signal, stop.signal);
+  assert.equal(f.invocations[0].aunExecution, aunExecution);
+  const changed = fixture({ list: async () => { ctx.aunExecution = Object.freeze({ ...aunExecution, requestId: "changed" }); return paths; } });
+  await assert.rejects(changed.topics.call(ctx, "agent/task/switch", { sessionId: "s1" }, stop.signal), /上下文或绑定关联已变化/);
+  assert.equal(changed.calls.length, 0);
 });

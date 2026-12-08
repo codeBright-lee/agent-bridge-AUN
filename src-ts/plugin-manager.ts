@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { abortable, AgentError, AgentOperationError } from "./agent";
-import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
+import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement, DesktopCollaborationPort } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
@@ -19,7 +19,10 @@ import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
 import type { ChannelMessage } from "./channel";
 import { isDailySummaryRequest, SessionManagement } from "./session-management";
-import type { AgentAttachment } from "./agent";
+import type { AgentAttachment, AunExecutionContext, AunExecutionInput } from "./agent";
+import { CollaborationContextStore, collaborationDeadlineSignal, parseCollaborationChain, type CollaborationBindingSnapshot, type CollaborationSessionHandle, type CollaborationSessionSnapshot } from "./plugins/aun/collaboration-context";
+import { maskInvalidatedCollaborationResponse } from "./plugins/aun/collaboration-service";
+import type { RemoteAbilityResponse } from "./plugins/aun/remote-ability-cli";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
 import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./plugins/desktop-launch";
@@ -46,6 +49,7 @@ export function configRevision(config: Record<string, unknown>): string {
 }
 interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
+interface IssuedAunExecution { pluginId: string; instance: Plugin; sourceInstance: Plugin; active: boolean; signal?: AbortSignal; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
 const execFileAsync = promisify(execFile);
@@ -63,6 +67,8 @@ export class PluginManager {
   private readonly messages: MessageRecord[] = [];
   private readonly activeIngress = new Map<string, number>();
   private readonly ingressCancellations = new Map<string, Set<{ controller: AbortController; done: Promise<void> }>>();
+  private readonly issuedAunExecutions = new WeakMap<AunExecutionContext, IssuedAunExecution>();
+  private readonly desktopExecutions = new Map<string, number>();
   private readonly issuedManagement = new WeakMap<RequestManagement, IssuedManagement>();
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
@@ -462,6 +468,8 @@ export class PluginManager {
       };
       startupSignal.throwIfAborted();
       const pluginSignal = AbortSignal.any([startupSignal, cancellation.signal]);
+      const desktopCollaboration = ["workbuddy", "qwenwork"].includes(id)
+        ? await this.desktopCollaborationPort(id, loaded, instance, dataDir, pluginSignal) : undefined;
       await instance.activate({
         dataDir,
         signal: pluginSignal,
@@ -471,6 +479,7 @@ export class PluginManager {
           else if (this.desktopProcesses.get(id)?.instance === instance) this.desktopProcesses.delete(id);
         }),
         ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
+        ...(desktopCollaboration ? { desktopCollaboration } : {}),
         ...(id === "aun" ? { desktopLayoutPublication: this.desktopLayouts.publicationHost } : {}),
         config,
         logger: pluginLogger,
@@ -479,6 +488,7 @@ export class PluginManager {
         callPlugin: async (targetId, request) => {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
           if (request.management) throw new AgentError("插件间调用不能传递管理能力");
+          if (request.aunExecution) throw new AgentError("插件间调用不能传递 AUN 执行上下文");
           cancellation.signal.throwIfAborted();
           if (loaded.cancellation !== cancellation || !loaded.instance) throw new AgentError("插件实例已停止，旧调用已失效");
           return this.handle(targetId, { ...request, signal: request.signal ? AbortSignal.any([request.signal, cancellation.signal]) : cancellation.signal });
@@ -526,7 +536,14 @@ export class PluginManager {
         managementActor,
         managementSession,
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, this.taskSignal(cancellation.signal, abilityContext.signal)),
-        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, this.taskSignal(cancellation.signal, abilityContext.signal), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage),
+        ...(id === "aun" ? { aunCollaborationVersion: 1 as const, issueAunExecutionContext: (targetId: string, input: AunExecutionInput) => {
+          cancellation.signal.throwIfAborted();
+          if (loaded.instance !== instance || loaded.cancellation !== cancellation || loaded.record.status !== "ready") throw new AgentError("AUN 通道实例已失效，不能签发执行上下文");
+          return this.issueAunExecutionContext(targetId, input, instance!);
+        } } : {}),
+        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid,
+          invocation?.signal ? this.taskSignal(invocation.signal, this.taskSignal(cancellation.signal, abilityContext.signal)) : this.taskSignal(cancellation.signal, abilityContext.signal),
+          invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage, invocation?.aunExecution),
         ingress: {
           publish: message => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -622,10 +639,13 @@ export class PluginManager {
                   ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, recipientId: message.recipientId, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
                 signal.throwIfAborted();
                 const request: import("./agent").AgentRequest = { task, sessionId, signal, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
+                const aunExecution = trustedChannel && id === "aun" && target !== "manager" && message.recipientId && AID_PATTERN.test(message.recipientId) && AID_PATTERN.test(message.peerId)
+                  ? this.issueAunExecutionContext(target, { providerAid: message.recipientId, callerAid: message.peerId, requestId: message.messageId || randomUUID() }, instance!) : undefined;
+                if (aunExecution) { Object.assign(request, { aunExecution }); this.issuedAunExecutions.get(aunExecution)!.signal = signal; }
                 const issued = ability ? this.issuedManagement.get(ability) : undefined;
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
-                finally { if (issued) issued.active = false; }
+                finally { if (issued) issued.active = false; if (aunExecution) this.issuedAunExecutions.get(aunExecution)!.active = false; }
                 }, control, signal);
                 this.log("info", "Agent 调用完成", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 返回", durationMs: Date.now() - startedAt, responseLength: response.text.length, attachmentCount: response.attachments?.length ?? response.images?.length ?? 0 }, "消息链路");
               } catch (error) {
@@ -1110,6 +1130,154 @@ export class PluginManager {
     if (result) await reply(result.text);
     return result !== undefined;
   }
+  private issueAunExecutionContext(pluginId: string, input: AunExecutionInput, sourceInstance: Plugin): AunExecutionContext {
+    const target = this.plugins.get(pluginId);
+    if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready" || this.plugins.get("aun")?.instance !== sourceInstance
+      || !AID_PATTERN.test(input.providerAid) || !AID_PATTERN.test(input.callerAid) || typeof input.requestId !== "string" || !input.requestId
+      || input.requestId.length > 512 || /[\u0000-\u001f\u007f]/.test(input.requestId)) throw new AgentError("AUN 执行上下文身份或目标无效");
+    const chain = parseCollaborationChain(input.chain, input.callerAid, input.providerAid);
+    if (chain) { Object.freeze(chain.ancestors); Object.freeze(chain); }
+    const execution = Object.freeze({ providerAid: input.providerAid, callerAid: input.callerAid, requestId: input.requestId, ...(chain ? { chain } : {}) }) as AunExecutionContext;
+    this.issuedAunExecutions.set(execution, { pluginId, instance: target.instance, sourceInstance, active: true });
+    return execution;
+  }
+  private requireAunExecution(execution: AunExecutionContext, pluginId: string): IssuedAunExecution {
+    const issued = this.issuedAunExecutions.get(execution);
+    if (!issued || !issued.active || issued.signal?.aborted || issued.pluginId !== pluginId || this.plugins.get(pluginId)?.instance !== issued.instance
+      || this.plugins.get(pluginId)?.record.status !== "ready" || this.plugins.get("aun")?.instance !== issued.sourceInstance || this.plugins.get("aun")?.record.status !== "ready") throw new AgentError("AUN 执行上下文无效或已结束");
+    return issued;
+  }
+  private async desktopCollaborationPort(id: string, loaded: Loaded, instance: Plugin, dataDir: string, lifecycle: AbortSignal): Promise<DesktopCollaborationPort> {
+    const file = join(dataDir, "desktop-collaboration.json");
+    const saved = new Map<string, CollaborationSessionSnapshot>();
+    try {
+      const document = JSON.parse(await readFile(file, "utf8"));
+      if (document?.version !== 1 || !Array.isArray(document.sessions) || document.sessions.length > 10_000) throw new AgentError("桌面协作会话账本格式无效");
+      for (const snapshot of document.sessions) {
+        if (!snapshot || snapshot.pluginId !== id || typeof snapshot.nativeSessionId !== "string" || !snapshot.nativeSessionId.trim()
+          || snapshot.nativeSessionId.length > 512 || typeof snapshot.scopeId !== "string" || !/^[a-f0-9]{64}$/.test(snapshot.scopeId)
+          || typeof snapshot.selfAid !== "string" || !AID_PATTERN.test(snapshot.selfAid) || typeof snapshot.managerAid !== "string" || !AID_PATTERN.test(snapshot.managerAid)
+          || typeof snapshot.bindingVersion !== "string" || !snapshot.bindingVersion || saved.has(snapshot.nativeSessionId)) throw new AgentError("桌面协作会话账本记录无效");
+        saved.set(snapshot.nativeSessionId, snapshot);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        this.log("error", "桌面协作会话账本不可用，已停止协作端口", { error: String(error) }, id);
+        const unavailable = async (): Promise<never> => { throw new AgentError("桌面协作会话账本不可用，请保留账本并检查日志"); };
+        return { bind: unavailable, execute: unavailable, invalidate() {} };
+      }
+    }
+    let bindings: CollaborationBindingSnapshot[] = [];
+    let aunInstance: Plugin | undefined;
+    let aunPort: Plugin["aunCollaboration"];
+    let runtimeVersions = new Map<string, string | undefined>();
+    let writes = Promise.resolve();
+    const sessions = new Map<string, { handle: CollaborationSessionHandle; controller: AbortController; execution?: AunExecutionContext }>();
+    const contexts = new CollaborationContextStore(() => bindings);
+    const current = () => {
+      lifecycle.throwIfAborted();
+      if (loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("桌面插件实例已停止，旧协作调用已失效");
+    };
+    const persist = () => {
+      const text = JSON.stringify({ version: 1, sessions: [...saved.values()] });
+      writes = writes.then(async () => {
+        const temporary = `${file}.${randomUUID()}.tmp`;
+        try { await writeFile(temporary, text, { mode: 0o600 }); await rename(temporary, file); }
+        finally { await rm(temporary, { force: true }); }
+      });
+      return writes;
+    };
+    const refresh = async () => {
+      current();
+      const aun = this.plugins.get("aun"), source = aun?.instance, port = source?.aunCollaboration;
+      if (!aun || ["discovered", "installed", "disabled"].includes(aun.record.status)) { bindings = []; throw Object.assign(new AgentError("AUN 协作服务尚未启用"), { code: "COLLABORATION_NOT_CONFIGURED" }); }
+      if (!source || aun.record.status !== "ready") { bindings = []; throw new AgentError("AUN 协作服务尚未就绪"); }
+      if (!port) { bindings = []; throw new AgentError("AUN 协作服务不可用，请升级 AUN 插件"); }
+      const result = await this.runPluginTask(aun, lifecycle, () => port.bindings(id));
+      current();
+      if (aun.instance !== source || aun.record.status !== "ready" || source.aunCollaboration !== port) { bindings = []; throw new AgentError("AUN 协作实例已改变"); }
+      if (aunInstance && (aunInstance !== source || aunPort !== port || result.some(binding => runtimeVersions.has(binding.selfAid) && runtimeVersions.get(binding.selfAid) !== binding.runtimeVersion))) {
+        contexts.revokePlugin(id);
+        for (const session of sessions.values()) session.controller.abort(new AgentError("AUN 协作实例已改变"));
+        sessions.clear();
+      }
+      aunInstance = source; aunPort = port;
+      runtimeVersions = new Map(result.map(binding => [binding.selfAid, binding.runtimeVersion]));
+      bindings = result.map(binding => ({ ...binding, instance }));
+      return { aun, source, port };
+    };
+    const invalidate = (nativeSessionId?: string) => {
+      for (const [native, session] of sessions) if (nativeSessionId === undefined || native === nativeSessionId) {
+        contexts.revoke(session.handle); session.controller.abort(new AgentError("原生协作会话已撤销")); sessions.delete(native);
+      }
+      if (nativeSessionId === undefined) contexts.revokePlugin(id);
+    };
+    return {
+      bind: async (nativeSessionId, execution) => {
+        current();
+        if (typeof nativeSessionId !== "string" || !nativeSessionId.trim() || nativeSessionId.length > 512) throw new AgentError("原生协作会话标识无效");
+        if (execution) this.requireAunExecution(execution, id);
+        await refresh();
+        if (execution) this.requireAunExecution(execution, id);
+        if (!bindings.length) throw Object.assign(new AgentError("当前桌面尚未配置有效的 AUN 身份"), { code: "COLLABORATION_NOT_CONFIGURED" });
+        const previous = sessions.get(nativeSessionId);
+        if (!execution && previous) { contexts.read(previous.handle); return; }
+        const restored = saved.get(nativeSessionId);
+        const parent = execution?.chain ? { requestId: execution.requestId, chain: execution.chain } : !execution ? restored?.parent : undefined;
+        const requestId = execution?.chain ? undefined : execution?.requestId ?? restored?.requestId;
+        const handle = contexts.issue(instance, { pluginId: id, nativeSessionId, toolCallId: "host-binding" }, {
+          ...(execution ? { selfAid: execution.providerAid } : restored ? { selfAid: restored.selfAid } : {}), ...(parent ? { parent } : {}), ...(requestId ? { requestId } : {}),
+        });
+        const snapshot = contexts.read(handle);
+        if (!execution && restored && (snapshot.scopeId !== restored.scopeId || snapshot.bindingVersion !== restored.bindingVersion)) {
+          contexts.revoke(handle); throw new AgentError("原生协作会话绑定已变化，不能恢复旧请求范围");
+        }
+        if (previous) { contexts.revoke(previous.handle); previous.controller.abort(new AgentError("原生会话已切换父请求")); }
+        sessions.set(nativeSessionId, { handle, controller: new AbortController(), ...(execution ? { execution } : {}) });
+        saved.set(nativeSessionId, structuredClone(snapshot));
+        await persist();
+        current(); contexts.read(handle);
+      },
+      execute: async (evidence, input, upstream) => {
+        current(); await writes;
+        if (!evidence || typeof evidence.nativeSessionId !== "string" || typeof evidence.toolCallId !== "string" || !evidence.toolCallId.trim() || evidence.toolCallId.length > 512) throw new AgentError("协作需要原生工具调用证据");
+        const session = sessions.get(evidence.nativeSessionId);
+        if (!session) throw new AgentError("原生会话尚未绑定可信协作上下文");
+        const { aun, source, port } = await refresh();
+        const snapshot = contexts.read(session.handle);
+        const isResult = !!input && typeof input === "object" && !Array.isArray(input) && (input as { action?: unknown }).action === "result";
+        let executionSignal: AbortSignal | undefined;
+        if (session.execution) {
+          try { executionSignal = this.requireAunExecution(session.execution, id).signal; }
+          catch (error) { if (!isResult) throw error; }
+        } else if ((snapshot.parent || snapshot.requestId) && !isResult) throw new AgentError("原父任务已结束，恢复会话只能查询原请求结果");
+        let signal = AbortSignal.any([lifecycle, aun.cancellation!.signal, session.controller.signal, ...(upstream ? [upstream] : []), ...(!isResult && executionSignal ? [executionSignal] : [])]);
+        const deadline = !isResult && snapshot.parent ? collaborationDeadlineSignal(snapshot.parent.chain, signal) : undefined;
+        if (deadline) signal = deadline.signal;
+        try {
+          const readContext = () => {
+            current(); signal.throwIfAborted();
+            if (sessions.get(evidence.nativeSessionId) !== session || this.plugins.get("aun")?.instance !== source || aun.record.status !== "ready" || source.aunCollaboration !== port) throw new AgentError("协作会话或 AUN 实例已改变");
+            if (!isResult && session.execution) this.requireAunExecution(session.execution, id);
+            return contexts.read(session.handle);
+          };
+          readContext();
+          const execute = async () => {
+            signal.throwIfAborted();
+            // 取消后仍等 AUN 收尾，保留原请求号并保持任务和桌面占用直到实际结束。
+            const task = port.execute(snapshot, input, readContext, signal), tasks = aun.tasks!;
+            tasks.add(task);
+            try { return await task; }
+            finally { tasks.delete(task); }
+          };
+          const result = (input as { action?: unknown } | null)?.action === "call" ? await this.runDesktopExecution(id, false, execute) : await execute();
+          try { await refresh(); readContext(); return result; }
+          catch { return maskInvalidatedCollaborationResponse((result as RemoteAbilityResponse | undefined)?.data ? result as RemoteAbilityResponse : undefined); }
+        } finally { deadline?.dispose(); }
+      },
+      invalidate,
+    };
+  }
   private taskSignal(upstream: AbortSignal, local: AbortSignal): AbortSignal {
     if (upstream === local) return local;
     let signals = this.taskSignals.get(upstream);
@@ -1118,6 +1286,17 @@ export class PluginManager {
     // 同一生命周期的轮询复用组合，避免 Node 的依赖信号回收成本随调用次数累积。
     if (!signal) { signal = AbortSignal.any([upstream, local]); signals.set(local, signal); }
     return signal;
+  }
+  private async runDesktopExecution<T>(id: string, chained: boolean, work: () => Promise<T>): Promise<T> {
+    if (!isDesktopAgent(id)) return work();
+    const active = this.desktopExecutions.get(id) ?? 0;
+    if (chained && active) throw Object.assign(new AgentError("目标桌面仍在执行其他任务，协作调用不会等待同一桌面资源"), { code: "desktop_busy" });
+    this.desktopExecutions.set(id, active + 1);
+    try { return await work(); }
+    finally {
+      const remaining = (this.desktopExecutions.get(id) ?? 1) - 1;
+      if (remaining) this.desktopExecutions.set(id, remaining); else this.desktopExecutions.delete(id);
+    }
   }
   private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const local = loaded.cancellation!.signal;
@@ -1190,52 +1369,61 @@ export class PluginManager {
     if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
     return this.abilityDefinitions(target);
   }
-  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"]): Promise<unknown> {
-    const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
-    abilitySignal.throwIfAborted();
-    const ability = target.instance?.abilities?.find(item => item.definition.path === path);
-    if (!ability) throw new AgentError(`插件 ${targetId} 未声明 Ability：${path}`);
-    const definition = this.abilityDefinitions(target).find(item => item.path === path)!;
-    const ajv = new Ajv2020({ allErrors: true, strict: false });
-    const validateParams = ajv.compile(definition.params_schema);
-    if (!params || typeof params !== "object" || Array.isArray(params) || !validateParams(params)) throw new AgentError(`Ability ${path} 参数无效：${ajv.errorsText(validateParams.errors)}`);
-    const validateResult = ajv.compile(definition.result_schema);
-    if (callerAid !== undefined && !/^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(callerAid)) throw new AgentError("Ability 调用者 AID 无效");
-    const aun = this.plugins.get(callerId)!;
-    const aunInstance = aun.instance!;
-    const targetInstance = target.instance;
-    const result = await this.runPluginTask(target, abilitySignal, async taskSignal => {
-      if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
-      beforeStart?.();
-      let active = true;
-      const checkActive = () => {
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void | Promise<void>, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {
+    const issued = aunExecution ? this.requireAunExecution(aunExecution, targetId) : undefined;
+    let deadline: ReturnType<typeof collaborationDeadlineSignal> | undefined;
+    try {
+      if (aunExecution && (callerId !== "aun" || aunExecution.providerAid !== providerAid || aunExecution.callerAid !== callerAid)) throw new AgentError("AUN 执行上下文无效或身份不匹配");
+      if (aunExecution?.chain) { deadline = collaborationDeadlineSignal(aunExecution.chain, signal); signal = deadline.signal; }
+      if (issued) issued.signal = signal;
+      const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
+      abilitySignal.throwIfAborted();
+      const ability = target.instance?.abilities?.find(item => item.definition.path === path);
+      if (!ability) throw new AgentError(`插件 ${targetId} 未声明 Ability：${path}`);
+      const definition = this.abilityDefinitions(target).find(item => item.path === path)!;
+      const ajv = new Ajv2020({ allErrors: true, strict: false });
+      const validateParams = ajv.compile(definition.params_schema);
+      if (!params || typeof params !== "object" || Array.isArray(params) || !validateParams(params)) throw new AgentError(`Ability ${path} 参数无效：${ajv.errorsText(validateParams.errors)}`);
+      const validateResult = ajv.compile(definition.result_schema);
+      if (callerAid !== undefined && !/^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(callerAid)) throw new AgentError("Ability 调用者 AID 无效");
+      const aun = this.plugins.get(callerId)!;
+      const aunInstance = aun.instance!;
+      const targetInstance = target.instance;
+      const result = await this.runDesktopExecution(targetId, !!aunExecution?.chain, () => this.runPluginTask(target, abilitySignal, async taskSignal => {
+        if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
         taskSignal.throwIfAborted();
-        if (!active || aun.instance !== aunInstance || aun.record.status !== "ready" || target.instance !== targetInstance || target.record.status !== "ready") throw new AgentError("Ability 调用已结束或实例已失效，不能上传附件");
-      };
-      const uploadAttachments = callerAid && aunInstance.uploadAbilityAttachments ? async (items: readonly import("./agent").AgentAttachment[]) => {
-        checkActive();
-        validateAttachments(items);
-        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
-        checkActive();
-        const refs = await abortable(aunInstance.uploadAbilityAttachments!(providerAid!, callerAid, items), taskSignal);
-        checkActive();
-        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
-        checkActive();
-        return refs;
-      } : undefined;
-      const stream = onMessage ? async (text: string, options?: { delta?: boolean }) => {
-        checkActive();
-        if (typeof text !== "string" || text.length > 60_000) throw new AgentError("Ability 流式正文无效或超过 60,000 字符");
-        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
-        checkActive();
-        await abortable(onMessage(text, options), taskSignal);
-        checkActive();
-      } : undefined;
-      try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
-      finally { active = false; }
-    });
-    if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
-    return structuredClone(result);
+        if (aunExecution) this.requireAunExecution(aunExecution, targetId);
+        await beforeStart?.();
+        let active = true;
+        const checkActive = () => {
+          taskSignal.throwIfAborted();
+          if (!active || aun.instance !== aunInstance || aun.record.status !== "ready" || target.instance !== targetInstance || target.record.status !== "ready") throw new AgentError("Ability 调用已结束或实例已失效，不能上传附件");
+        };
+        const uploadAttachments = callerAid && aunInstance.uploadAbilityAttachments ? async (items: readonly import("./agent").AgentAttachment[]) => {
+          checkActive();
+          validateAttachments(items);
+          await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+          checkActive();
+          const refs = await abortable(aunInstance.uploadAbilityAttachments!(providerAid!, callerAid, items), taskSignal);
+          checkActive();
+          await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+          checkActive();
+          return refs;
+        } : undefined;
+        const stream = onMessage ? async (text: string, options?: { delta?: boolean }) => {
+          checkActive();
+          if (typeof text !== "string" || text.length > 60_000) throw new AgentError("Ability 流式正文无效或超过 60,000 字符");
+          await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+          checkActive();
+          await abortable(onMessage(text, options), taskSignal);
+          checkActive();
+        } : undefined;
+        try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(aunExecution ? { aunExecution } : {}), ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
+        finally { active = false; }
+      }));
+      if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
+      return structuredClone(result);
+    } finally { deadline?.dispose(); if (issued) issued.active = false; }
   }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);
@@ -1251,13 +1439,14 @@ export class PluginManager {
       const issued = this.issuedManagement.get(request.management);
       if (!issued || !issued.active || issued.pluginId !== id || issued.instance !== loaded.instance) throw new AgentError("管理能力无效或已撤销");
     }
+    if (request.aunExecution) this.requireAunExecution(request.aunExecution, id);
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
     const instance = loaded.instance;
-    return this.runPluginTask(loaded, request.signal, signal => instance.handle({
+    return this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, signal => instance.handle({
       ...request, signal,
       ...(request.onMessage ? { onMessage: async (text, options) => { signal.throwIfAborted(); await request.onMessage!(text, options); } } : {}),
-    }));
+    })));
   }
   async controlSession(id: string, request: import("./agent").SessionControlRequest, signal?: AbortSignal) {
     const loaded = this.plugins.get(id);
