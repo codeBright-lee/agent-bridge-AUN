@@ -125,7 +125,7 @@ async function main() {
     assert.deepEqual((await http("GET", "/grants")).grants, []);
     report.checks.push("同 Owner 内部联系人协作调用真实加密回包、自动逐次确认，无审批卡片和持续授权");
     report.ok = true;
-  } catch (error) { report.ok = false; report.error = error.message; process.exitCode = 1; }
+  } catch (error) { report.ok = false; report.error = error.stack || error.message; process.exitCode = 1; }
   finally {
     subscription?.unsubscribe();
     try { await plugin?.deactivate("stop"); await client?.close(); await store?.close(); }
