@@ -6,10 +6,10 @@ const { homedir } = require("node:os");
 const { randomUUID } = require("node:crypto");
 const root = resolve(process.argv[2]), installed = resolve(process.argv[3]), sourceCommit = process.argv[4];
 assert.match(sourceCommit || "", /^[a-f0-9]{40}$/);
-const provider = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
+const provider = "bridge-home-bfdc66de.agentid.cn", owner = "bridge-owner-bfdc66de.agentid.cn", caller = "bridge-http-bfdc66de.agentid.cn";
 const topic = `grant-test-${randomUUID()}`, operations = new Set(), received = [], routes = new Map();
-const report = { sourceCommit, provider, owner, startedAt: new Date().toISOString(), checks: [] };
-let plugin, store, client, subscription, executions = 0, chats = 0;
+const report = { sourceCommit, provider, owner, caller, startedAt: new Date().toISOString(), checks: [] };
+let plugin, store, client, callerClient, subscriptions = [], executions = 0, chats = 0;
 async function poll(check, label) {
   const deadline = Date.now() + 45000;
   while (Date.now() < deadline) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 150)); }
@@ -24,7 +24,7 @@ async function http(method, path, body) {
   assert.equal(response.statusCode, 200, JSON.stringify(response.body));
   return response.body;
 }
-async function send(payload) { await client.call("message.send", { to: provider, encrypt: true, payload }); }
+async function send(payload, asOwner = false) { await (asOwner ? client : callerClient).call("message.send", { to: provider, encrypt: true, payload }); }
 async function main() {
   try {
     await fs.mkdir(root, { recursive: true });
@@ -40,14 +40,17 @@ async function main() {
     require(require("node:path").join(installed, "dist/src-ts/plugins/aun/identity-paths.js")).assertIndependentAunStore(require("node:path").join(require("node:os").homedir(), "agent-bridge", "aun"));
     process.env.AUN_LOG_INI_DISABLE = "1";
     store = new sdk.AIDStore({ aunPath, encryptionSeed: "evol", verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `${topic}-owner` });
-    const identity = store.load(owner); assert.equal(identity.ok, true);
+    const identity = store.load(owner), callerIdentity = store.load(caller);
+    assert.equal(identity.ok, true); assert.equal(callerIdentity.ok, true);
     client = new sdk.AUNClient(identity.data.aid);
-    subscription = client.on("message.received", raw => { if (raw.from === provider && raw.encrypted === true) received.push(raw); });
-    await client.connect();
+    callerClient = new sdk.AUNClient(callerIdentity.data.aid);
+    const collect = raw => { if (raw.from === provider && raw.encrypted === true) received.push(raw); };
+    subscriptions.push(client.on("message.received", collect), callerClient.on("message.received", collect));
+    await client.connect(); await callerClient.connect();
     const IsolatedStore = class extends sdk.AIDStore { constructor(options) { super({ ...options, slotId: `${topic}-provider` }); } };
     const IsolatedClient = class extends sdk.AUNClient {
       on(event, handler) { return super.on(event, event === "message.received" ? raw => {
-        if (raw.from === owner && (operations.has(raw.payload?.operation_id) || raw.payload?.thread_id === topic)) return handler(raw);
+        if ([owner, caller].includes(raw.from) && (operations.has(raw.payload?.operation_id) || raw.payload?.thread_id === topic)) return handler(raw);
       } : handler); }
     };
     const definition = { contract_revision: "1", path: "agent/status/readiness", name: "隔离就绪查询", summary: "仅返回测试状态，不调用桌面任务。",
@@ -67,12 +70,12 @@ async function main() {
       assert.equal((await plugin.health()).status, "ready");
     };
     await activate();
-    await send({ type: "text", text: "/ability help", thread_id: topic });
+    await send({ type: "text", text: "/ability help", thread_id: topic }, true);
     await poll(async () => (await http("GET", "")).abilities[provider].ownerVerified, "真实测试 Owner 验证");
     const call = async (collaboration = false) => {
       const id = randomUUID(); operations.add(id);
       await send({ type: "ability", role: "call", call_id: id, operation_id: id, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 300,
-        ...(collaboration ? { agent_bridge_collaboration: { version: 1, rootRequestId: id, parentRequestId: id, ancestors: [owner], deadlineAt: Date.now() + 600000, maxDepth: 3 } } : {}) });
+        ...(collaboration ? { agent_bridge_collaboration: { version: 1, rootRequestId: id, parentRequestId: id, ancestors: [caller], deadlineAt: Date.now() + 600000, maxDepth: 3 } } : {}) });
       return id;
     };
     const pending = id => poll(async () => (await http("GET", "/pending")).operations.find(item => item.operationId === id), "待确认申请");
@@ -83,7 +86,7 @@ async function main() {
       const messageId = raw.message_id; assert.ok(messageId, "SDK 必须返回原卡片消息标识");
       const start = received.length;
       await send({ type: "action_card_reply", card_message_id: messageId, ref_message_id: messageId, action_value: button.value, value: button.value,
-        action_label: label, label, behavior: "reply", thread_id: topic });
+        action_label: label, label, behavior: "reply", thread_id: topic }, true);
       return poll(() => received.slice(start).find(item => item.payload?.type === "text" && item.payload.thread_id === topic && /Ability 操作状态/.test(item.payload.text)), "卡片审批回执");
     };
     const firstId = await call(), first = await pending(firstId); await card(firstId); await approveOnce(first);
@@ -127,8 +130,8 @@ async function main() {
     report.ok = true;
   } catch (error) { report.ok = false; report.error = error.stack || error.message; process.exitCode = 1; }
   finally {
-    subscription?.unsubscribe();
-    try { await plugin?.deactivate("stop"); await client?.close(); await store?.close(); }
+    for (const subscription of subscriptions) subscription?.unsubscribe();
+    try { await plugin?.deactivate("stop"); await client?.close(); await callerClient?.close(); await store?.close(); }
     catch (error) { report.ok = false; report.cleanupError = error.message; process.exitCode = 1; }
     report.executions = executions; report.chats = chats; report.finishedAt = new Date().toISOString();
     await fs.writeFile(join(root, "result.json"), JSON.stringify(report, null, 2) + "\n");
