@@ -52,7 +52,7 @@ try {
     $plan = [pscustomobject]@{
         State = [pscustomobject]@{ Address = [pscustomobject]@{ port = 51234; pid = 1234 } }
         Processes = @([pscustomobject]@{ ProcessId = 1234; CommandLine = 'node.exe "C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js" start' })
-        OwnsTask = $true
+        Tasks = @('aba', 'mab')
     }
     Stop-MabForUninstall $plan -RemoveTask
     $expected = @(

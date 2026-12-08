@@ -1,7 +1,7 @@
 # agent-bridge-aun 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
-当前插件包括千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包 `doubao`、基于 CodeBuddy CLI 的 `workbuddy`、ZCode 桌面端 CDP 插件 `zcode`、远程 ChatGPT/Codex CDP 插件 `chatgpt`、个人助理管理 Agent `personal-assistant`，以及插件化管理后台 `abweb`。插件之间独立失败，管理 API 和 OpenAI 兼容接口由同一个本地控制服务提供。
+源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。发布的主包 `agent-bridge-aun` 只内置 AUN、ABWeb 与桌面 Agent 管理员；其它插件按需单独安装。
 
 ## 快速开始
 
@@ -18,25 +18,25 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 千问办公插件使用 CDP `9228`；没有运行千问办公时，daemon 仍会启动，qwenwork 会显示为失败状态，
 可以通过管理 API 重载。
 
-安装后使用 `mab start` 启动。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
+安装后使用 `aba start` 启动。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
-如果 26107 被旧的 mab 进程占用，可执行 `mab restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`mab stop` 只停止 daemon，
-`mab update` 和 ABWeb 的后台升级按钮使用相同规则：npmjs 的 `agent-bridge-aun@latest` 高于当前版本时升级，旧包名在同版本时也可迁移，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
+如果 26107 被旧的 aba 进程占用，可执行 `aba restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`aba stop` 只停止 daemon，
+`aba update` 和 ABWeb 的后台升级按钮使用相同规则：npmjs 的 `agent-bridge-aun@latest` 高于当前版本时升级，旧包名在同版本时也可迁移，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自独立身份库，默认目录为 `~/agent-bridge/aun`，可通过 `aun_path` 或 `AUN_HOME` 指定独立目录。
-不读取 `EVOLCORE_HOME`，不创建、加载或迁移 `.evolcore` 的 AID；旧路径自动切换，旧关联不恢复。
+AUN 使用独立身份目录，不读取或迁移其它旧身份库；旧路径会自动切换，旧关联不会恢复。
 插件启动时只连接本工程在独立目录创建并明确关联的身份。
 创建新 AID 必须填写 Owner AID，并安装、启动 AUN 插件；创建与通信由该插件完成。
-已连接身份保存在 AUN 插件自身的密钥库和配置中。关联 AID 到 Agent 时，由 AUN 插件直接保持连接并转发来信和回复，不再执行 `ec agent set/reload`。
+已连接身份保存在 AUN 插件自身的密钥库和配置中。关联 AID 到 Agent 时，由 AUN 插件直接保持连接并转发来信和回复。
 其他 Agent 插件可关联 AUN 插件自己创建的身份，由通道直接转发来信和回复。
-Windows 可运行 `start-mab.ps1` 注册并启动登录时自动运行的计划任务；令牌保存在
+Windows 可运行 `start-aba.ps1` 注册并启动 `aba` 登录任务；令牌保存在
 `%USERPROFILE%\.mab\token.txt`，页面输入该令牌即可使用管理 API。
 
 本机打开 `http://127.0.0.1:26107/abweb/` 无需配置码。局域网管理页可用一次性配置码配对。
-在 Windows 主机运行 `mab pair`，将显示的 6 位码输入
+在 Windows 主机运行 `aba pair`，将显示的 6 位码输入
 abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，连续输错 5 次后需重新执行
-`mab pair`。配对成功后登录有效期为 24 小时，浏览器关闭再打开仍可使用；过期后需重新配对。后台重启及升级不会使配对登录提前失效，会话校验信息保存在状态目录的 `paired-sessions.json` 中，磁盘仅保存令牌哈希及原定过期时间；重启不会延长有效期。本机免配对和手动配置的管理令牌按原有规则使用。配置码只能从 Windows 本机的
+`aba pair`。配对成功后登录有效期为 24 小时，浏览器关闭再打开仍可使用；过期后需重新配对。后台重启及升级不会使配对登录提前失效，会话校验信息保存在状态目录的 `paired-sessions.json` 中，磁盘仅保存令牌哈希及原定过期时间；重启不会延长有效期。本机免配对和手动配置的管理令牌按原有规则使用。配置码只能从 Windows 本机的
 `127.0.0.1` 接口取得，远程浏览器不能读取。
 
 环境变量：`AGENT_BRIDGE_PORT`、`AGENT_BRIDGE_HOST`、`AGENT_BRIDGE_TOKEN`、
@@ -47,31 +47,31 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 
 ## npm 插件
 
-默认包 `agent-bridge-aun` 已内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ZCode、ChatGPT/Codex、Codex CLI、Claude CLI、Hermes Desktop、AI管家和桌面 Agent 管理员插件，直接安装即可使用：
+默认包 `agent-bridge-aun` 内置 ABWeb、AUN 与桌面 Agent 管理员。安装器检测到本机桌面客户端后，才下载对应桌面插件：
 
 ```powershell
 npm install -g agent-bridge-aun@latest
-mab start
+aba start
 ```
 
-十五个插件会从核心包的 `plugins/` 目录自动发现。插件仍分别发布为独立 npm 包，可用于单独测试、升级或替换版本。安装与发布说明见
+三个基础插件会从核心包的 `plugins/` 目录自动发现。桌面及其它可选插件仍分别发布为独立 npm 包；安装与发布说明见
 [`docs/npm-publishing.md`](docs/npm-publishing.md)。
 
-`mab start` 启动时会查询核心包和托管插件的 npm 最新版本，检查状态保存于 mab 状态目录的
+`aba start` 启动时会查询核心包和托管插件的 npm 最新版本，检查状态保存于 aba 状态目录的
 `versions.json`，abweb 的“版本管理”区域可查看。托管插件发现新版本后会自动下载、验证并替换；
 升级失败会恢复旧插件并继续启动。核心在启动及运行中定时检查 npmjs，仅升级较低版本，不降级高版本测试包。
-核心先暂存并验证新包与依赖，再备份和更新当前启动目录中的发布文件；保留其他本地文件，新 daemon 健康检查失败时恢复旧文件。Windows 的 `start-mab.ps1` 登录任务、命令行和 ABWeb 共用核心升级器，计划任务不必更换启动路径。全局单独安装的插件暂不自动升级。
+核心先暂存并验证新包与依赖，再备份和更新当前启动目录中的发布文件；保留其他本地文件，新 daemon 健康检查失败时恢复旧文件。Windows 的 `start-aba.ps1` 登录任务、命令行和 ABWeb 共用核心升级器，计划任务不必更换启动路径。全局单独安装的插件暂不自动升级。
 
 插件候选包校验通过后，最多等待旧任务两小时；到期以 `PLUGIN_UPGRADE_WAIT_TIMEOUT` 结束桥接任务，最多再给旧插件五秒清理，然后继续升级，失败仍回滚。升级清理会要求保留桌面进程；千问、豆包和 ChatGPT 需使用支持该选项的配套插件。桌面原生生成可能继续，核心会拦截迟到回复；普通停止和重载不套用此期限。详见[升级等待设计](docs/superpowers/specs/2026-10-30-plugin-upgrade-deadline-design.md)。
 
-可用 `mab status` 查看后台、插件以及 AUN 已连接 AID 和关联 Agent 的状态。AUN 插件自己加载本地
-`~/agent-bridge/aun/AIDs` 并建立连接，不依赖 EvolCore。
+可用 `aba status` 查看后台、插件以及 AUN 已连接 AID 和关联 Agent 的状态。AUN 插件自己加载本地
+`~/agent-bridge/aun/AIDs` 并建立连接，由 AUN 插件自身管理身份与连接。
 
 插件更新策略可在 ABWeb 的“版本管理”中选择：默认“自动下载并安装”；“自动下载，手动安装”会把新版本缓存到状态目录并等待页面操作；“手动下载和安装”只检查版本。策略保存在 `state/update-policy.json`，插件下载缓存位于 `state/downloads`。
 
 自动升级信任可在 ABWeb 的“自动升级信任”中设置。npm 提供者 `m2lihui` 默认可信，其他提供者默认不可信；用户可以取消提供者信任，也可以对单个插件设置允许或禁止。插件单独设置优先于提供者设置。信任配置保存在 `state/plugin-trust.json`，npm 发布者信息以 registry 元数据为准；查询失败时插件保持发现状态，但不会自动升级。旧的 `AGENT_BRIDGE_TRUSTED_PACKAGES` 包名名单继续兼容，直到对应提供者或插件存在明确设置。
 
-启动和定期更新检查还会分页查询受信任 npm 提供者名下的全部平台插件，并核验 latest 版本的实际发布者。默认提供者 m2lihui 的新增插件会自动下载、安装并尝试启动，无需维护包名白名单；插件显式禁止仍优先，手动策略不自动安装，仅下载策略只缓存。已安装包或重复插件 ID 不会被覆盖；缺少桌面程序或必要配置时会保留安装记录和启动原因。
+启动和定期更新会检查已安装及明确允许的插件包。提供者信任只核验发布者，不会自动安装所有可选插件；桌面插件由安装器按实际检测结果下载，其它插件由用户在 ABWeb 中选择安装。已安装包或重复插件 ID 不会被覆盖。
 
 运行时会发现核心包依赖和 `AGENT_BRIDGE_PLUGIN_PACKAGES` 中声明的 npm 包。插件包在自己的
 `package.json` 中声明 `agentBridge.plugin`，平台复用统一的 `activate`、`deactivate`、`health`、
@@ -93,7 +93,7 @@ abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，�
 插件仍在 daemon 的同一个 Node.js 进程内运行。修改插件入口依赖后应重启 daemon，避免模块缓存
 影响新代码。
 
-npm 尚未发布时，核心包内置的十三个默认插件仍会出现在插件列表。abweb 的“安装本地插件”
+npm 尚未发布时，核心包内置的 AUN、ABWeb 与 manager 仍会出现在插件列表。ABWeb 的“安装本地插件”
 可填写 **Windows 主机上**包含 `plugin.json` 的目录路径，例如编译后的
 `C:\path\to\agent_bridge\packages\dsh`；安装后可在下拉框中启动。已内置的千问办公无需再次安装。
 “安装 npm 插件”只适用于包已经公开发布的情况。npm 发布令牌仅供发布脚本向 npm 官网认证，
@@ -104,7 +104,7 @@ npm 尚未发布时，核心包内置的十三个默认插件仍会出现在插�
 开发 checkout 仍支持 `plugins/<id>/plugin.json` 平铺目录。设置 `AGENT_BRIDGE_PLUGINS_DIR`
 可以使用其他插件目录；这条路径用于本地开发，不是公开 npm 包的安装方式。
 
-WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode 和 ChatGPT 均支持独立的 Ability 注册目录。源码开发可用 `mab ability add <plugin> <path> --name <名称>` 生成默认禁用的扩展模板，完成 handler 后编译进对应插件；AUN 复用统一的能力发布、发现和逐次确认流程。
+WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode 和 ChatGPT 均支持独立的 Ability 注册目录。源码开发可用 `aba ability add <plugin> <path> --name <名称>` 生成默认禁用的扩展模板，完成 handler 后编译进对应插件；AUN 复用统一的能力发布、发现和逐次确认流程。
 
 上述七个插件与 Hermes Desktop 均注册 readiness、`run`、`recent`、`read`、`switch` 和 `new`。注册不代表当前传输支持所有操作：
 
@@ -173,9 +173,9 @@ Windows 路径时，可设置 `DSH_INSTALL_DIR`。
 
 ## AUN 身份管理
 
-创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-auncore` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `mab status` 查看状态。创建 AID 时将 Owner 传给 SDK 的注册流程并尝试同步 Owner 名录；注册、连接及名录成功不代表 Owner 双边共识已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
+创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-auncore` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `aba status` 查看状态。创建 AID 时将 Owner 传给 SDK 的注册流程并尝试同步 Owner 名录；注册、连接及名录成功不代表 Owner 双边共识已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
 
-名录查询由 AUN 插件直接访问 SDK，支持 `mab directory list --self <已连接AID> --format json` 和 `mab directory show <联系人AID或名称> --self <已连接AID> --format json`。旧身份可运行 `mab aun repair-owner <已连接AID> --owner <原OwnerAID> --json` 修复单个 AID，或运行 `mab aun repair-old-aids --json` 检查并修复当前已连接且关联桌面 Agent 的旧 AID。命令只使用新鲜签名核验出的 Owner，不从默认配置猜测或转移到其他 Owner；需 Owner 确认时返回待办状态和操作号。详见[名录与旧身份修复设计](docs/superpowers/specs/2026-11-04-aun-directory-ownership-design.md)。
+名录查询由 AUN 插件直接访问 SDK，支持 `aba directory list --self <已连接AID> --format json` 和 `aba directory show <联系人AID或名称> --self <已连接AID> --format json`。旧身份可运行 `aba aun repair-owner <已连接AID> --owner <原OwnerAID> --json` 修复单个 AID，或运行 `aba aun repair-old-aids --json` 检查并修复当前已连接且关联桌面 Agent 的旧 AID。命令只使用新鲜签名核验出的 Owner，不从默认配置猜测或转移到其他 Owner；需 Owner 确认时返回待办状态和操作号。详见[名录与旧身份修复设计](docs/superpowers/specs/2026-11-04-aun-directory-ownership-design.md)。
 
 ### 飞书凭据与办公 Agent 关联
 
@@ -184,27 +184,29 @@ Windows 路径时，可设置 `DSH_INSTALL_DIR`。
 也可以使用 CLI，Secret 在命令执行后隐藏输入，不写在命令参数中：
 
 ```bash
-mab feishu configure cli_你的应用ID --agent workbuddy
-mab feishu agents
-mab feishu list
-mab feishu bind cli_你的应用ID workbuddy
-mab feishu unbind cli_你的应用ID
+aba feishu configure cli_你的应用ID --agent workbuddy
+aba feishu agents
+aba feishu list
+aba feishu bind cli_你的应用ID workbuddy
+aba feishu unbind cli_你的应用ID
 ```
 
 `configure` 保存凭据及可选关联后，需要在 ABWeb 重载飞书插件以连接机器人。非交互终端请使用网页密码框；不要把 Secret 写进命令行、脚本或仓库。
 
 ### 本地 CLI Agent
 
-新增两个独立插件：`agent-bridge-codex-cli`（Codex CLI）与 `agent-bridge-claude-cli`（Claude Code CLI），随核心默认打包。支持在 abweb 配置、启停及通过通道关联 AID，沿用本机 CLI 的登录和默认模型。详见 [本地 CLI 插件使用说明](docs/local-cli-agents.md)。
+新增两个独立插件：`agent-bridge-codex-cli`（Codex CLI）与 `agent-bridge-claude-cli`（Claude Code CLI），按需独立安装。支持在 abweb 配置、启停及通过通道关联 AID，沿用本机 CLI 的登录和默认模型。详见 [本地 CLI 插件使用说明](docs/local-cli-agents.md)。
 
 Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README.md)。
 
 ## 后台更名与独立管理员
 
-常驻后台 npm 包名为 `agent-bridge-aun`，CLI 仍使用 `mab`、`agent-bridge`，原配置目录、服务标识、单实例锁与插件发现关键词保持兼容。旧 `mu-agent-bridge` 插件依赖声明仍可读取；新插件可声明 `agent-bridge-aun`，旧 `mu-agent-daemon` 依赖键也兼容；同时声明多种约束时必须全部满足。AUN 独立插件改名为 `agent-bridge-auncore`，内部 ID 仍为 `aun`。
+常驻后台 npm 包名为 `agent-bridge-aun`，CLI 使用 `aba`、`agent-bridge`，原配置目录、服务标识、单实例锁与插件发现关键词保持兼容。旧 `mu-agent-bridge` 插件依赖声明仍可读取；新插件可声明 `agent-bridge-aun`，旧 `mu-agent-daemon` 依赖键也兼容；同时声明多种约束时必须全部满足。AUN 独立插件改名为 `agent-bridge-auncore`，内部 ID 仍为 `aun`。
 
 “AI管家”仍是 `personal-assistant` / `agent-bridge-pa`，保留模型、技能和记忆。新增“桌面 Agent 管理员”为 `manager` / `agent-bridge-manager`，绑定独立管理 AID，仅提供本机桌面命令及无模型消息透传。配置和全部命令见 [管理员说明](packages/manager/README.md)。
 
 旧后台只查询 `mu-agent-bridge`。构建会在 `dist/packages/legacy-bridge` 生成同版本旧包名过渡包；正式发布后，旧后台沿原更新地址获得当前代码与内置 manager，再由新版更新器迁移到 `agent-bridge-aun`。显式使用新版更新器时，支持 `mu-agent-bridge` 和 `mu-agent-daemon` 旧包名迁移；相同版本只允许旧包名迁移，不允许覆盖同版本总包或降级。迁移保留安装路径、启动入口、插件与用户配置，健康失败恢复原包；新旧后台共享原单实例锁。五分钟是单次检查周期，下载、启动及两阶段迁移可能需要更长时间。
 
 abweb“版本管理”显示各包 npm 最新版本的“最新更新时间”，取该版本的发布时间；本地化显示，无有效数据时为“未知”，不会用检查时间代替。
+
+默认主包仅携带 AUN、ABWeb 与 manager。安装器仅为本机检测到的桌面客户端下载对应插件；其它可选插件可在 ABWeb 中显式安装。原 `.mab` 数据目录保留。

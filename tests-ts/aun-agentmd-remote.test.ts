@@ -78,7 +78,7 @@ async function withCli(plugin: AunPlugin, run: (port: number) => Promise<void>) 
   finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }
 
-test("mab agentmd get 可读未连接远端 AID，不能借此导入身份或开放发布", async () => {
+test("aba agentmd get 可读未连接远端 AID，不能借此导入身份或开放发布", async () => {
   const plugin = new AunPlugin() as any;
   const calls: string[] = [];
   plugin.context = { managementActor: () => "local" };

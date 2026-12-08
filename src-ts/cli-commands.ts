@@ -11,7 +11,7 @@ interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; ho
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
 const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "ability", "fs", "directory", "help"]);
-export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add <plugin> <path> --name <名称>\n      mab fs <命令> [参数...] [--as <aid>] [--json]\n      mab directory list|show [参数...] [--self <aid>] [--format json]\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
+export const CORE_HELP = "用法：aba --help\n      aba start | stop | restart | update | status | pair\n      aba ability add <plugin> <path> --name <名称>\n      aba fs <命令> [参数...] [--as <aid>] [--json]\n      aba directory list|show [参数...] [--self <aid>] [--format json]\n      aba --self-test <任务> | --serve\n      aba <插件 ID> help [命令]\n      aba <插件 ID> <命令> [参数...] [--json]\n";
 
 class CliError extends Error {
   constructor(message: string, readonly exitCode = 1) { super(message); }
@@ -72,7 +72,7 @@ async function requestJson(port: number, path: string, options: ClientOptions, p
     });
     const timer = setTimeout(() => req.destroy(new CliError("连接后台超时；请检查 daemon 状态")), options.timeoutMs ?? 10_000);
     req.on("close", () => clearTimeout(timer));
-    req.on("error", (error) => reject(error instanceof CliError ? error : new CliError(`后台无法访问；请先执行 mab start：${error.message}`)));
+    req.on("error", (error) => reject(error instanceof CliError ? error : new CliError(`后台无法访问；请先执行 aba start：${error.message}`)));
     req.end(body);
   });
 }
@@ -123,7 +123,7 @@ export async function runPluginCommand(id: string, args: string[], port: number,
     const argv = extracted.argv;
     if (argv.length === 0 || argv[0] === "help" || argv[0] === "--help") {
       const helpArgs = argv.slice(argv[0] === "help" || argv[0] === "--help" ? 1 : 0);
-      if (helpArgs.length > 1) throw new CliError(`用法：mab ${id} help [命令]`, 2);
+      if (helpArgs.length > 1) throw new CliError(`用法：aba ${id} help [命令]`, 2);
       const selected = helpArgs.length === 0 ? manifest.commands : manifest.commands.filter((command) => command.name === helpArgs[0]);
       if (helpArgs.length > 0 && selected.length === 0) throw new CliError(`插件“${id}”没有命令：${helpArgs[0]}`, 2);
       const message = [`${plugin.displayName}（${manifest.version}）`, ...selected.flatMap((command) => [
@@ -171,7 +171,7 @@ export async function runCoreHelp(port: number, options: ClientOptions = {}): Pr
   let help = CORE_HELP;
   try {
     const plugins = (await discover(port, options)).filter((plugin) => plugin.capabilities.includes("cli") && !RESERVED_COMMANDS.has(plugin.id));
-    if (plugins.length) help += `\n插件命令（mab <插件 ID> help 查看详情）：\n${plugins.map((plugin) => `  ${plugin.id}：${plugin.displayName}（${plugin.status}）`).join("\n")}\n`;
+    if (plugins.length) help += `\n插件命令（aba <插件 ID> help 查看详情）：\n${plugins.map((plugin) => `  ${plugin.id}：${plugin.displayName}（${plugin.status}）`).join("\n")}\n`;
   } catch { /* 后台不可达时仍显示核心静态帮助 */ }
   return { exitCode: 0, stdout: help, stderr: "" };
 }

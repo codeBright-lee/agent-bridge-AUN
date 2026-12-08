@@ -22,13 +22,13 @@ export class AunRemoteAbilityError extends Error {
   constructor(readonly code: string, message: string, readonly data: JsonObject = {}) { super(message); }
 }
 export const AUN_REMOTE_ABILITY_USAGE = [
-  "mab aun ability remote list <ProviderAID> [path] [--search <关键词>] [--page N --limit N] [--usage] [--full]",
-  "mab aun ability remote info <ProviderAID> <path> [--definition-id <id>] [--usage] [--full]",
-  "mab aun ability remote discover <ProviderAID> [path] [--window 5s]",
-  "mab aun ability remote devices <ProviderAID> <path> --discovery <id>",
-  "mab aun ability remote call <ProviderAID> <path> [--params '<JSON对象>' | --params-file <文件>] [--device-id <id>] [--discovery <id>] [--timeout 60s] [--dry-run]",
-  "mab aun ability remote call --plan <plan-id>",
-  "mab aun ability remote result <原request-id> [--wait 30s]",
+  "aba aun ability remote list <ProviderAID> [path] [--search <关键词>] [--page N --limit N] [--usage] [--full]",
+  "aba aun ability remote info <ProviderAID> <path> [--definition-id <id>] [--usage] [--full]",
+  "aba aun ability remote discover <ProviderAID> [path] [--window 5s]",
+  "aba aun ability remote devices <ProviderAID> <path> --discovery <id>",
+  "aba aun ability remote call <ProviderAID> <path> [--params '<JSON对象>' | --params-file <文件>] [--device-id <id>] [--discovery <id>] [--timeout 60s] [--dry-run]",
+  "aba aun ability remote call --plan <plan-id>",
+  "aba aun ability remote result <原request-id> [--wait 30s]",
   "所有命令可选 --self <本工程已连接AID> --json；发现和调用的许可由 Provider 判断。",
 ].join("\n");
 const optionNames: Record<RemoteAction, string[]> = {
@@ -166,7 +166,7 @@ function failure(error: unknown, base: JsonObject = {}): RemoteAbilityResponse {
 const response = (data: JsonObject, ok = true, message = "远端能力查询完成"): RemoteAbilityResponse => ({ ok, message, data });
 const isNotFound = (error: unknown): boolean => isObject(error) && (["ENOENT", "NOT_FOUND", "OBJECT_NOT_FOUND", "STORAGE_NOT_FOUND", "FS_NOT_FOUND"].includes(String(error.code)) || error.status === 404);
 
-/** 完全使用本工程的文件读取端口和加密请求账本，不加载 EvolCore 或其他插件。 */
+/** 完全使用本工程的文件读取端口和加密请求账本，不加载外部工程或其他插件。 */
 export class AunRemoteAbilityService {
   private readonly file: string;
   private readonly now: () => number;
@@ -315,7 +315,7 @@ export class AunRemoteAbilityService {
       stale: snapshot.expiresAt <= this.now(), view: command.options.full ? "full" : "compact",
       capabilities: command.options.full ? selected : selected.map(row => ({ path: row.path, name: row.name, summary: row.summary ?? row.description, definition_id: row.definition_id, release_id: row.release_id, device_count: row.devices?.length ?? 0, effects: row.effects, auth_required: row.auth_required, require_confirm: row.require_confirm })),
       total: rows.length, page, limit, has_more: nextPage !== null, pagination: { page, limit, total: rows.length, returned: selected.length, next_page: nextPage,
-        next_command: nextPage ? `mab aun ability remote list ${snapshot.provider}${command.abilityPath ? ` ${command.abilityPath}` : ""} --discovery ${snapshot.id} --page ${nextPage} --limit ${limit}${command.options.full ? " --full" : ""}${searchOption} --json` : null } };
+        next_command: nextPage ? `aba aun ability remote list ${snapshot.provider}${command.abilityPath ? ` ${command.abilityPath}` : ""} --discovery ${snapshot.id} --page ${nextPage} --limit ${limit}${command.options.full ? " --full" : ""}${searchOption} --json` : null } };
   }
   private async usage(provider: string, reference: unknown): Promise<JsonObject | undefined> {
     if (!reference) return undefined;
@@ -445,7 +445,7 @@ export class AunRemoteAbilityService {
       execution_state: "unknown", business_ok: null, result_validated: false, result: null, may_have_executed: call.sent !== false };
   }
   private pending(call: Call, record: AunPeerMessageRecord | undefined, code = "RESULT_PENDING", message = "业务结果未定，请查询原请求", data: JsonObject = {}): RemoteAbilityResponse {
-    return response({ ...this.base(call, record), ...data, code, next_action: { command: `mab aun ability remote result ${call.requestId}`, resend_allowed: false } }, false, message);
+    return response({ ...this.base(call, record), ...data, code, next_action: { command: `aba aun ability remote result ${call.requestId}`, resend_allowed: false } }, false, message);
   }
   private interpret(call: Call, record: AunPeerMessageRecord): RemoteAbilityResponse {
     try {
@@ -548,6 +548,6 @@ export class AunRemoteAbilityService {
       devices: [...devices].sort(), response_count: record.replies?.length ?? 0, invalid_response_count: invalid, coverage: "responding_devices_only" };
     if (closed && devices.size > 0 && invalid === 0) return response(data, true, "在线设备能力发现完成");
     const code = invalid ? "PARTIAL_RESULT" : devices.size ? "RESULT_PENDING" : "NO_DISCOVERY_RESPONSE";
-    return response({ ...data, code, next_action: { command: `mab aun ability remote result ${call.requestId}`, resend_allowed: false } }, false, "设备发现结果未完整确认");
+    return response({ ...data, code, next_action: { command: `aba aun ability remote result ${call.requestId}`, resend_allowed: false } }, false, "设备发现结果未完整确认");
   }
 }

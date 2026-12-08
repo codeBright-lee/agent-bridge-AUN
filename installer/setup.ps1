@@ -3,6 +3,7 @@ $ProgressPreference = "SilentlyContinue"
 if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('mu-agent-bridge\temporary\' + [guid]::NewGuid().ToString('N')) }
 New-Item -ItemType Directory -Force $env:TMPDIR | Out-Null
 . (Join-Path $PSScriptRoot 'automatic.ps1')
+. (Join-Path $PSScriptRoot 'uninstall.ps1') -LibraryOnly
 $script:SetupLog = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\setup.log'
 New-Item -ItemType Directory -Force (Split-Path $script:SetupLog) | Out-Null
 $script:WizardForm = $null
@@ -518,7 +519,7 @@ function Resolve-SetupAid {
 }
 
 function Restore-BridgeMigration {
-    if (-not $script:BridgeMigrationComplete -and ($script:BridgeMigrationBackups -or $script:BridgeMigrationInstalling -or $script:BridgeTask)) {
+    if (-not $script:BridgeMigrationComplete -and ($script:BridgeMigrationBackups -or $script:BridgeMigrationInstalling -or $script:BridgeTasks.Count)) {
         if ($script:BridgeMigrationDaemon) { Stop-Process -Id $script:BridgeMigrationDaemon.Id -Force -ErrorAction SilentlyContinue }
         if ($script:BridgeMigrationInstalling -and (Test-Path -LiteralPath $script:BridgeMigrationNewRoot)) {
             Remove-Item -LiteralPath $script:BridgeMigrationNewRoot -Recurse -Force -ErrorAction Stop
@@ -536,19 +537,28 @@ function Restore-BridgeMigration {
         if ($script:BridgeMigrationPaths) { [IO.File]::WriteAllBytes($script:BridgeMigrationPaths.File, $script:BridgeMigrationPaths.Bytes) }
         $script:BridgeMigrationBackups = @()
         $script:BridgeMigrationInstalling = $false
-        if ($script:BridgeTask) {
-            if ((Export-ScheduledTask -TaskName 'mab' -ErrorAction Stop) -ne $script:BridgeTaskXml) {
-                try { Register-ScheduledTask -TaskName 'mab' -Xml $script:BridgeTaskXml -Force -ErrorAction Stop | Out-Null }
-                catch {
-                    $xml64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script:BridgeTaskXml))
-                    $restoreScript = '$ErrorActionPreference = ''Stop''; $xml = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(''{0}'')); Register-ScheduledTask -TaskName ''mab'' -Xml $xml -Force -ErrorAction Stop | Out-Null' -f $xml64
-                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($restoreScript))
-                    $repair = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -Verb RunAs -Wait -PassThru -ErrorAction Stop
-                    if ($repair.ExitCode -ne 0) { throw "恢复旧 mab 任务失败，备份已保留；退出码：$($repair.ExitCode)" }
+        if ($script:BridgeTasks.Count) {
+            $commands = @()
+            foreach ($entry in $script:BridgeTasks) {
+                if ((Export-ScheduledTask -TaskName $entry.Name -ErrorAction SilentlyContinue) -ne $entry.Xml) {
+                    $xml64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($entry.Xml))
+                    $commands += '$xml = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(''{0}'')); Register-ScheduledTask -TaskName ''{1}'' -Xml $xml -Force -ErrorAction Stop | Out-Null' -f $xml64, $entry.Name
                 }
             }
-            Start-ScheduledTask -TaskName 'mab' -ErrorAction Stop
-            $script:BridgeTask = $null
+            if ('aba' -notin @($script:BridgeTasks.Name) -and (Get-ScheduledTask -TaskName 'aba' -ErrorAction SilentlyContinue)) {
+                $commands += 'Unregister-ScheduledTask -TaskName ''aba'' -Confirm:$false -ErrorAction Stop'
+            }
+            if ($commands.Count) {
+                $restoreScript = '$ErrorActionPreference = ''Stop''; ' + ($commands -join '; ')
+                try { Invoke-Expression $restoreScript }
+                catch {
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($restoreScript))
+                    $repair = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -Verb RunAs -Wait -PassThru -ErrorAction Stop
+                    if ($repair.ExitCode -ne 0) { throw "恢复原启动任务失败，备份已保留；退出码：$($repair.ExitCode)" }
+                }
+            }
+            foreach ($entry in $script:BridgeTasks) { Start-ScheduledTask -TaskName $entry.Name -ErrorAction Stop }
+            $script:BridgeTasks = @()
         }
         Write-SetupLog '新后台迁移未完成，已恢复旧安装和启动任务。'
     }
@@ -559,14 +569,13 @@ function Stop-BridgeDaemons {
     $normalizedCli = [IO.Path]::GetFullPath($CliPath)
     $script:OldBridgeRoots = @((Split-Path (Split-Path (Split-Path $normalizedCli -Parent) -Parent) -Parent))
     $script:BridgeMigrationNewRoot = Split-Path (Split-Path (Split-Path $normalizedCli -Parent) -Parent) -Parent
-    $script:BridgeTask = Get-ScheduledTask -TaskName 'mab' -ErrorAction SilentlyContinue
-    $script:BridgeTaskXml = if ($script:BridgeTask) { Export-ScheduledTask -TaskName 'mab' } else { $null }
-    if ($script:BridgeTask) {
-        try { & schtasks.exe /End /TN mab | Out-Null } catch { }
-        try { Stop-ScheduledTask -TaskName 'mab' -ErrorAction Stop } catch { Write-SetupLog "结束旧 mab 启动任务时跳过权限受限调用：$($_.Exception.Message)" }
-        Write-SetupLog '已停止旧 mab 启动任务。'
+    $script:BridgeTasks = @(Get-BridgeStartupTasks -Strict | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Xml = (Export-ScheduledTask -TaskName $_.Name -ErrorAction Stop) } })
+    foreach ($entry in $script:BridgeTasks) {
+        try { & schtasks.exe /End /TN $entry.Name | Out-Null } catch { }
+        try { Stop-ScheduledTask -TaskName $entry.Name -ErrorAction Stop } catch { Write-SetupLog "结束 $($entry.Name) 启动任务时跳过权限受限调用：$($_.Exception.Message)" }
+        Write-SetupLog "已停止 $($entry.Name) 启动任务。"
     }
-    foreach ($command in @(Get-Command mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
+    foreach ($command in @(Get-Command aba.cmd, mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
         foreach ($packageName in @('mu-agent-bridge', 'mu-agent-daemon', 'agent-bridge-aun')) { $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) ('node_modules\' + $packageName) }
     }
     $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
@@ -600,30 +609,33 @@ function Stop-BridgeDaemons {
     }
 }
 
-function Update-MabScheduledTask {
+function Update-BridgeScheduledTask {
     param([string]$NodePath, [string]$CliPath)
     $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
     if (Test-Path -LiteralPath $pathsFile) {
         $script:BridgeMigrationPaths = @{ File = $pathsFile; Bytes = [IO.File]::ReadAllBytes($pathsFile) }
         @{ node = $NodePath; cli = $CliPath } | ConvertTo-Json | Set-Content -LiteralPath $pathsFile -Encoding UTF8
     }
-    if ($script:BridgeTask) {
-        try {
-            $action = New-ScheduledTaskAction -Execute $NodePath -Argument ('"{0}" start' -f $CliPath) -WorkingDirectory (Split-Path $CliPath -Parent)
-            Set-ScheduledTask -TaskName 'mab' -Action $action -ErrorAction Stop | Out-Null
-            if ($script:BridgeTask.Settings.Enabled) { Enable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null }
-            Write-SetupLog '旧 mab 启动任务已改为本次安装的新版本。'
-        } catch {
-            Write-SetupLog '更新旧 mab 启动任务需要管理员权限，将请求系统授权，避免旧版本被再次启动。'
-            $taskScript = '$ErrorActionPreference = ''Stop''; $action = New-ScheduledTaskAction -Execute ''{0}'' -Argument ''"{1}" start'' -WorkingDirectory ''{2}''; Set-ScheduledTask -TaskName ''mab'' -Action $action -ErrorAction Stop | Out-Null' -f $NodePath.Replace("'", "''"), $CliPath.Replace("'", "''"), (Split-Path $CliPath -Parent).Replace("'", "''")
-            if ($script:BridgeTask.Settings.Enabled) { $taskScript += '; Enable-ScheduledTask -TaskName ''mab'' -ErrorAction Stop | Out-Null' }
-            $encodedTask = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($taskScript))
-            try {
-                $repair = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedTask" -Verb RunAs -Wait -PassThru -ErrorAction Stop
-                if ($repair.ExitCode -ne 0) { throw "退出码：$($repair.ExitCode)" }
-            } catch { throw "旧 mab 启动任务未能更新，停止关联以免重新启动旧版本：$($_.Exception.Message)" }
-            Write-SetupLog '旧 mab 启动任务已通过管理员权限更新为本次安装的新版本。'
+    if ($script:BridgeTasks.Count) {
+        $previous = @($script:BridgeTasks | Sort-Object Name)[0]
+        $taskXml = [xml]$previous.Xml
+        $taskXml.Task.Actions.Exec.Command = $NodePath
+        $taskXml.Task.Actions.Exec.Arguments = '"{0}" start' -f $CliPath
+        if (-not $taskXml.Task.Actions.Exec.WorkingDirectory) {
+            [void]$taskXml.Task.Actions.Exec.AppendChild($taskXml.CreateElement('WorkingDirectory', $taskXml.DocumentElement.NamespaceURI))
         }
+        $taskXml.Task.Actions.Exec.WorkingDirectory = [string](Split-Path $CliPath -Parent)
+        $xml64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($taskXml.OuterXml))
+        $taskScript = '$ErrorActionPreference = ''Stop''; $xml = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(''{0}'')); Register-ScheduledTask -TaskName ''aba'' -Xml $xml -Force -ErrorAction Stop | Out-Null' -f $xml64
+        if ('mab' -in @($script:BridgeTasks.Name)) { $taskScript += '; Unregister-ScheduledTask -TaskName ''mab'' -Confirm:$false -ErrorAction Stop' }
+        try { Invoke-Expression $taskScript }
+        catch {
+            Write-SetupLog '迁移登录启动任务需要管理员权限，将合并为一次系统授权。'
+            $encodedTask = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($taskScript))
+            $repair = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedTask" -Verb RunAs -Wait -PassThru -ErrorAction Stop
+            if ($repair.ExitCode -ne 0) { throw "启动任务迁移失败，停止关联；退出码：$($repair.ExitCode)" }
+        }
+        Write-SetupLog 'aba 启动任务已指向本次安装的新版本，旧 mab 任务已迁移。'
     }
 }
 
@@ -642,7 +654,7 @@ function Remove-OldBridgeInstallations {
         $backup = Join-Path $backupRoot (Split-Path $path -Leaf)
         Move-Item -LiteralPath $path -Destination $backup -ErrorAction Stop
         $script:BridgeMigrationBackups += @{ Path = $path; Backup = $backup }
-        foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
+        foreach ($name in @('aba', 'aba.cmd', 'aba.ps1', 'mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
             $shim = Join-Path $prefix $name
             if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Get-Content -LiteralPath $shim -Raw) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js') {
                 $shimBackup = Join-Path $backupRoot $name
@@ -802,9 +814,9 @@ function Get-AgentDownloadList {
 function Initialize-WorkbuddyCdp {
     $processes = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('WorkBuddy.exe', 'WorkBuddyAI.exe') })
     if ($processes.Count) {
-        Write-SetupLog 'WorkBuddy 正在运行，将请求 mab 后台清理旧进程并以 CDP 模式重启。'
+        Write-SetupLog 'WorkBuddy 正在运行，将请求 aba 后台清理旧进程并以 CDP 模式重启。'
         if ($script:WizardForm) {
-            if (-not (Show-WizardConfirm '请先保存 WorkBuddy 中的工作。mab 后台将关闭旧进程（包括已开启 CDP 的进程），并使用原用户数据目录以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作后重试。' }
+            if (-not (Show-WizardConfirm '请先保存 WorkBuddy 中的工作。aba 后台将关闭旧进程（包括已开启 CDP 的进程），并使用原用户数据目录以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作后重试。' }
         } elseif ((Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启').Trim() -ne 'YES') { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
     }
 }
@@ -828,7 +840,7 @@ function Invoke-GuiBindingPlan {
                 if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
                 $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
-                Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
+                Write-SetupLog '步骤：由 aba 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
                 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
             } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
@@ -912,7 +924,7 @@ try {
     Write-SetupLog "Node.js 版本检查通过：$activeNodeVersion。"
     $modulesRoot = Get-NpmGlobalDirectory $npmCommand.Source 'root'
     $bridgeCli = Join-Path $modulesRoot 'agent-bridge-aun\dist\src-ts\cli.js'
-    Write-SetupLog '步骤：停止旧 mab 启动任务和后台，删除旧版本。'
+    Write-SetupLog '步骤：停止已核验的启动任务和后台，删除旧版本。'
     Stop-BridgeDaemons $bridgeCli
     Remove-OldBridgeInstallations
     $script:BridgeMigrationInstalling = $true
@@ -969,7 +981,7 @@ try {
     $port = [int]$address.port
     Write-SetupLog "后台服务已启动，端口：$port，进程：$($daemon.Id)。"
     Write-SetupLog ('本次后台加载的插件版本：' + (($pluginState.plugins | ForEach-Object { "$($_.id)@$($_.version)" }) -join '，') + '。')
-    Update-MabScheduledTask (Get-Command node.exe).Source $bridgeCli
+    Update-BridgeScheduledTask (Get-Command node.exe).Source $bridgeCli
     $script:BridgeMigrationComplete = $true
 
     $result = Invoke-AutomaticSetup $port $stateRoot

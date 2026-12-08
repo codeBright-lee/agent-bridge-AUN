@@ -2,11 +2,11 @@
 
 ## 当前行为与范围
 
-Agent Bridge 已实现 AUN 审批 Menu；ACP-APP 与 EvolCore 保持只读。2026-11-14 的修复将 `notifyAbilityOwner()` 从加密 `type: text` 申请改为 `action_card`，附带 `attention: required`、`terminal: false` 和四个审批按钮。它仍属于会话消息，不会写入 App 的通知中心。不能根据 SDK 存在 `notify()` 方法判断手机已经支持审批通知，也不能用在线事件的发送成功代替持久通知及处理结果。
+Agent Bridge 已实现 AUN 审批 Menu；外部客户端仓库保持只读。2026-11-14 的修复将 `notifyAbilityOwner()` 从加密 `type: text` 申请改为 `action_card`，附带 `attention: required`、`terminal: false` 和四个审批按钮。它仍属于会话消息，不会写入 App 的通知中心。不能根据 SDK 存在 `notify()` 方法判断手机已经支持审批通知，也不能用在线事件的发送成功代替持久通知及处理结果。
 
 参考 App 中，`services/team_notification_service.dart` 接受团队成员的 `team.notification/workspace.notification`，但固定跳转团队文件工作区；它不解析审批按钮。`models/notification_item.dart` 和 `pages/notification_list_page.dart` 尚无 Ability 审批类型和处理入口。`evol_aun_flutter/lib/src/message_admission.dart` 将 Menu、Ability 分流到控制面；普通团队通知仍走会话路由。仅把申请文本改成团队通知，会同时留下会话消息，且点击后不能审批。
 
-EvolCore 的 `src/ability/application-service.ts` 将待审批记录写入宿主账本，授权动作复用该账本；它不是 App 的通用通知发布接口。工具权限请求经 `src/core/permission/approval-gateway.ts` 构造交互请求，再由 `src/channels/aun.ts` 转成 `action_card`，也不能作为通知中心审批已支持的证据。本工程同样复用 `ability-operations.json`，不修改 EvolCore，也不把这套扩展声明为 EvolCore 已支持的标准协议。
+后台的 `ability-operations.json` 提供持久账本、状态校验和幂等处理；它不是 App 的通用通知发布接口。工具权限请求也不能作为通知中心审批已支持的证据。本工程复用自己的账本，不把这套扩展声明为客户端已支持的标准协议。
 
 2026-11-14 17:54 的 `.246` 在线实测已证实：`pa246.agentid.cn → workbuddy246.agentid.cn / agent/chat/run` 申请进入待审批，用户在手机会话中收到卡片，但明确确认没有进入“通知”。通知中心验收失败；不能将此前协议测试或卡片收到写成这项需求已完成。完整证据见 `docs/verification/2026-11-14-workbuddy-phone-notice.md`。
 

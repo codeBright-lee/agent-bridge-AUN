@@ -71,7 +71,7 @@ export class AgentMdMenu {
           document.set(field, next);
           content = `---\n${document.toString()}---\n${parsed.payload.slice(match[0].length)}`;
         }
-      } else reject("INVALID_ARGUMENT", "用法：mab aun agentmd get <aid> | set <aid> <字段> <值> | put <aid> <完整Markdown>");
+      } else reject("INVALID_ARGUMENT", "用法：aba aun agentmd get <aid> | set <aid> <字段> <值> | put <aid> <完整Markdown>");
       return execute({ type: "menu.action", name: "aid", action: "agentmd.publish", args: { content, expectedEtag: base.etag, expectedRelationVersion: base.ownership.relation_version } });
     });
     this.queues.set(aid, pending);

@@ -23,7 +23,7 @@ import type { AgentAttachment } from "./agent";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
 import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./plugins/desktop-launch";
-import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
+import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy/executable";
 import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
 import { DesktopProcessManager } from "./desktop-process-manager";
@@ -89,7 +89,7 @@ export class PluginManager {
       const aun = this.plugins.get("aun"); return aun?.record.status === "ready" ? aun.instance?.aunDesktopLayouts : undefined;
     } });
   }
-  log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
+  log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "aba"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   setControlUrl(url: string): void { this.controlUrl = url; }
   beginInitialStartup(): void { this.initialStartup = true; this.stopPendingDesktopStarts = false; }
   endInitialStartup(): void { this.initialStartup = false; this.stopPendingDesktopStarts = false; }
@@ -358,6 +358,8 @@ export class PluginManager {
         catch (error) { this.log("warn", "提供者插件目录查询失败", { provider, error: error instanceof Error ? error.message : String(error) }, "插件发现"); continue; }
         for (const item of items) {
           if (this.plugins.has(item.id) || this.list().some(record => record.packageName === item.name) || this.trustConfig.plugins[item.id] === "deny") continue;
+          // 提供者信任只负责验证来源，新增可选插件须由用户或安装器明确选择。
+          if (this.trustConfig.plugins[item.id] !== "allow") continue;
           try {
             const publisher = await this.lookupPublisher(item.name, item.version);
             const policy = await this.updatePolicy();

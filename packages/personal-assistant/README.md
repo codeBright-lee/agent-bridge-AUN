@@ -98,8 +98,8 @@ Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContext
 先用原有 CLI 或管理后台创建并绑定专用身份；个人助理尚未绑定时无法接收自己的管理命令。创建时必须提供 Owner AID：
 
 ```text
-mab aun create assistant.agentid.cn --owner owner.agentid.cn
-mab aun bind assistant.agentid.cn personal-assistant
+aba aun create assistant.agentid.cn --owner owner.agentid.cn
+aba aun bind assistant.agentid.cn personal-assistant
 ```
 
 创建失败不会自动重试，也不会在回复中显示密钥库路径、seed 或 token。通过 AUN 身份页或上述 `bind` 命令将 AID 关联到 `personal-assistant`；若配置了非空 `allowedPeers`，需确保发消息的 Peer 在名单中。个人助理投入使用后，可用 `/assistant aid create <aid> [--owner <owner-aid>]` 和 `/assistant aid bind <aid> <agent-id> [--replace]` 显式管理后续身份；省略 Owner 时沿用 AUN 的本地默认 Owner。`--replace` 只替换目标 Agent 自己原有关联；已经绑定到其他 Agent 的 AID 一律拒绝转移，请先通过原管理命令解除旧绑定。

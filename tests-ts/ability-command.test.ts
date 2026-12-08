@@ -39,7 +39,7 @@ async function assertGeneratedTypechecks(root: string, slug: string, outDir?: st
   if (outDir) assert.equal(program.emit().emitSkipped, false);
 }
 
-test("mab ability add 在 WorkBuddy 源码中生成未启用模板并注册模块", async () => {
+test("aba ability add 在 WorkBuddy 源码中生成未启用模板并注册模块", async () => {
   const root = await createSourceFixture();
   try {
     const result = await runAbilityCommand(["add", "workbuddy", "agent/example/read", "--name", "示例读取"], root);
@@ -123,17 +123,17 @@ test("不同插件可生成相同能力 path，且拒绝混用其他插件清单
   }
 });
 
-test("mab ability 帮助不需要 daemon 在线", async () => {
+test("aba ability 帮助不需要 daemon 在线", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "mab-ability-help-"));
   try {
     const { stdout } = await execFileAsync(process.execPath, [join(process.cwd(), "dist/src-ts/cli.js"), "ability", "--help"], { cwd });
-    assert.match(stdout, /mab ability add <plugin>/);
+    assert.match(stdout, /aba ability add <plugin>/);
     const { stdout: coreHelp } = await execFileAsync(process.execPath, [join(process.cwd(), "dist/src-ts/cli.js"), "--help"], { cwd });
-    assert.match(coreHelp, /mab ability add <plugin>/);
+    assert.match(coreHelp, /aba ability add <plugin>/);
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 
-test("mab ability add 拒绝非法路径、保留命名空间和重复目录", async () => {
+test("aba ability add 拒绝非法路径、保留命名空间和重复目录", async () => {
   const root = await createSourceFixture();
   try {
     const invalid = await runAbilityCommand(["add", "workbuddy", "../unsafe/path", "--name", "无效"], root);
@@ -152,7 +152,7 @@ test("mab ability add 拒绝非法路径、保留命名空间和重复目录", a
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("mab ability add 并发生成不同能力时不丢失注册项", async () => {
+test("aba ability add 并发生成不同能力时不丢失注册项", async () => {
   const root = await createSourceFixture();
   try {
     const results = await Promise.all([
@@ -171,7 +171,7 @@ test("mab ability add 并发生成不同能力时不丢失注册项", async () =
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("mab ability add 只在 mu-agent-bridge 源码根目录执行", async () => {
+test("aba ability add 只在 mu-agent-bridge 源码根目录执行", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-ability-outside-"));
   try {
     const result = await runAbilityCommand(["add", "workbuddy", "agent/example/read", "--name", "示例读取"], root);
@@ -180,7 +180,7 @@ test("mab ability add 只在 mu-agent-bridge 源码根目录执行", async () =>
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("mab ability add 不覆盖不一致的注册表或接受无效清单条目", async () => {
+test("aba ability add 不覆盖不一致的注册表或接受无效清单条目", async () => {
   const root = await createSourceFixture();
   const generatedDir = join(root, "src-ts/plugins/workbuddy/ability/generated");
   const registryPath = join(generatedDir, "index.ts");

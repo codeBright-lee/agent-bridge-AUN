@@ -177,7 +177,8 @@ test("CLI 创建材料预授权指定管家，认证的其他普通申请保持�
   assert.equal(ack.callerSetupStatus, "not_reported");
   assert.deepEqual(Object.keys(ack.skill.files).sort(), ["SKILL.md", "references/catalog.json", "references/connection.json"]);
   for (const phrase of ["无需人工允许", "confirm", "定时轮询", "原生持久技能", "本地登记未完成"]) assert.ok(ack.nextAction.includes(phrase), phrase);
-  for (const phrase of ["ec skill load ec-skill", "ec skill install", "--level agent", "daemonowner", "visitor/readonly"]) assert.ok(ack.nextAction.includes(phrase), phrase);
+  for (const phrase of ["原生持久技能接口", "仅当前 Agent", "读回", "不重新绑定"]) assert.ok(ack.nextAction.includes(phrase), phrase);
+    assert.doesNotMatch(ack.nextAction, /EvolCore|\bec skill\b|personal\/skills|daemonowner/);
   assert.doesNotMatch(ack.nextAction, /改用 shell 安装/);
   assert.deepEqual(state.chats, []);
 }));

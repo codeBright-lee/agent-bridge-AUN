@@ -2,7 +2,7 @@ import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-export function isEvolcorePath(value: string): boolean {
+export function isForeignIdentityPath(value: string): boolean {
   const contains = (path: string) => path.split(/[\\/]+/).some(part => part.toLowerCase() === ".evolcore");
   let path = resolve(value);
   if (contains(path)) return true;
@@ -19,13 +19,13 @@ export function isEvolcorePath(value: string): boolean {
 }
 
 export function assertIndependentAunPath(path: string): void {
-  if (isEvolcorePath(path)) throw new Error("AUN 必须使用独立目录，不能访问 .evolcore");
+  if (isForeignIdentityPath(path)) throw new Error("AUN 必须使用独立身份目录");
 }
 
 export function resolveAunHome(configured?: string, home = homedir()): string {
   const fallback = join(home, "agent-bridge", "aun");
   const candidate = configured?.trim() || process.env.AUN_HOME?.trim() || fallback;
-  const root = resolve(isEvolcorePath(candidate) ? fallback : candidate);
+  const root = resolve(isForeignIdentityPath(candidate) ? fallback : candidate);
   assertIndependentAunPath(root);
   return root;
 }

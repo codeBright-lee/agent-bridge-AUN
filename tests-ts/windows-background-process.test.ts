@@ -37,9 +37,10 @@ test("Windows 后台重启的进程查询、清理和计划任务均不显示控
     env: { ...process.env, AGENT_BRIDGE_STATE_DIR: root }, windowsHide: true, timeout: 10_000,
   });
   const calls = JSON.parse(await readFile(callsFile, "utf8")) as Array<{ file: string; args: string[]; options: { windowsHide?: boolean } }>;
-  assert.deepEqual(calls.map(call => call.file), ["powershell.exe", "powershell.exe", "taskkill.exe", "schtasks.exe", "schtasks.exe"]);
-  assert.ok(calls[3].args.includes("/End"));
-  assert.ok(calls[4].args.includes("/Run"));
+  assert.deepEqual(calls.map(call => call.file), ["powershell.exe", "powershell.exe", "taskkill.exe", "schtasks.exe", "schtasks.exe", "schtasks.exe"]);
+  assert.ok(calls[3].args.includes("/End") && calls[3].args.includes("aba"));
+  assert.ok(calls[4].args.includes("/End") && calls[4].args.includes("mab"));
+  assert.ok(calls[5].args.includes("/Run") && calls[5].args.includes("aba"));
   for (const call of calls) assert.equal(call.options.windowsHide, true, `${call.file} 必须在创建时隐藏控制台`);
 });
 

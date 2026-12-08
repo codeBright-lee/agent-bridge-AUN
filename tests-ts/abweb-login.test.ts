@@ -122,7 +122,7 @@ test("从绑定页显式进入管理登录时，即使缓存 token 未过期也�
   assert.equal(node("#access-panel").hidden, false, "回环读取成功也不能遮住用户明确打开的登录入口");
 });
 
-test("远程获取本机配置码被拒绝时说明在后台电脑运行 mab pair，不自动发起配对", async () => {
+test("远程获取本机配置码被拒绝时说明在后台电脑运行 aba pair，不自动发起配对", async () => {
   const script = ts.transpileModule(await readFile("src-ts/plugins/abweb/public/app.ts", "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
@@ -141,7 +141,7 @@ test("远程获取本机配置码被拒绝时说明在后台电脑运行 mab pai
   await new Promise(resolve => setImmediate(resolve));
   node("#pair-code-button").onclick?.();
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(node("#error").textContent, /后台.*电脑.*mab pair/);
+  assert.match(node("#error").textContent, /后台.*电脑.*aba pair/);
   assert.equal(calls.includes("/api/pair"), false);
 });
 

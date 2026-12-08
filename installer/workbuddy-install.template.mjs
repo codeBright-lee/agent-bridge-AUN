@@ -19,7 +19,7 @@ const local = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
 const installRoot = join(local, "mu-agent-bridge");
 const logFile = join(installRoot, "workbuddy-install.log");
 const payloadPath = join(root, payloadName);
-const help = `用法：node "${process.argv[1]}" --owner <Owner-AID> [--preview] [--allow-workbuddy-restart] [--no-autostart]\n--no-autostart 跳过 mab 登录启动任务；仅用于旧版已完整卸载或确认系统没有遗留 mab 任务的情况。`;
+const help = `用法：node "${process.argv[1]}" --owner <Owner-AID> [--preview] [--allow-workbuddy-restart] [--no-autostart]\n--no-autostart 跳过 aba 登录启动任务，并核验后移除本工程旧 mab 任务。`;
 
 function options(argv) {
   const result = { preview: false, allowWorkbuddyRestart: false, noAutostart: false };
@@ -133,7 +133,7 @@ async function main() {
     const oldNode = join(installRoot, "runtime", "node.exe");
     const oldEntry = join(installRoot, "node", "entry.js");
     if (config.noAutostart) {
-      await status("正在停止 Bridge 后台；按 --no-autostart 跳过计划任务查询和修改，不清理既有任务。重启电脑后请在新终端运行 mab start 手动启动。");
+      await status("正在停止 Bridge 后台；按 --no-autostart 跳过计划任务查询和修改，不清理既有任务。重启电脑后请在新终端运行 aba start 手动启动。");
       await runCaptured(node, [entry, "stop", "--no-autostart"], "停止 Bridge 后台");
     } else {
       try {

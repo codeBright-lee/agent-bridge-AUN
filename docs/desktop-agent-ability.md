@@ -86,7 +86,7 @@ node dist/src-ts/cli.js ability add zcode agent/example/read --name 示例读取
 node dist/src-ts/cli.js ability add chatgpt agent/example/read --name 示例读取
 ```
 
-全局 CLI 更新到包含本次改动的版本后，也可在源码根目录使用 `mab ability add <plugin> <path> --name <名称>`。WorkBuddy 原命令继续有效。
+全局 CLI 更新到包含本次改动的版本后，也可在源码根目录使用 `aba ability add <plugin> <path> --name <名称>`。WorkBuddy 原命令继续有效。
 
 命令读取所选插件的 `ability/generated` 清单，不在 CLI 中固定插件名单。新增插件采用同样目录和清单约定，并在插件实例中装配能力工厂后，即可复用此命令。
 

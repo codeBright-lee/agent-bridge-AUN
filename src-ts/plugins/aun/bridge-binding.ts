@@ -6,10 +6,9 @@ import { isValidAid } from "../../aid-pattern";
 export type BridgeBindingState = "created" | "pending" | "applying" | "bound" | "rejected" | "expired" | "failed" | "revoked" | "invalidated";
 export const BRIDGE_SKILL_TEMPLATE_VERSION = "1";
 export const BRIDGE_SKILL_SETUP_GUIDANCE = [
-  "使用当前 Agent 环境已有的原生持久技能接口，保存完整三文件并仅当前 Agent 启用，读回正文和索引或长期导航。若环境是 EvolCore，先在原 Owner 私聊任务中执行 ec skill load ec-skill，参考其模板编写完整正文。",
-  "官方索引方式使用已授权的 ec skill validate <源目录>、ec skill install <源目录>、ec skill enable <技能名> --level agent、ec skill refresh <当前selfAid>，并用 info/load 回读；install 需要 daemonowner 或真实授权的单次管理员任务，不加 --enable，不启用本机级开关。",
-  "也可在文件权限允许时保存至当前 Agent 的 personal/skills/<技能名>/ 并校验回读；该目录不会自动进入技能索引，须在本 Agent 已有 personal/soul/03-duties.md 或 04-working-style.md 保留技能路径导航，保留原内容，并在新会话验证自动读取。",
-  "Bridge 回包可能进入 visitor/readonly 任务，不能继承原 Owner 权限；应由原 Owner 任务读取真实回包继续。主机操作只走已公开、已授权的 Menu 或原生接口；当前 EvolCore 通用 cli/exec 未支持 skill，不杜撰远程命令或由技能自行提权。正式 ec skill 命令可由获准的任务执行，禁止的是权限拒绝后换脚本、改环境变量或直接写受管开关来绕过。无权限或持久登记失败时报告‘Bridge 已授权，本地登记未完成’，不重新绑定。",
+  "使用当前 Agent 环境已有的原生持久技能接口，保存完整三文件并仅当前 Agent 启用，读回正文和索引或长期导航。",
+  "遵循调用端已有的技能校验、安装、启用和刷新流程，保留原有文件与导航内容，并在新会话验证自动读取；不启用本机级开关，不杜撰平台命令和目录。",
+  "只读任务不能继承原 Owner 权限；应由原 Owner 已授权任务读取真实回包继续。主机操作只走已公开、已授权的 Menu 或原生接口；禁止权限拒绝后换脚本、改环境变量或直接写受管开关来绕过。无权限或持久登记失败时报告‘Bridge 已授权，本地登记未完成’，不重新绑定。",
 ].join("\n\n");
 const lifetime = 600_000;
 const preauthorizedLifetime = 24 * 60 * 60_000;

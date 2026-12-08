@@ -42,8 +42,8 @@ $account = (whoami).Trim()
 $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Highest
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([timespan]::Zero)
-Register-ScheduledTask -TaskName 'mab' -Action $action -Principal $principal -Trigger $trigger -Settings $settings -Force | Out-Null
-Start-ScheduledTask -TaskName 'mab'
-Write-Host 'mab 已提交到计划任务'
+Register-ScheduledTask -TaskName 'aba' -Action $action -Principal $principal -Trigger $trigger -Settings $settings -Force | Out-Null
+Start-ScheduledTask -TaskName 'aba'
+Write-Host 'aba 已提交到计划任务'
 Write-Host '管理页面：http://127.0.0.1:26107/abweb/'
 Write-Host "令牌位置：$tokenFile"

@@ -1,17 +1,25 @@
 {
   "name": "agent-bridge-aun",
-  "version": "1.0.106",
+  "version": "1.0.107",
   "description": "常驻后台：将 AUN Agent 连接到本机桌面 AI 客户端的插件平台。",
   "main": "dist/src-ts/cli.js",
   "bin": {
-    "mab": "dist/src-ts/cli.js",
+    "aba": "dist/src-ts/cli.js",
     "agent-bridge": "dist/src-ts/cli.js"
   },
   "files": [
-    "dist/",
-    "!dist/installer/**",
-    "!dist/packages/**",
-    "plugins/",
+    "dist/src-ts/*.js",
+    "dist/src-ts/build-source.json",
+    "dist/src-ts/desktop-layouts/",
+    "dist/src-ts/plugins/desktop-launch.js",
+    "dist/src-ts/plugins/desktop-runtime.js",
+    "dist/src-ts/plugins/workbuddy/executable.js",
+    "dist/src-ts/plugins/qwenwork/openai-adapter.js",
+    "dist/src-ts/plugins/aun/fs.js",
+    "dist/src-ts/plugins/aun/fs-transfer.js",
+    "plugins/aun/",
+    "plugins/abweb/",
+    "plugins/manager/",
     "README.md"
   ],
   "publishConfig": {
@@ -49,12 +57,12 @@
     "@types/node": "^26.6.4",
     "@types/qrcode": "^1.5.6",
     "@types/semver": "^7.8.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@anthropic-ai/claude-agent-sdk": "0.3.300",
+    "@larksuiteoapi/node-sdk": "1.74.0"
   },
   "dependencies": {
     "@agentunion/fastaun": "0.5.47",
-    "@anthropic-ai/claude-agent-sdk": "0.3.300",
-    "@larksuiteoapi/node-sdk": "1.74.0",
     "ajv": "^8.20.0",
     "qrcode": "^1.5.4",
     "semver": "^7.8.5",

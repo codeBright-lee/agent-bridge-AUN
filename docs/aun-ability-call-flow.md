@@ -114,53 +114,18 @@ sequenceDiagram
 
 若公开 FS 被调用方的托管会话策略拦截，先查该调用方允许的公开读取或在线发现入口。在线摘要已经包含完整契约时，可在调用方支持并完成协议校验的前提下使用；不要冒充 Owner、换 SDK 绕过托管策略或把权限错误当作空能力列表。
 
-## 外部 EvolCore 个人助理入口
-
-EvolCore 仅作为外部兼容参考，不需要安装在 MAB 主机上。其 `ec ability` 管理本地实例；`ec ability targets` 为空不证明某个远端 AID 没有公开能力。
-
-最新参考代码的托管 `ec fs cat/stat` 限于当前 Agent 和当前私聊对端。Owner 与助理聊天时，第三方 `dsh-linux` 未必属于这个文件读取范围；公开资料、Owner 名录、聊天准入与该限制分别判断。
-
-在已获准的 EvolCore 托管会话内，协议发送入口为：
-
-```sh
-ec msg send pa-7d10fu.agentid.cn dsh-linux.agentid.cn --payload-file ./discover.json --return required --timeout 10s --encrypt --format json
-ec msg request get pa-7d10fu.agentid.cn <原请求的request_id> --format json
-```
-
-`discover.json` 必须在实际发送前生成有效的 JSON，内容形如：
-
-```json
-{
-  "type": "ability",
-  "role": "call",
-  "call_id": "c-每次新请求的唯一标识",
-  "operation_id": "op-每次新操作的唯一标识",
-  "ability_path": "protocol/discover",
-  "params": {"spec_version": "aid-ability/2", "window_seconds": 5},
-  "sent_at": 0,
-  "ttl": 5,
-  "async": false
-}
-```
-
-上例 `sent_at: 0` 是占位值，须换成发送时的 epoch 毫秒；标识也须替换，不能原样重放。发现窗口为 5 秒，CLI 等待 10 秒不会把协议 TTL 改为长期授权。
-
-业务调用同样使用 `--payload-file` 和 `--return required`，另加 `--device-id <刚发现的设备标识>`，payload 改为真实的 path、definition_id、task 和适当 TTL。使用返回的 request_id 查询原请求，不以 message_id 代替。
-
-这些 CLI 参数已对照参考源码，但外部 `pa-7d10fu` 的实际执行结果须单独验收。若本地返回策略拒绝、审批超时或权限错误，应保留完整命令、退出码、stdout/stderr 和审批事件；**没有审批记录不能断言是 Owner 拒绝。** 普通宿主终端也不能假定支持托管会话的等待登记。
-
-## MAB 的 pa246 入口
+## pa246 入口
 
 直接向 `pa246.agentid.cn` 发送：
 
 > 请通过 Ability 发现 dsh-linux.agentid.cn，并调用 agent/task/run，任务是“只回复 AUN_ABILITY_TEST_OK，不调用工具、不读写文件”。需要 Owner 审批时返回原 requestId，之后查询同一请求；不要改用普通聊天派活。
 
-PA 使用宿主工具 `ability_discover`、`ability_call`、`ability_request_get`，通过 MAB 自己的 AUN 文件和消息端口通信，不调用外部 `ec` CLI。远端 AID 无须出现在本机 Agent 列表中。
+PA 使用宿主工具 `ability_discover`、`ability_call`、`ability_request_get`，通过本工程的 AUN 文件和消息端口通信。远端 AID 无须出现在本机 Agent 列表中。
 
 如需人工检查公开文件，可在运行 MAB 的机器使用：
 
 ```sh
-mab fs cat dsh-linux.agentid.cn:/.well-known/ability/index.json --as pa246.agentid.cn --json
+aba fs cat dsh-linux.agentid.cn:/.well-known/ability/index.json --as pa246.agentid.cn --json
 ```
 
 本轮 `.246 → .239` 已验证 readiness 和文字任务的申请、确认、最终结构化结果，见[验收记录](verification/2026-11-10-aun-ability-interop.md)。发现成功不会自动触发任务申请。

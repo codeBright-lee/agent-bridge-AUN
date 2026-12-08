@@ -123,14 +123,30 @@ export class AutomaticSetup {
     const plugins = (await this.api.request<any>("/api/plugins")).plugins as any[];
     const available = (await this.api.request<any>("/api/agents/availability")).agents as any[];
     const detected: any[] = [];
-    for (const plugin of plugins.filter(p => officeIds.includes(p.id) && p.id !== "dsh-chrome")) {
-      const config = await this.api.request<any>(`/api/plugins/${plugin.id}/config`);
-      if (available.find(a => a.id === plugin.id)?.available || await this.findExecutable(plugin.id, config.executablePath) || plugin.id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend"))) detected.push(plugin);
+    const failures: string[] = [];
+    for (const id of officeIds.filter(id => id !== "dsh-chrome")) {
+      try {
+        let plugin = plugins.find(p => p.id === id);
+        const config = plugin ? await this.api.request<any>(`/api/plugins/${id}/config`) : {};
+        const executable = await this.findExecutable(id, config.executablePath);
+        if (!available.find(a => a.id === id)?.available && !executable && !(id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend")))) continue;
+        if (!plugin) {
+          this.ui.status(`检测到 ${id}，正在下载对应插件。`);
+          plugin = await this.api.request<any>("/api/plugins/install", "POST", { packageName: `agent-bridge-${id}` }, 600_000);
+          if (plugin?.id !== id) throw new Error("安装返回的插件 ID 与请求不一致。");
+        }
+        detected.push(plugin);
+      } catch (error) {
+        this.ui.signal.throwIfAborted();
+        const detail = this.log.error(error);
+        failures.push(`${id}：${detail}`);
+        this.ui.progress({ id, label: id, status: "failed", detail: "插件探测或下载未完成，其它客户端继续配置。", error: detail });
+      }
     }
     this.log.write(`检测到：${detected.map(p => p.id).join("、") || "没有已安装的办公客户端"}`);
     this.ui.progress({ id: "discovery", label: "查找办公 AI", status: "done", detail: `发现 ${detected.length} 个办公客户端。` });
     for (const plugin of detected) this.ui.progress({ id: plugin.id, label: plugin.displayName, status: "pending", detail: "等待检查关联。" });
-    let created = 0, preserved = 0; const failures: string[] = [];
+    let created = 0, preserved = 0;
     for (const plugin of detected.sort((a, b) => a.id.localeCompare(b.id))) {
       this.ui.signal.throwIfAborted();
       const id: string = plugin.id;

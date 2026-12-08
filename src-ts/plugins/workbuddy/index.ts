@@ -2,8 +2,9 @@ import { AgentTaskAbilities } from "../agent-task-abilities";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { findExecutable } from "./executable";
+export { findExecutable } from "./executable";
 import { abortable, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { AgentOperationError } from "../../agent";
 import { validateAttachments } from "../../attachments";
@@ -34,17 +35,6 @@ export function extractExpertQuery(task: string): string | undefined {
   const match = text.match(/^(?:请)?(?:只要|调用|使用|帮我找|找|用|选择|切换到)\s*[“「"]?([^，。！？,!?\n“「"]{2,30}?专家(?:团)?)(?!技能)/)
     ?? text.match(/^([A-Za-z\u4e00-\u9fff]{2,24}?专家(?:团)?)(?=[，。！,!:：\s]|$)/);
   return match?.[1]?.trim() || undefined;
-}
-
-export function findExecutable(configured?: string): string | undefined {
-  if (configured) return existsSync(resolve(configured)) ? resolve(configured) : undefined;
-  const local = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
-  return [
-    join(local, "Programs", "WorkBuddy", "WorkBuddy.exe"),
-    join(local, "Programs", "WorkBuddyAI", "WorkBuddyAI.exe"),
-    "D:\\Programs\\WorkBuddy\\WorkBuddy.exe",
-    "D:\\Programs\\WorkBuddyAI\\WorkBuddyAI.exe",
-  ].find(existsSync);
 }
 
 export class WorkbuddyPlugin {

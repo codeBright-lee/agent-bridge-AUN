@@ -405,7 +405,7 @@ test("AUN 未手动关联的 AID 忽略消息、附件和旧默认 Agent 配置"
   }, async () => { published = true; }, { allow_from: "peer.agentid.cn", agent_plugin: "dsh" });
 });
 
-test("AUN 混合附件按 EvolCore 标准格式发送图片和文件", async () => {
+test("AUN 混合附件按标准格式发送图片和文件", async () => {
   const items = [
     { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图片.png", contentType: "image/png" },
     { kind: "file" as const, data: new Uint8Array([1, 2, 3]), filename: "报告.txt", contentType: "text/plain" },
@@ -1260,10 +1260,10 @@ test("AUN agents 拒绝控制 API 的无效 JSON 响应", async () => {
   } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
 });
 
-test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", async () => {
+test("AUN 插件直接从本地 keystore 连接 AID", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-local-connect-"));
   const dataDir = join(root, "state", "aun");
-  const aunPath = join(root, "evolcore");
+  const aunPath = join(root, "aun-home");
   const before = process.env.EVOLCORE_HOME;
   const connects: string[] = [];
   const subscriptions: string[] = [];
@@ -1309,7 +1309,7 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     assert.equal(response.statusCode, 200);
     assert.match(String(response.body), /AUN 身份/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
-    assert.deepEqual(JSON.parse(response.body).groups.evolcore, []);
+    assert.ok(!Object.hasOwn(JSON.parse(response.body).groups, "evolcore"));
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
     const identityLogs = logs.filter(({ message }) => message.startsWith("AUN 身份列表"));
     assert.deepEqual(identityLogs.map(({ message }) => message), ["AUN 身份列表请求开始", "AUN 身份列表阶段开始", "AUN 身份列表阶段完成", "AUN 身份列表请求完成"]);
@@ -1721,7 +1721,7 @@ function directoryTestDigest(value: Record<string, any>): string {
 
 test("AUN 创建前使用固定信任根，不信任 Gateway 返回的 CA 链", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-root-ca-"));
-  const aunPath = join(root, "evolcore");
+  const aunPath = join(root, "aun-home");
   const dataDir = join(root, "state", "aun");
   await mkdir(dataDir, { recursive: true });
   const events: string[] = [];
@@ -1791,7 +1791,7 @@ test("显式配置的信任根不存在时拒绝创建", async () => {
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
-    await plugin.activate({ dataDir, config: { aun_path: join(root, "evolcore"), root_ca_path: join(root, "custom-root.crt") }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await plugin.activate({ dataDir, config: { aun_path: join(root, "aun-home"), root_ca_path: join(root, "custom-root.crt") }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     await assert.rejects(plugin.identity.create("missing-root.agentid.cn", "lihui7.agentid.cn"), /配置的 AUN 根证书文件不存在/);
     assert.equal(registrations, 0);
     await plugin.deactivate("stop");
@@ -1803,7 +1803,7 @@ test("显式配置的信任根不存在时拒绝创建", async () => {
 test("启动时为已创建 AID 安装固定信任根后连接", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-existing-root-ca-"));
   const dataDir = join(root, "state", "aun");
-  const aunPath = join(root, "evolcore");
+  const aunPath = join(root, "aun-home");
   await mkdir(dataDir, { recursive: true });
   const storeOptions: Array<Record<string, unknown>> = [];
   const events: string[] = [];

@@ -1,5 +1,5 @@
 import { findWindowsExecutable } from "./plugins/desktop-launch";
-import { findExecutable } from "./plugins/workbuddy";
+import { findExecutable } from "./plugins/workbuddy/executable";
 
 export async function agentAvailability(id: string, config: Readonly<Record<string, unknown>>, status: string): Promise<{ available: boolean; reason: string }> {
   const configured = typeof config.executablePath === "string" ? config.executablePath : undefined;

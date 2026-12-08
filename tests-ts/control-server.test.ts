@@ -63,7 +63,7 @@ test("ABWeb 后台升级调用当前安装的统一升级器并记录启动错�
   assert.ok(logs.some(line => JSON.stringify(line).includes("无法启动升级进程")));
 });
 
-test("桌面重启请求交给 mab 后台执行并保留失败原因", async () => {
+test("桌面重启请求交给 aba 后台执行并保留失败原因", async () => {
   const calls: string[] = [];
   const manager = { restartDesktop: async (id: string) => { calls.push(id); if (id !== "workbuddy") throw new Error("不支持桌面重启"); } } as any;
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });

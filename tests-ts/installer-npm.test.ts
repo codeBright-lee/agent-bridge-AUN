@@ -15,7 +15,7 @@ async function fixture() {
   const source = join(root, "skill", "scripts");
   await mkdir(source, { recursive: true });
   await writeFile(join(source, "windows-host.exe"), "系统辅助程序测试文件");
-  await saveJson(join(source, "install-source.json"), { installerVersion: "1.0.111", sourceCommit: "a".repeat(40), nativeSha256: createHash("sha256").update("系统辅助程序测试文件").digest("hex") });
+  await saveJson(join(source, "install-source.json"), { installerVersion: "1.0.112", sourceCommit: "a".repeat(40), nativeSha256: createHash("sha256").update("系统辅助程序测试文件").digest("hex") });
   await saveJson(join(context.install, "app", "package.json"), { preserved: true });
   return { root, context, source, close: () => rm(root, { recursive: true, force: true }) };
 }
@@ -74,6 +74,34 @@ test("npm 下载产物必须匹配后台名称、入口和内置清单", async (
   } finally { await f.close(); }
 });
 
+test("Skill 拒绝包含额外桌面插件的非精简主包", async () => {
+  const { prepareNpmPackage } = require(modulePath);
+  const f = await fixture();
+  let extra = true;
+  try {
+    const download = async (argv: string[]) => {
+      const prefix = argv[argv.indexOf("--prefix") + 1];
+      const root = join(prefix, "node_modules", "agent-bridge-aun");
+      await saveJson(join(root, "package.json"), { name: "agent-bridge-aun", version: "1.0.101" });
+      await mkdir(join(root, "dist", "src-ts"), { recursive: true });
+      await writeFile(join(root, "dist", "src-ts", "cli.js"), "");
+      for (const id of ["aun", "abweb", "manager", ...(extra ? ["workbuddy"] : [])]) {
+        const directory = join(root, "plugins", id);
+        await saveJson(join(directory, "package.json"), { name: "agent-bridge-" + id, version: "1.0.0" });
+        await saveJson(join(directory, "plugin.json"), { id, version: "1.0.0", entry: "index.js", configSchema: "config.schema.json" });
+        await writeFile(join(directory, "index.js"), "");
+        await saveJson(join(directory, "config.schema.json"), { type: "object" });
+      }
+      return "";
+    };
+    await assert.rejects(prepareNpmPackage(f.context, download), /三插件清单/);
+    extra = false;
+    const result = await prepareNpmPackage(f.context, download);
+    assert.equal(result.version, "1.0.101");
+    await rm(result.directory, { recursive: true, force: true });
+  } finally { await f.close(); }
+});
+
 test("npm 安装预检拒绝 Owner 改变与工具篡改，不触发下载", async () => {
   const { checkNpmInstall } = require(modulePath);
   const f = await fixture();
@@ -128,8 +156,16 @@ test("标准 Skill ZIP 仅包含技能和执行工具，不包含后台插件或
     assert.match(stdout, /agent-bridge-install\/SKILL.md/);
     assert.match(stdout, /scripts\/install.cjs/);
     assert.match(stdout, /scripts\/node\/npm-install.js/);
+    assert.match(stdout, /scripts\/node\/entry\.js/);
+    assert.match(stdout, /scripts\/node\/ui\.js/);
     assert.doesNotMatch(stdout, /node_modules|app\/|runtime\/|plugins\//);
     const { stdout: help } = await execute(process.execPath, [join(output, "agent-bridge-install", "scripts", "install.cjs"), "--help"]);
     assert.match(help, /Owner-AID/);
+    const installed = join(output, "agent-bridge-install", "scripts");
+    await mkdir(join(installed, "runtime"), { recursive: true });
+    await writeFile(join(installed, "runtime", "node.exe"), "测试运行时");
+    await saveJson(join(installed, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.107" });
+    await saveJson(join(installed, "bundle.json"), { version: "1.0.107", installerVersion: "1.0.112", sourceCommit: "a".repeat(40) });
+    await execute(process.execPath, [join(installed, "node", "entry.js"), "self-test"], { env: { ...process.env, USERPROFILE: f.root, LOCALAPPDATA: join(f.root, "Local"), APPDATA: join(f.root, "Roaming"), TMPDIR: f.root } });
   } finally { await f.close(); }
 });

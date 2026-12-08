@@ -34,6 +34,20 @@ function Get-MabCli {
     return [IO.Path]::GetFullPath($cli)
 }
 
+function Get-BridgeStartupTasks {
+    param([switch]$Strict)
+    foreach ($name in @('aba', 'mab')) {
+        $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        if (-not $task) { continue }
+        $actions = @($task.Actions)
+        if ($actions.Count -ne 1 -or -not (Get-MabCli ('"{0}" {1}' -f $actions[0].Execute, $actions[0].Arguments))) {
+            if ($Strict) { throw "$name 任务不属于已核验的 Bridge 启动入口，未修改或删除。" }
+            continue
+        }
+        [pscustomobject]@{ Name = $name; Task = $task }
+    }
+}
+
 function Get-BridgeMaintenanceState {
     $state = if ($env:AGENT_BRIDGE_STATE_DIR) { [IO.Path]::GetFullPath($env:AGENT_BRIDGE_STATE_DIR) } else { Join-Path $env:APPDATA 'agent-bridge\state' }
     $address = $null
@@ -78,16 +92,13 @@ function New-BridgeUninstallPlan {
         $root = Split-Path (Split-Path (Split-Path $cli -Parent) -Parent) -Parent
         $modules += Split-Path $root -Parent
     }
-    $task = Get-ScheduledTask -TaskName 'mab' -ErrorAction SilentlyContinue
-    $ownsTask = $false
-    foreach ($action in @($task.Actions)) {
+    $tasks = @(Get-BridgeStartupTasks)
+    foreach ($entry in $tasks) {
+        $action = $entry.Task.Actions[0]
         $cli = Get-MabCli ('"{0}" {1}' -f $action.Execute, $action.Arguments)
-        if ($cli) {
-            $ownsTask = $true
-            $modules += Split-Path (Split-Path (Split-Path (Split-Path $cli -Parent) -Parent) -Parent) -Parent
-        }
+        $modules += Split-Path (Split-Path (Split-Path (Split-Path $cli -Parent) -Parent) -Parent) -Parent
     }
-    if ($StopOnly) { return [pscustomobject]@{ State = $state; Processes = $processes; OwnsTask = $ownsTask } }
+    if ($StopOnly) { return [pscustomobject]@{ State = $state; Processes = $processes; Tasks = @($tasks | ForEach-Object { $_.Name }) } }
     $modules += @(Get-MabGlobalModules)
     $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
     if (Test-Path -LiteralPath $pathsFile) {
@@ -121,7 +132,7 @@ function New-BridgeUninstallPlan {
         if ($protected -and $rootPath -ieq ([IO.Path]::GetFullPath($protected).TrimEnd('\'))) { throw 'Bridge 状态路径指向系统或用户根目录，已停止卸载。' }
     }
     return [pscustomobject]@{
-        State = $state; Packages = @($packages.Values); UnverifiedDirectories = $unverified; Processes = $processes; OwnsTask = $ownsTask
+        State = $state; Packages = @($packages.Values); UnverifiedDirectories = $unverified; Processes = $processes; Tasks = @($tasks | ForEach-Object { $_.Name })
         Prefixes = @($modules | ForEach-Object { Split-Path $_ -Parent } | Select-Object -Unique)
         UserDirectory = (Join-Path $env:USERPROFILE '.mab')
         AgentDirectory = (Join-Path $env:USERPROFILE '.agent-bridge')
@@ -160,7 +171,7 @@ function Write-BridgeUninstallPreview {
     foreach ($directory in @($Plan.LegacyDirectory, $Plan.InstallDirectory, $Plan.State.Root, $Plan.UserDirectory, $Plan.AgentDirectory)) {
         if (Test-Path -LiteralPath $directory -PathType Container) { Write-Output $directory }
     }
-    if ($Plan.OwnsTask) { Write-Output '已发现本工程的 mab 启动任务。' }
+    foreach ($name in $Plan.Tasks) { Write-Output "已发现本工程的 $name 启动任务。" }
     Write-Output '清理范围：停止 Bridge，移除本工程后台、接入插件、缓存和命令入口。办公 AI 应用本身保留。'
 }
 
@@ -179,8 +190,8 @@ function Stop-MabForUninstall {
             }
         } catch { Write-Output '后台管理接口不可用，继续结束已核验的后台。' }
     }
-    if ($Plan.OwnsTask) {
-        try { Stop-ScheduledTask -TaskName 'mab' -ErrorAction Stop } catch { Write-Output '停止 mab 任务需要进一步清理，将按实际进程继续处理。' }
+    foreach ($name in $Plan.Tasks) {
+        try { Stop-ScheduledTask -TaskName $name -ErrorAction Stop } catch { Write-Output "停止 $name 任务需要进一步清理，将按实际进程继续处理。" }
     }
     foreach ($process in $Plan.Processes) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.ProcessId)" -ErrorAction SilentlyContinue
@@ -200,13 +211,13 @@ function Stop-MabForUninstall {
             Write-Output "后台进程已退出：$($process.ProcessId)。"
         } finally { $handle.Dispose() }
     }
-    if ($RemoveTask -and $Plan.OwnsTask) {
-        try { Unregister-ScheduledTask -TaskName 'mab' -Confirm:$false -ErrorAction Stop }
+    if ($RemoveTask -and $Plan.Tasks.Count) {
+        $command = ($Plan.Tasks | ForEach-Object { "if (Get-ScheduledTask -TaskName '$_' -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName '$_' -Confirm:`$false -ErrorAction Stop }" }) -join '; '
+        try { Invoke-Expression $command }
         catch {
-            $command = 'Unregister-ScheduledTask -TaskName ''mab'' -Confirm:$false -ErrorAction Stop'
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('$ErrorActionPreference=''Stop'';' + $command))
             $elevated = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -Verb RunAs -Wait -PassThru -ErrorAction Stop
-            if ($elevated.ExitCode -ne 0) { throw 'Windows 未允许删除 mab 启动任务，卸载已停止。' }
+            if ($elevated.ExitCode -ne 0) { throw 'Windows 未允许删除 Bridge 启动任务，卸载已停止。' }
         }
     }
 }
@@ -319,7 +330,7 @@ function Invoke-BridgeUninstall {
         Write-Output "已卸载：$($entry.Name)。"
     }
     foreach ($prefix in $Plan.Prefixes) {
-        foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
+        foreach ($name in @('aba', 'aba.cmd', 'aba.ps1', 'mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
             $path = Join-Path $prefix $name
             if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi')) { Remove-BridgePath $path }
         }
@@ -329,7 +340,7 @@ function Invoke-BridgeUninstall {
                 $path = Join-Path $backup.FullName $name
                 if ((Test-Path -LiteralPath $path) -and (Read-UninstallJson (Join-Path $path 'package.json')).name -eq $name) { Remove-BridgePath $path }
             }
-            foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
+            foreach ($name in @('aba', 'aba.cmd', 'aba.ps1', 'mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
                 $path = Join-Path $backup.FullName $name
                 if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js')) { Remove-BridgePath $path }
             }

@@ -7,15 +7,15 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
-const manifest: PluginManifest = { id: "feishu", version: "1.0.8", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
+const manifest: PluginManifest = { id: "feishu", version: "1.0.9", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const commands = [
-  { name: "status", summary: "查看飞书通道状态", usage: "mab feishu status" },
-  { name: "list", summary: "列出机器人连接状态和关联 Agent", usage: "mab feishu list" },
-  { name: "agents", summary: "列出已启动的 Agent 插件", usage: "mab feishu agents" },
-  { name: "configure", summary: "保存机器人凭据并关联办公 Agent", usage: "mab feishu configure <app-id> [--agent <plugin-id>]", secretPrompt: "请输入飞书 App Secret" },
-  { name: "bind", summary: "将已连接的机器人关联到 Agent", usage: "mab feishu bind <bot-id> <plugin-id>" },
-  { name: "unbind", summary: "解除机器人关联并保留凭据", usage: "mab feishu unbind <bot-id>" },
+  { name: "status", summary: "查看飞书通道状态", usage: "aba feishu status" },
+  { name: "list", summary: "列出机器人连接状态和关联 Agent", usage: "aba feishu list" },
+  { name: "agents", summary: "列出已启动的 Agent 插件", usage: "aba feishu agents" },
+  { name: "configure", summary: "保存机器人凭据并关联办公 Agent", usage: "aba feishu configure <app-id> [--agent <plugin-id>]", secretPrompt: "请输入飞书 App Secret" },
+  { name: "bind", summary: "将已连接的机器人关联到 Agent", usage: "aba feishu bind <bot-id> <plugin-id>" },
+  { name: "unbind", summary: "解除机器人关联并保留凭据", usage: "aba feishu unbind <bot-id>" },
 ];
 class FeishuBindingError extends Error {}
 
@@ -112,7 +112,7 @@ export class FeishuPlugin implements Plugin {
     const pluginId = command === "configure" && body.argv[2] === "--agent" ? body.argv[3] : pluginArg;
     const secret = typeof body.secret === "string" ? body.secret.trim() : "";
     const expectedLength = command === "bind" ? 3 : command === "unbind" ? 2 : command === "configure" ? (body.argv.length === 4 ? 4 : 2) : 1;
-    if (!commands.some((item) => item.name === command) || body.argv.length !== expectedLength || body.argv.some((arg: string) => !arg.trim())) return this.json(response, 400, { ok: false, message: "命令或参数无效，请查看 mab feishu help" });
+    if (!commands.some((item) => item.name === command) || body.argv.length !== expectedLength || body.argv.some((arg: string) => !arg.trim())) return this.json(response, 400, { ok: false, message: "命令或参数无效，请查看 aba feishu help" });
     if (command === "status") {
       const connected = this.bots.filter((bot) => this.botStates.get(bot.app_id)?.status === "ready").length;
       return this.json(response, 200, { ok: true, message: `飞书通道 ${this.status}，已连接 ${connected}/${this.bots.length} 个机器人`, data: { status: this.status, connected, total: this.bots.length } });
@@ -121,7 +121,7 @@ export class FeishuPlugin implements Plugin {
       const bots = this.bots.map((bot) => ({ app_id: bot.app_id, status: this.botStates.get(bot.app_id)?.status || "degraded", pluginId: this.bindings[bot.app_id] || "" }));
       return this.json(response, 200, { ok: true, message: bots.map((bot) => `${bot.app_id}：${bot.status}，Agent：${bot.pluginId || "未关联"}`).join("\n") || "尚未配置飞书机器人", data: bots });
     }
-    if (command === "configure" && (!appId || !secret || body.argv.length === 4 && (body.argv[2] !== "--agent" || !pluginId))) return this.json(response, 400, { ok: false, message: "用法：mab feishu configure <app-id> [--agent <plugin-id>]，Secret 必须输入" });
+    if (command === "configure" && (!appId || !secret || body.argv.length === 4 && (body.argv[2] !== "--agent" || !pluginId))) return this.json(response, 400, { ok: false, message: "用法：aba feishu configure <app-id> [--agent <plugin-id>]，Secret 必须输入" });
     if (command !== "configure" && command !== "agents" && !this.bots.some((bot) => bot.app_id === appId)) return this.json(response, 400, { ok: false, message: "飞书机器人标识不存在" });
     if (command === "bind" && this.botStates.get(appId)?.status !== "ready") return this.json(response, 400, { ok: false, message: "飞书机器人当前未连接" });
     if (command === "agents" || command === "bind" || command === "configure" && pluginId) {

@@ -8,7 +8,7 @@ import { ControlServer } from "../src-ts/control-server";
 import { PluginManager } from "../src-ts/plugin-manager";
 
 function 测试插件入口(id: string, commandNames: string[]): string {
-  const commands = commandNames.map((name) => ({ name, summary: `${name} 命令`, usage: `mab ${id} ${name}` }));
+  const commands = commandNames.map((name) => ({ name, summary: `${name} 命令`, usage: `aba ${id} ${name}` }));
   return `
 module.exports = class {
   async activate(context) {

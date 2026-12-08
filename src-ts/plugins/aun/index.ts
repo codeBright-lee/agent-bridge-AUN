@@ -13,7 +13,7 @@ import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
-import { assertIndependentAunPath, assertIndependentAunStore, isEvolcorePath, resolveAunHome } from "./identity-paths";
+import { assertIndependentAunPath, assertIndependentAunStore, isForeignIdentityPath, resolveAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
@@ -83,7 +83,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.87", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.88", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -119,26 +119,26 @@ async function loadSdk(): Promise<AunSdk> {
 const aidPattern = AID_PATTERN;
 const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 const cliCommands = [
-  { name: "pair", summary: "授权邀请、解绑或查询上级管家绑定", usage: "mab aun pair create --self <BridgeAID> --caller <上级管家AID> [--json] | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | unbind <绑定ID或邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
+  { name: "pair", summary: "授权邀请、解绑或查询上级管家绑定", usage: "aba aun pair create --self <BridgeAID> --caller <上级管家AID> [--json] | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | unbind <绑定ID或邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
   { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
-  { name: "agentmd", summary: "验签读取任意远端名片，或发布本机已连接身份的名片", usage: "mab aun agentmd get <任意远端AID> | set <本机已连接AID> <name|description|version|tags|exttype|body> <值> | put <本机已连接AID> <完整Markdown> [--json]" },
-  { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
-  { name: "ownership", summary: "核验本机 Bridge 身份的实时 Owner 审批状态", usage: "mab aun ownership <aid> [--json]" },
-  { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "mab aun list" },
-  { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "mab aun agents" },
-  { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "mab aun default-owner [set <owner-aid>]", examples: ["mab aun default-owner", "mab aun default-owner set owner.agentid.cn"] },
-  { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
-  { name: "bind", summary: "将 AID 关联到 Agent", usage: "mab aun bind <aid> <plugin-id>", examples: ["mab aun bind new.agentid.cn qwenwork"] },
-  { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "mab aun unbind <aid>", examples: ["mab aun unbind old.agentid.cn"] },
-  { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "mab aun disable <aid> [--json]", examples: ["mab aun disable legacy_aid.agentid.cn"] },
-  { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "mab aun enable <aid> [--json]", examples: ["mab aun enable old.agentid.cn"] },
+  { name: "agentmd", summary: "验签读取任意远端名片，或发布本机已连接身份的名片", usage: "aba aun agentmd get <任意远端AID> | set <本机已连接AID> <name|description|version|tags|exttype|body> <值> | put <本机已连接AID> <完整Markdown> [--json]" },
+  { name: "status", summary: "查看 AUN 通道状态", usage: "aba aun status" },
+  { name: "ownership", summary: "核验本机 Bridge 身份的实时 Owner 审批状态", usage: "aba aun ownership <aid> [--json]" },
+  { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "aba aun list" },
+  { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "aba aun agents" },
+  { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "aba aun default-owner [set <owner-aid>]", examples: ["aba aun default-owner", "aba aun default-owner set owner.agentid.cn"] },
+  { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "aba aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["aba aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
+  { name: "bind", summary: "将 AID 关联到 Agent", usage: "aba aun bind <aid> <plugin-id>", examples: ["aba aun bind new.agentid.cn qwenwork"] },
+  { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "aba aun unbind <aid>", examples: ["aba aun unbind old.agentid.cn"] },
+  { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "aba aun disable <aid> [--json]", examples: ["aba aun disable legacy_aid.agentid.cn"] },
+  { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "aba aun enable <aid> [--json]", examples: ["aba aun enable old.agentid.cn"] },
   { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
   { name: "bridge", summary: "维护标准联系人备注路由，或精确定位桌面 Bridge", usage: AUN_BRIDGE_USAGE },
   { name: "message", summary: "通过本工程 AUN 身份发送或查询已落账消息", usage: AUN_MESSAGE_USAGE },
   { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
-  { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "mab aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
-  { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "mab aun repair-old-aids [--json]" },
-  { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["mab fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "mab aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
+  { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "aba aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
+  { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "aba aun repair-old-aids [--json]" },
+  { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["aba fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "aba aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
 
 class AunCommandError extends Error {
@@ -380,7 +380,7 @@ export class AunPlugin implements Plugin {
   readonly aunManagement: AunManagement = {
     list: async () => {
       const groups = await this.identity.list();
-      const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? []), ...this.listStoreAids()])]
+      const aids = [...new Set([...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? []), ...this.listStoreAids()])]
         .filter((aid) => aidPattern.test(aid)).sort();
       const bindings = Object.fromEntries(Object.entries(this.bindings)
         .filter(([aid, agentId]) => aidPattern.test(aid) && /^[a-z][a-z0-9-]{1,63}$/.test(agentId) && agentId !== "aun" && agentId !== "abweb")
@@ -426,7 +426,7 @@ export class AunPlugin implements Plugin {
   };
 
   readonly identity: ChannelIdentity = {
-    list: async () => this.listIdentityGroups().groups,
+    list: async () => ({ ...this.listIdentityGroups().groups, evolcore: [] }),
     create: async (aid, owner) => {
       if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
       if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("未由本工程创建的身份不能复用，请使用新的 AID");
@@ -815,14 +815,14 @@ export class AunPlugin implements Plugin {
     const requestedHome = this.config.aun_path as string | undefined;
     const candidate = requestedHome?.trim() || process.env.AUN_HOME?.trim();
     this.identityHome = resolveAunHome(requestedHome);
-    this.identityHomeSource = candidate && !isEvolcorePath(candidate) ? requestedHome?.trim() ? "config" : "AUN_HOME" : "default";
-    const isolatedOldHome = Boolean(candidate && isEvolcorePath(candidate));
+    this.identityHomeSource = candidate && !isForeignIdentityPath(candidate) ? requestedHome?.trim() ? "config" : "AUN_HOME" : "default";
+    const isolatedOldHome = Boolean(candidate && isForeignIdentityPath(candidate));
     if (isolatedOldHome) {
       this.config.aun_path = this.identityHome;
       this.config.owner_watch_aids = [];
       context.logger.info("AUN 已切换到独立身份目录，旧身份不迁移、不加载", { path: this.identityHome });
     }
-    if (typeof this.config.root_ca_path === "string" && this.config.root_ca_path && isEvolcorePath(this.config.root_ca_path)) delete this.config.root_ca_path;
+    if (typeof this.config.root_ca_path === "string" && this.config.root_ca_path && isForeignIdentityPath(this.config.root_ca_path)) delete this.config.root_ca_path;
     assertIndependentAunStore(this.path());
     await mkdir(this.path(), { recursive: true });
     this.bridgeBindingUnavailable = false;
@@ -1048,7 +1048,7 @@ export class AunPlugin implements Plugin {
       } catch (error) {
         if (this.acceptingMessages && this.bindings[aid] === "manager") {
           this.bridgeAgentMd.set(aid, { status: "pending", message: safeError(error) });
-          this.context?.logger.warn("Bridge 名片用途发布未完成，关联已保留，稍后重试或使用 mab aun agentmd 更新", { aid, error: safeError(error) });
+          this.context?.logger.warn("Bridge 名片用途发布未完成，关联已保留，稍后重试或使用 aba aun agentmd 更新", { aid, error: safeError(error) });
         }
       }
     })();
@@ -1358,13 +1358,12 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private listIdentityGroups(requestId?: string): { groups: { evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge: string[] }; storeAids: string[] } {
+  private listIdentityGroups(requestId?: string): { groups: { muAgentBridge: string[]; localMuAgentBridge: string[] }; storeAids: string[] } {
     const storeAids = this.listStoreAids(requestId);
     const own = new Set([...this.createdAids, ...this.legacyCreatedAids]);
     const known = new Set([...this.clients.keys(), ...storeAids]);
     return {
       groups: {
-        evolcore: [],
         muAgentBridge: [...known].filter((aid) => own.has(aid)).sort(),
         localMuAgentBridge: storeAids.filter((aid) => !own.has(aid)),
       },
@@ -1378,10 +1377,10 @@ export class AunPlugin implements Plugin {
     this.context?.logger.info("AUN 身份列表请求开始", { requestId, method: "GET", path: "/api/plugins/aun/identities" });
     try {
       const { groups, storeAids } = this.listIdentityGroups(requestId);
-      const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
+      const connected = new Set(groups.muAgentBridge);
       const localAids = storeAids.filter((aid) => !connected.has(aid));
       stage = "响应返回";
-      this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
+      this.json(response, 200, { groups: { muAgentBridge: groups.muAgentBridge, localMuAgentBridge: groups.localMuAgentBridge }, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
       this.context?.logger.info("AUN 身份列表请求完成", { requestId, elapsedMs: Date.now() - started, identityCount: storeAids.length, bindingCount: Object.keys(this.bindings).length });
     } catch (error) {
       this.context?.logger.warn("AUN 身份列表请求失败", { requestId, stage, elapsedMs: Date.now() - started, error: safeError(error) });
@@ -1940,7 +1939,7 @@ export class AunPlugin implements Plugin {
       const [verb, aid, ...values] = args;
       if (!aidPattern.test(aid ?? "")) throw new AunCommandError("需要有效的目标 AID");
       if (verb === "get") {
-        if (values.length) throw new AunCommandError("用法：mab aun agentmd get <任意远端AID>", 400, { code: "INVALID_ARGUMENT" });
+        if (values.length) throw new AunCommandError("用法：aba aun agentmd get <任意远端AID>", 400, { code: "INVALID_ARGUMENT" });
         const store = this.store;
         if (!store) throw new AunCommandError("AUN 身份存储尚未就绪，请先启动 AUN 插件", 409, { code: "AUN_NOT_READY" });
         try {
@@ -1975,7 +1974,7 @@ export class AunPlugin implements Plugin {
     if (command === "status" && !args.length) return { message: this.healthMessage, data: await this.health() };
     if (command === "list" && !args.length) {
       const groups = await this.identity.list();
-      const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? []), ...this.listStoreAids()])].sort();
+      const aids = [...new Set([...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? []), ...this.listStoreAids()])].sort();
       return { message: aids.length ? `AID 列表：\n${aids.join("\n")}` : "暂无本地 AID", data: {
         aids,
         bindings: this.bindings,
@@ -2093,7 +2092,7 @@ export class AunPlugin implements Plugin {
     const verified = await readAunOwnership(this.store!, client, aid);
     const ownerAid = verified.ownership.status === "consensus" ? verified.ownership.owner_aid!
       : ["human", "agent"].includes(verified.type) && ["unbound", "not_applicable"].includes(verified.ownership.status) && !verified.declaredOwner ? aid : undefined;
-    if (!ownerAid) throw new AunFsError("OWNERSHIP_PENDING", `Owner 归属尚未确认（${verified.ownership.status}），请由合法 Owner 确认或显式执行 mab aun repair-owner`);
+    if (!ownerAid) throw new AunFsError("OWNERSHIP_PENDING", `Owner 归属尚未确认（${verified.ownership.status}），请由合法 Owner 确认或显式执行 aba aun repair-owner`);
     if (!client.storage) throw new AunFsError("UNSUPPORTED", "AUN SDK 未提供名录读取所需的 Storage");
     if (query.action === "refresh") {
       const data = await refreshDirectorySnapshot(this.context!.dataDir, aid, () => readOwnerDirectory(client.storage!, ownerAid));
@@ -2163,7 +2162,7 @@ export class AunPlugin implements Plugin {
 
   private async repairOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
     const [aid, flag, ownerAid] = args;
-    if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid) || !aidPattern.test(ownerAid) || aid === ownerAid) throw new AunFsError("INVALID_REQUEST", "用法：mab aun repair-owner <已连接 AID> --owner <不同的 Owner AID>");
+    if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid) || !aidPattern.test(ownerAid) || aid === ownerAid) throw new AunFsError("INVALID_REQUEST", "用法：aba aun repair-owner <已连接 AID> --owner <不同的 Owner AID>");
     const client = this.clients.get(aid)?.client;
     if (!client) throw new AunFsError("INVALID_REQUEST", "修复对象必须是当前已连接的 AID");
     if (this.repairingOwners.has(aid)) throw new AunFsError("OWNERSHIP_BUSY", "此 AID 正在修复归属，请先查询结果，不要重复提交");
@@ -2213,7 +2212,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async repairOldAidsCommand(args: string[], signal?: AbortSignal): Promise<{ message: string; data: unknown }> {
-    if (args.length) throw new AunCommandError("用法：mab aun repair-old-aids [--json]");
+    if (args.length) throw new AunCommandError("用法：aba aun repair-old-aids [--json]");
     const aids = Object.keys(this.bindings).filter(aid => this.clients.has(aid)).sort();
     const results: Array<Record<string, unknown>> = [];
     let scanned = 0;
@@ -2288,7 +2287,7 @@ export class AunPlugin implements Plugin {
     }
     const created = await this.createIdentity(aid, owner);
     const data = { created: true, aid, connection: created.connection ?? "ready", directorySync: created.directorySync, ...(created.status === "等待 Owner 确认" ? { status: created.status } : {}) };
-    if (created.connection !== "ready") throw new AunCommandError("AID 已创建，但连接失败；请先执行 mab aun list 确认，不要重试创建", 502, { ...data, connectionError: created.connectionError });
+    if (created.connection !== "ready") throw new AunCommandError("AID 已创建，但连接失败；请先执行 aba aun list 确认，不要重试创建", 502, { ...data, connectionError: created.connectionError });
     if (agent) {
       try {
         await this.patchAgentAid(agent, aid);
@@ -2312,7 +2311,7 @@ export class AunPlugin implements Plugin {
     catch (error) {
       if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new AunCommandError("未由本工程创建的身份不能复用，请使用新的 AID");
       if (this.identities.has(aid) || this.listStoreAids().includes(aid)) {
-        throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 mab aun list 确认，不要重试创建", 502, { created: true, aid });
+        throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 aba aun list 确认，不要重试创建", 502, { created: true, aid });
       }
       throw new AunCommandError(`AID 创建失败：${safeError(error).replaceAll(owner, "[已隐藏]")}`, 502);
     }
@@ -3862,7 +3861,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
-    if (!/^(?:\/thread|ec[ \t]+thread|mab[ \t]+aun[ \t]+thread)(?:\s|$)/.test(message.text.trim())) return false;
+    if (!/^(?:\/thread|aba[ \t]+aun[ \t]+thread)(?:\s|$)/.test(message.text.trim())) return false;
     try {
       if (!this.threads || !this.directThreadMessage(raw, aid, message.peerId) || message.attachments?.length || message.attachmentError) throw new AunThreadError("NOT_ALLOWED", "话题命令需要直接加密文本私信");
       const owner = await this.threadOwner(aid), target = this.bindings[aid], bindingTime = this.bindingTimes[aid];
@@ -3882,7 +3881,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async onFsMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
-    if (!/^ec[ \t]+fs(?:\s|$)/.test(message.text.trim())) return false;
+    if (!/^aba[ \t]+fs(?:\s|$)/.test(message.text.trim())) return false;
     const body = raw.payload && typeof raw.payload === "object" ? raw.payload as Record<string, unknown> : {};
     const envelope = raw.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : {};
     const privateMessage = raw.encrypted === true && raw.to === aid && raw.from === message.peerId && aidPattern.test(message.peerId)
@@ -3894,8 +3893,8 @@ export class AunPlugin implements Plugin {
     }
     let text: string;
     try {
-      if (message.attachments?.length || message.attachmentError || body.type !== undefined && body.type !== "text" || /[\r\n\u0000-\u0008\u000b-\u001f\u007f;&|<>`$\\]/.test(message.text)) throw new AunFsError("INVALID_REQUEST", "仅支持一条不含附件或 shell 语法的单行 ec fs 指令");
-      const command = message.text.trim().replace(/^ec[ \t]+fs(?:[ \t]+|$)/, "");
+      if (message.attachments?.length || message.attachmentError || body.type !== undefined && body.type !== "text" || /[\r\n\u0000-\u0008\u000b-\u001f\u007f;&|<>`$\\]/.test(message.text)) throw new AunFsError("INVALID_REQUEST", "仅支持一条不含附件或 shell 语法的单行 aba fs 指令");
+      const command = message.text.trim().replace(/^aba[ \t]+fs(?:[ \t]+|$)/, "");
       const token = /"([^\"]*)"|'([^']*)'|([^\s"']+)/g;
       if (command.replace(token, "").trim()) throw new AunFsError("INVALID_REQUEST", "FS 指令引号未闭合");
       const tokens = [...command.matchAll(token)].map(match => match[1] ?? match[2] ?? match[3]);
@@ -3903,7 +3902,7 @@ export class AunPlugin implements Plugin {
       const args: string[] = [];
       for (let index = 0; index < tokens.length; index++) {
         if (tokens[index] !== "--format") { args.push(tokens[index]); continue; }
-        if (formatJson || tokens[index + 1] !== "json") throw new AunFsError("INVALID_REQUEST", "ec fs 仅支持唯一的 --format json");
+        if (formatJson || tokens[index + 1] !== "json") throw new AunFsError("INVALID_REQUEST", "aba fs 仅支持唯一的 --format json");
         formatJson = true;
         index++;
       }
@@ -3992,7 +3991,7 @@ export class AunPlugin implements Plugin {
     const body = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload) ? event.payload as Record<string, unknown> : undefined;
     if (body?.type !== undefined && body.type !== "text") return false;
     const text = typeof event.payload === "string" ? event.payload : typeof body?.text === "string" ? body.text : "";
-    if (!/^(?:ec[ \t]+aid|mab[ \t]+aun)[ \t]+agentmd(?:[ \t]+|$)/.test(text)) return false;
+    if (!/^aba[ \t]+aun[ \t]+agentmd(?:[ \t]+|$)/.test(text)) return false;
     const envelope = event.envelope && typeof event.envelope === "object" ? event.envelope as Record<string, unknown> : undefined;
     const peer = typeof event.from === "string" ? event.from : envelope?.from;
     if (typeof peer !== "string" || !aidPattern.test(peer) || event.encrypted !== true || (envelope?.from !== undefined && envelope.from !== peer) || event.group_id || envelope?.group_id || event.chat_type === "group" || envelope?.chat_type === "group") return true;

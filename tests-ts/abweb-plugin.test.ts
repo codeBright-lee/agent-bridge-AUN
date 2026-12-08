@@ -43,7 +43,7 @@ test("abweb serves its own static management page", async () => {
   assert.ok(handler);
   const response = await handler({ method: "GET", path: "/abweb/index.html" });
   assert.equal(response.status, 200);
-  assert.match(String(response.body), /mab 管理/);
+  assert.match(String(response.body), /ABA 管理/);
   assert.match(String(response.body), /role="tablist"/);
   assert.match(String(response.body), /插件设置/);
   assert.match(String(response.body), /通信记录/);

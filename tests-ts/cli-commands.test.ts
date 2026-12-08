@@ -11,7 +11,7 @@ import { controlUrl, resolveLocalControlHost, runAunDirectoryCommand, runAunFsCo
 import { ControlServer } from "../src-ts/control-server";
 
 const plugin = { id: "demo", version: "1.2.3", displayName: "示例插件", status: "ready", capabilities: ["cli"] };
-const commands = { protocolVersion: 1, plugin: "demo", version: "1.2.3", commands: [{ name: "list", summary: "列出项目", usage: "mab demo list", examples: ["mab demo list"] }] };
+const commands = { protocolVersion: 1, plugin: "demo", version: "1.2.3", commands: [{ name: "list", summary: "列出项目", usage: "aba demo list", examples: ["aba demo list"] }] };
 const commandResponse = { ok: true, message: "已列出", data: ["one"] };
 
 test("directory 快捷入口及 --format json 透传 AUN 插件", async () => {
@@ -33,7 +33,7 @@ test("AUN FS CLI 将结构化参数透传给 AUN 插件", async () => {
   let received: unknown;
   const server = await listen((request, response) => {
     if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
-    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "aba fs <命令> [参数...]" }] });
     if (request.url === "/api/plugins/aun/commands" && request.method === "POST") return readBody(request).then(body => { received = JSON.parse(body); json(response, commandResponse); });
     response.statusCode = 404;
     response.end();
@@ -49,7 +49,7 @@ test("AUN FS CLI 展示正文一次并保留 JSON 结构结果", async () => {
   const data = { command: "cat", backend: "personal", path: "remote.agentid.cn:/readme.txt", text: "文件正文" };
   const server = await listen((request, response) => {
     if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
-    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "aba fs <命令> [参数...]" }] });
     if (request.url === "/api/plugins/aun/commands" && request.method === "POST") return json(response, { ok: true, message: "AUN FS 操作完成", data });
     response.statusCode = 404;
     response.end();
@@ -63,14 +63,14 @@ test("AUN FS CLI 展示正文一次并保留 JSON 结构结果", async () => {
   } finally { await server.close(); }
 });
 
-test("mab aun fs cp 在本机与远端之间使用二进制传输路由", async () => {
+test("aba aun fs cp 在本机与远端之间使用二进制传输路由", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-cli-fs-transfer-"));
   const payload = Buffer.from("本机二进制内容");
   let postedCommand = false;
   let uploaded = false;
   const server = await listen((request, response) => {
     if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
-    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "aba fs <命令> [参数...]" }] });
     if (request.url === "/api/plugins/aun/commands" && request.method === "POST") { postedCommand = true; return json(response, commandResponse); }
     if (request.url?.startsWith("/api/plugins/aun/fs-transfer?") && request.method === "PUT") {
       const url = new URL(request.url, "http://localhost");
@@ -158,7 +158,7 @@ test("插件命令帮助只读取 GET 清单", async () => {
   try {
     const result = await runPluginCommand("demo", ["--help", "list"], server.port);
     assert.equal(result.exitCode, 0);
-    assert.match(result.stdout, /mab demo list/);
+    assert.match(result.stdout, /aba demo list/);
     assert.equal(posted, false);
   } finally { await server.close(); }
 });
@@ -209,7 +209,7 @@ test("核心帮助可附加动态插件，后台不可达时保留静态帮助",
     assert.match(help.stdout, /offline：示例插件（stopped）/);
     assert.doesNotMatch(help.stdout, /web：/);
     const offline = await runCoreHelp(1, { timeoutMs: 20 });
-    assert.match(offline.stdout, /mab start/);
+    assert.match(offline.stdout, /aba start/);
     assert.doesNotMatch(offline.stdout, /demo：/);
   } finally { await server.close(); }
 });
@@ -252,12 +252,12 @@ test("CLI 只按首个参数分派内置命令", async () => {
   } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("mab fs 与 mab aun fs 通过同一控制 API 转发", async () => {
+test("aba fs 与 aba aun fs 通过同一控制 API 转发", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-cli-fs-"));
   const received: unknown[] = [];
   const server = await listen((request, response) => {
     if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
-    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "aba fs <命令> [参数...]" }] });
     if (request.url === "/api/plugins/aun/commands" && request.method === "POST") return readBody(request).then(body => { received.push(JSON.parse(body)); json(response, commandResponse); });
     response.statusCode = 404;
     response.end();
@@ -278,7 +278,7 @@ test("mab fs 与 mab aun fs 通过同一控制 API 转发", async () => {
   } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("mab pair 调用内置配对码路由，不进入插件命令路由", async () => {
+test("aba pair 调用内置配对码路由，不进入插件命令路由", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-cli-pair-"));
   let pairRequests = 0;
   let pluginRequests = 0;
@@ -385,7 +385,7 @@ test("插件密钥通过隐藏输入和独立字段传递，不进入 argv 或�
   let payload: any;
   const server = await listen((request, response) => {
     if (request.url === "/api/plugins") return json(response, { plugins: [{ ...plugin, status: "degraded" }] });
-    if (request.method === "GET") return json(response, { ...commands, commands: [{ name: "configure", summary: "配置凭据", usage: "mab demo configure", secretPrompt: "App Secret" }] });
+    if (request.method === "GET") return json(response, { ...commands, commands: [{ name: "configure", summary: "配置凭据", usage: "aba demo configure", secretPrompt: "App Secret" }] });
     void readBody(request).then((body) => { payload = JSON.parse(body); json(response, { ok: true, message: "已保存" }); });
   });
   try {

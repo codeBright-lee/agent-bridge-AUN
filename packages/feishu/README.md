@@ -17,4 +17,4 @@
 
 ## CLI
 
-`mab feishu status` 查看通道连接状态，`mab feishu list` 查看机器人及其关联 Agent，`mab feishu agents` 列出当前已启动的 Agent 插件。机器人关联命令为 `mab feishu bind <bot-id> <plugin-id>`，解除关联为 `mab feishu unbind <bot-id>`；解除关联会保留机器人凭据。
+`aba feishu status` 查看通道连接状态，`aba feishu list` 查看机器人及其关联 Agent，`aba feishu agents` 列出当前已启动的 Agent 插件。机器人关联命令为 `aba feishu bind <bot-id> <plugin-id>`，解除关联为 `aba feishu unbind <bot-id>`；解除关联会保留机器人凭据。

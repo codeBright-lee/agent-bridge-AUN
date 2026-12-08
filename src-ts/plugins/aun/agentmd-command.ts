@@ -1,6 +1,6 @@
 /** 只识别整条名片命令；引号用于分隔参数，文本从不交给 shell。 */
 export function parseAgentMdCommand(text: string): { verb: string; aid: string; values: string[]; json: boolean } | undefined {
-  const prefix = text.match(/^(?:ec[ \t]+aid|mab[ \t]+aun)[ \t]+agentmd(?:[ \t]+|$)/);
+  const prefix = text.match(/^aba[ \t]+aun[ \t]+agentmd(?:[ \t]+|$)/);
   if (!prefix) return undefined;
   const input = text.slice(prefix[0].length);
   const args: string[] = [];
@@ -35,6 +35,6 @@ export function parseAgentMdCommand(text: string): { verb: string; aid: string; 
   if (args.at(-1) === "--json") { json = true; args.pop(); }
   else if (args.at(-2) === "--format" && args.at(-1) === "json") { json = true; args.splice(-2); }
   const [verb = "", aid = "", ...values] = args;
-  if (!["get", "set", "put"].includes(verb) || !aid) throw new Error("用法：ec aid agentmd get <当前AID> | set <当前AID> <字段> <值> | put <当前AID> <完整Markdown>");
+  if (!["get", "set", "put"].includes(verb) || !aid) throw new Error("用法：aba aun agentmd get <当前AID> | set <当前AID> <字段> <值> | put <当前AID> <完整Markdown>");
   return { verb, aid, values, json };
 }

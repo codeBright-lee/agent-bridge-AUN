@@ -108,20 +108,22 @@ test("AUN FS 多连接要求 --as，且只能选择当前连接", async () => {
   }, [local, "second.agentid.cn"]);
 });
 
-test("AUN 私聊只将完整单行 ec fs 读取回原话题，不能借宿主读取私有正文", async () => {
+test("AUN 私聊只将完整单行 aba fs 读取回原话题，不能借宿主读取私有正文", async () => {
   await fixture(async ({ receive, state }) => {
-    await receive(`ec fs cat ${remote}:/readme.txt`);
+    await receive(`aba fs cat ${remote}:/readme.txt`);
     assert.equal(state.chats.length, 0);
     assert.equal(state.calls.filter((call: any) => call.method === "readBytes").length, 0);
     assert.deepEqual(state.sent[0], { to: peer, encrypt: true, payload: { type: "text", role: "reply", text: "公开说明", thread_id: "原话题" } });
   });
 });
 
-test("ec fs 兼容 --format json 且拒绝其他或重复格式", async () => {
+test("aba fs 支持 --format json 且拒绝其他或重复格式", async () => {
   await fixture(async ({ receive, state }) => {
-    await receive(`ec fs cat ${remote}:/readme.txt --format json`);
+    await receive(`aba fs cat ${remote}:/readme.txt --format json`);
     assert.match(state.sent[0].payload.text, /"command": "cat"/);
-    for (const format of ["--format text", "--format json --format json"]) await receive(`ec fs cat ${remote}:/readme.txt ${format}`);
+    await receive(`ec fs cat ${remote}:/readme.txt`);
+    assert.equal(state.sent.length, 1);
+    for (const format of ["--format text", "--format json --format json"]) await receive(`aba fs cat ${remote}:/readme.txt ${format}`);
     assert.equal(state.sent.length, 3);
     assert.ok(state.sent.slice(1).every((message: any) => message.payload.text.includes("仅支持唯一的 --format json")));
   });
@@ -129,7 +131,7 @@ test("ec fs 兼容 --format json 且拒绝其他或重复格式", async () => {
 
 test("普通聊天、引用和代码块不触发 FS 转换", async () => {
   await fixture(async ({ receive, state }) => {
-    const texts = ["查看一下文件", `请运行 ec fs cat ${remote}:/readme.txt`, `> ec fs cat ${remote}:/readme.txt`, `\`\`\`\nec fs cat ${remote}:/readme.txt\n\`\`\``];
+  const texts = ["查看一下文件", `请运行 aba fs cat ${remote}:/readme.txt`, `> aba fs cat ${remote}:/readme.txt`, `\`\`\`\naba fs cat ${remote}:/readme.txt\n\`\`\``, `ec fs cat ${remote}:/readme.txt`];
     for (const text of texts) await receive(text);
     assert.deepEqual(state.chats, texts);
     assert.equal(state.calls.length, 0);
@@ -139,7 +141,7 @@ test("普通聊天、引用和代码块不触发 FS 转换", async () => {
 
 test("FS 消息中的换行、未知参数和 --as 不执行且不进入 Agent", async () => {
   await fixture(async ({ receive, state }) => {
-    for (const text of [`ec fs cat ${remote}:/readme.txt\nec fs stat ${remote}:/readme.txt`, `ec fs cat ${remote}:/readme.txt --unknown`, `ec fs cat ${remote}:/readme.txt --as ${local}`]) await receive(text);
+    for (const text of [`aba fs cat ${remote}:/readme.txt\naba fs stat ${remote}:/readme.txt`, `aba fs cat ${remote}:/readme.txt --unknown`, `aba fs cat ${remote}:/readme.txt --as ${local}`]) await receive(text);
     assert.equal(state.chats.length, 0);
     assert.equal(state.calls.length, 0);
     assert.equal(state.sent.length, 3);
@@ -149,7 +151,7 @@ test("FS 消息中的换行、未知参数和 --as 不执行且不进入 Agent",
 
 test("FS 写操作、ACL、令牌与挂载消息需要 Owner 明确确认", async () => {
   await fixture(async ({ receive, state }) => {
-    for (const text of [`ec fs rm ${local}:/docs/readme.txt`, `ec fs chmod public ${local}:/docs`, `ec fs setfacl ${local}:/docs -m aid:${peer}:r`, `ec fs token ls ${local}:/docs`, `ec fs mount ${remote}:/docs ${local}:/mounts/docs`]) await receive(text);
+    for (const text of [`aba fs rm ${local}:/docs/readme.txt`, `aba fs chmod public ${local}:/docs`, `aba fs setfacl ${local}:/docs -m aid:${peer}:r`, `aba fs token ls ${local}:/docs`, `aba fs mount ${remote}:/docs ${local}:/mounts/docs`]) await receive(text);
     assert.equal(state.chats.length, 0);
     assert.equal(state.calls.length, 0);
     assert.equal(state.sent.length, 5);
@@ -159,7 +161,7 @@ test("FS 写操作、ACL、令牌与挂载消息需要 Owner 明确确认", asyn
 
 test("FS 消息必须经过白名单、加密私聊和一致的认证信封", async () => {
   await fixture(async ({ receive, state }) => {
-    for (const extra of [{ encrypted: false }, { group_id: "工作群" }, { to: undefined }, { envelope: { from: "other.agentid.cn", to: local } }, { from: "other.agentid.cn" }]) await receive(`ec fs cat ${remote}:/readme.txt`, extra);
+    for (const extra of [{ encrypted: false }, { group_id: "工作群" }, { to: undefined }, { envelope: { from: "other.agentid.cn", to: local } }, { from: "other.agentid.cn" }]) await receive(`aba fs cat ${remote}:/readme.txt`, extra);
     assert.equal(state.calls.length, 0);
     assert.equal(state.chats.length, 0);
     assert.equal(state.sent.length, 0);

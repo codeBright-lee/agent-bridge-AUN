@@ -33,9 +33,9 @@ Peer AID 发来的附件下载后，通过 ZCode 原生文件控件加入当前�
 安装并启动插件和 AUN 通道后，可在管理页面关联本地 AID，也可使用命令：
 
 ```sh
-mab aun create zcode-lih.agentid.cn --owner lihui7.agentid.cn --agent zcode
+aba aun create zcode-lih.agentid.cn --owner lihui7.agentid.cn --agent zcode
 # 已有本地身份时使用关联命令
-mab aun bind zcode-lih.agentid.cn zcode
+aba aun bind zcode-lih.agentid.cn zcode
 ```
 
 peer AID 向该身份发送文本后，AUN 通道将消息交给 ZCode，并将本轮回复发回原 peer 和话题。同一话题延续原生任务，无话题会话可使用 `/new` 新建任务；身份私钥由 AUN 本地密钥库管理。

@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-feishu",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "agent-bridge 的飞书通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

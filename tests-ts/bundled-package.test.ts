@@ -3,6 +3,8 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import type { PluginAbility } from "../src-ts/plugin";
 import { satisfiesVersion } from "../src-ts/version-manager";
 
@@ -10,6 +12,22 @@ const ids = ["hermes", "abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "co
 const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "dsh-chrome", "chatgpt"];
 const taskAbilityIds = [...abilityIds, "hermes"];
 const sharedTaskAbilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "hermes"];
+
+test("主包仅发布三个基础插件并提供统一的 aba 命令", async () => {
+  const meta = JSON.parse(await readFile("package.json", "utf8"));
+  assert.deepEqual(Object.keys(meta.bin).sort(), ["aba", "agent-bridge"]);
+  assert.match(await readFile("scripts/publish-packages.mjs", "utf8"), /const bundledPluginIds = \["abweb", "aun", "manager"\]/);
+  const { stdout } = await promisify(execFile)(process.platform === "win32" ? "npm.cmd" : "npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { maxBuffer: 8 * 1024 * 1024, shell: process.platform === "win32" });
+  const packed = JSON.parse(stdout);
+  const files: string[] = (Array.isArray(packed) ? packed[0] : packed[meta.name]).files.map((file: { path: string }) => file.path);
+  assert.deepEqual([...new Set(files.filter(file => file.startsWith("plugins/")).map(file => file.split("/")[1]))].sort(), ["abweb", "aun", "manager"]);
+  assert.equal(files.some(file => /^dist\/(tests-ts|installer|packages)\//.test(file)), false);
+  assert.equal(files.includes("dist/src-ts/plugins/workbuddy/index.js"), false);
+  assert.ok(files.includes("dist/src-ts/plugins/workbuddy/executable.js"));
+  assert.equal(files.some(file => file.startsWith("dist/src-ts/plugins/aun/") && !["dist/src-ts/plugins/aun/fs.js", "dist/src-ts/plugins/aun/fs-transfer.js"].includes(file)), false);
+  assert.equal(meta.dependencies["@anthropic-ai/claude-agent-sdk"], undefined);
+  assert.equal(meta.dependencies["@larksuiteoapi/node-sdk"], undefined);
+});
 
 test("管理员宿主约束兼容旧后台识别的依赖键与 1.0.82 基线", async () => {
   const meta = JSON.parse(await readFile("packages/manager/package.json", "utf8"));
@@ -59,7 +77,7 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
 
 test("核心插件目录包含全部默认插件及其可加载入口", async () => {
   const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { files?: string[] };
-  assert.ok(packageJson.files?.includes("plugins/"));
+  assert.ok(packageJson.files?.includes("plugins/aun/"));
   for (const id of ids) {
     const directory = join(process.cwd(), "plugins", id);
     const manifest = JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")) as { id: string; entry: string };

@@ -44,7 +44,7 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
     if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
     await readFile(join(root, "dist", "src-ts", "cli.js"));
     const ids = await readdir(join(root, "plugins"));
-    if (!["aun", "manager", "abweb"].every(id => ids.includes(id))) throw new Error("后台包缺少 AUN、管理员或 ABWeb 内置插件。");
+    if (ids.length !== 3 || !["aun", "manager", "abweb"].every(id => ids.includes(id))) throw new Error("后台包不符合 AUN、管理员与 ABWeb 三插件清单。");
     for (const id of ids) {
       const pluginRoot = join(root, "plugins", id);
       const manifest = await readJson<any>(join(pluginRoot, "plugin.json"));

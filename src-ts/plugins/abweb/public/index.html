@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mab 管理</title>
+  <title>ABA 管理</title>
   <link rel="stylesheet" href="/abweb/style.css">
 </head>
 <body>
   <main class="shell">
-    <header><div><h1>mab 管理</h1><p id="health" class="muted">连接中</p></div><button id="refresh" type="button">刷新</button></header>
-    <section id="access-panel" class="access" hidden><label for="pair-code">管理登录配置码</label><input id="pair-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="运行 mab pair 获取"><button id="pair-code-button" type="button">获取本机配置码</button><button id="pair-button" type="button">配对登录</button><p>批准、拒绝和撤销历史绑定需要管理登录。本机可点击获取配置码；远程访问时，请在后台所在电脑运行 <code>mab pair</code> 获取。</p><p id="pair-status" role="status"></p></section>
+    <header><div><h1>ABA 管理</h1><p id="health" class="muted">连接中</p></div><button id="refresh" type="button">刷新</button></header>
+    <section id="access-panel" class="access" hidden><label for="pair-code">管理登录配置码</label><input id="pair-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="运行 aba pair 获取"><button id="pair-code-button" type="button">获取本机配置码</button><button id="pair-button" type="button">配对登录</button><p>批准、拒绝和撤销历史绑定需要管理登录。本机可点击获取配置码；远程访问时，请在后台所在电脑运行 <code>aba pair</code> 获取。</p><p id="pair-status" role="status"></p></section>
     <nav class="tabs" role="tablist" aria-label="管理视图">
       <button id="channels-tab" type="button" role="tab" aria-selected="true" aria-controls="channels-panel">通道设置</button>
       <button id="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel">插件设置</button>

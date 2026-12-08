@@ -6,11 +6,11 @@
 
 技术栈：TypeScript、Node.js、npm、Windows API、MinGW、7-Zip。
 
-- [ ] 基线：独立工作区运行完整测试，保存结果。
-- [ ] 打包：在 `tests-ts/bundled-package.test.ts` 增加实际 npm 文件清单与隔离加载回归；修改 `package.json` 和构建清单，移除不需要的生产依赖，更新锁文件。
-- [ ] 发现：在 `tests-ts/installer-node.test.ts` 与提供者发现回归中验证仅检测到的桌面插件安装、单项失败继续及已有插件保留；复用 Windows 路径查找和现有安装 API。
-- [ ] 命令：更新 npm bin、帮助和页面的 aba 文案；Windows 新任务和命令入口使用 aba，核验旧 mab 的归属再迁移，添加迁移与回滚验证。
-- [ ] 技能：移除 AUN 生成技能中的 EvolCore 专有指令；更新安装 Skill 一次收集授权参数的说明；优化 helper 编译参数，生成 ZIP 并实测体积。
+- [x] 基线：独立工作区运行完整测试，保存结果。基线已有 Windows Terminal 并发顺序用例偶发失败，原用例单独复测通过。
+- [x] 打包：在 `tests-ts/bundled-package.test.ts` 增加实际 npm 文件清单与隔离加载回归；修改 `package.json` 和构建清单，移除不需要的生产依赖，更新锁文件。
+- [x] 发现：在 `tests-ts/installer-node.test.ts` 与提供者发现回归中验证仅检测到的桌面插件安装、单项失败继续及已有插件保留；复用 Windows 路径查找和现有安装 API。
+- [x] 命令：更新 npm bin、帮助和页面的 aba 文案；Windows 新任务和命令入口使用 aba，核验旧 mab 的归属再迁移，添加迁移与回滚验证。
+- [x] 技能：移除 AUN 生成技能中的 EvolCore 专有指令；更新安装 Skill 一次收集授权参数的说明；优化 helper 编译参数，生成 ZIP 并实测体积。保留登录任务和 CLI 所依赖的维护入口及其模块，并验证实际加载。
 - [ ] 本地：专项和完整测试、构建、隔离安装及 `git diff --check` 通过后提交本轮文件。
 - [ ] 真机：先提交再在 `.246` 隔离部署同一源码产物，验证 helper、aba、基础插件加载、实际桌面探测与 npm 安装；记录证据及限制。
 - [ ] 交付：生成可追溯 Skill ZIP，保存验证记录并提交；不发布 npm，不升级其它主机。

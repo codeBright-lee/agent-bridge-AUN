@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const [helper, output, sourceCommit, installerVersion = "1.0.111"] = process.argv.slice(2);
+const [helper, output, sourceCommit, installerVersion = "1.0.112"] = process.argv.slice(2);
 if (!helper || !output || !/^[a-f0-9]{40}$/.test(sourceCommit ?? "") || !/^\d+\.\d+\.\d+$/.test(installerVersion)) throw new Error("用法：node scripts/build-workbuddy-install-skill.mjs <windows-host.exe> <输出目录> <源码提交> [安装工具版本]");
 if (existsSync(resolve(output))) throw new Error("输出目录已存在，不覆盖已有交付物。");
 const digest = value => createHash("sha256").update(value).digest("hex");

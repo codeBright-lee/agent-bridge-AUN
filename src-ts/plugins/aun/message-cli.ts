@@ -3,8 +3,8 @@ import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messagin
 
 /** 本工程 AUN 对端消息命令的最小参数面。输出格式由插件 HTTP 外壳统一封装。 */
 export const AUN_MESSAGE_USAGE =
-  "用法：mab aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--format json]\n"
-  + "      mab aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]";
+  "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--format json]\n"
+  + "      aba aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]";
 
 export class MessageCliError extends Error {
   constructor(readonly code: "INVALID_ARGUMENT" | "NOT_SUPPORTED", message: string) {
@@ -69,7 +69,7 @@ function parseOptionValue(args: string[], index: number, option: string, allowLe
   return [value, index + 1];
 }
 
-/** 解析 `mab aun message` 后的 argv；不执行 shell，也不读取文件。 */
+/** 解析 `aba aun message` 后的 argv；不执行 shell，也不读取文件。 */
 export function parseMessageCommand(argv: string[]): MessageCommand {
   const args = [...argv];
   if (args[0] === "message") args.shift();
