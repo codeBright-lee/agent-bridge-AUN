@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { aidPattern, Api, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
+import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
 
 export interface Wizard {
   signal: AbortSignal;
@@ -90,8 +90,8 @@ export class AutomaticSetup {
     this.ui.progress({ id: "bridge", label: "Bridge 身份与审批", status: "running", detail: "准备创建或恢复身份，等待 Owner 批准。" });
     const file = join(this.context.state, "installer-onboarding.json");
     let state = await readJson<Progress | undefined>(file, undefined);
-    if (state) {
-      if (state.schemaVersion !== 1 || !aidPattern.test(state.ownerAid) || !aidPattern.test(state.bridgeAid) || !state.agents || Array.isArray(state.agents)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
+    if (state !== undefined) {
+      if (!isValidOnboardingProgress(state)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
       this.log.write(`继续原进度：Bridge ${state.bridgeAid}，Owner ${state.ownerAid}。`);
     } else {
       const list = await this.api.command<any>(["list"]);

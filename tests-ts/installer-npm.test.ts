@@ -61,6 +61,41 @@ test("npm 下载失败不停止旧后台、不覆盖安装文件，并清除暂�
   } finally { await f.close(); }
 });
 
+test("已有插件查询或升级失败仍继续其它更新，并返回失败清单", async () => {
+  const { updatePlugins } = require(modulePath);
+  const updated: string[] = [];
+  const api = { async request(path: string) {
+    if (path === "/api/versions/check") return { versions: [
+      { packageName: "agent-bridge-zcode", state: "error", error: "版本查询失败" },
+      ...["qwenwork", "workbuddy"].map(id => ({ packageName: "agent-bridge-" + id, state: "update-available", latestVersion: "1.0.2" })),
+    ] };
+    if (path === "/api/plugins") return { plugins: ["zcode", "qwenwork", "workbuddy"].map(id => ({ id, packageName: "agent-bridge-" + id, status: "ready" })) };
+    if (path === "/api/plugins/qwenwork/update") throw new Error("下载失败");
+    updated.push(path); return {};
+  } };
+  const failures = await updatePlugins(api, { status() {} });
+  assert.deepEqual(updated, ["/api/plugins/workbuddy/update"]);
+  assert.equal(failures.length, 2);
+  assert.match(failures.join("\n"), /zcode.*版本查询失败/);
+  assert.match(failures.join("\n"), /qwenwork.*下载失败/);
+});
+
+test("安装进度或 Agent 清单异常时预检拒绝且不改写原进度", async () => {
+  const { checkNpmInstall } = require(modulePath);
+  const f = await fixture();
+  try {
+    const file = join(f.context.state, "installer-onboarding.json");
+    const valid = { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {} };
+    const invalid = [null, false, 0, "", ...["invalid", 1, true, [], null].map(agents => ({ ...valid, agents })),
+      { ...valid, agents: { workbuddy: { aid: "wb.agentid.cn" } } }, { ...valid, ownerAid: ["owner.agentid.cn"] }];
+    for (const previous of invalid) {
+      await saveJson(file, previous);
+      await assert.rejects(checkNpmInstall(f.context, f.source, "owner.agentid.cn"), /进度文件无效/);
+      assert.deepEqual(JSON.parse(await readFile(file, "utf8")), previous);
+    }
+  } finally { await f.close(); }
+});
+
 test("npm 下载产物必须匹配后台名称、入口和内置清单", async () => {
   const { prepareNpmPackage } = require(modulePath);
   const f = await fixture();

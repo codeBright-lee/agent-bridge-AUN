@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AutomaticSetup } from "./automatic";
-import { aidPattern, Journal, open, paths, readJson, run, verifyPayload } from "./common";
+import { isValidOnboardingProgress, Journal, open, paths, readJson, run, verifyPayload } from "./common";
 import { closeExistingUi, InstallerUi } from "./ui";
 import { WindowsBridge } from "./windows";
 import { ConsoleWizard } from "./console";
@@ -43,7 +43,7 @@ async function main(): Promise<void> {
       const owner = ownerIndex < 0 ? undefined : argv[ownerIndex + 1];
       if (!owner || owner.startsWith("--")) throw new Error("首次自动安装请通过 --owner 提供 Owner AID。");
       const previous = await readJson<any>(join(context.state, "installer-onboarding.json"), undefined);
-      if (previous && (previous.schemaVersion !== 1 || !aidPattern.test(previous.ownerAid ?? "") || !aidPattern.test(previous.bridgeAid ?? "") || !previous.agents || Array.isArray(previous.agents))) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
+      if (previous !== undefined && !isValidOnboardingProgress(previous)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
       if (previous?.ownerAid && owner !== previous.ownerAid) throw new Error("输入的 Owner 与原安装进度不同，未停止后台或转移归属。");
       console.log("Owner AID 与已有安装进度核对通过。");
       return;
@@ -54,6 +54,7 @@ async function main(): Promise<void> {
       if (ownerIndex >= 0 && (!owner || owner.startsWith("--"))) throw new Error("--owner 后必须提供 Owner AID。");
       const wizard = new ConsoleWizard(log, owner, argv.includes("--allow-workbuddy-restart"));
       const previous = await readJson<any>(join(context.state, "installer-onboarding.json"), undefined);
+      if (previous !== undefined && !isValidOnboardingProgress(previous)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
       if (owner && previous?.ownerAid && owner !== previous.ownerAid) throw new Error("输入的 Owner 与原安装进度不同，未停止后台或转移归属。");
       if (!owner && !previous) throw new Error("首次自动安装请通过 --owner 提供 Owner AID。");
       process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有进度保留。")));
