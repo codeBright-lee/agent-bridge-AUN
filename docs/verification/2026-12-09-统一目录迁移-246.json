@@ -1,0 +1,153 @@
+{
+  "publicCertificateCache": [
+    "lihui7.agentid.cn"
+  ],
+  "temporaryPayloadsRemoved": true,
+  "rollbackBackup": "C:\\Users\\molian\\.agent-bridge\\state\\backups\\2026-12-09-before-unified-migration",
+  "verifiedAt": "2026-12-09T03:41:34.173Z",
+  "host": "192.168.31.246",
+  "source": "e709a6f645a2ea452938be58b147e7a9427ef322",
+  "version": "1.0.107",
+  "published": false,
+  "directoryMigrationPassed": true,
+  "pid": 19496,
+  "port": 26107,
+  "previousPid": 5804,
+  "restartVerified": true,
+  "state": "C:\\Users\\molian\\.agent-bridge\\state",
+  "aunPath": "C:\\Users\\molian\\.agent-bridge\\aun",
+  "migratedCount": 18,
+  "excluded": [
+    "t3code246.agentid.cn"
+  ],
+  "excludedPresentInSource": true,
+  "foreignUnchanged": 28,
+  "unusedOldStoreUnchanged": 7,
+  "bindingsPreserved": 11,
+  "connectedAids": 10,
+  "allIdentityFilesMatchedBeforeStart": true,
+  "keysAndCertificatesMatchedAfterRestart": true,
+  "legacyMabRemoved": true,
+  "legacyStateRemoved": true,
+  "legacyMigratedIdentityDirectoriesRemoved": true,
+  "autostartTask": "aba",
+  "legacyAutostartTaskRemoved": true,
+  "workbuddyUsesUnifiedProfile": true,
+  "doubaoSavedProfileMigrated": true,
+  "doubaoActiveUsesUnifiedProfile": false,
+  "noDesktopUsesLegacyState": true,
+  "plugins": [
+    {
+      "id": "abweb",
+      "version": "1.0.32",
+      "status": "ready"
+    },
+    {
+      "id": "aun",
+      "version": "1.0.88",
+      "status": "ready"
+    },
+    {
+      "id": "cc-tunnel",
+      "version": "1.0.4",
+      "status": "ready"
+    },
+    {
+      "id": "chatgpt",
+      "version": "1.0.19",
+      "status": "failed",
+      "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.9",
+      "status": "ready"
+    },
+    {
+      "id": "codex-cli",
+      "version": "1.0.5",
+      "status": "failed",
+      "error": "Codex CLI 启动失败（配置检查）：Error: 请配置已存在的绝对工作目录 cwd"
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.8",
+      "status": "failed",
+      "error": "ʹ�á�2�����������á�Run��ʱ�����쳣:��CODEX_PEER_PROCESS_UNAVAILABLE:87��"
+    },
+    {
+      "id": "doubao",
+      "version": "1.0.55",
+      "status": "ready"
+    },
+    {
+      "id": "dsh",
+      "version": "1.0.47",
+      "status": "ready"
+    },
+    {
+      "id": "dsh-chrome",
+      "version": "1.0.10",
+      "status": "ready"
+    },
+    {
+      "id": "feishu",
+      "version": "1.0.8",
+      "status": "ready"
+    },
+    {
+      "id": "hermes",
+      "version": "1.0.6",
+      "status": "ready"
+    },
+    {
+      "id": "personal-assistant",
+      "version": "1.0.36",
+      "status": "ready"
+    },
+    {
+      "id": "qwenwork",
+      "version": "1.0.47",
+      "status": "ready"
+    },
+    {
+      "id": "workbuddy",
+      "version": "1.1.50",
+      "status": "ready"
+    },
+    {
+      "id": "zcode",
+      "version": "1.0.23",
+      "status": "ready"
+    },
+    {
+      "id": "manager",
+      "version": "1.0.6",
+      "status": "ready"
+    }
+  ],
+  "limitations": [
+    "未执行桌面Agent任务或发送外部消息",
+    "豆包当前复用了客户端默认User Data，已迁移的原持久化目录仍保留，未强制重启切换",
+    "codex-tunnel当前因原Peer进程不可用而未就绪，未修改绑定或外部应用",
+    "首次失败切换暴露跨包名自动回滚缺口，本次通过恢复及正式启动入口完成迁移，未宣称自动回滚通过"
+  ],
+  "localFocusedTests": {
+    "total": 37,
+    "passed": 34,
+    "skipped": 3,
+    "failed": 0,
+    "skipReason": "Linux 未运行 Windows 专项；随后在 .246 单独执行全部5项。"
+  },
+  "windowsInstallerTests": {
+    "total": 5,
+    "passed": 5,
+    "skipped": 0,
+    "failed": 0
+  },
+  "candidateTarball": {
+    "file": "agent-bridge-aun-1.0.107.tgz",
+    "sha1": "b4c383747763af7c1d1f066c8a2f3712bc1d798b",
+    "sha512": "eb4a55d378feb945c499ace0823e4797a36374dbceb41f3e9b7b36c6ee5cc495958950b2c6b50f7449e507487a5a36b6a94a021a455813237f22b597856383a6"
+  }
+}
