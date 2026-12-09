@@ -25,6 +25,9 @@ test("主包仅发布三个基础插件并提供统一的 aba 命令", async () 
   assert.equal(files.includes("dist/src-ts/plugins/workbuddy/index.js"), false);
   assert.ok(files.includes("dist/src-ts/plugins/workbuddy/executable.js"));
   assert.ok(files.includes("dist/src-ts/plugins/aun/identity-paths.js"), "CLI 迁移入口必须携带 AUN 路径模块");
+  for (const file of ["agent-bridge-install/SKILL.md", "agent-bridge-install/scripts/install.cjs", "agent-bridge-install/scripts/windows-host.exe", "agent-bridge-install/scripts/install-source.json", ...["automatic", "common", "console", "entry", "windows", "ui", "npm-install"].map(name => `agent-bridge-install/scripts/node/${name}.js`), "agent-bridge-migrate/SKILL.md", "agent-bridge-migrate/scripts/migrate.cjs"]) {
+    assert.ok(files.includes(`dist/skills/${file}`), `npm 安装后必须能使用完整技能：${file}`);
+  }
   for (const file of ["attachments.js", "collaboration-context.js", "collaboration-mcp.js", "collaboration-service.js", "peer-messaging.js", "remote-ability-cli.js"]) {
     const path = `dist/src-ts/plugins/aun/${file}`;
     assert.ok(files.includes(path), `总包 CLI 的运行时依赖必须包含 ${path}`);
@@ -42,6 +45,8 @@ test("主包仅发布三个基础插件并提供统一的 aba 命令", async () 
     }
     const packedRequire = createRequire(join(packedRoot, "package.json"));
     assert.doesNotThrow(() => packedRequire(join(packedRoot, "dist/src-ts/plugin-manager.js")), "总包发布内容必须可以加载后台核心的完整静态依赖");
+    const { stdout: help } = await promisify(execFile)(process.execPath, [join(packedRoot, "dist/skills/agent-bridge-install/scripts/install.cjs"), "--help"]);
+    assert.match(help, /Owner-AID/);
   } finally {
     await rm(packedRoot, { recursive: true, force: true });
   }

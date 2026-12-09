@@ -35,7 +35,7 @@ function checkPackage(root, env) {
   const pack = Array.isArray(raw) ? raw[0] : Object.values(raw)[0];
   const files = new Set(pack.files.map((file) => file.path));
   const required = core
-    ? ["dist/src-ts/cli.js", ...bundledPluginIds.flatMap((id) => {
+    ? ["dist/src-ts/cli.js", "dist/skills/agent-bridge-install/SKILL.md", "dist/skills/agent-bridge-install/scripts/install.cjs", "dist/skills/agent-bridge-install/scripts/node/npm-install.js", "dist/skills/agent-bridge-install/scripts/windows-host.exe", "dist/skills/agent-bridge-install/scripts/install-source.json", "dist/skills/agent-bridge-migrate/SKILL.md", "dist/skills/agent-bridge-migrate/scripts/migrate.cjs", ...bundledPluginIds.flatMap((id) => {
       const manifest = JSON.parse(readFileSync(`${root}/plugins/${id}/plugin.json`, "utf8"));
       return [`plugins/${id}/plugin.json`, `plugins/${id}/config.schema.json`, `plugins/${id}/${manifest.entry}`];
     })]

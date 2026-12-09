@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
@@ -66,6 +67,20 @@ for (const id of ids) {
   await cp(sourceSchema, targetSchema);
   await cp(join(root, "packages", id, "dist"), join(bundled, "dist"), { recursive: true });
 }
+
+// npm 包携带完整技能，避免安装后还依赖源码目录或另行下载执行工具。
+const skills = join(root, "dist", "skills");
+await rm(skills, { recursive: true, force: true });
+for (const id of ["agent-bridge-install", "agent-bridge-migrate"]) await cp(join(root, "skills", id), join(skills, id), { recursive: true });
+const installScripts = join(skills, "agent-bridge-install", "scripts");
+await cp(join(root, "dist", "installer", "node"), join(installScripts, "node"), { recursive: true });
+const helper = join(root, "installer", "native", "windows-host.exe");
+const native = JSON.parse(await readFile(helper + ".json", "utf8"));
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+if (native.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp"))) || native.binarySha256 !== digest(await readFile(helper))) throw new Error("npm 安装技能的 Windows 辅助程序与源码或完整性记录不一致。");
+await cp(helper, join(installScripts, "windows-host.exe"));
+const source = JSON.parse(await readFile(join(compiled, "build-source.json"), "utf8"));
+await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.112", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
 
 // 旧后台查询 mu-agent-daemon；两个旧包名都提供同源码过渡版。
 const metadata = JSON.parse(await readFile(join(root, "package.json"), "utf8"));

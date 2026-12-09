@@ -6,6 +6,8 @@
 
 ## 构建
 
+npm 总包随包提供 `dist/skills/agent-bridge-install` 和 `dist/skills/agent-bridge-migrate`，用户可直接按主包 README 运行，不必单独安装 Skill。`npm run build:packages` 复用这里的 TypeScript 安装器，并校验 `native/windows-host.exe` 与 `WindowsHost.cpp` 的源码、二进制哈希。辅助程序源码变更后，用下方构建命令重新生成 `installer/native/windows-host.exe` 及其 `.json`，一并提交；不得只更改校验值。
+
 Linux 开发机准备 MinGW-w64 后，在会话 `TMPDIR` 编译辅助程序：
 
 ```sh

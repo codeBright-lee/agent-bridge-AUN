@@ -3,7 +3,27 @@
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
 源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。发布的主包 `agent-bridge-aun` 只内置 AUN、ABWeb 与桌面 Agent 管理员；其它插件按需单独安装。
 
-## 快速开始
+## 从桌面 Agent 安装（Windows）
+
+在 DSH、WorkBuddy 等具备终端执行能力的桌面 Agent 中安装 npm 总包后，直接读取包内说明并运行安装脚本，不需要另行安装 Skill：
+
+```powershell
+npm install agent-bridge-aun
+node node_modules/agent-bridge-aun/dist/skills/agent-bridge-install/scripts/install.cjs --preview --owner <你的Owner-AID>
+node node_modules/agent-bridge-aun/dist/skills/agent-bridge-install/scripts/install.cjs --owner <你的Owner-AID>
+```
+
+需要 Windows x64、Node.js 22.16 或更高版本及 npm。`npm install` 只下载包；第二行是只读预检，第三行才安装后台、按已安装桌面下载对应插件并处理身份关联。Owner AID 由用户提供，真实协议批准仍需本人完成。安装说明和可复用技能分别位于包内 `dist/skills/agent-bridge-install/SKILL.md`、`dist/skills/agent-bridge-migrate/SKILL.md`；所有脚本运行文件随总包提供，桌面 Agent 可以直接读说明、执行脚本并在当前对话展示输出。目录位置以本次 `npm install` 的工作目录为准；全局安装时可用 `npm root -g` 定位总包。
+
+升级后的后台会自动检测、迁移旧目录。仅需手动重试时，在已安装总包的目录执行：
+
+```powershell
+node node_modules/agent-bridge-aun/dist/skills/agent-bridge-migrate/scripts/migrate.cjs
+```
+
+迁移脚本从本机 `.agent-bridge/paths.json` 定位已安装后台。退出码 `2` 表示相关旧目录占用、等待后台每五分钟重试，后台和其它插件的下载更新继续；退出码 `1` 才表示需要处理的失败。不要要求用户关闭桌面 Agent。
+
+## 源码开发
 
 ```powershell
 npm install
@@ -18,7 +38,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 千问办公插件使用 CDP `9228`；没有运行千问办公时，daemon 仍会启动，qwenwork 会显示为失败状态，
 可以通过管理 API 重载。
 
-安装后使用 `aba start` 启动。首次升级也可先运行 `aba migrate`，它会先停止本工程后台，再迁移旧目录；成功后删除原旧目录，删除失败会报告迁移未完成，发生身份或状态目录冲突时保留两边并报告。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
+安装后使用 `aba start` 启动。首次升级也可运行 `aba migrate`：后台运行时将迁移请求交给后台处理，后台未运行时直接迁移；完成后删除已迁移的旧目录，仍被桌面使用的目录暂缓处理，发生身份或状态目录冲突时保留两边并报告。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 如果 26107 被旧的 aba 进程占用，可执行 `aba restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`aba stop` 只停止 daemon，
@@ -61,7 +81,7 @@ aba start
 `versions.json`，abweb 的“版本管理”区域可查看。托管插件发现新版本后会自动下载、验证并替换；
 升级失败会恢复旧插件并继续启动。核心在启动及运行中定时检查 npmjs，仅升级较低版本，不降级高版本测试包。
 后台启动和自动安装、升级桌面插件时只连接已运行的桌面。客户端未运行或用户退出后保留离线状态，健康检查不启动桌面；收到新的对话任务时才按原 `autoStart` 配置尝试启动，单次失败不在后台反复拉起。ABWeb 中显式“启动/重启桌面”仍由用户触发。此行为需要后台与桌面插件同时升级到支持该启动上下文的配套版本；旧插件不保证遵循新策略。
-旧状态目录暂时无法直接移动时，后台沿用旧目录，下次启动自动重试；显式执行 `aba migrate` 会报告迁移暂缓并返回失败码。跨盘迁移先复制到临时目录，确认副本完整后再切换；清理失败时停止启动，避免状态分裂或读取部分副本。
+旧状态目录暂时无法直接移动时，后台沿用旧目录，运行中每五分钟或下次启动自动重试；显式执行 `aba migrate` 会报告迁移暂缓并返回 `2`，不阻断后台与其它插件按原策略下载更新。跨盘迁移先复制到临时目录，确认副本完整后再切换；真正的数据冲突或迁移失败仍报告错误，避免状态分裂或读取部分副本。
 
 核心先暂存并验证新包与依赖，再备份和更新当前启动目录中的发布文件；保留其他本地文件，新 daemon 健康检查失败时恢复旧文件。Windows 的 `start-aba.ps1` 登录任务、命令行和 ABWeb 共用核心升级器，计划任务不必更换启动路径。全局单独安装的插件暂不自动升级。
 

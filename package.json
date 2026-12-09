@@ -10,6 +10,7 @@
   "files": [
     "dist/src-ts/*.js",
     "dist/src-ts/build-source.json",
+    "dist/skills/",
     "dist/src-ts/desktop-layouts/",
     "dist/src-ts/plugins/desktop-launch.js",
     "dist/src-ts/plugins/desktop-runtime.js",
