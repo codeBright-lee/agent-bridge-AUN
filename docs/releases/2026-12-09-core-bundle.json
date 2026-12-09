@@ -1,0 +1,133 @@
+{
+  "date": "2026-12-09",
+  "sourceCommit": "83f203d2dd47577902fe36c68aee80f63f0a45b8",
+  "sourceDirty": false,
+  "packages": [
+    {
+      "name": "agent-bridge-auncore",
+      "previousRegistryVersion": "1.0.87",
+      "latestPreviousReleaseTag": "agent-bridge-auncore@1.0.87",
+      "version": "1.0.89",
+      "publishedAtUtc": "2026-12-09T15:01:48.474Z",
+      "size": 237442,
+      "shasum": "666c208ae074976dfa9402da4b7bd7e1252d6f9e",
+      "integrity": "sha512-9pl2fBkmHBUkQgj5JxkytcBuKTmqLwqSoFuGUlU7x2g+kCxykNbpgBItdzYMPQZxeEfNV580jWiSil3ZFDpSaA==",
+      "previousFiles": 52,
+      "currentFiles": 55,
+      "addedFiles": 3,
+      "removedFiles": 0,
+      "changedFiles": 20
+    },
+    {
+      "name": "agent-bridge-abweb",
+      "previousRegistryVersion": "1.0.31",
+      "latestPreviousReleaseTag": "agent-bridge-abweb@1.0.31",
+      "version": "1.0.33",
+      "publishedAtUtc": "2026-12-09T15:04:59.013Z",
+      "size": 36694,
+      "shasum": "4ba91fed7acbc5337be8fde409235987c41838a0",
+      "integrity": "sha512-HGrlDhr11fC8e+US0F5GL1SeWI8L4sERKD2CKqivc2C7BJdHkz4TrSEu/14tBMofsrW9UACPBAaBKPbRbbmVfw==",
+      "previousFiles": 12,
+      "currentFiles": 12,
+      "addedFiles": 0,
+      "removedFiles": 0,
+      "changedFiles": 7
+    },
+    {
+      "name": "agent-bridge-manager",
+      "previousRegistryVersion": "1.0.6",
+      "latestPreviousReleaseTag": "agent-bridge-manager@1.0.6",
+      "version": "1.0.7",
+      "publishedAtUtc": "2026-12-09T15:07:52.064Z",
+      "size": 12471,
+      "shasum": "63fd9e080cb07fba96feb2d7578bda73b6731da3",
+      "integrity": "sha512-vFcvI+Rnkw2y4zoxcXc5G2YfbMvh9s8sZh+1c8naeyv8vOV19rYguF1BI7Vho746KiJbWg9ZEZq7AS4cXzXA7Q==",
+      "previousFiles": 11,
+      "currentFiles": 11,
+      "addedFiles": 0,
+      "removedFiles": 0,
+      "changedFiles": 5
+    },
+    {
+      "name": "agent-bridge-aun",
+      "previousRegistryVersion": "1.0.106",
+      "latestPreviousReleaseTag": "agent-bridge-aun@1.0.105",
+      "version": "1.0.108",
+      "publishedAtUtc": "2026-12-09T15:13:16.595Z",
+      "size": 832069,
+      "shasum": "ececa6410bad694bc0578211b63d27d25474cacb",
+      "integrity": "sha512-6MXBx7hp69k3gVa+g6Vt2NOsLv/2cICVO4XZh8WzASZxRJLq6AZrVHROr1FWy/QfkXVPFHmvF+vKiN+OG1d31g==",
+      "previousFiles": 720,
+      "currentFiles": 157,
+      "addedFiles": 28,
+      "removedFiles": 591,
+      "changedFiles": 45
+    }
+  ],
+  "localValidation": {
+    "fullNpmTest": {
+      "total": 3160,
+      "passed": 3128,
+      "failed": 0,
+      "skipped": 32,
+      "skipReason": "32 项依赖 Windows 环境，包含飞书驱动保留编号列表正文"
+    },
+    "publishTests": {
+      "total": 82,
+      "passed": 82,
+      "failed": 0,
+      "skipped": 0
+    },
+    "buildPackages": true,
+    "packagePrecheckAllFour": true,
+    "isolatedRegistryInstall": true,
+    "registryIntegrityMatchesCandidates": true,
+    "installSkillHelp": true,
+    "gitDiffCheck": true
+  },
+  "host246": {
+    "host": "DESKTOP-HANKUMD",
+    "candidateInstall": {
+      "sourceCommit": "83f203d2dd47577902fe36c68aee80f63f0a45b8",
+      "installed": true,
+      "daemonRestartVerified": true,
+      "upgradeAndHealthRollbackVerified": true,
+      "onlineDaemonHealthy": true,
+      "scope": "候选 tarball 实际安装；版本查询与健康检查回调受控；没有触碰正式安装、桌面进程或 AID"
+    },
+    "registryInstall": {
+      "installedVersions": [
+        "agent-bridge-auncore@1.0.89",
+        "agent-bridge-abweb@1.0.33",
+        "agent-bridge-manager@1.0.7",
+        "agent-bridge-aun@1.0.108"
+      ],
+      "lockIntegrityVerified": true,
+      "pluginsLoaded": true,
+      "sourceCommitVerified": true,
+      "temporaryInstallRemoved": true
+    },
+    "desktopDelivery": {
+      "directory": "C:\\Users\\molian\\Desktop\\AgentBridge安装迁移",
+      "archive": "C:\\Users\\molian\\Desktop\\AgentBridge安装迁移.zip",
+      "archiveSha256": "2f2c8aa13f4268200df334030494863f0cb4b240e373a6cca0cccc9f92c63e78",
+      "manifestFilesVerified": 15,
+      "installHelpExitCode": 0,
+      "installPreviewExitCode": 0,
+      "migrationPreviewExitCode": 0,
+      "migrationPreviewDeferred": [
+        "C:\\Users\\molian\\.agent-bridge\\state\\workbuddy\\desktop"
+      ],
+      "realOwnerInstallOrDataMigrationPerformed": false
+    }
+  },
+  "formalTags": [
+    "agent-bridge-auncore@1.0.89",
+    "agent-bridge-abweb@1.0.33",
+    "agent-bridge-manager@1.0.7",
+    "agent-bridge-aun@1.0.108"
+  ],
+  "formalTagsPointTo": "83f203d2dd47577902fe36c68aee80f63f0a45b8",
+  "npmRegistryVerified": true,
+  "publicationCompleted": true
+}
