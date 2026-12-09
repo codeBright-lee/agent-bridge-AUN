@@ -24,7 +24,10 @@ export async function migrateLegacyStateDirectory(env: NodeJS.ProcessEnv = proce
   ].filter((path): path is string => !!path && resolve(path) !== resolve(target) && pathExists(path)))];
   if (!candidates.length) return target;
   if (candidates.length > 1 || pathExists(target)) throw new Error(`新旧后台状态目录同时存在，已保留全部数据，请先整理后重试：${[...candidates, ...(pathExists(target) ? [target] : [])].join("；")}`);
-  await moveDirectory(candidates[0], target);
+  if (!await moveDirectory(candidates[0], target)) {
+    console.warn(`旧后台状态目录暂时无法移动，本次沿用旧目录，下次启动自动重试：${candidates[0]}`);
+    return candidates[0];
+  }
   for (const parent of [dirname(candidates[0]), dirname(dirname(candidates[0]))]) {
     if (parent === resolve(home) || parent === resolve(join(home, ".agent-bridge"))) continue;
     try { await rmdir(parent); } catch { /* 仅清理由迁移留下的空父目录。 */ }
@@ -62,16 +65,27 @@ export async function migrateLegacyUserConfig(home = homedir()): Promise<void> {
   await rmdir(legacy);
 }
 
-async function moveDirectory(source: string, target: string): Promise<void> {
+async function moveDirectory(source: string, target: string): Promise<boolean> {
   const sourceInfo = await lstat(source);
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) throw new Error(`旧后台状态路径不是普通目录，未迁移：${source}`);
   await mkdir(dirname(target), { recursive: true });
-  try { await rename(source, target); }
+  try { await rename(source, target); return true; }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    await cp(source, target, { recursive: true, errorOnExist: true, force: false });
-    await rm(source, { recursive: true });
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EBUSY") return false;
+    if (code !== "EXDEV") throw error;
   }
+  const temporary = `${target}.migration-${randomUUID()}`;
+  try {
+    await cp(source, temporary, { recursive: true, errorOnExist: true, force: false });
+    await rename(temporary, target);
+  } catch (error) {
+    try { await rm(temporary, { recursive: true, force: true }); }
+    catch (cleanupError) { throw new AggregateError([error, cleanupError], `状态目录迁移临时副本清理失败：${temporary}`); }
+    throw error;
+  }
+  await rm(source, { recursive: true });
+  return true;
 }
 
 async function movePath(source: string, target: string): Promise<void> {

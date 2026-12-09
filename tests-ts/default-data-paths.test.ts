@@ -28,6 +28,74 @@ test("首次启动将旧后台状态整体迁到新目录并保留文件", async
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+for (const code of ["EPERM", "EBUSY"]) test(`旧状态目录暂不可移动时沿用旧目录，下次启动自动重试（${code}）`, async t => {
+  const home = await mkdtemp(join(tmpdir(), "aba-state-busy-"));
+  const old = join(home, ".agent-bridge", "agent-bridge", "state"), target = join(home, ".agent-bridge", "state");
+  const fs = require("node:fs/promises") as typeof import("node:fs/promises");
+  const original = fs.rename;
+  const mocked = t.mock.method(fs, "rename", async (from: string, to: string) => {
+    if (from === old) throw Object.assign(new Error("桌面正在使用旧目录"), { code });
+    return original(from, to);
+  });
+  const warnings: string[] = [];
+  t.mock.method(console, "warn", (message: string) => { warnings.push(message); });
+  try {
+    await mkdir(old, { recursive: true }); await writeFile(join(old, "config.json"), "保留配置");
+    assert.equal(await migrateLegacyStateDirectory({}, home), old);
+    assert.equal(resolveStateDirectory({}, home), old);
+    assert.equal(existsSync(target), false);
+    assert.match(warnings[0], /下次启动自动重试/);
+    mocked.mock.restore();
+    assert.equal(await migrateLegacyStateDirectory({}, home), target);
+    assert.equal(await readFile(join(target, "config.json"), "utf8"), "保留配置");
+    assert.equal(existsSync(old), false);
+  } finally { mocked.mock.restore(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("跨盘复制后旧目录删除失败时停止迁移，保留完整两份数据并阻止下次误选", async t => {
+  const home = await mkdtemp(join(tmpdir(), "aba-state-copy-busy-"));
+  const old = join(home, ".agent-bridge", "agent-bridge", "state"), target = join(home, ".agent-bridge", "state");
+  const fs = require("node:fs/promises") as typeof import("node:fs/promises");
+  const originalRename = fs.rename, originalRm = fs.rm;
+  t.mock.method(fs, "rename", async (from: string, to: string) => {
+    if (from === old) throw Object.assign(new Error("跨盘"), { code: "EXDEV" });
+    return originalRename(from, to);
+  });
+  const mockedRm = t.mock.method(fs, "rm", async (path: string, options: Parameters<typeof fs.rm>[1]) => {
+    if (path === old) throw Object.assign(new Error("旧目录占用"), { code: "EPERM" });
+    return originalRm(path, options);
+  });
+  try {
+    await mkdir(old, { recursive: true }); await writeFile(join(old, "config.json"), "保留配置");
+    await assert.rejects(migrateLegacyStateDirectory({}, home), /旧目录占用/);
+    assert.equal(await readFile(join(old, "config.json"), "utf8"), "保留配置");
+    assert.equal(await readFile(join(target, "config.json"), "utf8"), "保留配置");
+    await assert.rejects(migrateLegacyStateDirectory({}, home), /同时存在/);
+  } finally { mockedRm.mock.restore(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("跨盘复制失败后删除临时副本，旧状态路径保持唯一", async t => {
+  const home = await mkdtemp(join(tmpdir(), "aba-state-copy-failure-"));
+  const old = join(home, ".agent-bridge", "agent-bridge", "state"), target = join(home, ".agent-bridge", "state");
+  const fs = require("node:fs/promises") as typeof import("node:fs/promises");
+  const originalRename = fs.rename, originalCp = fs.cp;
+  t.mock.method(fs, "rename", async (from: string, to: string) => {
+    if (from === old) throw Object.assign(new Error("跨盘"), { code: "EXDEV" });
+    return originalRename(from, to);
+  });
+  t.mock.method(fs, "cp", async (from: string, to: string, options: Parameters<typeof fs.cp>[2]) => {
+    await originalCp(from, to, options); throw new Error("复制后验证失败");
+  });
+  try {
+    await mkdir(old, { recursive: true }); await writeFile(join(old, "config.json"), "保留配置");
+    await assert.rejects(migrateLegacyStateDirectory({}, home), /复制后验证失败/);
+    assert.equal(await readFile(join(old, "config.json"), "utf8"), "保留配置");
+    assert.equal(existsSync(target), false);
+    assert.deepEqual(await (fs.readdir(join(home, ".agent-bridge"))), ["agent-bridge"]);
+    assert.equal(resolveStateDirectory({}, home), old);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test("新旧后台状态同时存在时停止迁移且两份数据都保留", async () => {
   const home = await mkdtemp(join(tmpdir(), "aba-state-conflict-"));
   const old = join(home, ".agent-bridge", "agent-bridge", "state");
@@ -92,5 +160,18 @@ test("后台仅检查升级时不搬迁或删除正在使用的旧目录", async
     assert.equal(await readFile(join(config, "token.txt"), "utf8"), "旧配置");
     assert.equal(existsSync(old), true);
     assert.equal(existsSync(join(home, ".agent-bridge", "state")), false);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("显式迁移因状态目录被占用暂缓时返回失败码，不报告完成", async () => {
+  const home = await mkdtemp(join(tmpdir(), "aba-migrate-command-busy-"));
+  const old = join(home, ".agent-bridge", "agent-bridge", "state"), preload = join(home, "busy.cjs");
+  try {
+    await mkdir(old, { recursive: true }); await writeFile(join(old, "config.json"), "保留配置");
+    await writeFile(preload, `const fs=require('node:fs/promises'),original=fs.rename;fs.rename=async(from,to)=>{if(from===${JSON.stringify(old)})throw Object.assign(new Error('旧目录占用'),{code:'EBUSY'});return original(from,to);};`);
+    await assert.rejects(promisify(execFile)(process.execPath, ["--require", preload, join(__dirname, "../src-ts/cli.js"), "migrate"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "", AGENT_BRIDGE_PORT: "0" }, timeout: 20_000,
+    }), (error: any) => error.code === 1 && /迁移暂缓/.test(error.stderr) && !/旧目录迁移完成/.test(error.stdout));
+    assert.equal(await readFile(join(old, "config.json"), "utf8"), "保留配置");
   } finally { await rm(home, { recursive: true, force: true }); }
 });

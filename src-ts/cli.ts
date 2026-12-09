@@ -58,6 +58,10 @@ async function migrateDefaultDirectories(): Promise<void> {
 async function migrate(): Promise<number> {
   await stopDaemon(false);
   await migrateDefaultDirectories();
+  if (!process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state")) {
+    console.warn("旧后台状态目录迁移暂缓，数据仍在旧目录；下次启动自动重试。");
+    return 1;
+  }
   console.log("旧目录迁移完成：后台状态和安装配置已统一到 ~/.agent-bridge；AUN 身份按原配置迁移，外部库仅移走本工程创建账本中的身份。");
   return 0;
 }
