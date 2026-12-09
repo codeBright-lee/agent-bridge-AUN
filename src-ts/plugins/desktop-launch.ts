@@ -241,10 +241,11 @@ $target = '${resolve(executable).replace(/'/g, "''")}'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $all = @(Get-CimInstance Win32_Process)
 $escapedTarget = [regex]::Escape($target)
+$isDoubao = [IO.Path]::GetFileName($target) -ieq 'Doubao.exe'
 $processes = @($all | Where-Object {
   $command = [string]$_.CommandLine
   $_.ExecutablePath -ieq $target -and $command -and
-    ($command -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' -or $command.Trim() -match ('^"?' + $escapedTarget + '"?\\s*$')) -and
+    ($isDoubao -or $command -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' -or $command.Trim() -match ('^"?' + $escapedTarget + '"?\\s*$')) -and
     $command -notmatch '(?i)(?:^|[\\s"])--type(?:=|\\s|")|browser-extension-relay-worker'
 } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
 $ids = @($processes.ProcessId)

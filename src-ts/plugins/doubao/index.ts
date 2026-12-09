@@ -8,7 +8,7 @@ import { DoubaoCdpClient, isRecoverableCdpError, type DoubaoClient } from "./cdp
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
-import { findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
@@ -24,7 +24,7 @@ export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOC
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.55",
+  version: "1.0.56-rc.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -272,9 +272,11 @@ export class DoubaoPlugin {
           if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
           const profile = join(this.dataDir ?? join(homedir(), ".agent-bridge", "doubao"), "desktop-profile");
           await (context.desktop ?? { recover: recoverDesktop }).recover({
-            executable, preferredPort: this.activeCdpPort, forceNewPort: true, ownedProcess: this.ownedProcess, profileDirectory: profile,
+            executable, preferredPort: this.activeCdpPort, forceNewPort: true, forceRestart: true, ownedProcess: this.ownedProcess, profileDirectory: profile,
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {
+              // 旧后台的清理器尚不识别豆包普通启动参数，插件在串行启动回调中补齐。
+              if (context.desktop) await terminateWindowsDesktop(executable!);
               this.activeCdpPort = port;
               (this.client as DoubaoCdpClient).setPort(port);
               this.sandboxRecoveryPorts = { ...context.runtime?.ports, doubao: port };
