@@ -67,15 +67,17 @@ for (const id of ids) {
   await cp(join(root, "packages", id, "dist"), join(bundled, "dist"), { recursive: true });
 }
 
-// 保留旧 npm 更新地址，让已部署的旧后台先获得新版更新器及内置插件。
-const legacy = join(root, "dist", "packages", "legacy-bridge");
-await rm(legacy, { recursive: true, force: true });
-await mkdir(join(legacy, "dist"), { recursive: true });
-for (const entry of await readdir(join(root, "dist"))) {
-  if (["packages", "installer"].includes(entry)) continue;
-  await cp(join(root, "dist", entry), join(legacy, "dist", entry), { recursive: true });
-}
-await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
-await cp(join(root, "README.md"), join(legacy, "README.md"));
+// 旧后台查询 mu-agent-daemon；两个旧包名都提供同源码过渡版。
 const metadata = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-await writeFile(join(legacy, "package.json"), JSON.stringify({ ...metadata, name: "mu-agent-bridge" }, null, 2) + "\n");
+for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
+  const legacy = join(root, "dist", "packages", directory);
+  await rm(legacy, { recursive: true, force: true });
+  await mkdir(join(legacy, "dist"), { recursive: true });
+  for (const entry of await readdir(join(root, "dist"))) {
+    if (["packages", "installer"].includes(entry)) continue;
+    await cp(join(root, "dist", entry), join(legacy, "dist", entry), { recursive: true });
+  }
+  await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
+  await cp(join(root, "README.md"), join(legacy, "README.md"));
+  await writeFile(join(legacy, "package.json"), JSON.stringify({ ...metadata, name }, null, 2) + "\n");
+}

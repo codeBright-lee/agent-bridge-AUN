@@ -205,8 +205,9 @@ Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README
 
 “AI管家”仍是 `personal-assistant` / `agent-bridge-pa`，保留模型、技能和记忆。新增“桌面 Agent 管理员”为 `manager` / `agent-bridge-manager`，绑定独立管理 AID，仅提供本机桌面命令及无模型消息透传。配置和全部命令见 [管理员说明](packages/manager/README.md)。
 
-旧后台只查询 `mu-agent-bridge`。构建会在 `dist/packages/legacy-bridge` 生成同版本旧包名过渡包；正式发布后，旧后台沿原更新地址获得当前代码与内置 manager，再由新版更新器迁移到 `agent-bridge-aun`。显式使用新版更新器时，支持 `mu-agent-bridge` 和 `mu-agent-daemon` 旧包名迁移；相同版本只允许旧包名迁移，不允许覆盖同版本总包或降级。迁移保留安装路径、启动入口、插件与用户配置，健康失败恢复原包；新旧后台共享原单实例锁。五分钟是单次检查周期，下载、启动及两阶段迁移可能需要更长时间。
+旧后台不能仅凭 npm 包更名发现新地址。已核对的 `mu-agent-bridge@1.0.100` 和 `mu-agent-daemon@1.0.101` 更新器查询 `mu-agent-daemon@latest`；更早版本还可能查询 `mu-agent-bridge`。构建分别在 `dist/packages/legacy-bridge`、`dist/packages/legacy-daemon` 生成同源码过渡包，包声明保留各自旧名称，以通过旧更新器的包名校验。过渡包运行后使用新版更新器查询 `agent-bridge-aun`，相同版本也允许从旧包名切到新包名；物理安装目录保持原路径，避免启动入口失效。
 
+自动升级需先发布新总包，再按发布门槛发布高于旧安装版本的旧名过渡包；只发布新总包或只发布 `mu-agent-bridge`，不能使上述旧后台自动发现更新。这里的构建支持不代表过渡包已经发布，也不代表旧启动脚本、目录迁移与回滚已在所有旧安装上验收。
 abweb“版本管理”显示各包 npm 最新版本的“最新更新时间”，取该版本的发布时间；本地化显示，无有效数据时为“未知”，不会用检查时间代替。
 
 默认主包仅携带 AUN、ABWeb 与 manager。安装器仅为本机检测到的桌面客户端下载对应插件；其它可选插件可在 ABWeb 中显式安装。旧 `.mab` 配置首次运行时迁入 `.agent-bridge`，冲突文件保存在 `migration-conflicts/legacy-mab`。

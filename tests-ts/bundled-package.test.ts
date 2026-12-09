@@ -56,17 +56,19 @@ test("管理员宿主约束兼容旧后台识别的依赖键与 1.0.82 基线", 
   assert.ok(!satisfiesVersion("1.0.81", range));
 });
 
-test("旧包名过渡产物包含当前后台、内置管理员且不递归打包自身", async () => {
-  const root = join(process.cwd(), "dist/packages/legacy-bridge");
-  const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  const core = JSON.parse(await readFile("package.json", "utf8"));
-  assert.equal(meta.name, "mu-agent-bridge");
-  assert.equal(meta.version, core.version);
-  assert.deepEqual(meta.dependencies, core.dependencies);
-  await access(join(root, "dist/src-ts/cli.js"));
-  await access(join(root, "plugins/manager/dist/src-ts/plugins/manager/index.js"));
-  await assert.rejects(access(join(root, "dist/packages/legacy-bridge")), { code: "ENOENT" });
-});
+for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
+  test(`${name} 过渡产物包含当前后台、内置管理员且不递归打包自身`, async () => {
+    const root = join(process.cwd(), "dist/packages", directory);
+    const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const core = JSON.parse(await readFile("package.json", "utf8"));
+    assert.equal(meta.name, name);
+    assert.equal(meta.version, core.version);
+    assert.deepEqual(meta.dependencies, core.dependencies);
+    await access(join(root, "dist/src-ts/cli.js"));
+    await access(join(root, "plugins/manager/dist/src-ts/plugins/manager/index.js"));
+    await assert.rejects(access(join(root, "dist/packages")), { code: "ENOENT" });
+  });
+}
 
 function assertPublicAbilityDefinition(value: unknown, label: string): void {
   assert.ok(value && typeof value === "object" && !Array.isArray(value), `${label} 必须导出能力定义`);

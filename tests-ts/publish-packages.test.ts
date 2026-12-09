@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -31,12 +31,19 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
       await writeFile(join(directory, "config.schema.json"), "{}");
       await writeFile(join(directory, "index.js"), `module.exports=class { manifest={id:${JSON.stringify(id)},version:'1.0.0'}; };`);
     }
+    for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
+      const legacy = join(root, "dist/packages", directory);
+      await mkdir(join(legacy, "dist/src-ts"), { recursive: true });
+      await writeFile(join(legacy, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+      await writeFile(join(legacy, "dist/src-ts/cli.js"), "");
+      await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
+    }
     await mkdir(bin);
     await writeFile(join(bin, "npm"), `#!${process.execPath}\nif(process.argv[2]==='pack'){const {readdirSync}=require('node:fs');const files=readdirSync('.',{recursive:true,withFileTypes:true}).filter(f=>f.isFile()).map(f=>({path:require('node:path').relative('.',require('node:path').join(f.parentPath,f.name))}));process.stdout.write(JSON.stringify([{files}]))}`);
     await chmod(join(bin, "npm"), 0o755);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
     const script = join(process.cwd(), "scripts", "publish-packages.mjs");
-    for (const name of ["agent-bridge-aun", "agent-bridge-auncore"]) {
+    for (const name of ["agent-bridge-aun", "agent-bridge-auncore", "mu-agent-bridge", "mu-agent-daemon"]) {
       const selected = await execFileAsync(process.execPath, [script, `--only=${name}`], { cwd: root, env });
       assert.equal(selected.stdout.split("打包预检通过").length - 1, 1, selected.stdout);
       assert.ok(selected.stdout.includes(`${name}@1.0.0：打包预检通过`));

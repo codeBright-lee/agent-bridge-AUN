@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/feishu-desktop", "packages/chatgpt", "packages/codex-cli", "packages/codex-tunnel", "packages/claude-cli", "packages/cc-tunnel", "packages/personal-assistant", "packages/manager"];
-roots.push("dist/packages/legacy-bridge");
+roots.push("dist/packages/legacy-bridge", "dist/packages/legacy-daemon");
 const bundledPluginIds = ["abweb", "aun", "manager"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
-const packageName = (root) => root === "dist/packages/legacy-bridge" ? "mu-agent-bridge" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
+const packageName = (root) => root === "dist/packages/legacy-bridge" ? "mu-agent-bridge" : root === "dist/packages/legacy-daemon" ? "mu-agent-daemon" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
 const selectedRoots = only ? roots.filter((root) => only === packageName(root)) : roots;
 if (!selectedRoots.length) throw new Error(`未知发布包：${only}`);
 const envText = await readFile(".env", "utf8").catch(() => "");
@@ -28,7 +28,7 @@ function npm(args, cwd, env = process.env) {
 }
 
 function checkPackage(root, env) {
-  const core = root === "." || root === "dist/packages/legacy-bridge";
+  const core = root === "." || root === "dist/packages/legacy-bridge" || root === "dist/packages/legacy-daemon";
   const meta = JSON.parse(execFileSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(require('./package.json')))"], { cwd: root, encoding: "utf8" }));
   // npm 11 输出数组，npm 12 输出以包名为键的对象，两种格式都要兼容。
   const raw = JSON.parse(npm(["pack", "--dry-run", "--json"], root, env));
