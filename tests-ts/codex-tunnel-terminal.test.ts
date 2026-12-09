@@ -46,11 +46,12 @@ test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access
   assert.equal(launches[0].args[0], "-w"); assert.equal(launches[0].args[2], "new-tab");
   assert.ok(launches[0].args.includes("--suppressApplicationTitle"));
   assert.match(launches[0].args[4], /codex-windows-terminal-/);
-  assert.match(launches[0].args[4], /thread-one$/);
+  const { codexTerminalThread } = require("../src-ts/plugins/codex-tunnel/terminal-process");
+  const launchedThreads = launches.map(launch => codexTerminalThread(["powershell.exe", "-EncodedCommand", launch.args.at(-1)!], options.socketPath));
+  assert.deepEqual(new Set(launchedThreads), new Set(["thread-one", "thread-two"]));
+  for (const [index, thread] of launchedThreads.entries()) assert.ok(launches[index].args[4].endsWith(` · Codex ${thread}`), "窗口标题必须对应其实际线程");
   const script = Buffer.from(launches[0].args.at(-1)!, "base64").toString("utf16le");
   assert.ok(script.includes("'danger-full-access'")); assert.ok(script.includes("'never'")); assert.ok(script.includes("Test-Path -LiteralPath"));
-  const { codexTerminalThread } = require("../src-ts/plugins/codex-tunnel/terminal-process");
-  assert.equal(codexTerminalThread(["powershell.exe", "-EncodedCommand", launches[0].args.at(-1)!], options.socketPath), "thread-one");
   process.env.SESSIONNAME = "another-session";
   await open({ ...options, threadId: "thread-three" });
   assert.notEqual(launches[0].args[1], launches[2].args[1], "不同桌面登录会话不能共享命名窗口");
