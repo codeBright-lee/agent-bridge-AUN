@@ -1,6 +1,6 @@
 # abweb 管理插件
 
-供 `mu-agent-bridge` 使用的网页管理插件。当前版本：`1.0.17`。核心包已内置此插件；默认页面为 `http://127.0.0.1:26107/abweb/`。
+供 `agent-bridge-aun` 总包使用的网页管理插件。当前版本：`1.0.33`。总包已内置此插件，与后台、AUN Core、Manager 一起提供；默认页面为 `http://127.0.0.1:26107/abweb/`。
 
 独立安装：`npm install -g agent-bridge-abweb`。
 

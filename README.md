@@ -1,7 +1,7 @@
 # agent-bridge-aun 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
-源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。发布的主包 `agent-bridge-aun` 只内置 AUN、ABWeb 与桌面 Agent 管理员；其它插件按需单独安装。
+源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。`agent-bridge-aun` 总包一次提供四个核心组件：后台、AUN Core、ABWeb 与桌面 Agent 管理员；其它插件由安装过程按需下载和升级。总包包括安装、迁移脚本和[安装升级迁移卸载说明](docs/安装升级迁移卸载.md)。
 
 ## 从桌面 Agent 安装（Windows）
 

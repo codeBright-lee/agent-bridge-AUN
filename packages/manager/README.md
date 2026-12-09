@@ -4,7 +4,7 @@
 
 `1.0.82`–`1.0.85` 支持帮助、桌面目录与文本调用；管理员附件透传及限定范围的历史查询需要后台 `>=1.0.86`，旧后台会明确拒绝这两类请求。能力字段缺失时仍显示“能力未知”，不会推断具体生成能力。
 
-在 ABWeb 安装管理员。首次配置在本机 PowerShell 调用已有管理 API（将示例 Peer 换成自己的具体 AID）：
+`agent-bridge-aun` 总包已内置管理员，与后台、ABWeb、AUN Core 一起提供，无需重复安装。首次配置在本机 PowerShell 调用已有管理 API（将示例 Peer 换成自己的具体 AID）：
 
 ```powershell
 $body = @{ allowedPeers = @('owner.agentid.cn'); allowedAgents = @() } | ConvertTo-Json

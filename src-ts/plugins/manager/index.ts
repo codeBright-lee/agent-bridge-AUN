@@ -6,7 +6,7 @@ import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from ".
 import { AID_PATTERN } from "../../aid-pattern";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.6", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.7", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };

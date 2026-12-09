@@ -62,6 +62,7 @@ for (const id of ids) {
   await mkdir(bundled, { recursive: true });
   await cp(join(root, "packages", id, "plugin.json"), join(bundled, "plugin.json"));
   await cp(join(root, "packages", id, "package.json"), join(bundled, "package.json"));
+  if (["abweb", "aun", "manager"].includes(id)) await cp(join(root, "packages", id, "README.md"), join(bundled, "README.md"));
   const sourceSchema = join(root, "plugins", id, "config.schema.json");
   const targetSchema = join(root, "packages", id, "config.schema.json");
   await cp(sourceSchema, targetSchema);
@@ -94,5 +95,7 @@ for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-
   }
   await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
   await cp(join(root, "README.md"), join(legacy, "README.md"));
+  await mkdir(join(legacy, "docs"), { recursive: true });
+  await cp(join(root, "docs", "安装升级迁移卸载.md"), join(legacy, "docs", "安装升级迁移卸载.md"));
   await writeFile(join(legacy, "package.json"), JSON.stringify({ ...metadata, name }, null, 2) + "\n");
 }
