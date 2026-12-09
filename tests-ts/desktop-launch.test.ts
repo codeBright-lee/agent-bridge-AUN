@@ -365,7 +365,7 @@ for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.e
       [join(root, "other", fileName), listener, []],
       [executable, "setInterval(() => {}, 60000)", ["--type=renderer"]],
       [executable, "setInterval(() => {}, 60000)", ["browser-extension-relay-worker"]],
-      [executable, "setInterval(() => {}, 60000)", []],
+      [executable, "setInterval(() => {}, 60000)", fileName === "Doubao.exe" ? ["--registry-web-browser", "--start_time=1796803426811"] : []],
     ];
     for (const [file, script, extraArgs] of fixtures) {
       const child = spawn(file, script ? ["-e", script, "--", ...extraArgs] : [], { windowsHide: true, stdio: [script ? "ignore" : "pipe", "ignore", "ignore", "ipc"] });
@@ -384,13 +384,15 @@ for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.e
     assert.ok(active);
     assert.deepEqual(await terminateWindowsDesktop(executable, otherPort), []);
     for (const child of children) process.kill(child.pid!, 0);
-    const expected = [children[1].pid!, children[2].pid!];
+    const ordinaryMain = fileName === "Doubao.exe" ? [children[6].pid!] : [];
+    const retainedHelper = fileName === "Doubao.exe" ? [] : [children[6].pid!];
+    const expected = [children[1].pid!, children[2].pid!, ...ordinaryMain];
     assert.deepEqual((await terminateWindowsDesktop(executable, active.port)).sort(), expected.sort());
-    for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!, children[6].pid!]) process.kill(pid, 0);
+    for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!, ...retainedHelper]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable, active.port), []);
     const pids = await terminateWindowsDesktop(executable);
     assert.deepEqual(pids, [children[0].pid]);
-    for (const pid of [children[3].pid!, children[4].pid!, children[5].pid!, children[6].pid!]) process.kill(pid, 0);
+    for (const pid of [children[3].pid!, children[4].pid!, children[5].pid!, ...retainedHelper]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable), []);
   } finally {
     for (const child of children) await terminateOwnedProcess(child);

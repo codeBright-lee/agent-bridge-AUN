@@ -7,7 +7,7 @@ import { DoubaoCdpClient, isRecoverableCdpError, type DoubaoClient } from "./cdp
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
-import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/profile";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
@@ -23,7 +23,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.55",
+  version: "1.0.56-rc.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -234,9 +234,11 @@ export class DoubaoPlugin {
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
           await (context.desktop ?? { recover: recoverDesktop }).recover({
-            executable, preferredPort: this.activeCdpPort, forceNewPort: true, ownedProcess: this.ownedProcess,
+            executable, preferredPort: this.activeCdpPort, forceNewPort: true, forceRestart: true, ownedProcess: this.ownedProcess,
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {
+              // 旧后台的清理器尚不识别豆包普通启动参数，插件在串行启动回调中补齐。
+              if (context.desktop) await terminateWindowsDesktop(executable!);
               this.activeCdpPort = port;
               (this.client as DoubaoCdpClient).setPort(port);
               this.sandboxRecoveryPorts = { ...context.runtime?.ports, doubao: port };

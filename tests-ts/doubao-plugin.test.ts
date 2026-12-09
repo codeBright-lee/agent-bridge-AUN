@@ -11,6 +11,7 @@ import { DoubaoPlugin, clearDoubaoSandboxRuntime } from "../src-ts/plugins/douba
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
 import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/doubao/attachments";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
+import { recoverDesktop, retainDesktop } from "../src-ts/plugins/desktop-runtime";
 
 test.beforeEach(t => { (t as import("node:test").TestContext).mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false); });
 
@@ -1263,7 +1264,8 @@ test("豆包启动沿用客户端默认目录且不创建副本", async (t) => {
   }
 });
 
-test("豆包 CDP 超时后由 daemon 分配并持久化新端口", async () => {
+test("豆包 CDP 超时后由 daemon 分配并持久化新端口", async t => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-managed-cdp-port-"));
   const executable = join(root, "Doubao.exe");
   const dataDir = join(root, "plugin-data");
@@ -1571,4 +1573,53 @@ test("豆包取消后仍读取真实页面请求的迟到结果，不提前释�
   t.mock.timers.tick(1000);
   assert.deepEqual(await running, { text: "迟到回复", sessionId: "123" });
   assert.equal(polled, true);
+});
+
+for (const cleanupFails of [false, true]) test(`豆包已有实例未开放 CDP 时${cleanupFails ? "清理失败不另起实例" : "先强制退出再带调试参数启动"}`, async t => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-running-without-cdp-"));
+  const executable = join(root, "Doubao.exe");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  const calls: string[] = [];
+  let connected = false;
+  t.mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => true);
+  t.mock.method(DoubaoCdpClient.prototype, "connect", async () => {
+    if (!connected) throw Object.assign(new Error("豆包 CDP 未开放"), { code: "ECONNREFUSED" });
+  });
+  t.mock.method(DoubaoCdpClient.prototype, "connected", () => connected);
+  t.mock.method(desktopLaunch, "prepareDesktopPort", async (path: string, _port: number, _platform: NodeJS.Platform, _terminate: unknown, forceNew?: boolean) => {
+    assert.equal(path, executable);
+    assert.equal(forceNew, true);
+    calls.push("后台准备端口");
+    return 19337;
+  });
+  t.mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    calls.push("启动 CDP");
+    assert.equal(args[0], executable);
+    assert.deepEqual(args[1], ["--remote-debugging-port=19337"]);
+    connected = true;
+    return args[2]();
+  });
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async (_path: string, keepPort?: number) => {
+    if (keepPort === undefined) {
+      calls.push("清理旧实例");
+      if (cleanupFails) throw new Error("旧豆包无法退出");
+    } else { assert.equal(keepPort, 19337); calls.push("保留有效连接"); }
+    return [];
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DoubaoPlugin();
+  try {
+    const activation = plugin.activate({ config: { executablePath: executable }, dataDir: join(root, "state"), desktop: {
+      recover: async request => { assert.equal(request.forceRestart, true); return recoverDesktop(request); },
+      retain: retainDesktop,
+    } });
+    if (cleanupFails) await assert.rejects(activation, /旧豆包无法退出/);
+    else { await activation; assert.equal((await plugin.health()).status, "ready"); }
+    assert.deepEqual(calls, cleanupFails ? ["后台准备端口", "清理旧实例"] : ["后台准备端口", "清理旧实例", "启动 CDP", "保留有效连接"]);
+  } finally {
+    await plugin.deactivate();
+    Object.defineProperty(process, "platform", platform);
+    await rm(root, { recursive: true, force: true });
+  }
 });
