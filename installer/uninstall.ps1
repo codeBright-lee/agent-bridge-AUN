@@ -80,6 +80,53 @@ function Assert-BridgeDirectory {
     if ((Test-Path -LiteralPath $Path) -and ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "项目目录是链接或重解析点，已停止清理：$Path" }
 }
 
+function Get-BridgeProgramInstallation {
+    param([string]$Directory)
+    $sourcePath = Join-Path $Directory 'install-source.json'
+    $source = if (Test-Path -LiteralPath $sourcePath -PathType Leaf) { Read-UninstallJson $sourcePath } else { $null }
+    $registration = Get-ItemProperty -LiteralPath 'HKCU:\Software\mu-agent-bridge' -ErrorAction SilentlyContinue
+    if ($source.packaging -eq 'msi-online' -or $registration.ProductCode) {
+        if ($registration.ProductCode -notmatch '^\{[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\}$' -or -not $registration.InstallLocation -or
+            [IO.Path]::GetFullPath([string]$registration.InstallLocation).TrimEnd('\', '/') -ine [IO.Path]::GetFullPath($Directory).TrimEnd('\', '/')) {
+            throw 'MSI 产品标识或安装路径无法核验，请从 Windows“已安装的应用”卸载；未手动删除程序文件。'
+        }
+        return [pscustomobject]@{ Files = @(); MsiProductCode = [string]$registration.ProductCode }
+    }
+    $bundlePath = Join-Path $Directory 'bundle.json'
+    if (-not (Test-Path -LiteralPath $bundlePath -PathType Leaf)) { return }
+    $bundle = Read-UninstallJson $bundlePath
+    if (-not $bundle.packaging) { throw '检测到旧版 MSI 载荷，请从 Windows“已安装的应用”卸载；未手动删除程序文件。' }
+    $package = $null
+    foreach ($name in @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge')) {
+        $path = Join-Path $Directory "app\node_modules\$name"
+        Assert-BridgeDirectory $path
+        if (Test-Path -LiteralPath (Join-Path $path 'package.json') -PathType Leaf) { $package = Read-UninstallJson (Join-Path $path 'package.json'); break }
+    }
+    if ($bundle.packaging -ne 'script' -or $bundle.version -notmatch '^\d+\.\d+\.\d+$' -or $bundle.installerVersion -notmatch '^\d+\.\d+\.\d+$' -or
+        $bundle.sourceCommit -notmatch '^[a-f0-9]{40}$' -or $package.name -notin @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge') -or $package.version -ne $bundle.version) {
+        throw '程序载荷清单、后台包名或版本无法核验，未删除程序文件。'
+    }
+    $files = @('app', 'node', 'runtime', 'windows-host.exe', 'bundle.json', 'install-source.json', 'uninstall.ps1') | ForEach-Object { Join-Path $Directory $_ }
+    foreach ($path in $files) { Assert-BridgeDirectory $path }
+    return [pscustomobject]@{ Files = @($files); MsiProductCode = $null }
+}
+
+function Invoke-BridgeMsiUninstall {
+    param($Plan, [switch]$RemoveUserData, [switch]$RemoveBindings)
+    $arguments = @('/x', $Plan.ProgramInstallation.MsiProductCode, '/qn', '/norestart')
+    if ($RemoveUserData) { $arguments += 'BRIDGE_REMOVE_DATA=1' }
+    if ($RemoveBindings -or $RemoveUserData) { $arguments += 'BRIDGE_REMOVE_BINDINGS=1' }
+    $executable = if ($env:WINDIR) { Join-Path $env:WINDIR 'System32\msiexec.exe' } else { 'msiexec.exe' }
+    $process = Start-Process -FilePath $executable -ArgumentList $arguments -Wait -PassThru
+    if ($process.ExitCode -notin @(0, 3010)) { throw "Windows Installer 卸载未完成，退出码：$($process.ExitCode)。程序文件由 MSI 保留以便重试。" }
+    Write-Output 'Windows Installer 已卸载本工程程序文件。'
+}
+
+function Remove-BridgeProgramFiles {
+    param($Plan)
+    foreach ($path in $Plan.ProgramInstallation.Files) { Remove-BridgePath $path }
+}
+
 function New-BridgeUninstallPlan {
     param([switch]$StopOnly)
     $state = Get-BridgeMaintenanceState
@@ -101,6 +148,7 @@ function New-BridgeUninstallPlan {
         $modules += Split-Path (Split-Path (Split-Path (Split-Path $cli -Parent) -Parent) -Parent) -Parent
     }
     if ($StopOnly) { return [pscustomobject]@{ State = $state; Processes = $processes; Tasks = @($tasks | ForEach-Object { $_.Name }) } }
+    $programInstallation = Get-BridgeProgramInstallation $install
     $modules += @(Get-MabGlobalModules)
     $pathsFile = Join-Path $env:USERPROFILE '.agent-bridge\paths.json'
     if (-not (Test-Path -LiteralPath $pathsFile)) { $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json' }
@@ -142,6 +190,7 @@ function New-BridgeUninstallPlan {
         AgentDirectory = (Join-Path $env:USERPROFILE '.agent-bridge')
         InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon')
         LegacyDirectory = (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge')
+        ProgramInstallation = $programInstallation
         RegistryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mu-agent-daemon'
         Shortcut = (Join-Path (Get-BridgeProgramsDirectory) 'mu-agent-daemon 安装维护.lnk')
     }
@@ -176,6 +225,9 @@ function Write-BridgeUninstallPreview {
         if (Test-Path -LiteralPath $directory -PathType Container) { Write-Output $directory }
     }
     foreach ($name in $Plan.Tasks) { Write-Output "已发现本工程的 $name 启动任务。" }
+    if ($Plan.ProgramInstallation.MsiProductCode) { Write-Output "程序文件由 Windows Installer 卸载：$($Plan.ProgramInstallation.MsiProductCode)" }
+    elseif ($Plan.ProgramInstallation.Files.Count) { Write-Output '将删除清单核验通过的程序文件，保留安装目录中的未知文件。' }
+    else { Write-Output '缺少完整载荷清单，保留未核验的程序文件；仅移除已确认归属的包和入口。' }
     Write-Output '清理范围：停止 Bridge，移除本工程后台、接入插件、缓存和命令入口。办公 AI 应用本身保留。'
 }
 
@@ -365,7 +417,7 @@ function Invoke-BridgeUninstall {
         foreach ($name in @('paths.json', 'token.txt', 'daemon.log', 'daemon-error.log', 'startup-error.log')) { Remove-BridgePath (Join-Path $Plan.UserDirectory $name) }
         Remove-BridgePath $Plan.LegacyUserDirectory
         try { [IO.Directory]::Delete($Plan.UserDirectory, $false) } catch { }
-        foreach ($name in @('setup.log', 'maintenance-error.log')) { Remove-BridgePath (Join-Path $Plan.LegacyDirectory $name) }
+        foreach ($name in @('setup.log', 'maintenance.log', 'maintenance-error.log', 'workbuddy-install.log', 'daemon-startup.log')) { Remove-BridgePath (Join-Path $Plan.LegacyDirectory $name) }
         Write-Output '已清除 Bridge 配置、插件数据、会话、日志和本地访问凭据。共享 AID 密钥库保留。'
     } else { Write-Output '已保留 Bridge 配置、会话和 AID，重装后可继续使用。' }
     if (-not $SkipRegistryCleanup) {
@@ -383,5 +435,7 @@ $ErrorActionPreference = 'Stop'
 $plan = New-BridgeUninstallPlan -StopOnly:$StopOnly
 if ($Preview) { Write-BridgeUninstallPreview $plan; return }
 if ($StopOnly) { Stop-MabForUninstall $plan; return }
+if ($plan.ProgramInstallation.MsiProductCode) { Invoke-BridgeMsiUninstall $plan -RemoveUserData:$RemoveUserData -RemoveBindings:$RemoveBindings; return }
 # “清除 Bridge 个人数据”同时清除本工程记录创建的 AID 本地密钥；共享密钥库中的其它身份保留。
 Invoke-BridgeUninstall $plan -RemoveUserData:$RemoveUserData -RemoveAids:($RemoveAids -or $RemoveUserData) -RemoveBindings:$RemoveBindings
+Remove-BridgeProgramFiles $plan

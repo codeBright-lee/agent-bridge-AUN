@@ -1,31 +1,62 @@
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { AutomaticSetup } from "./automatic";
-import { aidPattern, Api, isValidOnboardingProgress, Journal, paths, Paths, readJson, run, saveJson } from "./common";
+import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
+import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 
-const help = "用法：node scripts/install.cjs --owner <Owner-AID> [--preview] [--no-autostart] [--allow-workbuddy-restart]\n需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
+const help = "用法：node scripts/install.cjs [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--allow-workbuddy-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
 export function npmInstallOptions(argv: string[]) {
-  const result = { ownerAid: "", preview: false, noAutostart: false, allowWorkbuddyRestart: false, help: false };
+  const result: SetupOptions & { preview: boolean; noAutostart: boolean; allowWorkbuddyRestart: boolean; help: boolean } = { agents: {}, preview: false, noAutostart: false, allowWorkbuddyRestart: false, help: false };
+  const value = (index: number, label: string) => {
+    if (!argv[index] || argv[index].startsWith("--")) throw new Error(`${label} 后必须提供有效参数。`);
+    return argv[index];
+  };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--owner") result.ownerAid = argv[++i] ?? "";
+    if (["--owner", "--aid"].includes(argv[i])) {
+      const option = argv[i], aid = value(++i, option === "--owner" ? "Owner" : "管理员 AID");
+      if (!aidPattern.test(aid)) throw new Error(`${option === "--owner" ? "Owner" : "管理员"} AID 格式无效。`);
+      const key = option === "--owner" ? "ownerAid" : "bridgeAid";
+      if (result[key] !== undefined) throw new Error(`${option} 不能重复指定。`);
+      result[key] = aid;
+    }
+    else if (["--create", "--bind", "--skip"].includes(argv[i])) {
+      const option = argv[i], input = value(++i, option), parts = input.split("="), id = parts[0], aid = parts[1];
+      if (!officeIds.includes(id) || id === "dsh-chrome" || (option === "--skip" ? parts.length !== 1 : parts.length !== 2 || !aidPattern.test(aid))) throw new Error(`桌面 Agent 选择无效：${input}。`);
+      if (result.agents![id]) throw new Error(`客户端 ${id} 的选择重复。`);
+      result.agents![id] = option === "--skip" ? { mode: "skip" } : { mode: option === "--bind" ? "bind" : "create", aid };
+    }
     else if (argv[i] === "--preview") result.preview = true;
     else if (argv[i] === "--no-autostart") result.noAutostart = true;
     else if (argv[i] === "--allow-workbuddy-restart") result.allowWorkbuddyRestart = true;
     else if (["--help", "-h"].includes(argv[i])) result.help = true;
     else throw new Error(`不支持的参数：${argv[i]}。\n${help}`);
   }
-  if (result.ownerAid && !aidPattern.test(result.ownerAid) || !result.ownerAid && !result.preview && !result.help) throw new Error("请通过 --owner 提供有效的 Owner AID，不能自动猜测归属。");
   return result;
 }
 
-export async function checkNpmInstall(context: Paths, source: string, ownerAid: string) {
+export async function checkSetupProgress(context: Paths, options: SetupOptions) {
   const previous = await readJson<any>(join(context.state, "installer-onboarding.json"), undefined);
   if (previous !== undefined && !isValidOnboardingProgress(previous)) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
+  const { ownerAid, bridgeAid } = options;
   if (ownerAid && previous?.ownerAid && ownerAid !== previous.ownerAid) throw new Error("输入的 Owner 与原安装进度不同，未停止后台或转移归属。");
+  if (bridgeAid && previous?.bridgeAid && bridgeAid !== previous.bridgeAid) throw new Error("输入的管理员 AID 与原安装进度不同，未停止后台或转移归属。");
+  for (const [id, choice] of Object.entries(options.agents ?? {})) {
+    const existing = previous?.agents[id];
+    const mode = existing?.mode ?? (existing?.status === "skipped" ? "skip" : "create");
+    if (existing && (mode !== choice.mode || choice.aid && existing.aid !== choice.aid)) throw new Error(`客户端 ${id} 的选择与原进度不同，未停止后台或改绑。`);
+  }
+  return previous;
+}
+
+export async function checkNpmInstall(context: Paths, source: string, ownerAid?: string, bridgeAid?: string) {
+  await checkSetupProgress(context, { ownerAid, bridgeAid });
+  const installedSource = await readJson<any>(join(context.install, "install-source.json"), {});
+  const bundle = await readJson<any>(join(context.install, "bundle.json"), undefined);
+  if (bundle && !bundle.packaging && installedSource.packaging !== "msi-online") throw new Error("检测到旧版 MSI 安装，请先双击新版 MSI 升级；脚本不会覆盖由 Windows Installer 管理的运行时。");
   const metadata = await readJson<any>(join(source, "install-source.json"));
   const actual = createHash("sha256").update(await readFile(join(source, "windows-host.exe"))).digest("hex");
   if (!/^\d+\.\d+\.\d+$/.test(metadata.installerVersion ?? "") || !/^[a-f0-9]{40}$/.test(metadata.sourceCommit ?? "") || metadata.nativeSha256 !== actual) throw new Error("技能工具的来源清单或完整性校验失败。");
@@ -59,14 +90,16 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
   } catch (error) { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); throw error; }
 }
 
-export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "install">, registerAutostart: boolean): Promise<Api> {
+export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "install">, registerAutostart: boolean, recovery = worker): Promise<Api> {
   const backup = await mkdtemp(join(context.install, ".npm-rollback-"));
   const moved: string[] = [], installed: string[] = [];
   const hadApp = existsSync(join(context.install, "app"));
+  const source = await readJson<any>(join(context.install, "install-source.json"), {});
+  const files = source.packaging === "msi-online" ? ["app", "bundle.json"] : ["app", "runtime", "node", "windows-host.exe", "bundle.json"];
   let keepBackup = false;
   try {
     await worker.stop(false, registerAutostart);
-    for (const name of ["app", "runtime", "node", "windows-host.exe", "bundle.json"]) {
+    for (const name of files) {
       if (existsSync(join(context.install, name))) { await rename(join(context.install, name), join(backup, name)); moved.push(name); }
       await rename(join(payload, name), join(context.install, name)); installed.push(name);
     }
@@ -74,16 +107,20 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
   } catch (error) {
     if (!moved.length && !installed.length) throw error;
     try {
-      await worker.stop(false, registerAutostart);
+      await recovery.stop(false, registerAutostart);
       for (const name of installed.reverse()) await rm(join(context.install, name), { recursive: true, force: true, maxRetries: 3 });
       for (const name of moved.reverse()) await rename(join(backup, name), join(context.install, name));
     } catch (rollbackError) {
       keepBackup = true;
       throw new Error(`后台切换失败且回滚未完成，原载荷保存在 ${backup}。`, { cause: new AggregateError([error, rollbackError]) });
     }
-    if (hadApp) await worker.install(registerAutostart);
+    if (hadApp) await recovery.install(registerAutostart);
     throw new Error("新后台切换失败，已恢复原载荷和启动入口。", { cause: error });
   } finally { if (!keepBackup) await rm(backup, { recursive: true, force: true, maxRetries: 3 }); }
+}
+
+export async function resumeNpmBackend(context: Paths, worker: Pick<WindowsBridge, "address" | "install">, registerAutostart: boolean): Promise<void> {
+  if (existsSync(context.cli) && existsSync(join(context.install, "bundle.json")) && !await worker.address()) await worker.install(registerAutostart);
 }
 
 async function npmCli(): Promise<string> {
@@ -114,43 +151,85 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
   return failures;
 }
 
+// GUI 和脚本共用在线安装；MSI 拥有的运行时与工具始终由 Windows Installer 维护。
+export async function installNpmBackend(context: Paths, source: string, options: ReturnType<typeof npmInstallOptions>, log: Journal, wizard: Wizard) {
+  await checkSetupProgress(context, options);
+  const metadata = await checkNpmInstall(context, source, options.ownerAid, options.bridgeAid);
+  const recovery = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log);
+  await restoreMsiUpgrade(context);
+  wizard.progress({ id: "backend", label: "1. 安装准备", status: "running", detail: "正在从 npm 下载后台和生产依赖，原安装保留。" });
+  wizard.status("正在从 npm 下载后台和生产依赖。首次安装需要联网，请等待下载完成。");
+  let download: Awaited<ReturnType<typeof prepareNpmPackage>> | undefined;
+  let switching = false;
+  try {
+    const npm = await npmCli();
+    wizard.signal.throwIfAborted();
+    download = await prepareNpmPackage(context, argv => new Promise<string>((resolveCommand, reject) => {
+      const child = spawn(process.execPath, [npm, ...argv], { windowsHide: true, signal: wizard.signal, timeout: 15 * 60_000, env: { ...process.env, PATH: [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter) }, stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      const collect = (chunk: Buffer) => { const line = chunk.toString("utf8"); output = (output + line).slice(-100_000); log.write(line.trimEnd()); };
+      child.stdout.on("data", collect); child.stderr.on("data", collect);
+      child.once("error", reject);
+      child.once("exit", code => code === 0 ? resolveCommand(output) : reject(new Error(`npm 下载失败，退出码 ${code}：${output}`)));
+    }));
+    wizard.signal.throwIfAborted();
+    const current = await readJson<any>(resolve(context.cli, "..", "..", "..", "package.json"), undefined);
+    if (current?.name === "agent-bridge-aun") {
+      const before = String(current.version).split(".").map(Number), after = download.version.split(".").map(Number);
+      const difference = after.map((n, i) => n - before[i]).find(n => n !== 0);
+      if (difference !== undefined && difference < 0) throw new Error(`npm 版本 ${download.version} 低于本机 ${current.version}，已保留原后台，拒绝降级。`);
+    }
+    const installedSource = await readJson<any>(join(context.install, "install-source.json"), {});
+    const msi = installedSource.packaging === "msi-online";
+    if (!msi) {
+      await mkdir(join(download.directory, "runtime"), { recursive: true });
+      await cp(process.execPath, join(download.directory, "runtime", "node.exe"));
+      await cp(resolve(npm, "..", ".."), join(download.directory, "runtime", "node_modules", "npm"), { recursive: true });
+      for (const name of ["npm.cmd", "npm", "npx.cmd", "npx"]) {
+        const file = join(resolve(npm, "..", "..", "..", ".."), name);
+        if (existsSync(file)) await cp(file, join(download.directory, "runtime", name));
+      }
+      await cp(join(source, "node"), join(download.directory, "node"), { recursive: true });
+      await cp(join(source, "windows-host.exe"), join(download.directory, "windows-host.exe"));
+    }
+    await saveJson(join(download.directory, "bundle.json"), { ...metadata, version: download.version, nodeVersion: process.versions.node, packaging: msi ? "msi-online" : "script", downloadSource: "npm" });
+    wizard.status(`后台 ${download.version} 下载并校验完成，正在启动并核验健康状态。`);
+    const worker = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log, wizard.signal);
+    switching = true;
+    const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery);
+    wizard.progress({ id: "backend", label: "1. 安装准备", status: "done", detail: `后台 ${download.version} 已启动并通过健康检查。` });
+    const pluginFailures = await updatePlugins(api, wizard);
+    return { api, worker, pluginFailures, version: download.version };
+  } catch (error) {
+    if (!switching) {
+      try { await resumeNpmBackend(context, recovery, !options.noAutostart); }
+      catch (resumeError) { throw new AggregateError([error, resumeError], "在线安装失败，原后台恢复启动也失败；原文件和身份进度已保留。"); }
+    }
+    throw error;
+  } finally { if (download) await rm(download.directory, { recursive: true, force: true, maxRetries: 3 }); }
+}
+
 export async function npmInstallMain(source: string, argv = process.argv.slice(2)): Promise<void> {
   const options = npmInstallOptions(argv);
   if (options.help) { console.log(help); return; }
-  if (process.platform !== "win32" || process.arch !== "x64") throw new Error("该技能目前支持 Windows x64。");
+  if (process.platform !== "win32" || process.arch !== "x64") throw new Error("该安装脚本目前支持 Windows x64。");
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || major === 22 && minor < 16) throw new Error("需要 Node.js 22.16 或更高版本。");
   const context = paths(join(process.env.LOCALAPPDATA ?? "", "mu-agent-bridge"));
-  const metadata = await checkNpmInstall(context, source, options.ownerAid);
+  await checkSetupProgress(context, options);
+  await checkNpmInstall(context, source, options.ownerAid, options.bridgeAid);
   const npm = await npmCli();
   console.log(`Node.js ${process.version}；npm ${(await run(process.execPath, [npm, "--version"])).trim()}；工具完整性通过。`);
   if (options.preview) { console.log("预检通过，未下载软件、停止后台或修改身份。"); return; }
   const log = new Journal(context), wizard = new ConsoleWizard(log, options.ownerAid, options.allowWorkbuddyRestart);
   process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有配置和身份进度保留。")));
-  wizard.status("正在从 npm 下载最新后台和生产依赖；此时保留原安装。");
-  let download: Awaited<ReturnType<typeof prepareNpmPackage>> | undefined;
   try {
-    download = await prepareNpmPackage(context, argv => run(process.execPath, [npm, ...argv], 15 * 60_000));
-    await mkdir(join(download.directory, "runtime"), { recursive: true });
-    await cp(process.execPath, join(download.directory, "runtime", "node.exe"));
-    await cp(resolve(npm, "..", ".."), join(download.directory, "runtime", "node_modules", "npm"), { recursive: true });
-    for (const name of ["npm.cmd", "npm", "npx.cmd", "npx"]) {
-      const file = join(resolve(npm, "..", "..", "..", ".."), name);
-      if (existsSync(file)) await cp(file, join(download.directory, "runtime", name));
-    }
-    await cp(join(source, "node"), join(download.directory, "node"), { recursive: true });
-    await cp(join(source, "windows-host.exe"), join(download.directory, "windows-host.exe"));
-    await saveJson(join(download.directory, "bundle.json"), { ...metadata, version: download.version, nodeVersion: process.versions.node, packaging: "script", downloadSource: "npm" });
-    wizard.status(`后台 ${download.version} 下载并校验完成，正在切换安装。`);
-    const worker = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log, wizard.signal);
-    const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart);
-    const pluginFailures = await updatePlugins(api, wizard);
-    const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured)).run();
+    const { api, worker, pluginFailures, version } = await installNpmBackend(context, source, options, log, wizard);
+    const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured), options).run();
     result.failures = [...pluginFailures, ...(result.failures ?? [])];
     if (pluginFailures.length) result.completed = false;
     await saveJson(join(context.state, "installer-onboarding.json"), result);
-    console.log(JSON.stringify({ type: "result", ...result, daemonVersion: download.version, logPath: log.file }));
+    console.log(JSON.stringify({ type: "result", ...result, daemonVersion: version, logPath: log.file }));
     process.exitCode = result.completed ? 0 : 2;
   } catch (error) { log.error(error); throw error; }
-  finally { if (download) await rm(download.directory, { recursive: true, force: true, maxRetries: 3 }); }
 }

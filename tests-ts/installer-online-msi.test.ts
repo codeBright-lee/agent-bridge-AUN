@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import test from "node:test";
+
+const load = () => (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-installer.mjs")).href);
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+
+async function upgradeAction() {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  const action = wxs.match(/<CustomAction Id="PreserveBridgePayload"[^>]*ExeCommand="([^"]*)"[^>]*\/>/);
+  assert.ok(action, "旧 MSI 移除后台前必须保留可回滚载荷");
+  assert.match(action[0], /Return="check"/);
+  assert.doesNotMatch(action[0], /Execute="deferred"/);
+  const command = action[1].replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const script = command.match(/^"\[INSTALLFOLDER\]runtime\\node\.exe" -e "([^"]+)" "\[INSTALLFOLDER\]\."$/);
+  assert.ok(script, "必须直接调用旧版 Node.js，并避免安装目录尾反斜杠影响引号");
+  assert.doesNotMatch(script[1], /[\[\]]/, "备份脚本不能把 JS 方括号当作 MSI 属性展开");
+  return (install: string) => promisify(execFile)(process.execPath, ["-e", script[1], install]);
+}
+
+async function fixture() {
+  assert.ok(process.env.TMPDIR);
+  const directory = await mkdtemp(join(process.env.TMPDIR, "online-msi-"));
+  const project = join(directory, "project"), runtime = join(directory, "runtime"), staging = join(directory, "payload");
+  const native = join(directory, "windows-host.exe");
+  for (const folder of ["installer", "dist/installer/node/nested"]) await mkdir(join(project, folder), { recursive: true });
+  await mkdir(join(runtime, "node_modules", "npm", "bin"), { recursive: true });
+  await writeFile(join(runtime, "node.exe"), "官方 Node.js 测试文件");
+  await writeFile(join(runtime, "node_modules", "npm", "bin", "npm-cli.js"), "npm 测试文件");
+  await writeFile(join(project, "dist", "installer", "node", "entry.js"), "安装入口");
+  await writeFile(join(project, "dist", "installer", "node", "nested", "extra.js"), "其它安装脚本");
+  await writeFile(join(project, "dist", "installer", "node", "entry.js.map"), "构建调试文件");
+  await writeFile(join(project, "installer", "uninstall.ps1"), "卸载入口");
+  await writeFile(join(project, "installer", "WindowsHost.cpp"), "原生程序源码");
+  await writeFile(native, "原生程序测试文件");
+  await writeFile(native + ".json", JSON.stringify({ sourceSha256: digest("原生程序源码"), binarySha256: digest("原生程序测试文件") }));
+  const options = { "source-commit": "a".repeat(40), "installer-version": "1.0.113", "native-helper": native };
+  return { directory, project, runtime, staging, native, options, close: () => rm(directory, { recursive: true, force: true }) };
+}
+
+async function offlinePayload(install: string) {
+  const backend = join(install, "app", "node_modules", "agent-bridge-aun");
+  const bundle = { version: "1.0.107", sourceCommit: "a".repeat(40) };
+  await mkdir(join(backend, "dist", "src-ts"), { recursive: true });
+  await writeFile(join(backend, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: bundle.version }));
+  await writeFile(join(backend, "dist", "src-ts", "cli.js"), "旧后台入口");
+  await writeFile(join(install, "bundle.json"), JSON.stringify(bundle));
+  return bundle;
+}
+
+test("在线 MSI 构建入口可独立验证输入，不要求后台 tgz", async () => {
+  const { validateInstallerOptions } = await load();
+  const options = { "source-commit": "a".repeat(40), "installer-version": "1.0.113", "native-helper": "windows-host.exe" };
+  assert.doesNotThrow(() => validateInstallerOptions(options));
+  for (const name of ["source-commit", "installer-version", "native-helper"] as const) {
+    assert.throws(() => validateInstallerOptions({ ...options, [name]: "" }), /source-commit.*installer-version.*native-helper/);
+  }
+  assert.throws(() => validateInstallerOptions({ ...options, "source-commit": "不完整提交" }), /source-commit/);
+  assert.throws(() => validateInstallerOptions({ ...options, "installer-version": "1.0" }), /installer-version/);
+});
+
+test("在线 MSI 只准备运行时、编译安装脚本、辅助程序、卸载入口和来源清单", async () => {
+  const { prepareOnlinePayload, payloadFragment } = await load();
+  const f = await fixture();
+  try {
+    const metadata = await prepareOnlinePayload(f.project, f.runtime, f.staging, f.options);
+    assert.deepEqual((await readdir(f.staging)).sort(), ["install-source.json", "node", "runtime", "uninstall.ps1", "windows-host.exe"]);
+    assert.equal(await readFile(join(f.staging, "node", "nested", "extra.js"), "utf8"), "其它安装脚本");
+    assert.deepEqual((await readdir(join(f.staging, "node"))).sort(), ["entry.js", "nested"]);
+    assert.equal(await readFile(join(f.staging, "runtime", "node_modules", "npm", "bin", "npm-cli.js"), "utf8"), "npm 测试文件");
+    assert.equal(await readFile(join(f.staging, "uninstall.ps1"), "utf8"), "卸载入口");
+    assert.deepEqual(metadata, {
+      packaging: "msi-online", installerVersion: "1.0.113", sourceCommit: "a".repeat(40),
+      nodeVersion: "22.16.0", nodeArchiveSha256: "21c2d9735c80b8f86dab19305aa6a9f6f59bbc808f68de3eef09d5832e3bfbbd",
+      nativeSourceSha256: digest("原生程序源码"), nativeSha256: digest("原生程序测试文件"),
+    });
+    assert.deepEqual(JSON.parse(await readFile(join(f.staging, "install-source.json"), "utf8")), metadata);
+    const { fragment, files } = await payloadFragment(f.staging);
+    assert.equal(files, 7);
+    assert.equal((fragment.match(/<RegistryValue /g) ?? []).length, files, "每个文件都由 MSI 的独立组件维护");
+    assert.match(fragment, /Guid="f0082e62-3166-1d03-b467-06e13c658ac2"/, "保留旧离线 MSI 的 Node 组件标识");
+    assert.match(fragment, /uninstall\.ps1/);
+    assert.match(fragment, /install-source\.json/);
+    assert.doesNotMatch(fragment, /bundle\.json|agent-bridge-aun|entry\.js\.map/);
+  } finally { await f.close(); }
+});
+
+test("在线 MSI 拒绝原生辅助程序与源码或校验标记不一致", async () => {
+  const { prepareOnlinePayload } = await load();
+  const f = await fixture();
+  try {
+    await writeFile(join(f.project, "installer", "WindowsHost.cpp"), "更新后的源码");
+    await assert.rejects(prepareOnlinePayload(f.project, f.runtime, f.staging, f.options), /本次源码不一致/);
+    await writeFile(join(f.project, "installer", "WindowsHost.cpp"), "原生程序源码");
+    await writeFile(f.native, "未同步标记的程序");
+    await assert.rejects(prepareOnlinePayload(f.project, f.runtime, f.staging, f.options), /文件校验失败/);
+  } finally { await f.close(); }
+});
+
+test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.match(wxs, /UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83"/);
+  assert.match(wxs, /Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140"/);
+  assert.match(wxs, /<CustomAction Id="LaunchWizard"[^>]*--launch setup/);
+  assert.match(wxs, /<Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload"/);
+  assert.match(wxs, /<Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED"/);
+  assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles"/);
+  assert.match(wxs, /<Dialog Id="InstallWelcomeDlg"/);
+  assert.match(wxs, /联网下载后台.*管理员.*桌面 Agent/);
+  assert.match(wxs, /Name="ProductCode" Type="string" Value="\[ProductCode\]"/);
+  assert.match(wxs, /Name="InstallLocation" Type="string" Value="\[INSTALLFOLDER\]"/);
+  assert.ok(wxs.includes('<SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize"'), "安装路径属性必须在 MSI 解析目录后设置");
+});
+
+test("旧 MSI 升级备份可在失败后复用，保留原文件且不覆盖完整备份", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture(), install = join(f.directory, "旧安装 目录");
+  try {
+    const bundle = await offlinePayload(install);
+    await mkdir(join(install, "app", "nested"), { recursive: true });
+    await writeFile(join(install, "app", "nested", "package.json"), "旧后台及依赖");
+    await writeFile(join(install, "maintenance.log"), "维护记录");
+    await preserve(install);
+    assert.deepEqual((await readdir(join(install, ".msi-upgrade"))).sort(), ["app", "bundle.json"]);
+    assert.equal(await readFile(join(install, ".msi-upgrade", "app", "nested", "package.json"), "utf8"), "旧后台及依赖");
+    assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
+    assert.equal(await readFile(join(install, "app", "nested", "package.json"), "utf8"), "旧后台及依赖");
+    await writeFile(join(install, "app", "nested", "package.json"), "当前文件已变化");
+    await preserve(install);
+    assert.equal(await readFile(join(install, ".msi-upgrade", "app", "nested", "package.json"), "utf8"), "旧后台及依赖");
+    assert.equal(await readFile(join(install, "app", "nested", "package.json"), "utf8"), "当前文件已变化");
+    await rm(join(install, "app"), { recursive: true });
+    await rm(join(install, "bundle.json"));
+    await preserve(install);
+    assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
+  } finally { await f.close(); }
+});
+
+test("已有升级备份无效或与当前后台来源不同则保留并拒绝升级", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture(), install = join(f.directory, "核对旧备份");
+  try {
+    const bundle = await offlinePayload(install);
+    await preserve(install);
+    for (const changed of [{ ...bundle, version: "1.0.108" }, { ...bundle, sourceCommit: "b".repeat(40) }]) {
+      await writeFile(join(install, "bundle.json"), JSON.stringify(changed));
+      await assert.rejects(preserve(install), /备份与当前后台不一致/);
+      assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
+    }
+    await writeFile(join(install, "bundle.json"), JSON.stringify(bundle));
+    const backend = join(install, ".msi-upgrade", "app", "node_modules", "agent-bridge-aun");
+    for (const changed of [{ name: "other-package", version: bundle.version }, { name: "agent-bridge-aun", version: "1.0.108" }]) {
+      await writeFile(join(backend, "package.json"), JSON.stringify(changed));
+      await assert.rejects(preserve(install), /升级备份不完整/);
+    }
+    await writeFile(join(backend, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: bundle.version }));
+    await rm(join(backend, "dist", "src-ts", "cli.js"));
+    await assert.rejects(preserve(install));
+    assert.equal(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), "旧后台入口");
+    assert.ok((await readdir(install)).includes(".msi-upgrade"));
+  } finally { await f.close(); }
+});
+
+test("升级缺少旧后台或清单时跳过备份", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture();
+  try {
+    for (const missing of ["app", "bundle.json"]) {
+      const install = join(f.directory, "缺少" + missing);
+      await mkdir(install, { recursive: true });
+      if (missing !== "app") await mkdir(join(install, "app"));
+      if (missing !== "bundle.json") await writeFile(join(install, "bundle.json"), "旧来源清单");
+      await preserve(install);
+      await assert.rejects(readFile(join(install, ".msi-upgrade", "bundle.json")), { code: "ENOENT" });
+    }
+  } finally { await f.close(); }
+});
+
+test("升级备份复制失败会清除本次不完整备份，保留原载荷以便重试", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture(), install = join(f.directory, "待重试安装");
+  try {
+    const bundle = await offlinePayload(install);
+    await rm(join(install, "bundle.json"));
+    await mkdir(join(install, "bundle.json"));
+    await assert.rejects(preserve(install));
+    assert.equal(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), "旧后台入口");
+    assert.ok(!(await readdir(install)).includes(".msi-upgrade"));
+    await rm(join(install, "bundle.json"), { recursive: true });
+    await writeFile(join(install, "bundle.json"), JSON.stringify(bundle));
+    await preserve(install);
+    assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
+  } finally { await f.close(); }
+});

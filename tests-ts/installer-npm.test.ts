@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { join } from "node:path";
 import test from "node:test";
 import { paths, saveJson } from "../installer/node/common";
+import { WindowsBridge } from "../installer/node/windows";
 
 const modulePath = "../installer/node/npm-install";
 async function fixture() {
@@ -20,13 +21,145 @@ async function fixture() {
   return { root, context, source, close: () => rm(root, { recursive: true, force: true }) };
 }
 
-test("npm 安装参数要求明确 Owner，保留原有重启与自启选项", () => {
+test("npm 安装支持自身 Owner 默认值及明确的管理员和桌面选择", () => {
   const { npmInstallOptions } = require(modulePath);
   assert.equal(npmInstallOptions(["--owner", "owner.agentid.cn"]).ownerAid, "owner.agentid.cn");
   assert.equal(npmInstallOptions(["--preview"]).preview, true);
-  assert.throws(() => npmInstallOptions([]), /Owner/);
+  assert.equal(npmInstallOptions([]).ownerAid, undefined);
+  const chosen = npmInstallOptions(["--aid", "admin.agentid.cn", "--bind", "qwenwork=existing.agentid.cn", "--create", "workbuddy=new.agentid.cn", "--skip", "doubao"]);
+  assert.equal(chosen.bridgeAid, "admin.agentid.cn");
+  assert.deepEqual(chosen.agents, { qwenwork: { mode: "bind", aid: "existing.agentid.cn" }, workbuddy: { mode: "create", aid: "new.agentid.cn" }, doubao: { mode: "skip" } });
+  assert.throws(() => npmInstallOptions(["--bind", "workbuddy=one.agentid.cn", "--skip", "workbuddy"]), /重复/);
   assert.throws(() => npmInstallOptions(["--owner", "--no-autostart"]), /Owner/);
   assert.throws(() => npmInstallOptions(["--owner", "owner.agentid.cn", "--unknown"]), /不支持/);
+});
+
+test("MSI 在线切换只替换后台与运行清单，运行时和工具保持原文件", async () => {
+  const { switchNpmPayload } = require(modulePath);
+  const f = await fixture();
+  try {
+    for (const name of ["runtime", "node"]) { await mkdir(join(f.context.install, name), { recursive: true }); await writeFile(join(f.context.install, name, "keep"), "MSI 文件"); }
+    await writeFile(join(f.context.install, "windows-host.exe"), "MSI helper");
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    const payload = join(f.root, "download");
+    await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+    await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+    const api = { healthy: true };
+    assert.equal(await switchNpmPayload(f.context, payload, { async stop() {}, async install() { return api; } }, false), api);
+    assert.equal(await readFile(join(f.context.install, "runtime", "keep"), "utf8"), "MSI 文件");
+    assert.equal(await readFile(join(f.context.install, "node", "keep"), "utf8"), "MSI 文件");
+    assert.equal(await readFile(join(f.context.install, "windows-host.exe"), "utf8"), "MSI helper");
+    assert.equal(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")).downloaded, true);
+  } finally { await f.close(); }
+});
+
+test("预检在停止后台前拒绝改变原管理员 AID", async () => {
+  const { checkNpmInstall } = require(modulePath);
+  const f = await fixture();
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {} });
+    await assert.rejects(checkNpmInstall(f.context, f.source, undefined, "other.agentid.cn"), /管理员/);
+  } finally { await f.close(); }
+});
+
+test("旧安装进度省略 mode 时仍按新建解释，预检拒绝改成绑定", async () => {
+  const { checkSetupProgress } = require(modulePath), f = await fixture();
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: { workbuddy: { aid: "wb.agentid.cn", status: "created" } } });
+    await assert.rejects(checkSetupProgress(f.context, { agents: { workbuddy: { mode: "bind", aid: "wb.agentid.cn" } } }), /原进度/);
+    await checkSetupProgress(f.context, { agents: { workbuddy: { mode: "create", aid: "wb.agentid.cn" } } });
+  } finally { await f.close(); }
+});
+
+test("Skill 预检拒绝覆盖旧离线 MSI 管理的运行时", async () => {
+  const { checkNpmInstall } = require(modulePath), f = await fixture();
+  try {
+    await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.107", installerVersion: "1.0.112", sourceCommit: "a".repeat(40) });
+    await assert.rejects(checkNpmInstall(f.context, f.source), /旧版 MSI/);
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    await checkNpmInstall(f.context, f.source);
+  } finally { await f.close(); }
+});
+
+test("旧 MSI 移除后台后从升级备份恢复，不触碰新 MSI 的工具", async () => {
+  const { restoreMsiUpgrade } = require("../installer/node/common"), f = await fixture();
+  try {
+    const backup = join(f.context.install, ".msi-upgrade");
+    await saveJson(join(backup, "bundle.json"), { version: "1.0.107", installerVersion: "1.0.112", sourceCommit: "a".repeat(40) });
+    await saveJson(join(backup, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.107" });
+    await mkdir(join(backup, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts"), { recursive: true });
+    await writeFile(join(backup, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "原后台");
+    await writeFile(join(f.context.install, "windows-host.exe"), "新 MSI 工具");
+    assert.equal(await restoreMsiUpgrade(f.context), true);
+    assert.equal(await readFile(f.context.cli, "utf8"), "原后台");
+    assert.equal(await readFile(join(f.context.install, "windows-host.exe"), "utf8"), "新 MSI 工具");
+    assert.equal(await restoreMsiUpgrade(f.context), false);
+  } finally { await f.close(); }
+});
+
+test("在线下载失败恢复已被 MSI 停止的原后台，已运行时不重启", async () => {
+  const { resumeNpmBackend } = require(modulePath), f = await fixture();
+  try {
+    await mkdir(join(f.context.cli, ".."), { recursive: true });
+    await writeFile(f.context.cli, "原后台");
+    await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.107" });
+    let running = false, starts = 0;
+    const worker = { async address() { return running ? { pid: 1, port: 1234 } : undefined; }, async install() { starts++; running = true; } };
+    await resumeNpmBackend(f.context, worker, false);
+    await resumeNpmBackend(f.context, worker, false);
+    assert.equal(starts, 1);
+  } finally { await f.close(); }
+});
+
+test("取消新版本启动后，回滚使用不受取消信号影响的恢复入口", async () => {
+  const { switchNpmPayload } = require(modulePath), f = await fixture();
+  try {
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    const payload = join(f.root, "download");
+    await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+    await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+    let resumed = 0;
+    const worker = { async stop() {}, async install() { throw new Error("用户取消启动"); } };
+    const recovery = { async stop() {}, async install() { resumed++; return {}; } };
+    await assert.rejects(switchNpmPayload(f.context, payload, worker, false, recovery), /已恢复/);
+    assert.equal(resumed, 1);
+    assert.equal(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")).preserved, true);
+  } finally { await f.close(); }
+});
+
+test("MSI 卸载清除在线后台文件，保留由 MSI 管理的运行时和工具", async () => {
+  const f = await fixture(), previous = process.env.APPDATA;
+  process.env.APPDATA = join(f.root, "Roaming");
+  try {
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.108" });
+    await saveJson(join(f.context.install, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.108" });
+    await writeFile(join(f.context.install, "windows-host.exe"), "MSI helper");
+    const { Journal } = require("../installer/node/common");
+    class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
+    await new FixtureBridge(f.context, new Journal(f.context)).uninstall(false, false);
+    await assert.rejects(readFile(join(f.context.install, "app", "package.json")), { code: "ENOENT" });
+    await assert.rejects(readFile(join(f.context.install, "bundle.json")), { code: "ENOENT" });
+    assert.equal(await readFile(join(f.context.install, "windows-host.exe"), "utf8"), "MSI helper");
+  } finally { if (previous === undefined) delete process.env.APPDATA; else process.env.APPDATA = previous; await f.close(); }
+});
+
+test("旧 MSI 升级后尚未进入在线向导也可卸载并清理已核验备份", async () => {
+  const f = await fixture(), previous = process.env.APPDATA;
+  process.env.APPDATA = join(f.root, "Roaming");
+  try {
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    const backup = join(f.context.install, ".msi-upgrade"), pkg = join(backup, "app", "node_modules", "agent-bridge-aun");
+    await saveJson(join(backup, "bundle.json"), { version: "1.0.107", sourceCommit: "a".repeat(40) });
+    await saveJson(join(pkg, "package.json"), { name: "agent-bridge-aun", version: "1.0.107" });
+    await mkdir(join(pkg, "dist", "src-ts"), { recursive: true });
+    await writeFile(join(pkg, "dist", "src-ts", "cli.js"), "原后台");
+    const { Journal } = require("../installer/node/common");
+    class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
+    await new FixtureBridge(f.context, new Journal(f.context)).uninstall(false, false);
+    assert.ok(!(await readdir(f.context.install)).includes(".msi-upgrade"));
+    assert.ok(!(await readdir(f.context.install)).includes("app"));
+  } finally { if (previous === undefined) delete process.env.APPDATA; else process.env.APPDATA = previous; await f.close(); }
 });
 
 test("npm 安装跳过原本失败的桌面插件，继续其它更新且不触发停止或重启", async () => {

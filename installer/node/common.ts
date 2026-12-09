@@ -14,7 +14,9 @@ export function isValidOnboardingProgress(value: unknown): boolean {
   const state = value as Record<string, any>, agents = state.agents;
   return state.schemaVersion === 1 && typeof state.ownerAid === "string" && aidPattern.test(state.ownerAid) && typeof state.bridgeAid === "string" && aidPattern.test(state.bridgeAid)
     && !!agents && typeof agents === "object" && !Array.isArray(agents)
-    && Object.entries(agents).every(([id, agent]: [string, any]) => officeIds.includes(id) && !!agent && typeof agent === "object" && !Array.isArray(agent) && typeof agent.aid === "string" && aidPattern.test(agent.aid) && typeof agent.status === "string");
+    && Object.entries(agents).every(([id, agent]: [string, any]) => officeIds.includes(id) && !!agent && typeof agent === "object" && !Array.isArray(agent) && typeof agent.status === "string"
+      && (agent.mode === undefined || ["create", "bind", "skip"].includes(agent.mode))
+      && (agent.mode === "skip" ? agent.status === "skipped" && agent.aid === undefined : typeof agent.aid === "string" && aidPattern.test(agent.aid)));
 }
 export interface Paths { install: string; state: string; user: string; local: string; home: string; temp: string; node: string; cli: string; host: string; }
 export function paths(install = resolve(__dirname, ".."), env = process.env): Paths {
@@ -147,4 +149,26 @@ export async function verifyPayload(context: Paths): Promise<{ version: string; 
   const metadata = await readJson<any>(resolve(context.cli, "..", "..", "..", "package.json"));
   if (!existsSync(context.node) || !existsSync(context.host) || metadata.name !== "agent-bridge-aun" || metadata.version !== bundle.version) throw new Error("安装包文件缺失或后台版本与清单不一致，请使用 MSI 的修复功能。");
   return bundle;
+}
+
+export async function restoreMsiUpgrade(context: Paths): Promise<boolean> {
+  const backup = join(context.install, ".msi-upgrade");
+  if (!existsSync(backup)) return false;
+  const info = await lstat(backup);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("MSI 升级备份不是普通目录，已保留并停止恢复。");
+  const bundle = await readJson<any>(join(backup, "bundle.json"));
+  const app = join(backup, "app"), pkg = join(app, "node_modules", "agent-bridge-aun");
+  const metadata = await readJson<any>(join(pkg, "package.json"));
+  if (metadata.name !== "agent-bridge-aun" || metadata.version !== bundle.version || !/^\d+\.\d+\.\d+$/.test(bundle.version ?? "") || !/^[a-f0-9]{40}$/.test(bundle.sourceCommit ?? "")) throw new Error("MSI 升级备份清单不一致，已保留并停止恢复。");
+  await readFile(join(pkg, "dist", "src-ts", "cli.js"));
+  // 旧 MSI 可能留下未登记文件；合并完整副本，失败时仍可从同一备份重试。
+  const current = join(context.install, "app");
+  for (const directory of [app, ...(existsSync(current) ? [current] : [])]) {
+    const stat = await lstat(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("后台路径不是普通目录，已保留升级备份并停止恢复。");
+  }
+  await cp(app, current, { recursive: true });
+  await saveJson(join(context.install, "bundle.json"), bundle);
+  await rm(backup, { recursive: true, force: true, maxRetries: 3 });
+  return true;
 }

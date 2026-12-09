@@ -16,6 +16,7 @@ const helperBytes = await readFile(resolve(helper));
 if (native.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp"))) || native.binarySha256 !== digest(helperBytes)) throw new Error("Windows 辅助程序与本次源码不一致。");
 const skill = join(resolve(output), "agent-bridge-install");
 await cp(join(root, "skills", "agent-bridge-install"), skill, { recursive: true });
+await cp(join(root, "installer", "uninstall.ps1"), join(skill, "scripts", "uninstall.ps1"));
 const target = join(skill, "scripts", "node");
 await mkdir(target, { recursive: true });
 for (const name of ["automatic", "common", "console", "entry", "windows", "ui", "npm-install"]) await cp(join(root, "dist", "installer", "node", name + ".js"), join(target, name + ".js"));

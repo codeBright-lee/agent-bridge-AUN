@@ -246,11 +246,7 @@ internal static class WorkBuddyUninstall
             var clearData = removeData.Checked;
             var clearBindings = removeBindings.Checked;
             await Task.Run(() => RunMaintenance(false, clearData, clearBindings));
-            if (bundle != null)
-            {
-                DeleteTree(InstallRoot);
-                if (removeInstallFiles.Checked) RemoveInstallFiles(bundle.installerVersion);
-            }
+            if (bundle != null && removeInstallFiles.Checked) RemoveInstallFiles(bundle.installerVersion);
             AppendLog("Agent Bridge 卸载完成。");
             status.Text = "卸载与清理完成。日志位于：" + LogFile;
             MessageBox.Show(form, status.Text, "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -297,22 +293,6 @@ internal static class WorkBuddyUninstall
             }
         }
         finally { Directory.Delete(work, true); }
-    }
-
-    private static void DeleteTree(string path)
-    {
-        foreach (var child in Directory.GetFileSystemEntries(path))
-        {
-            var attributes = File.GetAttributes(child);
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-            {
-                if ((attributes & FileAttributes.Directory) != 0) Directory.Delete(child, false);
-                else File.Delete(child);
-            }
-            else if ((attributes & FileAttributes.Directory) != 0) DeleteTree(child);
-            else File.Delete(child);
-        }
-        Directory.Delete(path, false);
     }
 
     private static void RemoveInstallFiles(string installerVersion)

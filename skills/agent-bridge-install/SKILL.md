@@ -1,25 +1,34 @@
 ---
 name: agent-bridge-install
-description: 在 Windows 安装或更新 Agent Bridge，并只为本机已安装的桌面 Agent 下载对应插件时使用。
+description: 在 Windows 安装、更新或卸载 Agent Bridge，并为本机桌面 Agent 下载对应插件和配置身份时使用。
 ---
 
 # 安装 Agent Bridge
 
-需要 Windows x64、Node.js 22.16 或更高版本及 npm。后台和基础插件通过 npm 获取；离线安装器内含主包、`agent-bridge-auncore`、ABWeb 与 `agent-bridge-manager`。WorkBuddy、千问、豆包等桌面插件只在检测到对应客户端后下载。AID、后台状态和安装配置统一位于 `%USERPROFILE%\.agent-bridge`；程序文件仍位于 `%LOCALAPPDATA%\mu-agent-bridge`。
+脚本需要 Windows x64、Node.js 22.16 或更高版本及 npm。后台和基础插件通过 npm 获取；WorkBuddy、千问、豆包等桌面插件只在检测到对应客户端后下载。MSI 自带 Node.js、npm 和安装工具，客户机无需预装这些运行环境，安装时同样从 npm 下载后台。AID、后台状态和安装配置统一位于 `%USERPROFILE%\.agent-bridge`；程序文件位于 `%LOCALAPPDATA%\mu-agent-bridge`。
 
 安装、升级及首次启动时自动迁移旧目录，无需再让用户挑选身份或逐项确认：旧默认 AUN 目录仅在本次配置使用默认 AUN 路径时迁入新位置；旧配置若把 `aun_path` 指向 `.evolcore`，只移动 Agent Bridge 自己的 `created_aids` 和旧版 `created-aids.json` 账本记录的 `AIDs/<AID>` 子目录，迁移后恢复其绑定。绝不搬动 EvolCore 根目录、未登记 AID 或共享文件，也不顺带搬迁另一份旧默认 AUN 库。冲突时停止并保留源身份和目标数据；迁移成功后只删除已移动的源身份子目录。
 
-开始前一次性向用户收集三项信息：Owner AID、是否允许安装时重启 WorkBuddy、是否启用登录自启动。把三项写入完整命令后执行；检查并复用同一组参数重试，不在后续步骤重复询问。Owner AID 必须由用户提供，不能从示例或 SDK 默认值推断。没有重启许可时保留 WorkBuddy 当前状态，继续处理其它 Agent。选择关闭自启动时使用 `--no-autostart`。
+开始前确认用户指定的管理员 AID、Owner、桌面 Agent 身份选择、自启动和 WorkBuddy 重启许可；已有选择直接复用，不重复询问。`--aid` 指定管理员 AID；全新安装省略时生成一个，`--owner` 省略时以管理员自身为 Owner。已有安装始终沿用原管理员与 Owner，不允许借重试转移归属。外部 Owner 必须使用用户提供的真实 AID。桌面 Agent 可用 `--create 客户端=AID` 新建，`--bind 客户端=AID` 绑定本工程已有的本地身份，或 `--skip 客户端` 暂不绑定；未指定时由原自动发现流程处理。没有重启许可时保留 WorkBuddy 当前状态，继续处理其它 Agent。关闭自启动使用 `--no-autostart`。
 
 先运行一次预检，再运行一次正式安装：
 
 ```text
-node scripts/install.cjs --preview --owner <用户指定的Owner-AID>
-node scripts/install.cjs --owner <用户指定的Owner-AID> [--allow-workbuddy-restart] [--no-autostart]
+node scripts/install.cjs --preview --aid <用户指定的管理员AID>
+node scripts/install.cjs --aid <用户指定的管理员AID> [--owner <外部Owner-AID>] [--create workbuddy=<新建AID>] [--bind qwenwork=<已有本地AID>] [--skip doubao] [--allow-workbuddy-restart] [--no-autostart]
 ```
 
 命令方括号部分按用户刚才确认的选择添加；不询问相同许可。检查预检结果后运行正式安装并持续读取输出。安装器会下载并校验后台、切换载荷、保留旧版本供失败回滚、更新已就绪插件，再检测本机桌面程序并下载缺少的对应插件。单个客户端失败时继续处理其它客户端，并列明失败项。
 
-首次运行会创建或恢复 Bridge 身份。真实 Owner 批准仍需在 AUN 客户端完成；安装器不代替批准。只在 Windows 任务计划程序确实要求提升权限时响应一次系统授权提示，不要求用户重复填写参数。WorkBuddy 自身的工具授权和系统策略由对应环境处理，不能绕过。
+首次运行会创建或恢复管理员身份。选择外部 Owner 时，真实协议批准仍需在 AUN 客户端完成；安装器不代替批准。桌面身份由管理员拥有；绑定已有身份需满足原归属校验。只在 Windows 任务计划程序确实要求提升权限时响应一次系统授权提示，不要求用户重复填写参数。WorkBuddy 自身的工具授权和系统策略由对应环境处理，不能绕过。
 
 退出码 `0` 表示完成，`2` 表示部分 Agent 未完成，`1` 表示安装中断。失败后保留日志和身份进度；用相同完整命令重试，不重复创建已保存的身份。完成后运行 `aba status` 并汇报后台与插件版本、Bridge AID、桌面 Agent 关联、失败项及日志路径。日志位于 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`。
+
+卸载先只读预览，确认用户要求后执行：
+
+```text
+node scripts/uninstall.cjs --preview
+node scripts/uninstall.cjs
+```
+
+该入口复用同目录 `uninstall.ps1`，停止本工程后台、移除启动入口、插件及核验通过的程序文件，默认保留配置、会话和 AID 私钥。MSI 安装自动委托 Windows Installer，不手动删除 MSI 文件。缺少载荷清单时仅清理已核验的包，保留未知目录。只有用户明确要求清除本工程数据和本工程记录创建的本地密钥时才加 `--remove-data=1`；仅解除桌面关联时加 `--remove-bindings=1`。共享身份、EvolCore、其它工程和桌面应用保留。交付时必须保留整个技能目录，不能只复制入口脚本。

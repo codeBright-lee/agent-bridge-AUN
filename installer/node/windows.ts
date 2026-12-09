@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { aidPattern, BridgeApi, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, run, saveJson, systemExe, verifyPayload } from "./common";
+import { aidPattern, BridgeApi, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson, systemExe, verifyPayload } from "./common";
 
 export interface WindowsProcess { pid: number; created: string; exe: string; command: string; }
 const packageNames = ["mu-agent-bridge", "mu-agent-daemon", "agent-bridge-auncore", ...["aun", "abweb", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes", "manager", "personal-assistant", "feishu", "codex-cli", "claude-cli"].map(id => `agent-bridge-${id}`)];
@@ -208,6 +208,14 @@ export class WindowsBridge {
     this.log.step = "准备卸载";
     const root = resolve(this.context.state), protectedRoots = [this.context.home, this.context.local, process.env.APPDATA, process.env.SystemRoot, parse(root).root].filter((p): p is string => !!p);
     if (protectedRoots.some(p => normalize(p) === normalize(root))) throw new Error("Bridge 状态目录指向系统或用户根目录，已停止卸载。");
+    const source = await readJson<any>(join(this.context.install, "install-source.json"), {});
+    if (source.packaging === "msi-online") await restoreMsiUpgrade(this.context);
+    const onlineApp = source.packaging === "msi-online" && existsSync(join(this.context.install, "app"));
+    if (onlineApp) {
+      const app = join(this.context.install, "app"), metadata = await readJson<any>(resolve(this.context.cli, "..", "..", "..", "package.json"));
+      const bundle = await readJson<any>(join(this.context.install, "bundle.json"));
+      if ((await lstat(app)).isSymbolicLink() || metadata.name !== "agent-bridge-aun" || metadata.version !== bundle.version) throw new Error("在线后台与安装清单不一致，未删除程序文件。");
+    }
     const packages = await this.packages();
     const configPath = join(this.context.state, "aun", "config.json");
     let config = await readJson<any>(configPath, {});
@@ -264,6 +272,8 @@ export class WindowsBridge {
       this.log.write("已清除 Bridge 个人数据；只保留本次卸载结果，不包含原数据。");
     } else this.log.write("用户配置、会话、AID 私钥已保留。");
     for (const name of ["nodejs"]) await rm(join(this.context.local, "mu-agent-bridge", name), { recursive: true, force: true, maxRetries: 3 });
+    if (onlineApp) await rm(join(this.context.install, "app"), { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
+    if (source.packaging === "msi-online") await rm(join(this.context.install, "bundle.json"), { force: true });
     this.log.write("后台、项目插件和启动入口清理已完成；MSI 将移除包内运行环境。");
   }
   async retireLegacy(): Promise<void> {

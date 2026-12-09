@@ -13,7 +13,7 @@ node node_modules/agent-bridge-aun/dist/skills/agent-bridge-install/scripts/inst
 node node_modules/agent-bridge-aun/dist/skills/agent-bridge-install/scripts/install.cjs --owner <你的Owner-AID>
 ```
 
-需要 Windows x64、Node.js 22.16 或更高版本及 npm。`npm install` 只下载包；第二行是只读预检，第三行才安装后台、按已安装桌面下载对应插件并处理身份关联。Owner AID 由用户提供，真实协议批准仍需本人完成。安装说明和可复用技能分别位于包内 `dist/skills/agent-bridge-install/SKILL.md`、`dist/skills/agent-bridge-migrate/SKILL.md`；所有脚本运行文件随总包提供，桌面 Agent 可以直接读说明、执行脚本并在当前对话展示输出。目录位置以本次 `npm install` 的工作目录为准；全局安装时可用 `npm root -g` 定位总包。
+需要 Windows x64、Node.js 22.16 或更高版本及 npm。`npm install` 只下载包；第二行是只读预检，第三行才安装后台、按已安装桌面下载对应插件并处理身份关联。管理员 AID 默认生成，可用 `--aid` 指定；全新安装默认以管理员自身作为 Owner，填写 `--owner` 时由该 Owner 完成真实协议批准。安装说明和可复用技能分别位于包内 `dist/skills/agent-bridge-install/SKILL.md`、`dist/skills/agent-bridge-migrate/SKILL.md`；所有脚本运行文件随总包提供，桌面 Agent 可以直接读说明、执行脚本并在当前对话展示输出。目录位置以本次 `npm install` 的工作目录为准；全局安装时可用 `npm root -g` 定位总包。
 
 升级后的后台会自动检测、迁移旧目录。仅需手动重试时，在已安装总包的目录执行：
 

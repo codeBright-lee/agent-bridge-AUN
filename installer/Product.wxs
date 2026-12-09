@@ -7,12 +7,15 @@
     <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
     <Property Id="MsiLogging" Value="voicewarmup" />
     <Property Id="ARPCOMMENTS" Value="Bridge 后台与办公 AI 连接；支持修改配置、修复重装及可选数据清理卸载。" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
         <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="ProductCode" Type="string" Value="[ProductCode]" />
+          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
         </Component>
       </Directory>
     </StandardDirectory>
@@ -20,6 +23,8 @@
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
     <!-- 在 Windows 检查文件占用前释放 Bridge 文件。旧入口缺失时仍允许修复。 -->
     <CustomAction Id="ReleaseBridgeFiles" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Return="ignore" />
+    <!-- 旧离线 MSI 会移除后台文件，先保留未登记的副本供在线安装失败时恢复。 -->
+    <CustomAction Id="PreserveBridgePayload" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; -e &quot;const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),d=p.join(r,'.msi-upgrade'),a=p.join(r,'app'),b=p.join(r,'bundle.json');function check(){const m=JSON.parse(f.readFileSync(p.join(d,'bundle.json'),'utf8')),v=JSON.parse(f.readFileSync(p.join(d,'app','node_modules','agent-bridge-aun','package.json'),'utf8'));if(v.name!=='agent-bridge-aun'||typeof m.version!=='string'||v.version!==m.version||!f.statSync(p.join(d,'app','node_modules','agent-bridge-aun','dist','src-ts','cli.js')).isFile())throw new Error('升级备份不完整，请保留文件并检查。');if(f.existsSync(b)){const c=JSON.parse(f.readFileSync(b,'utf8'));if(c.version!==m.version||c.sourceCommit!==m.sourceCommit)throw new Error('升级备份与当前后台不一致，已保留原文件。');}}if(f.existsSync(d)){check();}else if(f.existsSync(a)&amp;&amp;f.existsSync(b)){f.mkdirSync(d);try{f.cpSync(a,p.join(d,'app'),{recursive:true});f.copyFileSync(b,p.join(d,'bundle.json'));check();}catch(e){f.rmSync(d,{recursive:true,force:true});throw e;}}&quot; &quot;[INSTALLFOLDER].&quot;" Return="check" />
     <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="check" />
     <!-- 修复前释放包内运行文件；入口本身缺失时仍允许 MSI 恢复文件，失败详情留在 MSI 日志。 -->
     <CustomAction Id="StopBridgeForRepair" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="ignore" />
@@ -34,7 +39,7 @@
       <Property Id="DefaultUIFont" Value="Normal" />
       <Dialog Id="InstallWelcomeDlg" Width="390" Height="240" Title="Bridge 安装">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="安装后台及办公 AI 自动配置向导。安装后会等待 Bridge 归属批准，再自动查找和关联办公 AI。已有用户关联会保留。" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="安装后打开向导，分三步完成：1. 联网下载后台；2. 初始化管理员；3. 绑定桌面 Agent。请保持网络连接，已有配置和关联会保留。" />
         <Control Id="Install" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="安装">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -44,7 +49,7 @@
       </Dialog>
       <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="Bridge 升级">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="已安装较早的 Bridge。升级会保留个人数据和 AID 关联。修改、修复或卸载已安装版本，可从开始菜单打开“agent-bridge-aun 安装维护”。" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="升级安装工具后打开在线向导，联网下载最新后台，并沿用管理员和桌面 Agent 关联。个人数据会保留，请保持网络连接。" />
         <Control Id="Upgrade" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="升级">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -114,7 +119,7 @@
         </Control>
       </Dialog>
       <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
-        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="操作已完成。安装或修复后，请查看浏览器中的自动配置进度。以后可从开始菜单打开“agent-bridge-aun 安装维护”，选择修改、修复或卸载。" />
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装工具已就绪。安装或修复后，请在浏览器向导中完成后台下载、管理员初始化和桌面 Agent 绑定。以后可从开始菜单打开“agent-bridge-aun 安装维护”。" />
         <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="完成">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -145,7 +150,8 @@
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="ReleaseBridgeFiles" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND REINSTALL AND NOT REMOVE" />
       <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
       <Custom Action="PrepareCleanupBridge" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />

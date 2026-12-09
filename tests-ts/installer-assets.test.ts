@@ -132,14 +132,15 @@ test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async (
   assert.match(wxs, /<Custom Action="LaunchConfiguration" After="LaunchWizard" Condition="BRIDGE_ACTION=&quot;modify&quot; AND NOT REMOVE"/);
 });
 
-test("MSI 固定内嵌后台包并提供可选关联清理", async () => {
+test("MSI 仅内嵌运行时与在线工具并提供可选关联清理", async () => {
   const build = await readFile("scripts/build-installer.mjs", "utf8");
   const maintenance = await readFile("installer/node/entry.ts", "utf8");
   const uninstall = await readFile("installer/node/windows.ts", "utf8");
   assert.match(build, /sourceCommit: options\["source-commit"\]/);
-  assert.match(build, /sha256: digest\(await readFile\(options.package\)\)/);
+  assert.match(build, /packaging: "msi-online"/);
+  assert.doesNotMatch(build, /options\.package|--ignore-scripts/);
   assert.match(build, /Bridge安装维护\.msi/);
-  assert.match(build, /--ignore-scripts/);
+  assert.match(build, /install-source\.json/);
   assert.match(maintenance, /argv.includes\("--remove-bindings=1"\)/);
   assert.match(uninstall, /async uninstall\(removeData: boolean, removeBindings: boolean\)/);
   assert.match(uninstall, /api\/plugins\/aun\/unbind/);

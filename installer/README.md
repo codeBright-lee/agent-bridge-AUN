@@ -1,8 +1,8 @@
 # Windows MSI 安装与维护
 
-当前 MSI 使用 `node/` 下的 TypeScript 实现安装、自动关联与卸载。构建时编译为 JavaScript，随 Node.js 22.16.0、后台包和全部生产依赖一起内嵌；客户机不需要预装 Node.js、npm、TypeScript 或脚本宿主，不在安装时执行 `npm install`。支持 Windows 10/11 x64，需要系统浏览器显示本机安装向导；AID 创建及审批需要联网。
+当前 MSI 使用 `node/` 下的 TypeScript 实现安装、关联与卸载。构建时编译为 JavaScript，只内嵌 Node.js 22.16.0、npm 和安装维护工具；后台与插件在安装时从 npm 下载，不再随 MSI 固定一份后台。客户机不需要预装 Node.js、npm 或 TypeScript。支持 Windows 10/11 x64，需要系统浏览器显示本机安装向导，并能联网访问 npm 与 AUN 服务。
 
-`WindowsHost.cpp` 只封装 Node.js 未直接提供的 Windows 用户 SID、进程核验、注册表、系统打开和 UAC 接口。辅助程序静态链接，不需要额外安装 .NET 或 C++ 运行库。保留旧 PowerShell 文件供既有安装器兼容和回归参考，新 MSI 不调用它们。
+`WindowsHost.cpp` 只封装 Node.js 未直接提供的 Windows 用户 SID、进程核验、注册表、系统打开和 UAC 接口。辅助程序静态链接，不需要额外安装 .NET 或 C++ 运行库。`uninstall.ps1` 随 MSI 和安装技能提供独立卸载入口；MSI 的维护动作使用 Node.js。其它旧 PowerShell 安装文件供既有安装器兼容和回归参考。
 
 ## 构建
 
@@ -14,13 +14,13 @@ Linux 开发机准备 MinGW-w64 后，在会话 `TMPDIR` 编译辅助程序：
 node scripts/build-installer-native.mjs "$TMPDIR/windows-host.exe"
 ```
 
-Windows 构建机安装 Node.js、项目开发依赖和 WiX 7，并设置本次构建的 `TMPDIR`。将已核验的后台 npm 包、辅助程序及其 `.json` 校验清单复制到构建机，再运行：
+Windows 构建机安装 Node.js、项目开发依赖和 WiX 6 或 7，并设置本次构建的 `TMPDIR`。将辅助程序及其 `.json` 校验清单复制到构建机，再运行：
 
 ```text
-node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位安装器源码提交> --installer-version <独立MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
+node scripts/build-installer.mjs --source-commit <40位安装器源码提交> --installer-version <独立MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
 ```
 
-可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包。全部 npm 依赖在构建机准备，禁止客户安装时临时下载运行依赖。构建器核验辅助程序源码及二进制哈希，并将后台版本、源码提交和运行环境哈希写入 `bundle.json`。同名安装包已存在时停止，不覆盖已交付版本。
+可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包，保留官方 npm。构建器核验辅助程序源码及二进制哈希，并将工具版本、源码提交、运行环境哈希及 `packaging: "msi-online"` 写入 `install-source.json`。后台下载、包名与插件清单核验成功后才切换 `app`，不替换 MSI 拥有的运行时和工具。同名安装包已存在时停止，不覆盖已交付版本。
 
 ### WorkBuddy 在线安装 Skill（推荐）
 
@@ -32,13 +32,15 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 node scripts/build-workbuddy-install-skill.mjs <windows-host.exe> <全新输出目录> <40位源码提交> <安装工具版本>
 ```
 
-输出目录包含完整技能目录和 `agent-bridge-install.zip`。直接给 WorkBuddy 的指令见 [普通文本说明](WorkBuddy自动安装说明.txt)。技能先预检环境和 Owner，下载并核验后台后才切换安装；健康失败回滚原载荷，下载失败不停止原后台。配置、会话、AID 和已有关联保留，审批与办公 AI 自动关联继续复用原安装器。
+输出目录包含完整技能目录和 `agent-bridge-install.zip`。直接给 WorkBuddy 的指令见 [普通文本说明](WorkBuddy自动安装说明.txt)。技能先预检环境、管理员和归属，下载并核验后台后才切换安装；健康失败回滚原载荷，下载失败不停止原后台。配置、会话、AID 和已有关联保留，审批与办公 AI 自动关联继续复用原安装器。
 
-Skill 需在安装流程改变时重新构建，后台及插件发布新版本不需要重新打包 Skill。首次身份注册和 Owner 审批仍需联网；npm 下载失败时停止并保留日志。退出码和 WorkBuddy 重启、自启选项与下方原安装方式一致。
+使用 `--aid <管理员AID>` 指定管理员；全新安装省略时自动生成。全新安装省略 `--owner` 时以自身为 Owner，已有安装沿用原归属。`--create workbuddy=<新建AID>`、`--bind qwenwork=<已有本地AID>`、`--skip doubao` 分别指定桌面身份处理方式。默认启用自启动；关闭时加 `--no-autostart`。只有用户明确允许才添加 `--allow-workbuddy-restart`。
 
-### WorkBuddy 对话离线安装脚本
+Skill 需在安装流程改变时重新构建，后台及插件发布新版本不需要重新打包 Skill。身份注册和外部 Owner 审批仍需联网；npm 下载失败时停止并保留日志。退出码 `0` 为完成、`2` 为部分关联未完成、`1` 为中断。
 
-此安装方式生成可由 WorkBuddy 的 Node.js 直接运行的 `.mjs` 和配套 `.zip`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷和 Owner 进度后，停止 Bridge、复制后台运行文件，再运行现有 TypeScript 自动配置流程；状态目录、AID、关联、日志和原 MSI 维护入口保留。脚本与载荷必须放在同一目录。
+### 旧版兼容：WorkBuddy 对话离线安装脚本
+
+以下方式仅供已有离线载荷兼容，不能从新版在线 MSI 提取后台。它生成可由 WorkBuddy 的 Node.js 直接运行的 `.mjs` 和配套 `.zip`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷和 Owner 进度后，停止 Bridge、复制后台运行文件，再运行 TypeScript 自动配置流程；状态目录、AID、关联、日志和原 MSI 维护入口保留。脚本与载荷必须放在同一目录。
 
 在 Linux 构建环境可直接从已验收 MSI 提取并生成脚本：
 
@@ -70,13 +72,15 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-uninstall-exe.ps1 -OutputPath <输出目录>\AgentBridge-Uninstall.exe
 ```
 
-构建产物是可双击运行的 Windows 图形程序，内嵌本工程卸载脚本，由 Windows 自带的 PowerShell 执行，不需要安装目录保留 Node.js 或卸载入口。它会扫描 npm 全局目录、实际 npm 前缀、后台进程、启动任务、`.agent-bridge/paths.json`、旧 `.mab/paths.json`、本地载荷和状态目录中的插件。AUN 身份、后台状态、安装器配置和令牌统一放在 `%USERPROFILE%\.agent-bridge`；旧 `.mab` 文件首次运行时迁入此目录，冲突副本放入 `migration-conflicts/legacy-mab`。默认保留用户配置、会话和 AID 私钥，可勾选清除办公 Agent 关联及本工程用户数据和创建的 AID 私钥；清理时保留未记录创建的共享 AID。只有载荷清单与包名、版本核验通过时，才删除整套载荷目录，并允许勾选删除同版本离线安装脚本和 ZIP。其它 npm 工具和办公应用保留。卸载日志位于 `%LOCALAPPDATA%\agent-bridge-uninstall.log`。
+构建产物是可双击运行的 Windows 图形程序，内嵌本工程卸载脚本，由 Windows 自带的 PowerShell 执行，不需要安装目录保留 Node.js 或卸载入口。它会扫描 npm 全局目录、实际 npm 前缀、后台进程、启动任务、`.agent-bridge/paths.json`、旧 `.mab/paths.json`、本地载荷和状态目录中的插件。AUN 身份、后台状态、安装器配置和令牌统一放在 `%USERPROFILE%\.agent-bridge`；旧 `.mab` 文件首次运行时迁入此目录，冲突副本放入 `migration-conflicts/legacy-mab`。默认保留用户配置、会话和 AID 私钥，可勾选清除办公 Agent 关联及本工程用户数据和创建的 AID 私钥；清理时保留未记录创建的共享 AID。载荷清单与包名、版本核验通过后，扫描器删除已知程序文件并保留未知目录；新 MSI 自动委托 Windows Installer，旧 MSI 使用 Windows 原卸载入口。允许勾选删除同版本离线安装脚本和 ZIP。其它 npm 工具和办公应用保留。卸载日志位于 `%LOCALAPPDATA%\agent-bridge-uninstall.log`。
 
 将生成的 `AgentBridge-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除同版本安装脚本和载荷 ZIP 时，再把它们放在 EXE 同一目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启办公 AI 应用。命令行参数 `--verify-install` 仅输出扫描预览，不执行卸载。
 
+图形卸载器和独立脚本使用同一套扫描与清理逻辑。安装技能提供 `node scripts/uninstall.cjs --preview` 只读预览，正式卸载运行 `node scripts/uninstall.cjs`。只有用户明确选择才添加 `--remove-data=1` 清除本工程数据与创建的本地密钥，或用 `--remove-bindings=1` 仅解除办公关联。MSI 也可执行 `%LOCALAPPDATA%\mu-agent-bridge\uninstall.ps1`，对应参数为 `-Preview`、`-RemoveUserData` 和 `-RemoveBindings`；无需再手工删除程序目录。
+
 ## 用户流程与诊断
 
-首次运行 MSI 后打开本机浏览器向导：输入 Owner AID，创建或恢复 Bridge，等待 Owner 批准后自动发现办公 AI。办公 AID 的 Owner 为 Bridge；WorkBuddy 使用 `wb` 加五位随机数字，千问办公使用 `qw` 加五位随机数字。已有关联保留，中断后使用原进度继续。绑定 AI 管家是完成后的可选操作，可以跳过，以后到 ABWeb 绑定。
+MSI 使用三步配置：联网下载并启动后台、设置管理员 AID 与 Owner、为检测到的桌面 Agent 选择新建或绑定已有本地身份（也可暂不绑定）。全新管理员默认以自身为 Owner，选择外部 Owner 时等待本人协议批准；已保存身份和归属不可借续装修改。办公 AID 的 Owner 为管理员；默认生成 WorkBuddy 的 `wb` 加五位随机数字、千问办公的 `qw` 加五位随机数字，也可填写指定 AID。已有关联保留，中断后使用原进度继续。完成页显示实际安装与关联结果，AI 管家可日后在 ABWeb 绑定。
 
 从 Windows 开始菜单打开“agent-bridge-aun 安装维护”，或再次运行与本机已安装版本相同的 MSI，可修改配置、修复重装或卸载。运行更高版本的 MSI 会进入升级页。升级、修复和卸载在 Windows 检查文件占用前尝试停止后台，释放包内文件。若仍有程序占用，安装窗口会列出占用程序，提示保存工作并关闭后继续。入口损坏或缺失时仍允许 MSI 恢复文件。卸载默认保留个人数据，可分别选择清除办公 AID 关联及清除个人数据。其它办公客户端及共享 AID 保留。
 
@@ -91,3 +95,5 @@ npm test
 ```
 
 Windows 真机设置 `MAB_INSTALLER_NATIVE_HELPER` 为辅助程序的绝对路径后，运行 `dist/tests-ts/installer-node-windows.test.js`。设置 `MAB_WIX_EXE` 为 WiX 程序路径后，运行 `dist/tests-ts/installer-node-msi.test.js`。后者使用独立产品标识，在空 PATH 下验证真实 MSI 安装、修复、升级与带清理选项的卸载，不卸载用户的正式安装。
+
+本轮指定真机为 `.193`。验收须覆盖在线下载、管理员与桌面身份选择、续装、默认保留数据卸载、明确清除数据卸载以及 MSI 文件归属。`installer-uninstall-script.test.ts` 在 Windows PowerShell 中运行隔离目录验证；其它环境可通过 `MAB_INSTALLER_POWERSHELL` 指定可用 PowerShell，仅验证扫描与参数传递，不替代真机 MSI 验收。

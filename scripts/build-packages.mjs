@@ -74,6 +74,7 @@ const skills = join(root, "dist", "skills");
 await rm(skills, { recursive: true, force: true });
 for (const id of ["agent-bridge-install", "agent-bridge-migrate"]) await cp(join(root, "skills", id), join(skills, id), { recursive: true });
 const installScripts = join(skills, "agent-bridge-install", "scripts");
+await cp(join(root, "installer", "uninstall.ps1"), join(installScripts, "uninstall.ps1"));
 await cp(join(root, "dist", "installer", "node"), join(installScripts, "node"), { recursive: true });
 const helper = join(root, "installer", "native", "windows-host.exe");
 const native = JSON.parse(await readFile(helper + ".json", "utf8"));

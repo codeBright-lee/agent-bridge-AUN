@@ -36,7 +36,7 @@ test("Agent Bridge 卸载 EXE 内嵌目录扫描入口且默认保留个人数�
   assert.match(source, /package\.version != bundle\.version/);
   assert.match(source, /bundle\.nativeSourceSha256/);
   assert.match(source, /process\.WaitForExit\(\)/);
-  assert.match(source, /DeleteTree\(InstallRoot\)/);
+  assert.doesNotMatch(source, /DeleteTree\(InstallRoot\)/);
   assert.match(source, /FileAttributes\.ReparsePoint/);
   assert.match(source, /removeData\.CheckedChanged/);
   assert.match(source, /removeBindings\.Checked/);

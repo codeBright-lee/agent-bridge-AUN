@@ -8,6 +8,7 @@ import test from "node:test";
 import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
 import { Api, BridgeApi, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
+import { ConsoleWizard } from "../installer/node/console";
 import { WindowsBridge } from "../installer/node/windows";
 import { promisify } from "node:util";
 
@@ -37,15 +38,17 @@ async function fixture() {
 class FakeApi implements Api {
   owners = new Map<string, string>();
   bindings: Record<string, string> = {};
+  bindingTimes: Record<string, string> = {};
+  unmanagedAids = new Set<string>();
   created: string[][] = [];
   calls: Array<[string, string, unknown]> = [];
   failure?: string;
   workbuddyTransport = "cdp";
   async command<T = any>(argv: string[]): Promise<T> {
-    if (argv[0] === "list") return { data: { bindings: this.bindings } } as T;
+    if (argv[0] === "list") return { data: { aids: [...this.owners.keys()], bindings: { ...this.bindings } } } as T;
     if (argv[0] === "default-owner") return { data: { owner_aid: "owner.agentid.cn" } } as T;
     if (argv[0] === "create") {
-      this.owners.set(argv[1], argv[3]); this.created.push(argv);
+      if (!this.owners.has(argv[1])) this.owners.set(argv[1], argv[3]); this.created.push(argv);
       if (this.failure === "create" && argv[1].startsWith("qw")) throw new Error("模拟创建中断，保留 planned AID。");
       return { ok: true, data: { status: "existing" } } as T;
     }
@@ -54,12 +57,13 @@ class FakeApi implements Api {
   }
   async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
     this.calls.push([path, method, body]);
-    if (path === "/api/plugins/aun/identities") return { bindings: { ...this.bindings } } as T;
+    if (path === "/api/plugins/aun/identities") return { bindings: { ...this.bindings }, bindingTimes: { ...this.bindingTimes }, groups: { muAgentBridge: [...this.owners.keys()].filter(aid => !this.unmanagedAids.has(aid)) } } as T;
     if (path === "/api/plugins") return { plugins: ["manager", "workbuddy", "qwenwork"].map(id => ({ id, displayName: id, status: "ready" })) } as T;
     if (path === "/api/agents/availability") return { agents: ["workbuddy", "qwenwork"].map(id => ({ id, available: true })) } as T;
     if (path.endsWith("/health")) return { status: "ready", details: { transport: this.workbuddyTransport } } as T;
     if (path.endsWith("/config")) return { transport: this.workbuddyTransport, allowedPeers: [], allowedAgents: [] } as T;
-    if (path.endsWith("/aid")) this.bindings[body.aid] = path.split("/")[3];
+    if (path.endsWith("/aid")) { this.bindings[body.aid] = path.split("/")[3]; this.bindingTimes[body.aid] = `绑定-${this.calls.length}`; }
+    if (path === "/api/plugins/aun/unbind") { delete this.bindings[body.aid]; delete this.bindingTimes[body.aid]; }
     return { ok: true } as T;
   }
 }
@@ -99,8 +103,8 @@ test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重�
     const result = await setup.run();
     assert.equal(result.completed, true); assert.equal(api.created.length, 3);
     assert.equal(api.created[0][3], "owner.agentid.cn");
-    assert.match(result.agents.workbuddy.aid, /^wb\d{5}\.agentid\.cn$/);
-    assert.match(result.agents.qwenwork.aid, /^qw\d{5}\.agentid\.cn$/);
+    assert.match(result.agents.workbuddy.aid!, /^wb\d{5}\.agentid\.cn$/);
+    assert.match(result.agents.qwenwork.aid!, /^qw\d{5}\.agentid\.cn$/);
     for (const child of api.created.slice(1)) assert.equal(child[3], result.bridgeAid);
     assert.equal(api.bindings[result.bridgeAid], "manager");
     assert.equal(f.questions.length, 1);
@@ -301,7 +305,7 @@ test("Node 接口错误保存 HTTP、URL、正文及底层错误，浏览器可�
     const url = new URL(await ui.start(async () => { f.log.step = "环境检查"; await new BridgeApi(address.port).request("/fixture"); }));
     const html = await (await fetch(url)).text();
     new Script(html.match(/<script>([\s\S]*)<\/script>/)![1]);
-    assert.match(html, /下载诊断日志/); assert.match(html, /复制错误详情/); assert.match(html, /跳过并完成/);
+    assert.match(html, /下载诊断日志/); assert.match(html, /复制错误详情/); assert.match(html, /id="finish" autofocus>完成/); assert.doesNotMatch(html, /housekeeper|AI 管家/);
     const elements = new Map<string, any>();
     const element = () => ({ children: [] as any[], textContent: "", hidden: false, disabled: false, value: 0, max: 0, append(...nodes: any[]) { this.children.push(...nodes); }, replaceChildren() { this.children = []; }, removeAttribute() {}, focus() {} });
     const browser = createContext({ location: { hash: "#token" }, document: { getElementById(id: string) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); }, createElement: element }, fetch: () => new Promise(() => {}), setInterval: () => 1 });
@@ -358,7 +362,11 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
     const poll = async (condition: (value: any) => boolean) => {
       for (let i = 0; i < 100; i++) {
         state = await (await fetch(new URL("/state", url), { headers })).json();
-        if (state.question) await fetch(new URL("/answer", url), { method: "POST", headers, body: JSON.stringify({ id: state.question.id, value: "owner.agentid.cn" }) });
+        if (state.question) {
+          const question = state.question;
+          const value = question.kind === "identity" ? { bridgeAid: question.initial.bridgeAid, ownerAid: "owner.agentid.cn" } : question.kind === "desktop" ? { mode: "create", aid: question.initial.aid } : "owner.agentid.cn";
+          await fetch(new URL("/answer", url), { method: "POST", headers, body: JSON.stringify({ id: question.id, value }) });
+        }
         if (condition(state)) return;
         await pause(20);
       }
@@ -407,5 +415,465 @@ test("办公处理期间 Owner 变化仍中止，不作为可跳过的客户端�
   try {
     await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).run(), /Owner 声明已改变/);
     assert.equal(api.created.some(args => args[1].startsWith("wb")), false);
+  } finally { await f.close(); }
+});
+
+
+test("管理员表单预填新 AID 和自身 Owner，提交时允许一起修改", async () => {
+  const f = await fixture(), api = new FakeApi();
+  let initial: any;
+  Object.assign(f.ui, { async identity(value: any) { initial = value; return { bridgeAid: "custom-bridge.agentid.cn", ownerAid: "custom-bridge.agentid.cn" }; } });
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    assert.match(initial.bridgeAid, /^bridge-[a-f0-9]+\.agentid\.cn$/);
+    assert.equal(initial.ownerAid, initial.bridgeAid);
+    assert.equal(state.bridgeAid, "custom-bridge.agentid.cn"); assert.equal(state.ownerAid, state.bridgeAid);
+    assert.deepEqual(api.created[0], ["create", state.bridgeAid, "--owner", state.bridgeAid]);
+    assert.equal(f.questions.length, 0);
+  } finally { await f.close(); }
+});
+
+test("脚本直接指定管理员和外部 Owner，缺省 Owner 使用自身", async () => {
+  for (const ownerAid of [undefined, "owner.agentid.cn"]) {
+    const f = await fixture(), api = new FakeApi();
+    f.ui.ask = async () => { assert.fail("直接指定身份时不应提问"); };
+    try {
+      const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { bridgeAid: "script.agentid.cn", ...(ownerAid ? { ownerAid } : {}) }).run();
+      assert.equal(state.ownerAid, ownerAid ?? state.bridgeAid);
+    } finally { await f.close(); }
+  }
+});
+
+test("控制台身份默认自身 Owner，并默认新建桌面身份", async () => {
+  const f = await fixture();
+  try {
+    const initial = { bridgeAid: "bridge.agentid.cn", ownerAid: "bridge.agentid.cn", locked: false };
+    const wizard = new ConsoleWizard(f.log, undefined, false, () => {});
+    assert.deepEqual(await wizard.identity(initial), { bridgeAid: initial.bridgeAid, ownerAid: initial.bridgeAid });
+    const external = new ConsoleWizard(f.log, "owner.agentid.cn", false, () => {});
+    assert.equal((await external.identity(initial)).ownerAid, "owner.agentid.cn");
+    assert.deepEqual(await wizard.desktop({ id: "doubao", label: "豆包", aid: "doubao.agentid.cn", existingAids: [] }), { mode: "create", aid: "doubao.agentid.cn" });
+  } finally { await f.close(); }
+});
+
+test("续装参数与原管理员或 Owner 冲突时在任何创建前拒绝", async () => {
+  for (const options of [{ bridgeAid: "other.agentid.cn" }, { ownerAid: "other.agentid.cn" }]) {
+    const f = await fixture(), api = new FakeApi();
+    try {
+      const original = { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", agents: {}, completed: true };
+      await saveJson(join(f.context.state, "installer-onboarding.json"), original);
+      await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, options).run(), /原安装进度不同/);
+      assert.equal(api.created.length, 0);
+      assert.deepEqual(await readJson(join(f.context.state, "installer-onboarding.json")), original);
+    } finally { await f.close(); }
+  }
+});
+
+test("manager 已有关联时沿用原身份，显式不同管理员或 Owner 不得接管", async () => {
+  for (const options of [{}, { bridgeAid: "other.agentid.cn" }, { ownerAid: "other.agentid.cn" }]) {
+    const f = await fixture(), api = new FakeApi();
+    api.bindings["manager.agentid.cn"] = "manager"; api.owners.set("manager.agentid.cn", "owner.agentid.cn");
+    f.ui.ask = async () => { assert.fail("已有 manager 不应重新询问身份"); };
+    try {
+      const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, options);
+      if (Object.keys(options).length) { await assert.rejects(setup.run(), /已有 Bridge 不同/); assert.equal(api.created.length, 0); }
+      else { const state = await setup.run(); assert.equal(state.bridgeAid, "manager.agentid.cn"); assert.equal(state.ownerAid, "owner.agentid.cn"); }
+    } finally { await f.close(); }
+  }
+});
+
+test("桌面表单默认预填新 AID，可绑定本地身份或持久跳过且续装不再提问", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.owners.set("local.agentid.cn", "another-owner.agentid.cn");
+  const inputs: any[] = [];
+  Object.assign(f.ui, { async desktop(input: any) { inputs.push(input); return input.id === "qwenwork" ? { mode: "bind", aid: "local.agentid.cn" } : { mode: "skip" }; } });
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
+    const state = await setup.run();
+    assert.equal(state.completed, true); assert.equal(inputs.length, 2);
+    assert.ok(inputs.every(input => input.existingAids.includes("local.agentid.cn") || input.id === "workbuddy"));
+    assert.match(inputs.find(input => input.id === "qwenwork").aid, /^qw\d{5}\.agentid\.cn$/);
+    assert.equal(api.bindings["local.agentid.cn"], "qwenwork");
+    assert.equal(api.created.some(args => args[1] === "local.agentid.cn" || args[1].startsWith("wb")), false);
+    assert.equal(state.agents.workbuddy.status, "skipped");
+    await setup.run(); assert.equal(inputs.length, 2);
+    assert.equal((await readJson<any>(join(f.context.state, "installer-onboarding.json"))).agents.workbuddy.status, "skipped");
+  } finally { await f.close(); }
+});
+
+test("绑定仅接受 list 中未占用的本地身份，不创建外部身份且其它客户端继续", async () => {
+  for (const local of [false, true]) {
+    const f = await fixture(), api = new FakeApi();
+    if (local) { api.owners.set("chosen.agentid.cn", "owner.agentid.cn"); api.bindings["chosen.agentid.cn"] = "doubao"; }
+    try {
+      const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async (id: string) => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined, { agents: { qwenwork: { mode: "bind", aid: "chosen.agentid.cn" } } }).run();
+      assert.equal(state.completed, false); assert.equal(state.failures?.length, 1);
+      assert.equal(api.created.some(args => args[1] === "chosen.agentid.cn"), false);
+      assert.ok(Object.values(api.bindings).includes("workbuddy"));
+      assert.notEqual(api.bindings["chosen.agentid.cn"], "qwenwork");
+    } finally { await f.close(); }
+  }
+});
+
+test("新建桌面身份拒绝 manager、其它计划和已用 AID", async () => {
+  for (const chosen of ["bridge.agentid.cn", "occupied.agentid.cn", "same.agentid.cn"]) {
+    const f = await fixture(), api = new FakeApi();
+    api.owners.set("occupied.agentid.cn", "owner.agentid.cn");
+    try {
+      const agents: any = { qwenwork: { mode: "create", aid: chosen } };
+      if (chosen === "same.agentid.cn") agents.workbuddy = { mode: "create", aid: chosen };
+      const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async (id: string) => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined, { bridgeAid: "bridge.agentid.cn", agents }).run();
+      assert.equal(state.completed, false);
+      assert.equal(api.created.filter(args => args[1] === chosen).length, chosen === "bridge.agentid.cn" ? 1 : chosen === "same.agentid.cn" ? 1 : 0);
+    } finally { await f.close(); }
+  }
+});
+
+test("桌面绑定完成后必须回读核验，回读失败记录单项失败", async () => {
+  const f = await fixture();
+  const api = new class extends FakeApi {
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      if (path === "/api/plugins/qwenwork/aid") { this.calls.push([path, method, body]); return { ok: true } as T; }
+      return super.request<T>(path, method, body);
+    }
+  }();
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).run();
+    assert.equal(state.completed, false); assert.match(state.failures![0], /关联回读不一致/);
+    assert.ok(Object.values(api.bindings).includes("workbuddy"));
+  } finally { await f.close(); }
+});
+
+test("管理员表单与桌面表单通过认证接口传输并校验，完成页直接完成", async () => {
+  const f = await fixture(), ui = new InstallerUi(f.context, f.log);
+  let selected: any, desktop: any;
+  try {
+    const url = new URL(await ui.start(async () => {
+      selected = await ui.identity({ bridgeAid: "bridge.agentid.cn", ownerAid: "bridge.agentid.cn", locked: false });
+      desktop = await ui.desktop({ id: "doubao", label: "豆包", aid: "doubao.agentid.cn", existingAids: ["local.agentid.cn"] });
+      ui.finish("http://127.0.0.1:26107/abweb/");
+    }));
+    const html = await (await fetch(url)).text(); new Script(html.match(/<script>([\s\S]*)<\/script>/)![1]);
+    assert.match(html, /以管理员自身作为 Owner/); assert.match(html, /无需另一个 AID 批准/);
+    assert.doesNotMatch(html, /housekeeper|AI 管家/);
+    const headers = { "x-installer-token": url.hash.slice(1), "content-type": "application/json" };
+    const poll = async (kind: string) => {
+      for (let i = 0; i < 60; i++) { const value: any = await (await fetch(new URL("/state", url), { headers })).json(); if (value.question?.kind === kind || kind === "completed" && value.completed) return value; await pause(10); }
+      assert.fail("表单未出现：" + kind);
+    };
+    const identity = (await poll("identity")).question;
+    const answer = (question: any, value: any) => fetch(new URL("/answer", url), { method: "POST", headers, body: JSON.stringify({ id: question.id, value }) });
+    assert.equal((await answer(identity, { bridgeAid: "", ownerAid: "" })).status, 400);
+    assert.equal((await answer(identity, { bridgeAid: "custom.agentid.cn", ownerAid: "custom.agentid.cn" })).status, 200);
+    const question = (await poll("desktop")).question;
+    assert.equal((await answer(question, { mode: "bind", aid: "absent.agentid.cn" })).status, 400);
+    assert.equal((await answer(question, { mode: "bind", aid: "local.agentid.cn" })).status, 200);
+    await poll("completed");
+    assert.deepEqual(selected, { bridgeAid: "custom.agentid.cn", ownerAid: "custom.agentid.cn" });
+    assert.deepEqual(desktop, { mode: "bind", aid: "local.agentid.cn" });
+  } finally { await ui.close(); await f.close(); }
+});
+
+test("新建选择不能在续装时变成绑定原有本地身份", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.owners.set("local.agentid.cn", "bridge.agentid.cn");
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => id === "qwenwork" ? "客户端.exe" : undefined, { bridgeAid: "bridge.agentid.cn", agents: { qwenwork: { mode: "create", aid: "local.agentid.cn" } } });
+    assert.equal((await setup.run()).completed, false);
+    assert.equal((await setup.run()).completed, false);
+    assert.equal(api.created.some(args => args[1] === "local.agentid.cn"), false);
+    assert.equal(api.bindings["local.agentid.cn"], undefined);
+  } finally { await f.close(); }
+});
+
+test("绑定选择在单项失败后续装和后续重复执行都保留，不重复创建或询问", async () => {
+  const f = await fixture();
+  const api = new class extends FakeApi {
+    failBinding = true;
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      if (path === "/api/plugins/qwenwork/aid" && this.failBinding) throw new Error("本项连接暂时中断");
+      return super.request<T>(path, method, body);
+    }
+  }();
+  api.owners.set("local.agentid.cn", "owner.agentid.cn");
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid: "local.agentid.cn" } } });
+    assert.equal((await setup.run()).completed, false);
+    api.failBinding = false;
+    for (let i = 0; i < 3; i++) assert.equal((await setup.run()).completed, true);
+    assert.equal(api.created.some(args => args[1] === "local.agentid.cn"), false);
+    assert.equal(api.bindings["local.agentid.cn"], "qwenwork");
+  } finally { await f.close(); }
+});
+
+test("桌面表单等待期间出现的新关联在创建前再次检查并保留", async () => {
+  const f = await fixture(), api = new FakeApi();
+  Object.assign(f.ui, { async desktop(input: any) {
+    if (input.id !== "qwenwork") return { mode: "skip" };
+    api.owners.set("chosen.agentid.cn", "another.agentid.cn");
+    api.bindings["chosen.agentid.cn"] = "doubao";
+    return { mode: "create", aid: "chosen.agentid.cn" };
+  } });
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    assert.equal(state.completed, false);
+    assert.equal(api.owners.get("chosen.agentid.cn"), "another.agentid.cn");
+    assert.equal(api.created.some(args => args[1] === "chosen.agentid.cn"), false);
+    assert.equal(api.bindings["chosen.agentid.cn"], "doubao");
+  } finally { await f.close(); }
+});
+
+test("半创建身份续装先恢复原声明再等待共识，不在修复前卡住审批", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const aid = "qw12345.agentid.cn";
+  api.owners.set("bridge.agentid.cn", "owner.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  api.owners.set(aid, "bridge.agentid.cn");
+  let repaired = false;
+  const command = api.command.bind(api);
+  api.command = async <T = any>(args: string[]): Promise<T> => {
+    if (args[0] === "repair-owner" && args[1] === aid) { repaired = true; return { ok: true } as T; }
+    const result: any = await command(args);
+    if (args[1] === aid && !repaired) {
+      if (args[0] === "create") result.data.status = "等待 Owner 确认";
+      if (args[0] === "ownership") result.data.ownership.status = "single_sided";
+    }
+    return result;
+  };
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", agents: { qwenwork: { mode: "create", aid, status: "planned" } }, completed: false });
+    timeout = setTimeout(() => f.controller.abort(new Error("修复前不应等待共识")), 500);
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    assert.equal(state.completed, true); assert.equal(repaired, true); assert.equal(api.bindings[aid], "qwenwork");
+  } finally { if (timeout) clearTimeout(timeout); await f.close(); }
+});
+
+
+class DisconnectedApi extends FakeApi {
+  connected = new Set<string>();
+  interruptAid?: string;
+  repairCalls: string[][] = [];
+  ownershipCalls: string[] = [];
+  async command<T = any>(args: string[]): Promise<T> {
+    if (args[0] === "ownership") {
+      this.ownershipCalls.push(args[1]);
+      if (!this.connected.has(args[1])) throw new Error("HTTP 409：该 AID 尚未连接");
+    }
+    if (args[0] === "repair-owner") { this.repairCalls.push(args); return { ok: true } as T; }
+    const result = await super.command<T>(args);
+    if (args[0] === "create") {
+      this.connected.add(args[1]);
+      if (this.interruptAid === args[1]) { this.interruptAid = undefined; throw new Error("身份注册后安装中断"); }
+    }
+    return result;
+  }
+  async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+    const result = await super.request<T>(path, method, body);
+    if (path.endsWith("/aid") && body?.aid) this.connected.add(body.aid);
+    if (path === "/api/plugins/aun/unbind") this.connected.delete(body.aid);
+    return result;
+  }
+  restart(): void { this.connected = new Set(Object.keys(this.bindings)); }
+}
+
+test("真实连接约束：注册后未绑定即中断，重启后先幂等 create 再验签可续装", async () => {
+  const f = await fixture(), api = new DisconnectedApi(), aid = "qw12345.agentid.cn";
+  api.interruptAid = aid;
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "create", aid }, workbuddy: { mode: "skip" } } });
+    assert.equal((await setup.run()).completed, false);
+    assert.equal(api.owners.has(aid), true); assert.equal(api.bindings[aid], undefined);
+    api.restart(); api.ownershipCalls = [];
+    const state = await setup.run();
+    assert.equal(state.completed, true); assert.equal(api.bindings[aid], "qwenwork");
+    assert.equal(api.owners.get(aid), state.bridgeAid);
+    assert.equal(api.created.filter(args => args[1] === aid).length, 2);
+  } finally { await f.close(); }
+});
+
+test("真实连接约束：已有未绑定身份先绑定恢复连接再核验，保留原 Owner 且不注册", async () => {
+  const f = await fixture(), api = new DisconnectedApi(), aid = "existing.agentid.cn";
+  api.owners.set(aid, "original-owner.agentid.cn");
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid }, workbuddy: { mode: "skip" } } }).run();
+    assert.equal(state.completed, true); assert.equal(api.bindings[aid], "qwenwork");
+    assert.equal(api.owners.get(aid), "original-owner.agentid.cn");
+    assert.equal(api.created.some(args => args[1] === aid), false); assert.equal(api.repairCalls.length, 0);
+  } finally { await f.close(); }
+});
+
+test("绑定候选只包含本工程创建账本身份，普通本地密钥仍用于新建冲突检测", async () => {
+  const f = await fixture(), api = new FakeApi(), inputs: any[] = [];
+  api.owners.set("managed.agentid.cn", "owner.agentid.cn"); api.owners.set("local-only.agentid.cn", "owner.agentid.cn"); api.unmanagedAids.add("local-only.agentid.cn");
+  Object.assign(f.ui, { async desktop(input: any) { inputs.push(input); return { mode: "skip" }; } });
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    assert.equal(state.completed, true); assert.ok(inputs.every(input => input.existingAids.includes("managed.agentid.cn") && !input.existingAids.includes("local-only.agentid.cn")));
+    for (const mode of ["bind", "create"] as const) {
+      const result = await new AutomaticSetup(api, { ...f.context, state: join(f.context.state, mode) }, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode, aid: "local-only.agentid.cn" } } }).run();
+      assert.equal(result.completed, false); assert.equal(api.bindings["local-only.agentid.cn"], undefined);
+      assert.equal(api.created.some(args => args[1] === "local-only.agentid.cn"), false);
+    }
+  } finally { await f.close(); }
+});
+
+test("已有绑定核验失败时正常解绑回滚，不留下未经核验的新关联", async () => {
+  const f = await fixture(), api = new DisconnectedApi(), aid = "existing.agentid.cn";
+  api.owners.set(aid, "original-owner.agentid.cn");
+  const command = api.command.bind(api);
+  api.command = async <T = any>(args: string[]): Promise<T> => {
+    const value: any = await command(args);
+    if (args[0] === "ownership" && args[1] === aid) value.data.type = "owner";
+    return value;
+  };
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid }, workbuddy: { mode: "skip" } } }).run(), /Owner 声明已改变/);
+    assert.equal(api.bindings[aid], undefined); assert.equal(api.owners.get(aid), "original-owner.agentid.cn");
+    assert.equal(api.calls.filter(([path]) => path === "/api/plugins/aun/unbind").length, 1);
+  } finally { await f.close(); }
+});
+
+test("绑定核验失败时保留用户后来更换的关联及同客户端的新绑定时间", async () => {
+  for (const target of ["doubao", "qwenwork"]) {
+    const f = await fixture(), api = new DisconnectedApi(), aid = "existing.agentid.cn";
+    api.owners.set(aid, "original-owner.agentid.cn");
+    const command = api.command.bind(api);
+    api.command = async <T = any>(args: string[]): Promise<T> => {
+      const value: any = await command(args);
+      if (args[0] === "ownership" && args[1] === aid) { api.bindings[aid] = target; api.bindingTimes[aid] = "用户后来的关联"; value.data.type = "owner"; }
+      return value;
+    };
+    try {
+      await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid }, workbuddy: { mode: "skip" } } }).run(), /Owner 声明已改变/);
+      assert.equal(api.bindings[aid], target); assert.equal(api.bindingTimes[aid], "用户后来的关联");
+      assert.equal(api.calls.some(([path]) => path === "/api/plugins/aun/unbind"), false);
+    } finally { await f.close(); }
+  }
+});
+
+test("续装 create 恢复连接后在 repair 前核对原声明，不借修复改变 Owner", async () => {
+  const f = await fixture(), api = new DisconnectedApi(), aid = "qw12345.agentid.cn";
+  api.owners.set("bridge.agentid.cn", "owner.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  api.owners.set(aid, "original-owner.agentid.cn"); api.restart();
+  const command = api.command.bind(api);
+  api.command = async <T = any>(args: string[]): Promise<T> => {
+    const result: any = await command(args);
+    if (args[0] === "create" && args[1] === aid) result.data.status = "等待 Owner 确认";
+    return result;
+  };
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", agents: { qwenwork: { mode: "create", aid, status: "planned" }, workbuddy: { mode: "skip", status: "skipped" } }, completed: false });
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run(), /Owner 声明已改变/);
+    assert.equal(api.repairCalls.length, 0); assert.equal(api.owners.get(aid), "original-owner.agentid.cn");
+    assert.equal(api.bindings[aid], undefined);
+  } finally { await f.close(); }
+});
+
+test("已有绑定写入后核验尚未落盘的续装不会绕过归属验证", async () => {
+  const f = await fixture(), api = new DisconnectedApi(), aid = "existing.agentid.cn";
+  api.owners.set("bridge.agentid.cn", "owner.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  api.owners.set(aid, "original-owner.agentid.cn"); api.bindings[aid] = "qwenwork"; api.restart();
+  const command = api.command.bind(api);
+  api.command = async <T = any>(args: string[]): Promise<T> => {
+    const result: any = await command(args);
+    if (args[0] === "ownership" && args[1] === aid) result.data.type = "owner";
+    return result;
+  };
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", agents: { qwenwork: { mode: "bind", aid, status: "planned" }, workbuddy: { mode: "skip", status: "skipped" } }, completed: false });
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run(), /Owner 声明已改变/);
+    assert.equal((await readJson<any>(join(f.context.state, "installer-onboarding.json"))).agents.qwenwork.status, "planned");
+    assert.equal(api.calls.some(([path]) => path === "/api/plugins/aun/unbind"), false);
+  } finally { await f.close(); }
+});
+
+test("真实 AbortSignal 取消归属等待后仍用有界独立请求回滚本次绑定", async () => {
+  const f = await fixture(), aid = "existing.agentid.cn", api = new FakeApi();
+  api.owners.set(aid, "original-owner.agentid.cn");
+  const server = createServer(async (req, res) => {
+    try {
+      let raw = ""; for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : undefined;
+      if (req.url === "/api/plugins/aun/commands") {
+        if (body.argv[0] === "ownership" && body.argv[1] === aid) {
+          f.controller.abort(new Error("用户取消归属等待"));
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: true, data: { type: "agent", declaredOwner: "original-owner.agentid.cn", ownership: { status: "single_sided" } } }));
+          return;
+        }
+        const result = await api.command(body.argv);
+        res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, ...result })); return;
+      }
+      const result = await api.request(req.url!, req.method, body);
+      res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(result));
+    } catch (error) { res.writeHead(500); res.end(String(error)); }
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  try {
+    const setup = new AutomaticSetup(new BridgeApi(address.port, f.controller.signal), f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid }, workbuddy: { mode: "skip" } } });
+    await assert.rejects(setup.run());
+    assert.equal(api.bindings[aid], undefined);
+    assert.equal(api.calls.filter(([path]) => path === "/api/plugins/aun/unbind").length, 1);
+    assert.equal(api.owners.get(aid), "original-owner.agentid.cn");
+  } finally { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await f.close(); }
+});
+
+
+test("绑定 PATCH 已写入但回读取消时保留待核验计划，续装必须验签", async () => {
+  const f = await fixture(), aid = "existing.agentid.cn", api = new FakeApi();
+  api.owners.set(aid, "original-owner.agentid.cn");
+  const server = createServer(async (req, res) => {
+    try {
+      let raw = ""; for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : undefined;
+      const result = req.url === "/api/plugins/aun/commands" ? { ok: true, ...await api.command(body.argv) } : await api.request(req.url!, req.method, body);
+      if (req.url === "/api/plugins/qwenwork/aid") f.controller.abort(new Error("关联写入后用户取消"));
+      res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(result));
+    } catch (error) { res.writeHead(500); res.end(String(error)); }
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const options = { agents: { qwenwork: { mode: "bind" as const, aid }, workbuddy: { mode: "skip" as const } } };
+  try {
+    await assert.rejects(new AutomaticSetup(new BridgeApi(address.port, f.controller.signal), f.context, f.log, f.ui, async () => undefined, options).run());
+    assert.equal(api.bindings[aid], "qwenwork");
+    const state = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(state.agents.qwenwork.status, "planned"); assert.equal(state.agents.qwenwork.mode, "bind");
+    assert.match(await readFile(f.log.file, "utf8"), /关联结果待核验.*续装将重新验签/);
+    const command = api.command.bind(api); let checked = false;
+    api.command = async <T = any>(args: string[]): Promise<T> => { if (args[0] === "ownership" && args[1] === aid) checked = true; return command<T>(args); };
+    const ui = { ...f.ui, signal: new AbortController().signal };
+    assert.equal((await new AutomaticSetup(api, f.context, f.log, ui, async () => undefined, options).run()).completed, true);
+    assert.equal(checked, true); assert.equal(api.created.some(args => args[1] === aid), false);
+    assert.equal(api.calls.some(([path]) => path === "/api/plugins/aun/unbind"), false);
+  } finally { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await f.close(); }
+});
+
+test("manager 断线时先拒绝冲突参数，再用原进度恢复连接并核对 Owner", async () => {
+  const f = await fixture(), api = new DisconnectedApi();
+  const bridgeAid = "bridge.agentid.cn", ownerAid = "owner.agentid.cn";
+  api.owners.set(bridgeAid, ownerAid); api.bindings[bridgeAid] = "manager";
+  const original = { schemaVersion: 1, bridgeAid, ownerAid, agents: { qwenwork: { mode: "skip", status: "skipped" }, workbuddy: { mode: "skip", status: "skipped" } }, completed: true };
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), original);
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { ownerAid: "other.agentid.cn" }).run(), /原安装进度不同/);
+    assert.equal(api.created.length, 0);
+    assert.deepEqual(await readJson(join(f.context.state, "installer-onboarding.json")), original);
+    const result = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    assert.equal(result.completed, true); assert.equal(api.owners.get(bridgeAid), ownerAid);
+    assert.deepEqual(api.created, [["create", bridgeAid, "--owner", ownerAid]]);
+    assert.equal(api.connected.has(bridgeAid), true);
+  } finally { await f.close(); }
+});
+
+test("旧 preserved 进度缺少 mode 时按 create 校验，不允许续装改为 bind", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const original = { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", agents: { qwenwork: { aid: "original.agentid.cn", status: "preserved" } }, completed: true };
+  try {
+    await saveJson(join(f.context.state, "installer-onboarding.json"), original);
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid: "original.agentid.cn" } } }).run(), /选择与原安装进度不同/);
+    assert.equal(api.created.length, 0);
+    assert.deepEqual(await readJson(join(f.context.state, "installer-onboarding.json")), original);
   } finally { await f.close(); }
 });
