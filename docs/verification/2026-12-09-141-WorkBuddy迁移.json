@@ -1,0 +1,128 @@
+{
+  "checkedAt": "2026-12-09T09:59:42.706Z",
+  "source": {
+    "commit": "32303801b00c576c671666092e95e6f5b76bf185",
+    "dirty": true
+  },
+  "health": {
+    "status": "ok",
+    "plugins": 15
+  },
+  "address": {
+    "host": "0.0.0.0",
+    "port": 26107,
+    "pid": 26780
+  },
+  "stateDirectory": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state",
+  "targetStateDirectory": "C:\\Users\\M2LIH\\.agent-bridge\\state",
+  "aunHome": "C:\\Users\\M2LIH\\.agent-bridge\\aun",
+  "bindingsPreserved": true,
+  "bindingCount": 7,
+  "createdCount": 8,
+  "taskFilesPreserved": {
+    "channel-sessions.json": true,
+    "session-management.json": true,
+    "created-aids.json": true
+  },
+  "retry": [
+    "2026-12-09T09:42:55.927Z [warn] 旧桌面目录清理暂缓，后台运行时每五分钟重查，未运行时下次启动重试：C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\chatgpt\\desktop-profile",
+    "2026-12-09T09:43:28.517Z [log] [agent-bridge] 目录迁移暂缓，后台每五分钟检查一次；任务结束且旧目录停用后自动继续 ",
+    "2026-12-09T09:48:29.074Z [warn] [agent-bridge] 旧目录仍在使用，五分钟后重试 {",
+    "2026-12-09T09:53:29.121Z [warn] [agent-bridge] 旧目录仍在使用，五分钟后重试 {",
+    "2026-12-09T09:55:11.605Z [log] [agent-bridge] 目录迁移暂缓，后台每五分钟检查一次；任务结束且旧目录停用后自动继续 "
+  ],
+  "plugins": [
+    {
+      "id": "abweb",
+      "version": "1.0.32",
+      "status": "ready"
+    },
+    {
+      "id": "chatgpt",
+      "version": "1.0.19",
+      "status": "ready"
+    },
+    {
+      "id": "doubao",
+      "version": "1.0.55",
+      "status": "ready"
+    },
+    {
+      "id": "dsh",
+      "version": "1.0.47",
+      "status": "ready"
+    },
+    {
+      "id": "dsh-chrome",
+      "version": "1.0.10",
+      "status": "ready"
+    },
+    {
+      "id": "qwenwork",
+      "version": "1.0.47",
+      "status": "ready"
+    },
+    {
+      "id": "workbuddy",
+      "version": "1.1.50",
+      "status": "ready"
+    },
+    {
+      "id": "zcode",
+      "version": "1.0.23",
+      "status": "ready"
+    },
+    {
+      "id": "aun",
+      "version": "1.0.88",
+      "status": "ready"
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.9",
+      "status": "ready"
+    },
+    {
+      "id": "codex-cli",
+      "version": "1.0.5",
+      "status": "failed"
+    },
+    {
+      "id": "feishu",
+      "version": "1.0.8",
+      "status": "ready"
+    },
+    {
+      "id": "manager",
+      "version": "1.0.6",
+      "status": "ready"
+    },
+    {
+      "id": "personal-assistant",
+      "version": "1.0.36",
+      "status": "ready"
+    },
+    {
+      "id": "hermes",
+      "version": "1.0.5",
+      "status": "failed"
+    }
+  ],
+  "workbuddyLoginRequired": false,
+  "workbuddyMigrationExecuted": true,
+  "workbuddyConversationId": "86f00632-86bf-49f8-aef9-9a09ea4cb7b2",
+  "workbuddyResponse": "已读 SKILL.md，并在技能目录实际执行 node scripts/migrate.cjs。\n\n| 项目 | 实际结果 |\n| --- | --- |\n| 退出码 | 2 = 等待后台自动重试，迁移尚未完成 |\n| 当前状态目录 | C:\\\\Users\\\\M2LIH\\\\AppData\\\\Roaming\\\\agent-bridge\\\\state |\n| 目标状态目录 | C:\\\\Users\\\\M2LIH\\\\.agent-bridge\\\\state |\n| 身份目录 | 脚本本次未输出该字段 |\n| 暂缓项 | C:\\\\Users\\\\M2LIH\\\\AppData\\\\Roaming\\\\agent-bridge\\\\state\\\\chatgpt\\\\desktop-profile |\n| 清理结果 | removed: []，未删除任何目录 |\n| 后台能力 | supported: true，重试间隔 300000 ms（5 分钟） |\n| 后台健康 | 脚本未输出独立健康字段；stderr 提示迁移已交给后台，任务空闲且目录释放后自动迁移 |\n\n未安装/下载任何版本，未退出桌面应用，未改绑定或新建 AID。退出码 2 不能视为迁移完成。",
+  "workbuddyFinishedAt": "2026-12-09T09:55:37.392Z",
+  "temporaryCodeRemoved": true,
+  "migrationCompleted": false,
+  "deferred": [
+    "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\chatgpt\\desktop-profile"
+  ],
+  "machine": ".141 / LIHUI-PC",
+  "packageSha256": "1fb409dc8012cfa9a8cd33d1bb331585236572e1e80f04d2c3eba1d9e7533a73",
+  "说明": "复用 .246 已验证的同一候选包升级 .141 后台；构建记录带 dirty=true，未发布 npm。WorkBuddy 自动更新后由用户完成登录，再在真实桌面会话运行已安装的迁移 Skill。",
+  "workbuddyReportedExitCode": 2,
+  "独立证据": "后台在 2026-12-09T09:55:11.605Z 记录收到本轮迁移请求；五分钟重查日志、目录、绑定、任务文件散列和健康接口独立核验。退出码取 WorkBuddy 原生会话输出，未提取单独工具进程退出记录。",
+  "迁移状态": "暂缓，ChatGPT 仍引用旧隔离目录；未完成状态目录搬迁，未强制关闭桌面或删除占用目录。后台继续每五分钟重试。",
+  "未覆盖": "未重启 Windows；未发布 npm；未修复已有 Codex CLI、Hermes 配置错误；未扩大历史备份清理范围。"
+}
