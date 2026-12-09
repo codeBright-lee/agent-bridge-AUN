@@ -1,0 +1,242 @@
+{
+  "date": "2026-12-09",
+  "branch": "main",
+  "startupCommit": "1fe5606f60fff6d88a83b2c4dfc1c179149d56c6",
+  "migrationCommit": "9f2026e3ec59c6180cf3d63a9f5fce42f57123c2",
+  "npmPublished": false,
+  "coreCandidate": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.107",
+    "integrity": "sha512-HIfqCPk4J0XLgu5Sidc5Xxvbmv8d8N42SQNcHed+aPv1DkYUP3KoOSdGwai7Srb25Oln5tcObBZ1ACF4w/98cQ=="
+  },
+  "tests": {
+    "full": {
+      "tests": 3134,
+      "passed": 3102,
+      "failed": 0,
+      "skipped": 32
+    },
+    "focused": {
+      "passed": 21,
+      "failed": 0
+    },
+    "windows246Migration": {
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0
+    },
+    "earlierFailure": "曾遇到既有 Codex Windows Terminal 用例依赖并发完成顺序而失败；专项复跑及最终全量均通过，本轮未改该终端实现。"
+  },
+  "host246": {
+    "isolated": true,
+    "onlinePidUnchanged": 19496,
+    "onlineHealth": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "realClients": {
+      "sourceCommit": "1fe5606f60fff6d88a83b2c4dfc1c179149d56c6",
+      "ok": true,
+      "plugins": [
+        {
+          "id": "workbuddy",
+          "activated": true,
+          "initial": "ready",
+          "disconnected": "failed"
+        },
+        {
+          "id": "qwenwork",
+          "activated": true,
+          "initial": "ready",
+          "disconnected": "degraded"
+        },
+        {
+          "id": "doubao",
+          "activated": true,
+          "initial": "ready",
+          "disconnected": "degraded"
+        },
+        {
+          "id": "dsh",
+          "activated": true,
+          "initial": "ready",
+          "disconnected": "degraded"
+        },
+        {
+          "id": "dsh-chrome",
+          "activated": true,
+          "initial": "degraded",
+          "disconnected": "degraded"
+        },
+        {
+          "id": "chatgpt",
+          "activated": true,
+          "initial": "failed",
+          "disconnected": "failed"
+        },
+        {
+          "id": "zcode",
+          "activated": true,
+          "initial": "ready",
+          "disconnected": "failed"
+        }
+      ],
+      "recoveryCalls": 0,
+      "retainCalls": 0,
+      "newDesktopProcesses": []
+    },
+    "realDaemon": {
+      "sourceCommit": "1fe5606f60fff6d88a83b2c4dfc1c179149d56c6",
+      "ok": true,
+      "plugins": [
+        {
+          "id": "chatgpt",
+          "status": "ready"
+        },
+        {
+          "id": "doubao",
+          "status": "ready"
+        },
+        {
+          "id": "dsh",
+          "status": "ready"
+        },
+        {
+          "id": "dsh-chrome",
+          "status": "ready"
+        },
+        {
+          "id": "qwenwork",
+          "status": "ready"
+        },
+        {
+          "id": "workbuddy",
+          "status": "ready"
+        },
+        {
+          "id": "zcode",
+          "status": "ready"
+        }
+      ],
+      "idleObservationMs": 65000,
+      "newDesktopProcesses": []
+    }
+  },
+  "host141": {
+    "ok": true,
+    "sourceCommit": "9f2026e3ec59c6180cf3d63a9f5fce42f57123c2",
+    "stateDir": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state",
+    "stateMigrationDeferred": true,
+    "bindingsPreserved": 7,
+    "ownedMigrated": 8,
+    "externalUnchanged": 186,
+    "oldConfigDeleted": true,
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.32",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.19",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.55",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.47",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.10",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.47",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.50",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.23",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.88",
+        "status": "ready"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.9",
+        "status": "ready"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.5",
+        "status": "failed"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.5",
+        "status": "failed"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.6",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.36",
+        "status": "ready"
+      }
+    ],
+    "newDesktopProcesses": [],
+    "idleObservationMs": 65000,
+    "finishedAt": "2026-12-09T05:06:19.917Z",
+    "daemonPid": 36764,
+    "taskName": "aba",
+    "retiredMabTaskRemoved": true,
+    "desktopBaselinePidsRetained": [
+      19776,
+      6700,
+      33584,
+      6980,
+      29460,
+      32912,
+      14280,
+      21456,
+      26036,
+      30068,
+      23692
+    ]
+  },
+  "limitations": [
+    "未执行真实业务对话；按需连接与单次恢复由本地回归覆盖。",
+    "未关闭用户桌面；真实客户端断开连接后检查不触发恢复，未人工点击关闭现有桌面。",
+    ".141 的旧后台状态目录返回 EPERM，继续使用旧路径；下次后台启动自动重试。",
+    "旧更新器到旧名过渡包再到新名包的完整自动链路尚未验收，通用安装器旧 PowerShell 任务兼容和旧名回滚亦未完成验收。",
+    ".246 正式后台未替换，本次在隔离目录验证提交产物。"
+  ]
+}
