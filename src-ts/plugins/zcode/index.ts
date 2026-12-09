@@ -68,12 +68,14 @@ export class ZcodePlugin {
     const args = context.config.startupArgs ?? [];
     if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || /^--remote-debugging-(?:port|address)(?:=|$)/i.test(arg))) throw new Error("startupArgs 必须为字符串数组，CDP 地址和端口由插件配置管理");
     const client = this.options.client ?? new ZcodeCdpClient({ port: activePort, attachmentDirectory: context.dataDir ? join(context.dataDir, "attachments") : undefined });
+    let activating = true;
     if (!this.options.client) {
       const connect = client.connect.bind(client);
       client.connect = async () => {
         let executable: string | undefined;
         try { await connect(); }
         catch (error) {
+          if (activating && context.desktopStartup === "connect-only") throw error;
           const failure = error as { code?: string; cause?: { code?: string }; message?: string };
           const occupied = /ZCode CDP \/json HTTP [45]\d{2}/.test(`${failure.message ?? ""} ${failure.cause instanceof Error ? failure.cause.message : ""}`);
           if (context.config.autoStart === false || process.platform !== "win32" || !errorHasCode(error, "ECONNREFUSED") && !occupied) throw error;
@@ -98,7 +100,7 @@ export class ZcodePlugin {
             throw new Error(`ZCode 已启动，但 CDP ${activePort} 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效`, { cause });
           }
         }
-        if (context.config.autoStart !== false && process.platform === "win32") {
+        if ((!activating || context.desktopStartup !== "connect-only") && context.config.autoStart !== false && process.platform === "win32") {
           executable ??= await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
         }
@@ -107,6 +109,7 @@ export class ZcodePlugin {
     this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity });
     // 内部复用 WorkBuddy 适配器时，不能继承宿主注入的 WorkBuddy 端口。
     await this.delegate.activate({ ...context, runtime: { ...context.runtime, ports: { ...context.runtime?.ports, workbuddy: activePort } }, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
+    activating = false;
     this.active = true;
   }
 

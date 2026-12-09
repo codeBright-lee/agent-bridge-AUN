@@ -62,7 +62,12 @@ export class ChatgptPlugin {
     scope: action => action === "recent" ? "sidebar" : "current",
     execute: async (context, action, work) => {
       if (action === "recent" || action === "read") return work();
-      return this.enqueue(async () => { context.signal.throwIfAborted(); return work(); });
+      return this.enqueue(async () => {
+        context.signal.throwIfAborted();
+        if (!this.client?.connected()) await this.reconnect?.();
+        context.signal.throwIfAborted();
+        return work();
+      });
     },
     recent: limit => this.sessionHistory.listSessions({ limit }),
     read: query => this.sessionHistory.readSession(query),
@@ -105,7 +110,7 @@ export class ChatgptPlugin {
     };
   }
 
-  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts">>): Promise<void> {
+  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess" | "desktop" | "desktopStartup"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts">>): Promise<void> {
     this.layouts = context.desktopLayouts;
     this.layoutExecutable = typeof context.config.executablePath === "string" ? context.config.executablePath : undefined;
     this.runningLayoutIdentity = undefined;
@@ -191,7 +196,7 @@ export class ChatgptPlugin {
       let connectionError = autoStartDesktop && !desktopExecutable
         ? new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath", { cause: error }))
         : error;
-      if (desktopExecutable) {
+      if (desktopExecutable && context.desktopStartup !== "connect-only") {
         try {
           await (desktop ?? { recover: recoverDesktop }).recover({
             executable: desktopExecutable, preferredPort: activePort,
@@ -206,10 +211,10 @@ export class ChatgptPlugin {
       if (!connected) {
         this.failure = connectionError instanceof Error ? connectionError.message : String(connectionError);
         context.logger.warn(this.failure);
-        if (!this.store.sessions.length) throw connectionError;
+        if (!this.store.sessions.length && context.desktopStartup !== "connect-only") throw connectionError;
       }
     }
-    if (connected && desktopExecutable) await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
+    if (connected && desktopExecutable && context.desktopStartup !== "connect-only") await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {

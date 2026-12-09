@@ -110,6 +110,8 @@ export interface PluginContext {
   readonly registerDesktopProcess?: (process: ManagedDesktopProcess) => void;
   /** 后台统一串行恢复桌面进程，插件只提供连接与启动参数。 */
   readonly desktop?: DesktopRuntime;
+  /** 后台自动激活或升级时只接入现有桌面，实际任务仍可按配置启动。 */
+  readonly desktopStartup?: "connect-only";
   /** 仅对明确声明 desktop-layouts 能力的桌面插件注入。 */
   readonly desktopLayouts?: DesktopLayoutsContext;
   readonly desktopCollaboration?: DesktopCollaborationPort;

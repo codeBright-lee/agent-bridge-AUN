@@ -578,3 +578,17 @@ test("旧版激活超过升级期限时暂缓换包，原激活仍可完成", as
     assert.equal(activations, 1);
   });
 });
+
+for (const fails of [false, true]) {
+  test(`桌面插件自动升级${fails ? "失败回滚" : "成功"}时只连接已有桌面`, async t => {
+    await fixture(t, async ({ manager, state, add, upgrade }) => {
+      await add("workbuddy");
+      assert.equal(state.contexts.workbuddy.desktopStartup, undefined);
+      state.fail = fails;
+      if (fails) await assert.rejects(upgrade("workbuddy"), /新版启动失败/);
+      else await upgrade("workbuddy");
+      assert.equal(state.contexts.workbuddy.desktopStartup, "connect-only");
+      assert.equal(manager.get("workbuddy")!.record.version, fails ? "1.0.0" : "1.0.1");
+    });
+  });
+}

@@ -39,6 +39,7 @@ type DshPluginContext = {
   signal?: AbortSignal;
   registerDesktopProcess?: PluginContext["registerDesktopProcess"];
   desktop?: DesktopRuntime;
+  desktopStartup?: PluginContext["desktopStartup"];
   desktopLayouts?: DesktopLayoutsContext;
 };
 
@@ -161,7 +162,8 @@ export class DshPlugin {
       onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }),
     });
     try {
-      await this.connectOrStart();
+      if (context.desktopStartup === "connect-only") await this.client.connect();
+      else await this.connectOrStart();
       this.status = "ready";
       this.message = "";
     } catch (error) {

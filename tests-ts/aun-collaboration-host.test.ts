@@ -624,3 +624,16 @@ test("宿主桌面查询完成后释放整链 deadline 计时器和上游监听"
     assert.equal(upstream.signal.aborted, false);
   } finally { for (const timer of timers) originalClear(timer); await f.close(); }
 });
+
+test("离线桌面的 Ability 目录保持可发现，读取目录不唤醒桌面", async () => {
+  const f = await fixture();
+  try {
+    await f.manager.saveConfig("aun", { bindings: { [selfAid]: "workbuddy" } });
+    const desktop = f.manager.get("workbuddy")!.instance!;
+    desktop.health = async () => ({ status: "degraded", message: "桌面已退出" });
+    (desktop as any).abilities = [createTaskAbility(async () => ({ text: "完成", sessionId: "native" }))];
+    const abilities = await f.context("aun").listPluginAbilities!("workbuddy", selfAid);
+    assert.ok(abilities.some(item => item.path === "agent/task/run"));
+    assert.equal(f.manager.get("workbuddy")!.instance, desktop);
+  } finally { await f.close(); }
+});

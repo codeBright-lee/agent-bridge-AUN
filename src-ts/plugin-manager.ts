@@ -377,7 +377,7 @@ export class PluginManager {
             }
             const record = await this.installPackage(`${item.name}@${item.version}`);
             if ((await this.updatePolicy()).mode !== "auto-install" || !this.plugins.get(record.id)?.record.trusted) continue;
-            try { await this.start(record.id); }
+            try { await this.start(record.id, { automatic: true }); }
             catch (error) { this.log("warn", "新插件已安装，启动需要检查配置或桌面程序", { id: record.id, error: error instanceof Error ? error.message : String(error) }, "插件发现"); }
           } catch (error) { this.log("warn", "新插件自动安装失败", { packageName: item.name, version: item.version, error: error instanceof Error ? error.message : String(error) }, "插件发现"); }
         }
@@ -406,12 +406,13 @@ export class PluginManager {
     const pending = this.starts.get(id);
     if (pending) return pending.task;
     const controller = new AbortController();
-    const task = this.startWithDependencies(id, new Set(), true, controller.signal);
+    const task = this.startWithDependencies(id, new Set(), true, controller.signal, options.automatic);
     this.starts.set(id, { controller, task });
     try { await task; } finally { if (this.starts.get(id)?.task === task) this.starts.delete(id); }
   }
-  private async startWithDependencies(id: string, path: Set<string>, checkHealth = false, startupSignal: AbortSignal = new AbortController().signal): Promise<void> {
+  private async startWithDependencies(id: string, path: Set<string>, checkHealth = false, startupSignal: AbortSignal = new AbortController().signal, connectOnly = false): Promise<void> {
     startupSignal.throwIfAborted();
+    connectOnly ||= this.upgrades.has(id);
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance && loaded.record.status === "ready") {
       if (!checkHealth || (await loaded.instance.health()).status === "ready") { startupSignal.throwIfAborted(); return; }
@@ -429,7 +430,7 @@ export class PluginManager {
     if (!compatibility.ok) { loaded.record.status = "failed"; loaded.record.error = compatibility.reason; this.log("error", `插件兼容性检查失败：${id}`, { reason: compatibility.reason }, "插件生命周期"); throw new AgentError(compatibility.reason!); }
     const next = new Set(path); next.add(id);
     for (const dependency of Object.keys(loaded.record.manifest.dependencies ?? {})) {
-      await this.startWithDependencies(dependency, next);
+      await this.startWithDependencies(dependency, next, false, undefined, connectOnly);
       startupSignal.throwIfAborted();
     }
     loaded.record.status = "starting";
@@ -475,6 +476,7 @@ export class PluginManager {
       await instance.activate({
         dataDir,
         signal: pluginSignal,
+        ...(isDesktopAgent(id) && (connectOnly || this.upgrades.has(id)) ? { desktopStartup: "connect-only" as const } : {}),
         registerDesktopProcess: child => { this.desktopProcesses.set(id, { instance: instance!, process: child }); },
         desktop: this.desktopManager.forPlugin(AbortSignal.any([pluginSignal, desktopCancellation.signal]), child => {
           if (child) this.desktopProcesses.set(id, { instance: instance!, process: child });
@@ -1368,7 +1370,7 @@ export class PluginManager {
     try { health = await abortable(instance.health(), abilitySignal); }
     catch (error) { abilitySignal.throwIfAborted(); return []; }
     abilitySignal.throwIfAborted();
-    if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
+    if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready" && !isDesktopAgent(targetId)) return [];
     return this.abilityDefinitions(target);
   }
   private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void | Promise<void>, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {

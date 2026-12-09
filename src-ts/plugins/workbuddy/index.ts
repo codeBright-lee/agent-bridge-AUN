@@ -28,7 +28,7 @@ export const workbuddyManifest = {
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
-type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts" | "desktopCollaboration">>;
+type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop" | "desktopStartup"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts" | "desktopCollaboration">>;
 
 export function extractExpertQuery(task: string): string | undefined {
   const text = task.normalize("NFKC");
@@ -70,6 +70,8 @@ export class WorkbuddyPlugin {
       context.signal.throwIfAborted();
       if (action === "recent" || action === "read") return work();
       return this.enqueue(async () => {
+        context.signal.throwIfAborted();
+        if (!this.client?.connected()) await this.reconnect?.();
         context.signal.throwIfAborted();
         const previous = this.pendingAbilityTask;
         try { return await work(); }
@@ -209,11 +211,13 @@ export class WorkbuddyPlugin {
     }
     this.activeCdpPort = port;
     this.client = this.options.client ?? new WorkbuddyCdpClient({ port });
-    try { await this.connectOrStart(config, context.logger, port, context.dataDir, preferredPort); }
+    try { await this.connectOrStart(config, context.logger, port, context.dataDir, preferredPort, context.desktopStartup === "connect-only"); }
     catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
-      this.client.close(); this.client = undefined;
-      if (this.transport === "cdp" || !this.cliPath) throw error;
+      if (context.desktopStartup !== "connect-only") {
+        this.client.close(); this.client = undefined;
+        if (this.transport === "cdp" || !this.cliPath) throw error;
+      } else context.logger.warn("WorkBuddy 当前离线，收到任务后按需连接或启动桌面");
     }
     if (this.collaboration && this.client?.setCollaborationTools && (this.transport === "cdp" || !this.cliPath)) {
       this.collaborationCallbacks = {
@@ -224,7 +228,7 @@ export class WorkbuddyPlugin {
       await this.client.setCollaborationTools(this.collaborationCallbacks);
     }
     this.sessionOperations = (this.transport === "cdp" || !this.cliPath) && this.client?.createTask ? ["new"] : [];
-    if (savedBinding && this.sessionOperations.length && await this.client?.conversationId?.() === savedBinding.conversationId) {
+    if (savedBinding && this.sessionOperations.length && this.client?.connected() && await this.client?.conversationId?.() === savedBinding.conversationId) {
       this.activeSessionId = savedBinding.sessionId;
       this.activeDesktopConversationId = savedBinding.conversationId;
       this.activeExpert = savedBinding.expert;
@@ -747,7 +751,7 @@ export class WorkbuddyPlugin {
     return run;
   }
 
-  private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string, preferredPort = port): Promise<void> {
+  private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string, preferredPort = port, connectOnly = false): Promise<void> {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
     let activePort = port;
     const launch = (file: string, args: string[]) => {
@@ -790,7 +794,8 @@ export class WorkbuddyPlugin {
         await connectOrLaunch(process.platform === "win32");
       }
     };
-    await connectOrLaunch();
+    if (connectOnly) await this.client!.connect();
+    else await connectOrLaunch();
   }
 }
 

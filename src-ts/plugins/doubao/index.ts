@@ -179,7 +179,7 @@ export class DoubaoPlugin {
   private startupSignal?: AbortSignal;
   private registerDesktopProcess?: PluginContext["registerDesktopProcess"];
   private desktop?: PluginContext["desktop"];
-  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; desktopLayouts?: DesktopLayoutsContext; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; desktopStartup?: PluginContext["desktopStartup"]; desktopLayouts?: DesktopLayoutsContext; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
     this.layouts = context.desktopLayouts;
     this.runningLayoutIdentity = undefined;
     this.taskAbilities.reset();
@@ -261,9 +261,12 @@ export class DoubaoPlugin {
       }
     };
     try {
-      await this.reconnect();
+      if (context.desktopStartup === "connect-only") {
+        try { await this.client.connect(); }
+        catch (error) { this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.("豆包当前离线，收到任务后按需连接或启动桌面"); }
+      } else await this.reconnect();
       if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
-      this.state = "ready"; this.message = "";
+      this.state = "ready"; if (this.client.connected()) this.message = "";
     } catch (error) {
       this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;
     }

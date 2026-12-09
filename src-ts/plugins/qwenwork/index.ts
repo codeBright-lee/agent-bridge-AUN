@@ -56,6 +56,7 @@ export interface PluginContext {
   signal?: AbortSignal;
   registerDesktopProcess?: import("../../plugin").PluginContext["registerDesktopProcess"];
   desktop?: DesktopRuntime;
+  desktopStartup?: import("../../plugin").PluginContext["desktopStartup"];
   config: Readonly<Record<string, unknown>>;
   logger?: PluginLogger;
   http?: PluginHttpRegistry;
@@ -363,17 +364,21 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         client.setLayoutProfile?.(undefined);
         try { await client.connect(); }
         catch (first) {
-          if (!this.canStartDesktop()) throw first;
-          try { await this.startDesktop(client); }
-          catch (error) {
-            if (!(error instanceof AgentOperationError) || error.code !== "QWEN_CDP_START_FAILED") throw error;
-            // 保留插件实例，让后续消息仍可按需启动。
-            startupError = `千问办公启动未就绪，等待收到消息后重试：${error.message}`;
-            client.close();
-            context.logger?.error(startupError);
+          if (context.desktopStartup === "connect-only") {
+            startupError = "千问办公当前离线，收到任务后按需连接或启动桌面";
+          } else {
+            if (!this.canStartDesktop()) throw first;
+            try { await this.startDesktop(client); }
+            catch (error) {
+              if (!(error instanceof AgentOperationError) || error.code !== "QWEN_CDP_START_FAILED") throw error;
+              // 保留插件实例，让后续消息仍可按需启动。
+              startupError = `千问办公启动未就绪，等待收到消息后重试：${error.message}`;
+              client.close();
+              context.logger?.error(startupError);
+            }
           }
         }
-        if (!startupError && config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+        if (!startupError && context.desktopStartup !== "connect-only" && config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
           const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
           if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, this.activeCdpPort!);
         }
