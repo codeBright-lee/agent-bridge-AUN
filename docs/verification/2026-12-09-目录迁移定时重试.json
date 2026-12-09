@@ -1,0 +1,51 @@
+{
+  "source": "32303801b00c576c671666092e95e6f5b76bf185",
+  "startedAt": "2026-12-09T08:56:53.359Z",
+  "ok": true,
+  "productionBefore": {
+    "status": "ok",
+    "plugins": 17
+  },
+  "productionPid": 19496,
+  "packageSha256": "1fb409dc8012cfa9a8cd33d1bb331585236572e1e80f04d2c3eba1d9e7533a73",
+  "testPid": 24288,
+  "holderPid": 10080,
+  "testPort": 55059,
+  "busyPreserved": true,
+  "phase": "完成",
+  "releasedAt": "2026-12-09T08:57:00.726Z",
+  "finishedAt": "2026-12-09T09:02:04.680Z",
+  "elapsedMs": 311321,
+  "samePid": true,
+  "oldDirectoryRemoved": true,
+  "statePreserved": true,
+  "testHealth": {
+    "status": "ok",
+    "plugins": 1
+  },
+  "productionAfter": {
+    "status": "ok",
+    "plugins": 17
+  },
+  "temporaryRemoved": true,
+  "testScope": "独立 Windows 候选后台、真实占用进程、真实五分钟定时器；未替换正式后台或执行外部业务任务。测试插件用于验证保留桌面选项，网络更新检查在测试进程内关闭。",
+  "test141": {
+    "skillPaths": [
+      "C:\\Users\\M2LIH\\.workbuddy\\skills\\agent-bridge-migrate",
+      "C:\\Users\\M2LIH\\.agents\\skills\\agent-bridge-migrate"
+    ],
+    "previewExitCode": 1,
+    "reason": "当前后台不支持只读迁移预检，请先升级后台",
+    "beforeHealth": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "afterHealth": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "legacyState": true,
+    "newState": false,
+    "backendUpgraded": false
+  }
+}
