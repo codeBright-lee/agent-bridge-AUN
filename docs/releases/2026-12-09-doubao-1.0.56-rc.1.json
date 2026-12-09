@@ -1,0 +1,230 @@
+{
+  "package": "agent-bridge-doubao",
+  "previousVersion": "1.0.55",
+  "version": "1.0.56-rc.1",
+  "sourceCommit": "adf9ab0ff170a895b8422b678dacf105a960529c",
+  "mainIntegrationCommit": "d75d263170cb013d0a0717b7d6e9d409a8071b73",
+  "tag": "agent-bridge-doubao@1.0.56-rc.1",
+  "registry": {
+    "package": "agent-bridge-doubao",
+    "version": "1.0.56-rc.1",
+    "distTags": {
+      "latest": "1.0.55",
+      "next": "1.0.56-rc.1"
+    },
+    "publishedAt": "2026-12-09T11:51:17.787Z",
+    "registry": "https://registry.npmjs.org",
+    "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.56-rc.1.tgz",
+    "integrity": "sha512-Vg2AJFlctTuqRpXVrqqgFRtVDD94DApCBz0u8Wk4T6VM5eRa/cZQtoNmTPMOMJnP+uDID7w/7mWydGmqOdvGGw==",
+    "shasum": "40f7ef427b15d4f11c6fe9405fbf21ac5fe7363c",
+    "gitHead": null
+  },
+  "artifact": {
+    "sha256": "2a60cd0b7d17bb7130855cedcec1e4a6d51b69ee0e509f2cc63ec13951b6fee6",
+    "integrity": "sha512-Vg2AJFlctTuqRpXVrqqgFRtVDD94DApCBz0u8Wk4T6VM5eRa/cZQtoNmTPMOMJnP+uDID7w/7mWydGmqOdvGGw==",
+    "shasum": "40f7ef427b15d4f11c6fe9405fbf21ac5fe7363c",
+    "verifiedFiles": 252,
+    "candidateBytesMatch": true,
+    "registryInstall": true,
+    "entryLoaded": true,
+    "runtimeVersionMatches": true,
+    "schemaCompiled": true,
+    "validAndInvalidConfigChecked": true
+  },
+  "packageDiff": {
+    "previousVersion": "1.0.55",
+    "version": "1.0.56-rc.1",
+    "added": [],
+    "removed": [],
+    "changed": [
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/doubao/index.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "previousFiles": 252,
+    "currentFiles": 252
+  },
+  "candidateTests": {
+    "tests": 2750,
+    "pass": 2721,
+    "fail": 0,
+    "skipped": 29,
+    "skippedTests": [
+      "Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致 # SKIP",
+      "Windows 原生路径和 file URL 引用同一文件 # SKIP Windows 路径只在 Windows 文件系统验证",
+      "Windows 终端快照跳过枚举后恰好退出的进程 # SKIP",
+      "无关 Windows 进程的归属查询不能阻塞 Codex 终端检测 # SKIP",
+      "Windows 大量候选终端仍能及时核验当前用户归属 # SKIP",
+      "Windows 清理 WorkBuddyAI.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 QwenWorkCN.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 DeepSeek Harness.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 Doubao.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 ZCode.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 ChatGPT.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级 # SKIP",
+      "飞书驱动保留编号列表正文 # SKIP",
+      "Windows 迁移回滚中途失败后可重试且原任务无需重注册 # SKIP",
+      "Windows 关闭向导会结束安装子进程，清理残留后可再次启动 # SKIP",
+      "Windows 向导识别自定义安装目录并保存 DSH 真实路径 # SKIP",
+      "Windows 安装向导隔离旧后台并固定 AUN 请求端口 # SKIP",
+      "Windows 卸载时先停止插件再结束 mab 后台 # SKIP",
+      "Windows 卸载支持保留或清除 Bridge 个人数据 # SKIP",
+      "Windows MSI 维护入口保留清理参数并等待真实进程退出 # SKIP",
+      "Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程 # SKIP",
+      "Windows 登记修改、修复、卸载及开始菜单入口 # SKIP",
+      "Windows 自动安装行为回归 # SKIP",
+      "Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、升级和可选清理卸载 # SKIP",
+      "Windows 安装器识别 Codex 版本目录中的桌面程序 # SKIP",
+      "Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出 # SKIP",
+      "Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择 # SKIP",
+      "WorkBuddy 卸载 EXE 构建脚本可编译并运行只读自检 # SKIP",
+      "WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败 # SKIP"
+    ]
+  },
+  "mainIntegrationTests": {
+    "tests": 3160,
+    "pass": 3128,
+    "fail": 0,
+    "skipped": 32,
+    "skippedTests": [
+      "Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致 # SKIP",
+      "Windows 原生路径和 file URL 引用同一文件 # SKIP Windows 路径只在 Windows 文件系统验证",
+      "Windows 终端快照跳过枚举后恰好退出的进程 # SKIP",
+      "无关 Windows 进程的归属查询不能阻塞 Codex 终端检测 # SKIP",
+      "Windows 大量候选终端仍能及时核验当前用户归属 # SKIP",
+      "Windows 的 WorkBuddy 启动器退出后仍识别同安装目录的版本进程 # SKIP",
+      "Windows 清理 WorkBuddyAI.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 QwenWorkCN.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 DeepSeek Harness.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 Doubao.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 ZCode.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 清理 ChatGPT.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级 # SKIP",
+      "飞书驱动保留编号列表正文 # SKIP",
+      "Windows 迁移回滚中途失败后可重试且原任务无需重注册 # SKIP",
+      "Windows 关闭向导会结束安装子进程，清理残留后可再次启动 # SKIP",
+      "Windows 向导识别自定义安装目录并保存 DSH 真实路径 # SKIP",
+      "Windows 安装向导隔离旧后台并固定 AUN 请求端口 # SKIP",
+      "Windows 卸载时先停止插件再结束 aba 后台 # SKIP",
+      "Windows 卸载支持保留或清除 Bridge 个人数据 # SKIP",
+      "Windows MSI 维护入口保留清理参数并等待真实进程退出 # SKIP",
+      "Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程 # SKIP",
+      "Windows 登记修改、修复、卸载及开始菜单入口 # SKIP",
+      "Windows 自动安装行为回归 # SKIP",
+      "Windows 新旧启动任务核验与单次授权迁移 # SKIP",
+      "Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、升级和可选清理卸载 # SKIP",
+      "Windows 安装器识别 Codex 版本目录中的桌面程序 # SKIP",
+      "Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出 # SKIP",
+      "Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择 # SKIP",
+      "Agent Bridge 卸载 EXE 构建脚本可编译并运行只读自检 # SKIP",
+      "Windows 无清单安装可扫描、只读预览并在隔离目录卸载 # SKIP",
+      "WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败 # SKIP"
+    ]
+  },
+  "checks": {
+    "buildPackages": true,
+    "publishPreflight": true,
+    "packDryRun": true,
+    "gitDiffCheck": true
+  },
+  "realAcceptance": {
+    "target": "molian@192.168.31.193",
+    "machine": "DESKTOP-56VQH0B",
+    "sourceCommit": "adf9ab0f",
+    "package": "agent-bridge-doubao@1.0.56-rc.1",
+    "packageSha256": "2a60cd0b7d17bb7130855cedcec1e4a6d51b69ee0e509f2cc63ec13951b6fee6",
+    "verifiedPackageFiles": 252,
+    "testAid": "bridge193-test-20261209.agentid.cn",
+    "testOwner": "bridge-1218b6262959.agentid.cn",
+    "ownerStatus": "consensus",
+    "oldProcess": {
+      "ProcessId": 12504,
+      "ParentProcessId": 13288,
+      "CreationDate": "/Date(1796813322709)/",
+      "SessionId": 3,
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe",
+      "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe\" --registry-web-browser --start_time=1796813200000 --flag-switches-begin --flag-switches-end --update-did-success=2.38.20 --update-finished"
+    },
+    "newProcess": {
+      "ProcessId": 4336,
+      "ParentProcessId": 13848,
+      "CreationDate": "/Date(1796813392222)/",
+      "SessionId": 3,
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe",
+      "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe --remote-debugging-port=62723"
+    },
+    "messages": [
+      {
+        "agent": "WorkBuddy",
+        "file": "workbuddy",
+        "peerAid": "wb78964.agentid.cn",
+        "thread": "ab193-wb-20261209-9c6281",
+        "requestId": "task-6f01861a-9b20-4031-af8b-934e8e57b7b7",
+        "reply": "AB193_WB_9C6281 73",
+        "replyMessageId": "m-5625e5875b364689a124d1dfe67c2b8a",
+        "encrypted": true,
+        "serverTimestamp": 1796812119991
+      },
+      {
+        "agent": "豆包",
+        "file": "doubao",
+        "peerAid": "doubao-136e6d753ab3.agentid.cn",
+        "thread": "ab193-db-20261209-52ed84",
+        "requestId": "task-ef862e7b-b8f3-405b-a8d0-51b220a761bf",
+        "reply": "AB193_DB_52ED84 83",
+        "replyMessageId": "m-75a048f28152496db3e1d9b21e20e438",
+        "encrypted": true,
+        "serverTimestamp": 1796813476246
+      }
+    ]
+  },
+  "remoteAfterPublish": {
+    "hostName": "DESKTOP-56VQH0B",
+    "version": "1.0.56-rc.1",
+    "packageRoot": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+    "health": {
+      "status": "ok",
+      "plugins": 5
+    },
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.32",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.88",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.6",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.50",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.56-rc.1",
+        "status": "ready"
+      }
+    ],
+    "verifiedAt": "2026-12-09T12:11:16.941489+00:00",
+    "verifiedFiles": 252,
+    "registryFilesMatch": true,
+    "operation": "只读核对版本、健康和发布文件摘要；没有升级、重启或卸载"
+  },
+  "notes": [
+    "候选基于上一正式发布提交 1174783dc47af068534aed287b0e6f2fed71c2d8 构建；该候选与主线后续功能的合并结果不是本次上传产物。",
+    "发布到 next 标签，latest 保持 1.0.55；没有对同一版本重复发布。",
+    "所有跳过项均受 Windows 平台条件限制；相关豆包 CDP 行为已在 Windows .193 真实验收。",
+    "首次测试未提供 TMPDIR 导致环境前置条件失败；提供独立 TMPDIR 后完整测试通过。",
+    "发布后只读核对 .193 的健康、版本和 252 个文件；没有重启、升级或卸载，没有访问 .246。",
+    "没有执行 Windows 重启或长期运行测试；卸载仍需用户另行确认。"
+  ]
+}
