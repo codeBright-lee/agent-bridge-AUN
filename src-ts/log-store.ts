@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 
 export interface LogEntry { time: string; level: "info" | "warn" | "error"; source: string; message: string; fields?: Record<string, unknown>; }
-const MAX_BYTES = 1024 * 1024 * 1024;
+const MAX_BYTES = 32 * 1024 * 1024;
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ENTRY_BYTES = 64 * 1024;
 const LOG_READ_CHUNK_BYTES = 64 * 1024;
@@ -70,10 +70,16 @@ export class LogStore {
       if (Buffer.byteLength(line) > MAX_ENTRY_BYTES) line = `${JSON.stringify({ time: entry.time, level: entry.level, source: entry.source, message: entry.message.slice(0, 1000), fields: { omitted: "日志字段超过单条大小限制" } })}\n`;
       let size = 0; try { size = (await stat(file)).size; } catch { /* 首次写入 */ }
       const activeLimit = Math.max(1, Math.floor(this.maxBytes / 2));
+      if (Buffer.byteLength(line) > activeLimit) {
+        line = `${JSON.stringify({ time: entry.time, level: entry.level, source: "日志", message: "日志过长，已省略" })}\n`;
+        if (Buffer.byteLength(line) > activeLimit) return;
+      }
+      const archive = join(this.directory, "mab.log.1");
+      try { if ((await stat(archive)).size > activeLimit) await unlink(archive); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       if (size + Buffer.byteLength(line) > activeLimit) {
-        const archive = join(this.directory, "mab.log.1");
-        try { await unlink(archive); } catch { /* 无归档 */ }
-        try { await rename(file, archive); } catch { /* 并发首次写入 */ }
+        try { await unlink(archive); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        if (size > activeLimit) await unlink(file);
+        else if (size) await rename(file, archive);
       }
       await appendFile(file, line, "utf8");
     }).catch(() => undefined);

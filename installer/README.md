@@ -80,7 +80,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-unin
 
 向导逐项显示后台安装、Bridge 审批、客户端发现及各办公 Agent 的关联进度，并显示已处理数量和最终结果。单个办公 Agent 失败会继续其它项目，最终显示“安装完成，部分关联未完成”，列出失败项与具体错误；可以直接完成，或点击“重试未完成项”。重试复用原 AID、保留成功关联，不重复安装或停止后台；Owner 共识异常仍中止自动配置。页面日志只显示本次执行，完整历史保留在维护日志中。
 
-向导提供复制错误、下载诊断日志、打开日志目录。维护日志位于 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`；后台启动错误位于同目录的 `daemon-startup.log`。MSI 开启详细日志，失败页显示实际日志路径并提供打开按钮。客户不能远程时，请发送这些日志定位，不凭 Windows Installer 的通用报错认定具体原因。
+向导提供复制错误、下载诊断日志、打开日志目录。维护日志位于 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`，单文件最多 2 MiB；后台输出位于 `.agent-bridge\state\logs\daemon-output.log`，当前文件与一份轮转合计最多 4 MiB。状态目录暂缓迁移时，后台输出仍在实际使用的旧状态目录下。MSI 开启详细日志，失败页显示实际日志路径并提供打开按钮。客户不能远程时，请发送这些日志定位，不凭 Windows Installer 的通用报错认定具体原因。
 
 ## 验证
 

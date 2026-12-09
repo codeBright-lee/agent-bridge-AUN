@@ -1,6 +1,6 @@
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { abortable, AgentOperationError, errorDetails, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, isRecoverableCdpError, type DoubaoClient } from "./cdp-client";
@@ -15,12 +15,10 @@ import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
 import { createDoubaoAbilities } from "./ability";
 
-export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data")): Promise<string | undefined> {
+export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data")): Promise<void> {
   const runtime = join(root, "sandbox_runtime");
-  try { await stat(runtime); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
-  const target = `${runtime}.bad-${Date.now()}`;
-  await rename(runtime, target);
-  return target;
+  await rm(runtime, { recursive: true, force: true });
+  for (const name of await readdir(root)) if (/^sandbox_runtime\.bad-\d+$/.test(name)) await rm(join(root, name), { recursive: true, force: true });
 }
 
 export const doubaoManifest = {
@@ -349,7 +347,7 @@ export class DoubaoPlugin {
           this.activeCdpPort = port;
           (this.client as DoubaoCdpClient).setPort(port);
           this.sandboxRecoveryPorts = { ...this.sandboxRecoveryPorts, doubao: port };
-          await quarantineDoubaoSandboxRuntime(runtimeRoot);
+          await clearDoubaoSandboxRuntime(runtimeRoot);
         },
         connect: () => this.client!.connect(), timeoutMs: 30_000,
         onProcess: child => { this.ownedProcess = child; if (child) this.registerDesktopProcess?.(child); }, signal: this.startupSignal,

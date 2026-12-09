@@ -74,7 +74,10 @@ export class PluginManager {
   private trustLoaded = false;
   private discoveringPackages = false;
   private initialStartup = false;
+  private dataMigration = false;
   private stopPendingDesktopStarts = false;
+  private lifecycleOperations = 0;
+  private maintenanceOperations = 0;
   private readonly manuallyStopped = new Set<string>();
   private readonly desktopProcesses = new Map<string, { instance: Plugin; process: ManagedDesktopProcess }>();
   private readonly desktopManager = new DesktopProcessManager();
@@ -99,6 +102,31 @@ export class PluginManager {
   setControlUrl(url: string): void { this.controlUrl = url; }
   beginInitialStartup(): void { this.initialStartup = true; this.stopPendingDesktopStarts = false; }
   endInitialStartup(): void { this.initialStartup = false; this.stopPendingDesktopStarts = false; }
+  beginDataMigration(): boolean {
+    if (!this.isIdleForDataMigration()) return false;
+    this.dataMigration = true;
+    return true;
+  }
+  endDataMigration(): void { this.dataMigration = false; }
+  beginMaintenance(): boolean { if (this.dataMigration || this.maintenanceOperations) return false; this.maintenanceOperations++; return true; }
+  endMaintenance(): void { this.maintenanceOperations = Math.max(0, this.maintenanceOperations - 1); }
+  async resumeAfterDataMigration(ids: string[]): Promise<void> {
+    this.endDataMigration();
+    for (const id of ids) {
+      const loaded = this.plugins.get(id);
+      if (!loaded || loaded.instance && loaded.record.status === "ready") continue;
+      if (loaded.record.status === "disabled") loaded.record.status = "discovered";
+      try { await this.start(id, { automatic: true }); }
+      catch (error) { this.log("error", `迁移暂缓后恢复插件失败：${id}`, { error: String(error) }, "目录迁移"); }
+    }
+  }
+  isIdleForDataMigration(): boolean {
+    return !this.dataMigration && !this.initialStartup && !this.discoveringPackages
+      && !this.starts.size && !this.upgrades.size && !this.configWrites.size
+      && !this.lifecycleOperations && !this.maintenanceOperations
+      && !this.activeIngress.size && !this.ingressCancellations.size && !this.desktopExecutions.size
+      && [...this.plugins.values()].every(loaded => !loaded.tasks?.size);
+  }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
   async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
   async desktopLayoutState(): Promise<Record<string, unknown>> {
@@ -392,6 +420,7 @@ export class PluginManager {
     await this.discover(); return this.plugins.get(manifest.id)!.record;
   }
   async start(id: string, options: { automatic?: boolean } = {}): Promise<void> {
+    if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (!options.automatic) this.manuallyStopped.delete(id);
     if (options.automatic && (loaded.record.status === "disabled" || this.manuallyStopped.has(id))) return;
@@ -728,6 +757,11 @@ export class PluginManager {
     }
   }
   async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
+    this.lifecycleOperations++;
+    try { await this.stopImpl(id, reason, deadline); }
+    finally { this.lifecycleOperations--; }
+  }
+  private async stopImpl(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
     if (reason === "stop") {
       this.manuallyStopped.add(id);
       if (this.initialStartup && isDesktopAgent(id)) this.stopPendingDesktopStarts = true;
@@ -779,7 +813,7 @@ export class PluginManager {
         await instance.deactivate(manualStop ? "stop" : reason, deadline && !manualStop ? { preserveDesktop: true } : undefined);
       });
       try {
-        try { await abortable(stopping, deadline); }
+        try { if (this.dataMigration) await stopping; else await abortable(stopping, deadline); }
         catch (error) {
           if (!deadline?.aborted) throw error;
           let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -822,7 +856,7 @@ export class PluginManager {
     this.log("info", `插件已停止：${id}`, { reason }, "插件生命周期");
     await this.logs.flush();
   }
-  async reload(id: string): Promise<void> { await this.stop(id, "reload"); await this.start(id); }
+  async reload(id: string): Promise<void> { this.lifecycleOperations++; try { await this.stop(id, "reload"); await this.start(id); } finally { this.lifecycleOperations--; } }
   async restartDesktop(id: string): Promise<void> {
     if (id !== "workbuddy") throw new AgentError(`不支持桌面重启：${id}`);
     const config = await this.config(id);
@@ -856,6 +890,7 @@ export class PluginManager {
     return this.enqueueConfigSave(id, changes, expectedRevision);
   }
   private async enqueueConfigSave(id: string, config: Record<string, unknown>, expectedRevision?: string): Promise<ConfigSaveResult> {
+    if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const pending = (this.configWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.writeConfig(id, config, expectedRevision));
     this.configWrites.set(id, pending);
     try { return await pending; }
@@ -1303,6 +1338,7 @@ export class PluginManager {
     }
   }
   private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const local = loaded.cancellation!.signal;
     const signal = upstream ? this.taskSignal(upstream, local) : local;
     signal.throwIfAborted();

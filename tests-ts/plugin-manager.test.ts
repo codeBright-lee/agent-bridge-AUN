@@ -25,6 +25,41 @@ async function withMappedNpmPackage(run: (root: string, source: string) => Promi
   finally { if (previousPath === undefined) delete process.env.PATH; else process.env.PATH = previousPath; await rm(root, { recursive: true, force: true }); }
 }
 
+test("目录迁移等待任务和维护结束，迁移期间拒绝新调用并可恢复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aba-migration-gate-"));
+  const pluginDir = join(root, "plugins", "demo");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  let entered!: () => void, finish!: () => void;
+  const running = new Promise<void>(resolve => { entered = resolve; });
+  (globalThis as any).__abaMigrationWork = async () => { entered(); await new Promise<void>(resolve => { finish = resolve; }); return { text: "完成" }; };
+  try {
+    await mkdir(pluginDir, { recursive: true });
+    await writeFile(join(pluginDir, "plugin.json"), JSON.stringify({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(pluginDir, "index.js"), `module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:()=>globalThis.__abaMigrationWork()};`);
+    await manager.discover(); await manager.start("demo");
+    assert.equal(manager.beginMaintenance(), true);
+    assert.equal(manager.beginDataMigration(), false);
+    manager.endMaintenance();
+    const task = manager.handle("demo", { task: "处理当前任务" });
+    await running;
+    assert.equal(manager.beginDataMigration(), false);
+    finish(); await task;
+    assert.equal(manager.beginDataMigration(), true);
+    assert.equal(manager.beginMaintenance(), false);
+    await assert.rejects(manager.start("demo"), /迁移目录/);
+    await assert.rejects(manager.handle("demo", { task: "不能开始" }), /迁移目录/);
+    await assert.rejects(manager.saveConfig("demo", {}), /迁移目录/);
+    manager.endDataMigration();
+    assert.equal(manager.isIdleForDataMigration(), true);
+  } finally {
+    finish?.(); manager.endDataMigration();
+    await manager.stop("demo").catch(() => undefined);
+    delete (globalThis as any).__abaMigrationWork;
+    await manager.logs.flush(); manager.desktopLayouts.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("停止进行中的插件启动会取消启动并等待实例清理", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-stop-starting-"));
   const pluginsDir = join(root, "plugins");

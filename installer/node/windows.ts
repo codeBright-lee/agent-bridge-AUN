@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, openSync, closeSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -104,23 +104,22 @@ export class WindowsBridge {
   }
   async start(): Promise<BridgeApi> {
     this.signal?.throwIfAborted(); this.log.step = "启动包内后台";
+    const legacyState = process.env.APPDATA ? join(process.env.APPDATA, "agent-bridge", "state") : join(this.context.home, ".agent-bridge", "agent-bridge", "state");
     if (!process.env.AGENT_BRIDGE_STATE_DIR) {
-      const legacyState = process.env.APPDATA ? join(process.env.APPDATA, "agent-bridge", "state") : join(this.context.home, ".agent-bridge", "agent-bridge", "state");
       if (!existsSync(this.context.state) && existsSync(legacyState) && (await this.processes()).length) throw new Error(`旧后台仍在运行，未迁移其状态目录；请先停止后台后重试：${legacyState}`);
-      await migrateLegacyStateDirectory(this.context.home);
+      // 让新后台先清理桌面旧副本，再移动状态目录；占用时沿用旧目录。
     }
     const bundle = await verifyPayload(this.context);
     await mkdir(this.context.temp, { recursive: true });
-    const output = join(this.context.local, "mu-agent-bridge", "daemon-startup.log");
-    const fd = openSync(output, "a");
-    const child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: dirname(this.context.cli), detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
-    closeSync(fd);
+    const output = join(this.context.state, "logs", "daemon-output.log");
+    const child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: dirname(this.context.cli), detached: true, windowsHide: true, stdio: "ignore" });
     let failure: unknown; child.once("error", error => { failure = error; }); child.unref();
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
       this.signal?.throwIfAborted();
       if (failure || child.exitCode !== null) throw new Error(`后台启动失败，退出码=${child.exitCode}；日志：${output}`, { cause: failure });
-      const address = await readJson<any>(join(this.context.state, "daemon-address.json"), undefined);
+      const address = await readJson<any>(join(this.context.state, "daemon-address.json"), undefined)
+        ?? (process.env.AGENT_BRIDGE_STATE_DIR ? undefined : await readJson<any>(join(legacyState, "daemon-address.json"), undefined));
       if (address?.pid === child.pid) {
         try {
           const api = new BridgeApi(address.port, this.signal);

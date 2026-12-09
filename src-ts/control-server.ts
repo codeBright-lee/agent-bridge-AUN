@@ -8,7 +8,7 @@ import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 import { setManagementActor } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
 
-export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: () => void; }
+export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: () => void; migrate?: () => void; }
 export interface ControlAddress { host: string; port: number; }
 export class ControlServer {
   private readonly server: Server;
@@ -20,6 +20,9 @@ export class ControlServer {
   private sessionWrite: Promise<void> = Promise.resolve();
   private pairingUsed = false;
   private pairingFailures = 0;
+  private paused = false;
+  private activeRequests = 0;
+  private readonly drainWaiters = new Set<() => void>();
   constructor(private readonly options: ControlServerOptions) { this.server = createServer((req, res) => { void this.handle(req, res); }); }
   async start(): Promise<ControlAddress> {
     if (this.options.sessionFile) {
@@ -56,6 +59,18 @@ export class ControlServer {
     throw new Error("后台监听失败");
   }
   async stop(): Promise<void> { if (!this.server.listening) return; await new Promise<void>((resolve, reject) => this.server.close((error) => error ? reject(error) : resolve())); }
+  resume(): void { this.paused = false; }
+  async pauseAndDrain(): Promise<void> {
+    this.paused = true;
+    if (!this.activeRequests) return;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const done = () => { if (!this.activeRequests) { clearTimeout(timer); this.drainWaiters.delete(done); resolve(); } };
+        const timer = setTimeout(() => { this.drainWaiters.delete(done); reject(new Error("管理请求尚未结束，目录迁移暂缓")); }, 1000);
+        this.drainWaiters.add(done);
+      });
+    } catch (error) { this.resume(); throw error; }
+  }
   private async saveSessions(): Promise<void> {
     const file = this.options.sessionFile;
     if (!file) return;
@@ -71,8 +86,17 @@ export class ControlServer {
     await pending;
   }
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    this.activeRequests++;
     try {
+      if (this.paused) return this.json(res, 503, { error: "后台正在迁移目录，请稍后重试" });
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`); const method = req.method ?? "GET"; const parts = url.pathname.split("/").filter(Boolean);
+      if (method === "POST" && url.pathname === "/api/migrate") {
+        if (!isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: "仅允许本机请求目录迁移" });
+        if (!this.options.migrate) return this.json(res, 503, { error: "后台不支持自动目录迁移，请先升级后台" });
+        this.json(res, 202, { ok: true, deferred: true });
+        setImmediate(this.options.migrate);
+        return;
+      }
       if (method === "POST" && url.pathname === "/api/shutdown") {
         if (!isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: "仅允许本机关闭后台" });
         if (!this.options.shutdown) return this.json(res, 503, { error: "后台未配置正常关闭流程" });
@@ -279,7 +303,11 @@ export class ControlServer {
       }
       return this.json(res, 404, { error: "not found" });
     } catch (error) { const status = (error as { statusCode?: number }).statusCode ?? 400; return this.json(res, status, { error: error instanceof Error ? error.message : String(error) }); }
-    finally { setManagementActor(req, undefined); }
+    finally {
+      setManagementActor(req, undefined);
+      this.activeRequests--;
+      for (const done of this.drainWaiters) done();
+    }
   }
   private identity() {
     const loaded = this.options.manager.get("aun");

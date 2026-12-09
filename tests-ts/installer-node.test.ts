@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -12,6 +12,18 @@ import { WindowsBridge } from "../installer/node/windows";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
+
+test("安装维护日志逐条执行容量上限，超长输出不占满磁盘", async () => {
+  const f = await fixture();
+  try {
+    await writeFile(f.log.file, "旧".repeat(1024 * 1024));
+    f.log.write("最新维护结果");
+    assert.ok((await stat(f.log.file)).size <= 2 * 1024 * 1024);
+    assert.match(await readFile(f.log.file, "utf8"), /最新维护结果/);
+    f.log.write("超长".repeat(1024 * 1024));
+    assert.ok((await stat(f.log.file)).size <= 2 * 1024 * 1024);
+  } finally { await f.close(); }
+});
 
 async function fixture() {
   assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");

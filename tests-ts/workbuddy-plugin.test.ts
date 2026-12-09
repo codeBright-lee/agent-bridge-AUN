@@ -1921,6 +1921,7 @@ test("WorkBuddy 沿用原用户目录和官方 CDP 环境变量且不修改父�
   const { mock } = await import("node:test");
   const { launchWorkbuddyDesktop } = await import("../src-ts/plugins/workbuddy/desktop-launch");
   const inherited = process.env.WORKBUDDY_USER_DATA_DIR;
+  process.env.WORKBUDDY_USER_DATA_DIR = "C:\\旧隔离目录\\workbuddy\\desktop";
   let launch: any;
   const stub = mock.method(cp.default, "spawn", (file: string, args: string[], options: any) => {
     launch = { file, args, options };
@@ -1929,13 +1930,13 @@ test("WorkBuddy 沿用原用户目录和官方 CDP 环境变量且不修改父�
   try {
     launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], 19329);
     assert.deepEqual(launch.args, ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"]);
-    assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, inherited);
+    assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, undefined);
     assert.equal(launch.options.env.WORKBUDDY_REMOTE_DEBUGGING_PORT, "19329");
     assert.equal(launch.options.env.ELECTRON_RUN_AS_NODE, undefined);
     assert.equal(launch.options.env.PATH, process.env.PATH);
-    assert.equal(process.env.WORKBUDDY_USER_DATA_DIR, inherited);
+    assert.equal(process.env.WORKBUDDY_USER_DATA_DIR, "C:\\旧隔离目录\\workbuddy\\desktop");
     assert.equal(launch.options.detached, true);
-  } finally { stub.mock.restore(); }
+  } finally { stub.mock.restore(); if (inherited === undefined) delete process.env.WORKBUDDY_USER_DATA_DIR; else process.env.WORKBUDDY_USER_DATA_DIR = inherited; }
 });
 
 test("WorkBuddy 读取产物失败明确区别于生成超时", async () => {

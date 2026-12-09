@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { request as httpRequest } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
+import { format, promisify } from "node:util";
 import { ControlServer } from "./control-server";
 import { DshAgent } from "./dsh-agent";
 import { AgentRegistry } from "./registry";
@@ -19,10 +19,14 @@ import { LogStore } from "./log-store";
 import { acquireDaemonLock } from "./daemon-lock";
 import { runAbilityCommand } from "./ability-command";
 import { migrateLegacyStateDirectory, migrateLegacyUserConfig, resolveStateDirectory } from "./default-data-paths";
+import { cleanupLegacyDesktopData } from "./legacy-desktop-data";
+import { appendBoundedOutput } from "./bounded-output";
+import { DATA_MIGRATION_RETRY_MS, startDataMigrationRetry } from "./data-migration-retry";
 import { migrateAunHome } from "./plugins/aun/identity-paths";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
+let pendingDataMigration = false;
 const logger: PluginLogger = {
   info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("info", message, fields, "aba"); },
   warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("warn", message, fields, "aba"); },
@@ -33,8 +37,12 @@ function stateDirectory(): string {
   return resolveStateDirectory();
 }
 
-async function migrateDefaultDirectories(): Promise<void> {
+async function migrateDefaultDirectories(): Promise<{ deferred: string[] }> {
   await migrateLegacyUserConfig();
+  const cleanup = await cleanupLegacyDesktopData(stateDirectory());
+  for (const path of cleanup.removed) console.log(`已清理停用的桌面副本：${path}`);
+  for (const path of cleanup.deferred) console.warn(`旧桌面目录清理暂缓，后台运行时每五分钟重查，未运行时下次启动重试：${path}`);
+  if (cleanup.deferred.length) return cleanup;
   if (!process.env.AGENT_BRIDGE_STATE_DIR) await migrateLegacyStateDirectory();
   const configPath = resolve(stateDirectory(), "aun", "config.json");
   let config: Record<string, unknown> = {}, hasConfig = false;
@@ -53,11 +61,22 @@ async function migrateDefaultDirectories(): Promise<void> {
       await rename(temporary, configPath);
     } finally { await rm(temporary, { force: true }); }
   }
+  return cleanup;
 }
 
 async function migrate(): Promise<number> {
-  await stopDaemon(false);
-  await migrateDefaultDirectories();
+  const address = await daemonAddress();
+  if (address.pid && await isDaemonPid(address.pid)) {
+    const response = await fetch(`${controlUrl(resolveLocalControlHost(address.host), address.port)}/api/migrate`, { method: "POST", signal: AbortSignal.timeout(3000) });
+    if (response.status !== 202) throw new Error("运行中的后台不支持自动目录迁移，请先升级后台；未停止后台");
+    console.warn("目录迁移已交给后台，迁移尚未完成；后台每五分钟检查，任务空闲且目录释放后自动迁移。");
+    return 2;
+  }
+  const cleanup = await migrateDefaultDirectories();
+  if (cleanup.deferred.length) {
+    console.warn("目录迁移尚未完成：旧桌面副本清理暂缓，下次启动继续重试。");
+    return 1;
+  }
   if (!process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state")) {
     console.warn("旧后台状态目录迁移暂缓，数据仍在旧目录；下次启动自动重试。");
     return 1;
@@ -160,7 +179,7 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
           await new Promise(done => setTimeout(done, 250));
         }
       }
-    } catch { /* 正常关闭不可用时继续使用进程级回收 */ }
+    } catch { /* 正常关闭不可用时继续使用进程级回收。 */ }
   }
   if (process.platform === "win32") {
     const script = "Get-CimInstance Win32_Process -Filter \"name = 'node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
@@ -287,6 +306,8 @@ async function status(): Promise<number> {
 }
 
 async function serve(daemonLock: () => Promise<void>): Promise<number> {
+  let finishMigration!: () => void;
+  const migrationReady = new Promise<void>(done => { finishMigration = done; });
   const manager = new PluginManager({
     pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "..", "plugins")),
     stateDir: stateDirectory(),
@@ -304,7 +325,8 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
   let shutdownRequested = false;
   let requestShutdown = () => { shutdownRequested = true; };
-  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json"), shutdown: () => requestShutdown() });
+  let requestMigration = () => { pendingDataMigration = true; };
+  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json"), shutdown: () => requestShutdown(), migrate: () => requestMigration() });
   const address = await server.start();
   try { manager.setControlUrl(controlUrl(address.host, address.port)); }
   catch { logger.warn("当前监听地址仅提供网络 API，插件动态 CLI 需要本机 loopback 或通配监听地址"); }
@@ -324,45 +346,107 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
       }
     }
   } finally { manager.endInitialStartup(); }
-  await checkAndUpgradePlugins(manager);
-
   const intervalMs = Math.max(60_000, Number(process.env.AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS ?? 300_000) || 300_000);
-  const updateTimer = setInterval(() => void checkAndUpgradePlugins(manager), intervalMs);
-  updateTimer.unref?.();
-  const coreUpdateTimer = setInterval(scheduleCoreUpdateCheck, intervalMs);
-  coreUpdateTimer.unref?.();
-  const layoutTimer = setInterval(() => {
-    void manager.desktopLayouts.tick().catch(error => logger.warn("桌面布局扫描失败", { error: error instanceof Error ? error.message : String(error) }));
-  }, 300_000);
-  layoutTimer.unref?.();
+  let updateTimer: ReturnType<typeof setInterval> | undefined;
+  let coreUpdateTimer: ReturnType<typeof setInterval> | undefined;
+  let layoutTimer: ReturnType<typeof setInterval> | undefined;
+  let migrationChecking = false;
 
   let stopping = false;
-  const shutdown = async () => {
+  let stopMigrationRetry = () => undefined as void;
+  const shutdown = async (preserveDesktop = false) => {
     if (stopping) return;
     stopping = true;
+    const ready = manager.list().filter(plugin => plugin.status === "ready").map(plugin => plugin.id);
+    try {
+      for (const plugin of manager.list().reverse()) {
+        try { await manager.stop(plugin.id, preserveDesktop ? "reload" : "stop", preserveDesktop ? AbortSignal.timeout(120_000) : undefined); }
+        catch (error) { logger.warn(`plugin stop failed: ${plugin.id}`, { error: String(error) }); if (preserveDesktop) throw error; }
+      }
+    } catch (error) {
+      await manager.resumeAfterDataMigration(ready);
+      server.resume();
+      stopping = false;
+      throw error;
+    }
+    stopMigrationRetry();
+    clearInterval(updateTimer);
+    clearInterval(coreUpdateTimer);
     clearInterval(layoutTimer);
     manager.desktopLayouts.close();
-    for (const plugin of manager.list().reverse()) {
-      try { await manager.stop(plugin.id); } catch (error) { logger.warn(`plugin stop failed: ${plugin.id}`, { error: String(error) }); }
-    }
     await server.stop();
     try {
       const address = JSON.parse(await readFile(addressFile, "utf8")) as { pid?: number };
       if (address.pid === process.pid) await rm(addressFile, { force: true });
     } catch { /* 地址文件可能已被清理 */ }
-    clearInterval(updateTimer);
-    clearInterval(coreUpdateTimer);
     await daemonLock();
   };
-  process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
-  process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
-  requestShutdown = () => { process.emit("SIGTERM"); };
+  const onInterrupt = () => void shutdown().finally(() => process.exit(0));
+  const onTerminate = () => void shutdown().finally(() => process.exit(0));
+  process.once("SIGINT", onInterrupt);
+  process.once("SIGTERM", onTerminate);
+  requestShutdown = () => { void shutdown().then(() => process.exit(0)); };
+  const scheduleMigration = () => {
+    stopMigrationRetry();
+    pendingDataMigration = true;
+    logger.info("目录迁移暂缓，后台每五分钟检查一次；任务结束且旧目录停用后自动继续");
+    stopMigrationRetry = startDataMigrationRetry({
+      isIdle: () => !stopping && manager.isIdleForDataMigration(),
+      cleanup: async () => {
+        migrationChecking = true;
+        try { return await cleanupLegacyDesktopData(stateDirectory(), { dryRun: true }); }
+        finally { migrationChecking = false; }
+      },
+      report: (error, deferred) => logger.warn(error ? "目录迁移检查失败，五分钟后重试" : "旧目录仍在使用，五分钟后重试", { ...(error ? { error: String(error) } : { deferred }) }),
+      restart: async () => {
+        await server.pauseAndDrain();
+        if (!manager.beginDataMigration()) { server.resume(); return false; }
+        logger.info("旧目录已停用，保留桌面窗口并交接后台以完成迁移");
+        await shutdown(true);
+        finishMigration();
+        return true;
+      },
+    });
+  };
+  requestMigration = scheduleMigration;
+  if (pendingDataMigration) scheduleMigration();
+  updateTimer = setInterval(() => { if (!stopping && !migrationChecking) void checkAndUpgradePlugins(manager); }, intervalMs);
+  updateTimer.unref?.();
+  coreUpdateTimer = setInterval(() => { if (!stopping && !pendingDataMigration) scheduleCoreUpdateCheck(); }, intervalMs);
+  coreUpdateTimer.unref?.();
+  layoutTimer = setInterval(() => {
+    if (stopping || migrationChecking || !manager.beginMaintenance()) return;
+    void manager.desktopLayouts.tick().catch(error => logger.warn("桌面布局扫描失败", { error: error instanceof Error ? error.message : String(error) })).finally(() => manager.endMaintenance());
+  }, 300_000);
+  layoutTimer.unref?.();
   if (shutdownRequested) requestShutdown();
-  await new Promise<void>(() => undefined);
-  return 0;
+  if (!stopping) void checkAndUpgradePlugins(manager);
+  await migrationReady;
+  process.removeListener("SIGINT", onInterrupt);
+  process.removeListener("SIGTERM", onTerminate);
+  return 75;
+}
+
+async function serveWithMigration(): Promise<number> {
+  for (;;) {
+    const daemonLock = await acquireDaemonLock(stateDirectory());
+    try {
+      const code = await serve(daemonLock);
+      if (code !== 75) return code;
+    } catch (error) { await daemonLock(); throw error; }
+    activeManager = undefined;
+    try {
+      const migration = await migrateDefaultDirectories();
+      pendingDataMigration = Boolean(migration.deferred.length) || !process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state");
+    } catch (error) {
+      pendingDataMigration = true;
+      logger.warn("目录迁移未完成，恢复后台并在五分钟后重试", { error: String(error) });
+    }
+  }
 }
 
 async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
+  if (!manager.beginMaintenance()) return;
   try {
     const policy = await manager.updatePolicy();
     await manager.discoverTrustedPackages();
@@ -386,14 +470,32 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
     }
   } catch (error) {
     logger.warn("插件更新检查失败", { error: error instanceof Error ? error.message : String(error) });
-  }
+  } finally { manager.endMaintenance(); }
 }
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
+  if (args[0] === "migrate" && args[1] === "--check") {
+    const cleanup = await cleanupLegacyDesktopData(stateDirectory(), { dryRun: true });
+    console.log(JSON.stringify({ supported: true, retryIntervalMs: DATA_MIGRATION_RETRY_MS, stateDirectory: stateDirectory(), targetStateDirectory: resolve(homedir(), ".agent-bridge", "state"), cleanup }, null, 2));
+    return 0;
+  }
+  if ((args[0] === "start" || args[0] === "--serve") && !process.stdout.isTTY && process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY !== "1") {
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      console[method] = (...values: unknown[]) => {
+        try {
+          const directory = resolve(stateDirectory(), "logs");
+          mkdirSync(directory, { recursive: true });
+          appendBoundedOutput(resolve(directory, "daemon-output.log"), Buffer.from(`${new Date().toISOString()} [${method}] ${format(...values)}\n`));
+        }
+        catch { /* 结构化日志独立记录；输出失败不能递归写入或阻断后台。 */ }
+      };
+    }
+  }
   if ((args[0] === "start" || args[0] === "--serve") && process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY !== "1") {
     await stopDaemon(false);
-    await migrateDefaultDirectories();
+    const migration = await migrateDefaultDirectories();
+    pendingDataMigration = Boolean(migration.deferred.length) || !process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state");
   }
   if (args[0] === "pair") return pair();
   if (args[0] === "status") return status();
@@ -405,20 +507,11 @@ async function main(): Promise<number> {
   if (args[0] === "--serve" || args[0] === "start") {
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") {
       delete process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD;
-      const daemonLock = await acquireDaemonLock(stateDirectory());
-      try { return await serve(daemonLock); }
-      catch (error) { await daemonLock(); throw error; }
+      return serveWithMigration();
     }
     if (await checkCoreUpdate()) return 0;
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") return 0;
-    const daemonLock = await acquireDaemonLock(stateDirectory());
-    try {
-      await stopDaemon(false);
-      return await serve(daemonLock);
-    } catch (error) {
-      await daemonLock();
-      throw error;
-    }
+    return serveWithMigration();
   }
   if (args[0] === "ability") {
     const result = await runAbilityCommand(args.slice(1));

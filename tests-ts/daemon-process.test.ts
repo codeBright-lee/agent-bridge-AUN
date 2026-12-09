@@ -11,6 +11,16 @@ import { isDaemonCommand } from "../src-ts/daemon-process";
 
 const cli = "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\dist\\src-ts\\cli.js";
 
+async function waitForDaemonLog(state: string, marker: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    try { if ((await readFile(join(state, "logs", "daemon-output.log"), "utf8")).includes(marker)) return; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    await new Promise(done => setTimeout(done, 25));
+  }
+  throw new Error(`后台日志未出现标记：${marker}`);
+}
+
 test("识别同一安装的全部旧 daemon，兼容 Windows 路径与引号", () => {
   assert.equal(isDaemonCommand(`"C:\\Program Files\\nodejs\\node.exe" ${cli.replaceAll("\\", "/")} start`, cli), true);
   assert.equal(isDaemonCommand(`node.exe "${cli}" --serve`, cli), true);
@@ -24,6 +34,45 @@ test("清理进程时保留 CLI 操作、其他安装及普通 Node 程序", () 
   assert.equal(isDaemonCommand('node.exe C:\\other\\cli.js start', cli), false);
   assert.equal(isDaemonCommand(`node.exe -e "${cli} start"`, cli), false);
   assert.equal(isDaemonCommand(`node.exe "${cli}.backup" start`, cli), false);
+});
+
+test("运行中请求迁移由后台接管，暂缓解除后保持同一进程并恢复健康", { skip: process.platform === "win32", timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "aba-live-migration-"));
+  const home = join(root, "home"), state = join(home, ".agent-bridge/agent-bridge/state");
+  const target = join(home, ".agent-bridge/state"), plugins = join(root, "plugins"), preload = join(root, "preload.cjs");
+  let child: ReturnType<typeof spawn> | undefined;
+  const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "", AGENT_BRIDGE_PLUGINS_DIR: plugins, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "", NODE_OPTIONS: `--require=${preload}` };
+  try {
+    await mkdir(state, { recursive: true }); await writeFile(join(state, "keep.json"), "保留会话和绑定");
+    await mkdir(join(plugins, "test"), { recursive: true });
+    await writeFile(join(plugins, "test/plugin.json"), JSON.stringify({ id: "test", version: "1.0.0", type: "channel", entry: "index.cjs", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(plugins, "test/index.cjs"), `module.exports={activate:async()=>{},deactivate:async(reason,options)=>{if(reason!=='reload'||!options?.preserveDesktop)throw Error('迁移不能关闭桌面');},health:async()=>({status:'ready'})};`);
+    await writeFile(preload, `
+      const fs=require('node:fs'),interval=global.setInterval;
+      global.setInterval=(fn,ms,...args)=>interval(fn,ms===300000?100:ms,...args);
+      const pm=require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager;
+      pm.prototype.discoverTrustedPackages=async()=>{};pm.prototype.checkPackageUpdates=async()=>[];
+      require(${JSON.stringify(resolve(__dirname, "../src-ts/legacy-desktop-data.js"))}).cleanupLegacyDesktopData=async()=>({removed:[],deferred:fs.existsSync(${JSON.stringify(join(root, "release"))})?[]:['旧目录']});
+    `);
+    child = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "start"], { env, stdio: "ignore" });
+    await waitForDaemonLog(state, "每五分钟检查一次");
+    await assert.rejects(promisify(execFile)(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "migrate"], { env, timeout: 5000 }), (error: any) => error.code === 2 && /已交给后台/.test(error.stderr));
+    assert.doesNotThrow(() => process.kill(child!.pid!, 0));
+    await writeFile(join(root, "release"), "目录已释放");
+    for (let attempt = 0; ; attempt++) {
+      try { await readFile(join(target, "daemon-address.json")); break; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" || attempt >= 200) throw error; }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const address = JSON.parse(await readFile(join(target, "daemon-address.json"), "utf8"));
+    assert.equal(address.pid, child.pid);
+    assert.equal(await readFile(join(target, "keep.json"), "utf8"), "保留会话和绑定");
+    await assert.rejects(readFile(join(state, "keep.json")), { code: "ENOENT" });
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
+  } finally {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) { const exited = once(child, "exit"); child.kill("SIGKILL"); await exited; }
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("插件自动发现一直等待时，本地 API 和 AUN 仍已就绪", { skip: process.platform === "win32", timeout: 15_000 }, async () => {
@@ -42,17 +91,7 @@ test("插件自动发现一直等待时，本地 API 和 AUN 仍已就绪", { sk
       env: { ...process.env, AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    let output = "";
-    child.stderr!.on("data", chunk => { output += chunk; });
-    await new Promise<void>((done, reject) => {
-      const timer = setTimeout(() => reject(new Error(`未进入更新检查：${output}`)), 5000);
-      child!.stdout!.on("data", chunk => {
-        output += chunk;
-        if (output.includes("DISCOVERY_BLOCKED")) { clearTimeout(timer); done(); }
-      });
-      child!.once("error", error => { clearTimeout(timer); reject(error); });
-      child!.once("exit", code => { clearTimeout(timer); reject(new Error(`后台提前退出：${code}，${output}`)); });
-    });
+    await waitForDaemonLog(state, "DISCOVERY_BLOCKED");
     const address = JSON.parse(await readFile(join(state, "daemon-address.json"), "utf8"));
     assert.equal(address.pid, child.pid);
     const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins`, { signal: AbortSignal.timeout(2000) });
@@ -102,8 +141,7 @@ test("核心升级等待旧后台慢停，且只认可新进程的健康状态",
       env: { ...process.env, NODE_OPTIONS: `--require=${oldPreload}`, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "slow-plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    let output = "";
-    await new Promise<void>(done => old!.stdout!.on("data", chunk => { output += chunk; if (output.includes("READY")) done(); }));
+    await waitForDaemonLog(state, "READY");
     const previous = JSON.parse(await readFile(addressFile, "utf8"));
     await writeFile(preload, `
       const assert=require('node:assert/strict');

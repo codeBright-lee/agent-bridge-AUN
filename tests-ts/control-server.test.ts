@@ -92,6 +92,33 @@ test("后台只接受本机关闭请求并交给守护进程做正常收尾", as
   } finally { await server.stop(); }
 });
 
+test("迁移请求交给后台排队，不关闭后台；远端不能触发", async () => {
+  let requests = 0;
+  const server = new ControlServer({ manager: {} as any, migrate: () => { requests++; } } as any);
+  const response = () => ({ statusCode: 0, setHeader() {}, end() {} });
+  const local = response();
+  await (server as any).handle({ method: "POST", url: "/api/migrate", headers: {}, socket: { remoteAddress: "127.0.0.1" } }, local);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(local.statusCode, 202);
+  assert.equal(requests, 1);
+  const remote = response();
+  await (server as any).handle({ method: "POST", url: "/api/migrate", headers: {}, socket: { remoteAddress: "192.168.31.246" } }, remote);
+  assert.equal(remote.statusCode, 403);
+  assert.equal(requests, 1);
+});
+
+test("管理请求未结束时迁移等待有界，超时后恢复服务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const server = new ControlServer({ manager: {} as any });
+  (server as any).activeRequests = 1;
+  const draining = server.pauseAndDrain();
+  const rejected = assert.rejects(draining, /迁移暂缓/);
+  t.mock.timers.tick(1000);
+  await rejected;
+  assert.equal((server as any).paused, false);
+  assert.equal((server as any).drainWaiters.size, 0);
+});
+
 
 
 test("通用 Agent 路由调用插件且关联失败进入日志", async () => {

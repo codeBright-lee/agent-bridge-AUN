@@ -5,6 +5,19 @@ import { join } from "node:path";
 import test from "node:test";
 import { LogStore } from "../src-ts/log-store";
 
+test("日志升级到更小预算时立即丢弃超限旧归档，单条也不能突破预算", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aba-log-upgrade-limit-"));
+  const store = new LogStore(root, 1800);
+  try {
+    await writeFile(join(root, "mab.log"), "x".repeat(5000));
+    await writeFile(join(root, "mab.log.1"), "x".repeat(5000));
+    store.append({ time: new Date().toISOString(), level: "warn", source: "测试", message: "超长".repeat(2000) });
+    await store.flush();
+    const total = (await Promise.all(["mab.log", "mab.log.1"].map(async name => { try { return (await stat(join(root, name))).size; } catch { return 0; } }))).reduce((a, b) => a + b, 0);
+    assert.ok(total <= 1800, `日志实际大小 ${total}`);
+  } finally { await store.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("日志保留重复事件并支持分页", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-"));
   let store: LogStore | undefined;

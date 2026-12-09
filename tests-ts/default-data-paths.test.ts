@@ -9,6 +9,21 @@ import { promisify } from "node:util";
 import { migrateLegacyUserConfig as migrateInstallerUserConfig } from "../installer/node/common";
 import { migrateLegacyStateDirectory, migrateLegacyUserConfig, resolveStateDirectory } from "../src-ts/default-data-paths";
 
+test("迁移时隔离目录仍在用则保留旧状态根目录，不搬走仍在用的父目录", async () => {
+  const home = await mkdtemp(join(tmpdir(), "aba-migrate-active-profile-"));
+  const old = join(home, ".agent-bridge/agent-bridge/state"), profile = join(old, "doubao/desktop-profile");
+  const preload = join(home, "hold-profile.cjs");
+  try {
+    await mkdir(profile, { recursive: true }); await writeFile(join(profile, "marker"), "在用");
+    await writeFile(preload, `require(${JSON.stringify(join(__dirname, "../src-ts/legacy-desktop-data.js"))}).cleanupLegacyDesktopData=async()=>({removed:[],deferred:[${JSON.stringify(profile)}]});`);
+    await assert.rejects(promisify(execFile)(process.execPath, ["--require", preload, join(__dirname, "../src-ts/cli.js"), "migrate"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "" }, timeout: 20_000,
+    }), /未完成/);
+    assert.equal(await readFile(join(profile, "marker"), "utf8"), "在用");
+    assert.equal(existsSync(join(home, ".agent-bridge/state")), false);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test("后台默认目录统一到用户目录下的 .agent-bridge/state，保留显式覆盖", () => {
   const home = join(tmpdir(), "aba-path-home");
   assert.equal(resolveStateDirectory({}, home), join(home, ".agent-bridge", "state"));
