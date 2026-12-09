@@ -6,9 +6,34 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { updateCoreAtStartup } from "../src-ts/core-updater";
+import { acquireCoreUpdateLock, updateCoreAtStartup } from "../src-ts/core-updater";
 
 const execFileAsync = promisify(execFile);
+
+test("后台升级与目录迁移通过同一互斥锁串行化", async () => {
+  const value = await fixture();
+  const lockPath = join(value.root, ".agent-bridge", "core-update.lock");
+  let releaseView!: (version: string) => void, viewed!: () => void, npmCalls = 0;
+  const viewStarted = new Promise<void>(resolve => { viewed = resolve; });
+  const viewResult = new Promise<string>(resolve => { releaseView = resolve; });
+  const options = {
+    ...value, lockPath,
+    npm: async () => { npmCalls++; viewed(); return viewResult; },
+    stopDaemon: async () => {}, startDaemon: async () => {}, waitForHealth: async () => true,
+  };
+  const migrationRelease = await acquireCoreUpdateLock(lockPath);
+  try {
+    await assert.rejects(updateCoreAtStartup(options), /已有核心升级检查正在运行/);
+  } finally { await migrationRelease(); }
+  const update = updateCoreAtStartup(options);
+  try {
+    await viewStarted;
+    await assert.rejects(acquireCoreUpdateLock(lockPath), /已有核心升级检查正在运行/);
+    releaseView('"1.0.0"');
+    assert.equal(await update, false);
+    assert.equal(npmCalls, 1);
+  } finally { releaseView('"1.0.0"'); await update.catch(() => undefined); await rm(value.root, { recursive: true, force: true }); }
+});
 
 for (const healthy of [true, false]) {
   test(`桌面进程占用发布目录时仍可${healthy ? "升级并清理旧文件" : "回滚原文件"}`, async t => {

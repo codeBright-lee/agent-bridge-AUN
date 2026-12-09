@@ -43,3 +43,14 @@ test("迁移 Skill 不把普通失败误报为等待重试", async () => {
     await assert.rejects(promisify(execFile)(process.execPath, [script], { env: { ...process.env, HOME: home, USERPROFILE: home } }), (error: any) => error.code === 1);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+test("清理暂缓后 AUN 迁移冲突仍保留硬失败退出码", async () => {
+  const home = await mkdtemp(join(tmpdir(), "aba-skill-conflict-"));
+  try {
+    await mkdir(join(home, ".agent-bridge"));
+    const cli = join(home, "cli.cjs");
+    await writeFile(cli, `// args[0] === "migrate" && args[1] === "--check"\nif(process.argv[3]==='--check'){console.log('{}');}else{console.error('旧桌面目录清理暂缓；新旧 AUN 身份目录冲突');process.exitCode=1;}`);
+    await writeFile(join(home, ".agent-bridge/paths.json"), JSON.stringify({ node: process.execPath, cli }));
+    await assert.rejects(promisify(execFile)(process.execPath, [script], { env: { ...process.env, HOME: home, USERPROFILE: home } }), (error: any) => error.code === 1);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});

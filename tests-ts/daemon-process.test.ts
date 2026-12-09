@@ -52,6 +52,7 @@ test("运行中请求迁移由后台接管，暂缓解除后保持同一进程�
       global.setInterval=(fn,ms,...args)=>interval(fn,ms===300000?100:ms,...args);
       const pm=require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager;
       pm.prototype.discoverTrustedPackages=async()=>{};pm.prototype.checkPackageUpdates=async()=>[];
+      require(${JSON.stringify(resolve(__dirname, "../src-ts/core-updater.js"))}).updateCoreAtStartup=async()=>false;
       require(${JSON.stringify(resolve(__dirname, "../src-ts/legacy-desktop-data.js"))}).cleanupLegacyDesktopData=async()=>({removed:[],deferred:fs.existsSync(${JSON.stringify(join(root, "release"))})?[]:['旧目录']});
     `);
     child = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "start"], { env, stdio: "ignore" });
@@ -104,6 +105,76 @@ test("插件自动发现一直等待时，本地 API 和 AUN 仍已就绪", { sk
       child.kill("SIGKILL");
       await exited;
     }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("核心定时升级重启后仍初始化占用目录的自动迁移重试", { skip: process.platform === "win32", timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "aba-core-update-migration-retry-"));
+  const home = join(root, "home"), state = join(home, ".agent-bridge/agent-bridge/state");
+  const plugins = join(root, "plugins"), preload = join(root, "updated-daemon.cjs"), marker = join(root, "migration-retry-started");
+  let updater: ReturnType<typeof spawn> | undefined, daemonPid: number | undefined;
+  try {
+    await mkdir(state, { recursive: true });
+    await writeFile(preload, `
+      const fs=require('node:fs');
+      const updater=require(${JSON.stringify(resolve(__dirname, "../src-ts/core-updater.js"))});
+      updater.updateCoreAtStartup=async options=>{if(process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY==='1'&&process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD!=='1'){await options.startDaemon();return true;}return false;};
+      require(${JSON.stringify(resolve(__dirname, "../src-ts/legacy-desktop-data.js"))}).cleanupLegacyDesktopData=async()=>({removed:[],deferred:['占用目录']});
+      const retry=require(${JSON.stringify(resolve(__dirname, "../src-ts/data-migration-retry.js"))});
+      retry.startDataMigrationRetry=()=>{fs.writeFileSync(${JSON.stringify(marker)},process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY||'');return ()=>{};};
+    `);
+    updater = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "start"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "", AGENT_BRIDGE_PLUGINS_DIR: plugins, AGENT_BRIDGE_CORE_UPDATE_ONLY: "1", AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "", NODE_OPTIONS: `--require=${preload}` }, stdio: "ignore",
+    });
+    for (let attempt = 0; attempt < 200; attempt++) {
+      try { await readFile(marker); break; } catch { await new Promise(done => setTimeout(done, 25)); }
+    }
+    assert.equal(await readFile(marker, "utf8"), "");
+    const address = JSON.parse(await readFile(join(state, "daemon-address.json"), "utf8")); daemonPid = address.pid;
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
+  } finally {
+    if (daemonPid) { try { process.kill(daemonPid, "SIGKILL"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; } }
+    if (updater?.pid && updater.exitCode === null && updater.signalCode === null) { const exited = once(updater, "exit"); updater.kill("SIGKILL"); await exited; }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const mode of ["auto-install", "download-only"]) test(`旧目录持续占用时仍定时检查后台并执行插件${mode === "auto-install" ? "更新" : "下载"}`, { skip: process.platform === "win32", timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "aba-pending-updates-"));
+  const home = join(root, "home"), state = join(home, ".agent-bridge/agent-bridge/state");
+  const plugin = join(root, "plugins/test"), preload = join(root, "updates.cjs");
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    await mkdir(state, { recursive: true }); await writeFile(join(state, "update-policy.json"), JSON.stringify({ mode }));
+    await mkdir(plugin, { recursive: true });
+    await writeFile(join(plugin, "plugin.json"), JSON.stringify({ id: "test", version: "1.0.0", type: "channel", entry: "index.cjs", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(plugin, "package.json"), JSON.stringify({ name: "agent-bridge-test", version: "1.0.0" }));
+    await writeFile(join(plugin, "index.cjs"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+    await writeFile(preload, `
+      const fs=require('node:fs'),interval=global.setInterval;
+      global.setInterval=(fn,ms,...args)=>interval(fn,ms===300000?100:ms,...args);
+      const pm=require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager;
+      pm.prototype.discoverTrustedPackages=async()=>{};pm.prototype.lookupPublisher=async()=>undefined;
+      let checks=0;pm.prototype.checkPackageUpdates=async()=>++checks>1?[{state:'latest'},{packageName:'agent-bridge-test',state:'update-available',latestVersion:'1.0.1'}]:[];
+      pm.prototype.downloadPackage=async()=>console.log('PLUGIN_DOWNLOADED');
+      pm.prototype.upgradePackage=async()=>console.log('PLUGIN_UPDATED');
+      require(${JSON.stringify(resolve(__dirname, "../src-ts/legacy-desktop-data.js"))}).cleanupLegacyDesktopData=async()=>{await new Promise(done=>setTimeout(done,50));return {removed:[],deferred:['占用目录']};};
+      require(${JSON.stringify(resolve(__dirname, "../src-ts/core-updater.js"))}).updateCoreAtStartup=async()=>{fs.writeFileSync(${JSON.stringify(join(root, "core-checked"))},'已执行后台检查');return false;};
+    `);
+    child = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "start"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "", AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_TRUSTED_PACKAGES: "agent-bridge-test", AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "", NODE_OPTIONS: `--require=${preload}` }, stdio: "ignore",
+    });
+    await waitForDaemonLog(state, "旧目录仍在使用");
+    await waitForDaemonLog(state, mode === "auto-install" ? "PLUGIN_UPDATED" : "PLUGIN_DOWNLOADED");
+    for (let attempt = 0; attempt < 100; attempt++) {
+      try { await readFile(join(root, "core-checked")); break; } catch { await new Promise(done => setTimeout(done, 25)); }
+    }
+    assert.equal(await readFile(join(root, "core-checked"), "utf8"), "已执行后台检查");
+    const address = JSON.parse(await readFile(join(state, "daemon-address.json"), "utf8"));
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
+  } finally {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) { const exited = once(child, "exit"); child.kill("SIGKILL"); await exited; }
     await rm(root, { recursive: true, force: true });
   }
 });

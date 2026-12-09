@@ -1,10 +1,52 @@
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { compareVersions } from "./version-manager";
 
 const execFileAsync = promisify(execFile);
+
+export class CoreUpdateBusyError extends Error {
+  constructor() { super("已有核心升级检查正在运行，请等待完成后重试"); this.name = "CoreUpdateBusyError"; }
+}
+
+export async function acquireCoreUpdateLock(path: string): Promise<() => Promise<void>> {
+  const lockPath = resolve(path), parent = dirname(lockPath);
+  await mkdir(parent, { recursive: true });
+  for (;;) {
+    let candidate: string | undefined;
+    try {
+      candidate = await mkdtemp(join(parent, `${basename(lockPath)}-`));
+      await writeFile(join(candidate, String(process.pid)), "");
+      await rename(candidate, lockPath);
+      candidate = undefined;
+      return async () => { await rm(lockPath, { recursive: true, force: true }); };
+    } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      const owners = await readdir(lockPath).catch(readError => {
+        if ((readError as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw readError;
+      });
+      if (!owners) continue;
+      for (const owner of owners.filter(value => /^\d+$/.test(value) && Number(value) > 0)) {
+        try { process.kill(Number(owner), 0); } catch (ownerError) {
+          if ((ownerError as NodeJS.ErrnoException).code === "ESRCH") await rm(join(lockPath, owner), { force: true });
+        }
+      }
+      const remaining = await readdir(lockPath).catch(readError => {
+        if ((readError as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw readError;
+      });
+      if (remaining && !remaining.length) {
+        await rmdir(lockPath).catch(() => undefined);
+        continue;
+      }
+      throw new CoreUpdateBusyError();
+    } finally {
+      if (candidate) await rm(candidate, { recursive: true, force: true });
+    }
+  }
+}
 
 async function removePublishedEntry(target: string): Promise<void> {
   try { await rm(target, { recursive: true, force: true }); }
@@ -17,6 +59,7 @@ async function removePublishedEntry(target: string): Promise<void> {
 export interface CoreUpdaterOptions {
   packageRoot: string;
   stateDir: string;
+  lockPath?: string;
   npm?: (args: string[]) => Promise<string>;
   stopDaemon: (additionalPid?: number) => Promise<void>;
   startDaemon: () => Promise<{ pid?: number } | void>;
@@ -41,35 +84,18 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
   const npm = options.npm ?? runNpm;
   let workRoot: string | undefined;
   let lockPath: string | undefined;
-  let lockCandidate: string | undefined;
-  let locked = false;
+  let releaseLock: (() => Promise<void>) | undefined;
   let busy = false;
   let keepBackup = false;
   try {
     const packageRoot = resolve(options.packageRoot);
     await mkdir(options.stateDir, { recursive: true });
-    lockPath = join(resolve(options.stateDir), "core-update.lock");
+    lockPath = resolve(options.lockPath ?? join(resolve(options.stateDir), "core-update.lock"));
     try {
-      lockCandidate = await mkdtemp(join(options.stateDir, "core-update-lock-"));
-      await writeFile(join(lockCandidate, String(process.pid)), "");
-      await rename(lockCandidate, lockPath);
-      lockCandidate = undefined;
-      locked = true;
+      releaseLock = await acquireCoreUpdateLock(lockPath);
     } catch (error) {
-      if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-      const owners = await readdir(lockPath);
-      for (const owner of owners.filter(value => /^\d+$/.test(value) && Number(value) > 0)) {
-        try { process.kill(Number(owner), 0); } catch (ownerError) {
-          if ((ownerError as NodeJS.ErrnoException).code === "ESRCH") await rm(join(lockPath, owner), { force: true });
-        }
-      }
-      // 只删除空锁目录，避免并发清理误删新执行者的锁。
-      if (!await readdir(lockPath).then(entries => entries.length)) {
-        await rmdir(lockPath).catch(() => undefined);
-        return updateCoreAtStartup(options);
-      }
-      busy = true;
-      throw new Error("已有核心升级检查正在运行，请等待完成后重试");
+      if (!(error instanceof CoreUpdateBusyError)) throw error;
+      busy = true; throw error;
     }
     const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
     if (!["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name ?? "") || !metadata.version) throw new Error("当前核心包信息无效");
@@ -165,7 +191,6 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     return false;
   } finally {
     if (workRoot && !keepBackup) await rm(workRoot, { recursive: true, force: true });
-    if (locked && lockPath) await rm(lockPath, { recursive: true, force: true });
-    if (lockCandidate) await rm(lockCandidate, { recursive: true, force: true });
+    await releaseLock?.();
   }
 }

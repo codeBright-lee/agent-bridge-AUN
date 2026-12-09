@@ -24,6 +24,27 @@ test("迁移时隔离目录仍在用则保留旧状态根目录，不搬走仍�
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+test("桌面目录占用仅暂缓状态目录迁移，独立 AUN 身份继续迁移", async () => {
+  const home = await mkdtemp(join(tmpdir(), "aba-migrate-independent-"));
+  const old = join(home, ".agent-bridge/agent-bridge/state"), profile = join(old, "chatgpt/desktop-profile");
+  const aid = "owned.agentid.cn", source = join(home, "agent-bridge/aun"), target = join(home, ".agent-bridge/aun");
+  const preload = join(home, "occupied.cjs");
+  try {
+    await mkdir(profile, { recursive: true }); await writeFile(join(profile, "marker"), "仍在使用");
+    await mkdir(join(old, "aun")); await writeFile(join(old, "aun/config.json"), JSON.stringify({ aun_path: source, created_aids: [aid], bindings: { [aid]: "doubao" } }));
+    await mkdir(join(source, "AIDs", aid), { recursive: true }); await writeFile(join(source, "AIDs", aid, "identity"), "保留身份");
+    await writeFile(preload, `require(${JSON.stringify(join(__dirname, "../src-ts/legacy-desktop-data.js"))}).cleanupLegacyDesktopData=async()=>({removed:[],deferred:[${JSON.stringify(profile)}]});`);
+    await assert.rejects(promisify(execFile)(process.execPath, ["--require", preload, join(__dirname, "../src-ts/cli.js"), "migrate"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "" }, timeout: 20_000,
+    }), (error: any) => error.code === 2 && /暂缓/.test(error.stderr));
+    assert.equal(await readFile(join(profile, "marker"), "utf8"), "仍在使用");
+    assert.equal(await readFile(join(target, "AIDs", aid, "identity"), "utf8"), "保留身份");
+    assert.equal(existsSync(source), false);
+    const config = JSON.parse(await readFile(join(old, "aun/config.json"), "utf8"));
+    assert.equal(config.aun_path, target); assert.deepEqual(config.bindings, { [aid]: "doubao" });
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test("后台默认目录统一到用户目录下的 .agent-bridge/state，保留显式覆盖", () => {
   const home = join(tmpdir(), "aba-path-home");
   assert.equal(resolveStateDirectory({}, home), join(home, ".agent-bridge", "state"));
@@ -164,10 +185,10 @@ for (const [name, migrate] of [["后台", migrateLegacyUserConfig], ["安装器"
 
 test("后台仅检查升级时不搬迁或删除正在使用的旧目录", async () => {
   const home = await mkdtemp(join(tmpdir(), "aba-update-only-"));
-  const old = join(home, ".agent-bridge", "agent-bridge", "state"), config = join(home, ".mab");
+  const old = join(home, ".agent-bridge", "agent-bridge", "state"), lock = join(home, ".agent-bridge", "core-update.lock"), config = join(home, ".mab");
   try {
-    await mkdir(join(old, "core-update.lock"), { recursive: true }); await mkdir(config);
-    await writeFile(join(old, "core-update.lock", String(process.pid)), "");
+    await mkdir(old, { recursive: true }); await mkdir(lock, { recursive: true }); await mkdir(config);
+    await writeFile(join(lock, String(process.pid)), "");
     await writeFile(join(config, "token.txt"), "旧配置");
     await assert.rejects(promisify(execFile)(process.execPath, [join(__dirname, "../src-ts/cli.js"), "start"], {
       env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "", AGENT_BRIDGE_CORE_UPDATE_ONLY: "1" }, timeout: 20_000,
@@ -178,7 +199,7 @@ test("后台仅检查升级时不搬迁或删除正在使用的旧目录", async
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test("显式迁移因状态目录被占用暂缓时返回失败码，不报告完成", async () => {
+test("显式迁移因状态目录被占用暂缓时返回等待码，不报告完成", async () => {
   const home = await mkdtemp(join(tmpdir(), "aba-migrate-command-busy-"));
   const old = join(home, ".agent-bridge", "agent-bridge", "state"), preload = join(home, "busy.cjs");
   try {
@@ -186,7 +207,7 @@ test("显式迁移因状态目录被占用暂缓时返回失败码，不报告�
     await writeFile(preload, `const fs=require('node:fs/promises'),original=fs.rename;fs.rename=async(from,to)=>{if(from===${JSON.stringify(old)})throw Object.assign(new Error('旧目录占用'),{code:'EBUSY'});return original(from,to);};`);
     await assert.rejects(promisify(execFile)(process.execPath, ["--require", preload, join(__dirname, "../src-ts/cli.js"), "migrate"], {
       env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: "", AGENT_BRIDGE_PORT: "0" }, timeout: 20_000,
-    }), (error: any) => error.code === 1 && /迁移暂缓/.test(error.stderr) && !/旧目录迁移完成/.test(error.stdout));
+    }), (error: any) => error.code === 2 && /迁移暂缓/.test(error.stderr) && !/旧目录迁移完成/.test(error.stdout));
     assert.equal(await readFile(join(old, "config.json"), "utf8"), "保留配置");
   } finally { await rm(home, { recursive: true, force: true }); }
 });

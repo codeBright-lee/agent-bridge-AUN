@@ -14,7 +14,7 @@ import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
 import { isDaemonCommand } from "./daemon-process";
 import { controlUrl, CORE_HELP, resolveLocalControlHost, runAunDirectoryCommand, runAunFsCommand, runCoreHelp, runPluginCommand } from "./cli-commands";
-import { updateCoreAtStartup } from "./core-updater";
+import { acquireCoreUpdateLock, CoreUpdateBusyError, updateCoreAtStartup } from "./core-updater";
 import { LogStore } from "./log-store";
 import { acquireDaemonLock } from "./daemon-lock";
 import { runAbilityCommand } from "./ability-command";
@@ -27,6 +27,7 @@ const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
 let pendingDataMigration = false;
+let migrationCoreUpdateLockRelease: (() => Promise<void>) | undefined;
 const logger: PluginLogger = {
   info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("info", message, fields, "aba"); },
   warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("warn", message, fields, "aba"); },
@@ -37,13 +38,26 @@ function stateDirectory(): string {
   return resolveStateDirectory();
 }
 
-async function migrateDefaultDirectories(): Promise<{ deferred: string[] }> {
+function coreUpdateLockPath(): string { return resolve(homedir(), ".agent-bridge", "core-update.lock"); }
+
+async function migrateDefaultDirectories(coreUpdateLockHeld = false): Promise<{ deferred: string[] }> {
   await migrateLegacyUserConfig();
   const cleanup = await cleanupLegacyDesktopData(stateDirectory());
   for (const path of cleanup.removed) console.log(`已清理停用的桌面副本：${path}`);
   for (const path of cleanup.deferred) console.warn(`旧桌面目录清理暂缓，后台运行时每五分钟重查，未运行时下次启动重试：${path}`);
-  if (cleanup.deferred.length) return cleanup;
-  if (!process.env.AGENT_BRIDGE_STATE_DIR) await migrateLegacyStateDirectory();
+  if (!cleanup.deferred.length && !process.env.AGENT_BRIDGE_STATE_DIR) {
+    let release: (() => Promise<void>) | undefined;
+    try {
+      if (resolve(stateDirectory()) !== resolve(homedir(), ".agent-bridge", "state")) {
+        if (!coreUpdateLockHeld) release = await acquireCoreUpdateLock(coreUpdateLockPath());
+        await migrateLegacyStateDirectory();
+      } else await migrateLegacyStateDirectory();
+    } catch (error) {
+      if (!(error instanceof CoreUpdateBusyError)) throw error;
+      cleanup.deferred.push("后台升级检查正在运行，状态目录迁移暂缓");
+      console.warn("后台核心升级正在进行，状态目录迁移暂缓；后台和插件更新继续按原策略运行。");
+    } finally { await release?.(); }
+  }
   const configPath = resolve(stateDirectory(), "aun", "config.json");
   let config: Record<string, unknown> = {}, hasConfig = false;
   try { config = JSON.parse(await readFile(configPath, "utf8")); hasConfig = true; }
@@ -69,17 +83,17 @@ async function migrate(): Promise<number> {
   if (address.pid && await isDaemonPid(address.pid)) {
     const response = await fetch(`${controlUrl(resolveLocalControlHost(address.host), address.port)}/api/migrate`, { method: "POST", signal: AbortSignal.timeout(3000) });
     if (response.status !== 202) throw new Error("运行中的后台不支持自动目录迁移，请先升级后台；未停止后台");
-    console.warn("目录迁移已交给后台，迁移尚未完成；后台每五分钟检查，任务空闲且目录释放后自动迁移。");
+    console.warn("目录迁移已交给后台，迁移尚未完成；后台每五分钟检查，任务空闲且目录释放后自动迁移。暂缓不影响后台和插件继续按原策略下载、更新。");
     return 2;
   }
   const cleanup = await migrateDefaultDirectories();
   if (cleanup.deferred.length) {
-    console.warn("目录迁移尚未完成：旧桌面副本清理暂缓，下次启动继续重试。");
-    return 1;
+    console.warn("目录迁移尚未完成：旧桌面副本清理暂缓，下次启动继续重试；后续后台和插件下载、更新可以继续。");
+    return 2;
   }
   if (!process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state")) {
     console.warn("旧后台状态目录迁移暂缓，数据仍在旧目录；下次启动自动重试。");
-    return 1;
+    return 2;
   }
   console.log("旧目录迁移完成：后台状态和安装配置已统一到 ~/.agent-bridge；AUN 身份按原配置迁移，外部库仅移走本工程创建账本中的身份。");
   return 0;
@@ -135,6 +149,7 @@ async function checkCoreUpdate(): Promise<boolean> {
     return await updateCoreAtStartup({
       packageRoot: resolve(__dirname, "..", ".."),
       stateDir: stateDirectory(),
+      lockPath: coreUpdateLockPath(),
       stopDaemon: (additionalPid) => stopDaemon(false, additionalPid),
       startDaemon: async () => { launched = await startUpdatedDaemon(); return launched; },
       waitForHealth: async () => launched?.healthy() ?? false,
@@ -222,6 +237,7 @@ async function startDaemon(): Promise<void> {
 async function startUpdatedDaemon(): Promise<{ pid?: number; healthy: () => Promise<boolean> }> {
   let child: ReturnType<typeof spawn> | undefined;
   const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1" };
+  delete env.AGENT_BRIDGE_CORE_UPDATE_ONLY;
   if (process.platform === "win32" && !env.AGENT_BRIDGE_TOKEN) {
     try {
       env.AGENT_BRIDGE_TOKEN = (await readFile(resolve(process.env.USERPROFILE ?? homedir(), ".agent-bridge", "token.txt"), "utf8")).trim();
@@ -253,15 +269,16 @@ async function startUpdatedDaemon(): Promise<{ pid?: number; healthy: () => Prom
   return { pid: child.pid, healthy };
 }
 
-let coreUpdateCheckRunning = false;
+let coreUpdateCheckRunning: Promise<void> | undefined;
 
 function scheduleCoreUpdateCheck(): void {
   if (coreUpdateCheckRunning) return;
-  coreUpdateCheckRunning = true;
   const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_ONLY: "1" };
   const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true, env });
-  child.once("exit", () => { coreUpdateCheckRunning = false; });
-  child.once("error", () => { coreUpdateCheckRunning = false; });
+  coreUpdateCheckRunning = new Promise(done => {
+    child.once("error", () => undefined);
+    child.once("close", () => { coreUpdateCheckRunning = undefined; done(); });
+  });
   child.unref();
 }
 
@@ -392,27 +409,31 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
     logger.info("目录迁移暂缓，后台每五分钟检查一次；任务结束且旧目录停用后自动继续");
     stopMigrationRetry = startDataMigrationRetry({
       isIdle: () => !stopping && manager.isIdleForDataMigration(),
-      cleanup: async () => {
-        migrationChecking = true;
-        try { return await cleanupLegacyDesktopData(stateDirectory(), { dryRun: true }); }
-        finally { migrationChecking = false; }
-      },
+      cleanup: () => cleanupLegacyDesktopData(stateDirectory(), { dryRun: true }),
       report: (error, deferred) => logger.warn(error ? "目录迁移检查失败，五分钟后重试" : "旧目录仍在使用，五分钟后重试", { ...(error ? { error: String(error) } : { deferred }) }),
       restart: async () => {
-        await server.pauseAndDrain();
-        if (!manager.beginDataMigration()) { server.resume(); return false; }
-        logger.info("旧目录已停用，保留桌面窗口并交接后台以完成迁移");
-        await shutdown(true);
-        finishMigration();
-        return true;
+        let releaseLock: (() => Promise<void>) | undefined;
+        migrationChecking = true;
+        try {
+          try { releaseLock = await acquireCoreUpdateLock(coreUpdateLockPath()); }
+          catch (error) { if (error instanceof CoreUpdateBusyError) return false; throw error; }
+          await coreUpdateCheckRunning;
+          await server.pauseAndDrain();
+          if (!manager.beginDataMigration()) { server.resume(); return false; }
+          logger.info("旧目录已停用，保留桌面窗口并交接后台以完成迁移");
+          await shutdown(true);
+          migrationCoreUpdateLockRelease = releaseLock; releaseLock = undefined;
+          finishMigration();
+          return true;
+        } finally { await releaseLock?.(); migrationChecking = false; }
       },
     });
   };
   requestMigration = scheduleMigration;
   if (pendingDataMigration) scheduleMigration();
-  updateTimer = setInterval(() => { if (!stopping && !migrationChecking) void checkAndUpgradePlugins(manager); }, intervalMs);
+  updateTimer = setInterval(() => { if (!stopping) void checkAndUpgradePlugins(manager); }, intervalMs);
   updateTimer.unref?.();
-  coreUpdateTimer = setInterval(() => { if (!stopping && !pendingDataMigration) scheduleCoreUpdateCheck(); }, intervalMs);
+  coreUpdateTimer = setInterval(() => { if (!stopping && !migrationChecking) scheduleCoreUpdateCheck(); }, intervalMs);
   coreUpdateTimer.unref?.();
   layoutTimer = setInterval(() => {
     if (stopping || migrationChecking || !manager.beginMaintenance()) return;
@@ -436,11 +457,14 @@ async function serveWithMigration(): Promise<number> {
     } catch (error) { await daemonLock(); throw error; }
     activeManager = undefined;
     try {
-      const migration = await migrateDefaultDirectories();
+      const migration = await migrateDefaultDirectories(Boolean(migrationCoreUpdateLockRelease));
       pendingDataMigration = Boolean(migration.deferred.length) || !process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state");
     } catch (error) {
       pendingDataMigration = true;
       logger.warn("目录迁移未完成，恢复后台并在五分钟后重试", { error: String(error) });
+    } finally {
+      await migrationCoreUpdateLockRelease?.();
+      migrationCoreUpdateLockRelease = undefined;
     }
   }
 }

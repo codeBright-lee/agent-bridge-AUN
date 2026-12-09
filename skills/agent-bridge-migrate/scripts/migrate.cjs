@@ -30,6 +30,4 @@ const check = run(["migrate", "--check"]);
 if (check.code !== 0) process.exit(check.code);
 if (preview) process.exit(0);
 const applied = run(["migrate"]);
-if (applied.code === 0) process.exit(0);
-if (/迁移暂缓|迁移尚未完成|清理暂缓|仍在使用|下次启动/.test(applied.output)) process.exit(2);
 process.exit(applied.code);
