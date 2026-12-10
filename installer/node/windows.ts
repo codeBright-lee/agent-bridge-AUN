@@ -294,6 +294,7 @@ export class WindowsBridge {
     };
     const product = products[id]; if (!product) return undefined;
     const roots: string[] = [];
+    if (configured && existsSync(configured) && !/(?:^|[\\/])(?:User Data|update_data|launcher)(?:[\\/]|$)/i.test(configured) && product.names.some(name => basename(configured).toLowerCase() === name.toLowerCase())) return resolve(configured);
     if (configured) {
       let directory = dirname(resolve(configured));
       while (directory !== dirname(directory)) { if (product.pattern.test(basename(directory))) { roots.push(directory); break; } directory = dirname(directory); }
@@ -309,7 +310,7 @@ export class WindowsBridge {
       const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
       entries.sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true }));
       // 版本目录先于根目录，避免返回更新器或旧版启动器。
-      if (depth > 0) for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith(".") && (inside || product.pattern.test(entry.name) || /^(?:Programs|Program Files(?: \(x86\))?)$/i.test(entry.name))) {
+      if (depth > 0) for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith(".") && !/^(?:User Data|update_data|launcher|Cache|Temp)$/i.test(entry.name) && (inside || product.pattern.test(entry.name) || /^(?:Programs|Program Files(?: \(x86\))?)$/i.test(entry.name))) {
         const found = await search(join(directory, entry.name), depth - 1, inside || product.pattern.test(entry.name)); if (found) return found;
       }
       return inside ? entries.filter(e => e.isFile() && product.names.some(n => n.toLowerCase() === e.name.toLowerCase())).map(e => join(directory, e.name))[0] : undefined;

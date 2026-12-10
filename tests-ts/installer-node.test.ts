@@ -36,6 +36,16 @@ async function fixture() {
   const ui: Wizard = { signal: controller.signal, status: message => messages.push(message), progress: step => steps.push(step), async ask(message) { questions.push(message); return message.includes("WorkBuddy") ? "yes" : "owner.agentid.cn"; } };
   return { root, context, log, controller, ui, questions, messages, steps, close: () => rm(root, { recursive: true, force: true }) };
 }
+
+test("已配置且存在的豆包主程序优先于用户目录中的更新器", async () => {
+  const f = await fixture();
+  try {
+    const executable = join(f.context.local, "Doubao", "Application", "app", "Doubao.exe");
+    const updater = join(f.context.local, "Doubao", "User Data", "update_data", "Doubao_update", "launcher", "Doubao.exe");
+    for (const file of [executable, updater]) { await mkdir(join(file, ".."), { recursive: true }); await writeFile(file, "仅供路径发现，不执行"); }
+    assert.equal(await new WindowsBridge(f.context, f.log).findExecutable("doubao", executable), executable);
+  } finally { await f.close(); }
+});
 class FakeApi implements Api {
   owners = new Map<string, string>();
   bindings: Record<string, string> = {};
