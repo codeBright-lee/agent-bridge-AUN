@@ -1345,3 +1345,62 @@ test("桌面显式选择可重新接入旧跳过项，成功身份仍禁止更�
     assert.equal(api.created.some(args => args[1] === "changed.agentid.cn"), false);
   } finally { await f.close(); }
 });
+for (const savedStatus of ["bound", "preserved"] as const) test(`桌面续跑接受原新建身份的同 AID 绑定选择并复用测试凭证：${savedStatus}`, async t => {
+  const f = await fixture(), api = new FakeApi(), aid = "qw12345.agentid.cn";
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  api.messageMode = "pending";
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    const result = await command<T>(argv);
+    if (argv[0] === "message" && argv[1] === "query") now += 180_001;
+    return result;
+  };
+  try {
+    const first = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe",
+      { selectedAgentIds: ["qwenwork"], agents: { qwenwork: { mode: "create", aid } } }).run();
+    assert.equal(first.completed, false);
+    assert.equal(first.agents.qwenwork.status, "bound");
+    assert.equal(api.bindings[aid], "qwenwork");
+    const receipt = { ...first.agents.qwenwork.messageTest! };
+    assert.ok(receipt.requestId);
+    first.agents.qwenwork.status = savedStatus;
+    await saveJson(join(f.context.state, "installer-onboarding.json"), first);
+    api.messageMode = "correct";
+    const queries = api.messageQueries;
+    const resumed = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe",
+      { selectedAgentIds: ["qwenwork"], agents: { qwenwork: { mode: "bind", aid } } }).run();
+    assert.equal(resumed.completed, true);
+    assert.equal(resumed.agents.qwenwork.mode, "create");
+    assert.equal(resumed.agents.qwenwork.aid, aid);
+    assert.equal(resumed.agents.qwenwork.messageTest?.requestId, receipt.requestId);
+    assert.equal(resumed.agents.qwenwork.messageTest?.threadId, receipt.threadId);
+    assert.equal(resumed.agents.qwenwork.messageTest?.token, receipt.token);
+    assert.equal(api.messages.length, 1, "续跑不得重发原测试消息");
+    assert.ok(api.messageQueries > queries);
+    assert.equal(api.created.filter(args => args[1] === aid).length, 1, "续跑不得重建桌面身份");
+  } finally { await f.close(); }
+});
+
+test("桌面续跑仍拒绝变更 AID、未绑定计划、失效关联和非显式范围", async () => {
+  for (const scenario of ["changed-aid", "planned", "unbound", "other-client", "no-scope", "legacy-mode"]) {
+    const f = await fixture(), api = new FakeApi(), aid = "qw12345.agentid.cn";
+    const original = {
+      schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", completed: false,
+      agents: { qwenwork: { ...(scenario === "legacy-mode" ? {} : { mode: "create" }), aid, status: scenario === "planned" ? "planned" : "preserved" } },
+    };
+    api.owners.set(original.bridgeAid, original.ownerAid); api.owners.set(aid, original.bridgeAid);
+    api.bindings[original.bridgeAid] = "manager";
+    if (scenario !== "unbound") api.bindings[aid] = scenario === "other-client" ? "workbuddy" : "qwenwork";
+    try {
+      await saveJson(join(f.context.state, "installer-onboarding.json"), original);
+      await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe", {
+        ...(scenario === "no-scope" ? {} : { selectedAgentIds: ["qwenwork"] }),
+        agents: { qwenwork: { mode: "bind", aid: scenario === "changed-aid" ? "other.agentid.cn" : aid } },
+      }).run(), /选择与原安装进度不同/, scenario);
+      assert.equal(api.created.length, 0, scenario);
+      assert.equal(api.messages.length, 0, scenario);
+      assert.deepEqual(await readJson(join(f.context.state, "installer-onboarding.json")), original, scenario);
+    } finally { await f.close(); }
+  }
+});

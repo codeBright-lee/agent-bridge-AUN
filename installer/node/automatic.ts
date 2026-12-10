@@ -261,7 +261,9 @@ export class AutomaticSetup {
       for (const [id, choice] of Object.entries(this.options.agents ?? {})) {
         const saved = state.agents[id];
         const reselectSkipped = this.options.selectedAgentIds?.includes(id) && saved?.status === "skipped" && choice.mode !== "skip";
-        if (saved && !reselectSkipped && ((saved.mode ?? (saved.status === "skipped" ? "skip" : "create")) !== choice.mode || choice.aid !== undefined && choice.aid !== saved.aid)) throw new Error(`客户端 ${id} 的选择与原安装进度不同，已保留原选择。`);
+        const resumeCreated = this.options.selectedAgentIds?.includes(id) && saved?.mode === "create" && ["bound", "preserved"].includes(saved.status)
+          && choice.mode === "bind" && choice.aid === saved.aid && saved.aid !== undefined && local.bindings[saved.aid] === id;
+        if (saved && !reselectSkipped && !resumeCreated && ((saved.mode ?? (saved.status === "skipped" ? "skip" : "create")) !== choice.mode || choice.aid !== undefined && choice.aid !== saved.aid)) throw new Error(`客户端 ${id} 的选择与原安装进度不同，已保留原选择。`);
       }
     }
     const managerOwner = managerAid ? state?.bridgeAid === managerAid ? state.ownerAid : (await this.api.command<any>(["ownership", managerAid])).data.declaredOwner : undefined;
