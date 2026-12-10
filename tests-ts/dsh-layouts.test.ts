@@ -9,6 +9,15 @@ const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publi
   controls: { input: { attributes: { "data-composer-input": "", contenteditable: "true" } }, composer: { attributes: { "data-composer-seat": "" } }, session: { attributes: { "data-conversation-content": "" } } },
 };
 
+test("DSH 布局身份识别旧版和 NEXT 页面完整版本", async () => {
+  for (const [product, version] of [["@deepseek-ai/dsh-desktop", "0.2.2-rc.5"], ["dsh-desktop-next", "2.0.24-next"]]) {
+    const client = new DshCdpClient() as any;
+    client.connected = () => true;
+    client.evaluate = async () => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${product}/${version} Chrome/150.0.0.0 Electron/44.7.0`;
+    assert.deepEqual(await client.desktopIdentity(), { ...profile.identity, desktopVersion: version });
+  }
+});
+
 test("DSH 布局保留原生会话、草稿、附件和问题等待检查", async () => {
   for (const issue of ["ok", "draft", "busy", "attachments", "session", "question", "ambiguous"] as const) {
     const client = new DshCdpClient() as any;

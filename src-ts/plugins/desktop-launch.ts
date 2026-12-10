@@ -55,8 +55,11 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     if (existsSync(configuredPath)) return configuredPath;
   }
   if (process.platform !== "win32") return undefined;
-  const registered = await findRegisteredWindowsExecutable(fileName, run);
-  if (registered) return registered;
+  const fileNames = fileName.toLowerCase() === "deepseek harness.exe" ? ["DSH NEXT.exe", fileName] : [fileName];
+  for (const name of fileNames) {
+    const registered = await findRegisteredWindowsExecutable(name, run);
+    if (registered) return registered;
+  }
   const pattern = /doubao|豆包|qwen|qwwork|千问|deepseek|harness|dsh|zcode/i;
   const roots = [...new Set([
     process.env.DSH_INSTALL_DIR,
@@ -69,8 +72,10 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     ...Array.from({ length: 24 }, (_, index) => `${String.fromCharCode(67 + index)}:\\`),
   ].filter((value): value is string => typeof value === "string" && existsSync(value)))];
   for (const root of roots) {
-    const found = await findExecutableInTree(root, fileName, pattern, 6);
-    if (found) return found;
+    for (const name of fileNames) {
+      const found = await findExecutableInTree(root, name, pattern, 6);
+      if (found) return found;
+    }
   }
   return undefined;
 }
@@ -86,10 +91,12 @@ export async function isWindowsExecutableRunning(executable: string, platform = 
   return result === "true";
 }
 
-/** 读取安装文件的完整产品版本，不启动程序，也不把路径写入公开布局。 */
+/** 读取安装文件的完整客户端版本，不启动程序，也不把路径写入公开布局。 */
 export async function readWindowsExecutableVersion(executable: string, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<string | undefined> {
   if (platform !== "win32") return undefined;
-  const script = `$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$item=Get-Item -LiteralPath '${resolve(executable).replace(/'/g, "''")}';[Console]::WriteLine($item.VersionInfo.ProductVersion)`;
+  // DSH 的产品版本是四段 Windows 数字，文件版本才保留 rc、next 渠道。
+  const field = /^(?:DSH NEXT|DeepSeek Harness)\.exe$/i.test(basename(executable)) ? "FileVersion" : "ProductVersion";
+  const script = `$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$item=Get-Item -LiteralPath '${resolve(executable).replace(/'/g, "''")}';[Console]::WriteLine($item.VersionInfo.${field})`;
   const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
   const version = stdout.trim();
   return /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(version) ? version : undefined;

@@ -9,6 +9,47 @@ import * as desktop from "../src-ts/plugins/desktop-launch";
 import { recoverDesktop } from "../src-ts/plugins/desktop-runtime";
 import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
 
+test("DSH 检测兼容 NEXT 新名称、旧配置失效和旧版安装", async () => {
+  const root = await mkdtemp(join(tmpdir(), "dsh-next-discovery-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const before = process.env.DSH_INSTALL_DIR;
+  const next = join(root, "DSH NEXT.exe"), legacy = join(root, "DeepSeek Harness.exe");
+  let registered: string | undefined;
+  const run = async (_file: string, args: string[]) => {
+    const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+    return { stdout: registered && script.includes("$target='DSH NEXT.exe'") ? registered : "" };
+  };
+  try {
+    Object.defineProperty(process, "platform", { value: "win32" });
+    process.env.DSH_INSTALL_DIR = root;
+    await writeFile(next, "测试程序");
+    assert.equal(await findWindowsExecutable("DeepSeek Harness.exe", undefined, run), next);
+    assert.equal(await findWindowsExecutable("DeepSeek Harness.exe", legacy, run), next);
+    registered = next;
+    await writeFile(legacy, "测试程序");
+    assert.equal(await findWindowsExecutable("DeepSeek Harness.exe", undefined, run), next);
+    assert.equal(await findWindowsExecutable("DeepSeek Harness.exe", legacy, run), legacy);
+    registered = undefined;
+    await rm(next);
+    assert.equal(await findWindowsExecutable("DeepSeek Harness.exe", undefined, run), legacy);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (before === undefined) delete process.env.DSH_INSTALL_DIR; else process.env.DSH_INSTALL_DIR = before;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("DSH 安装版本使用文件版本保留 next 和 rc 渠道，不使用四段产品版本", async () => {
+  for (const [name, version] of [["DSH NEXT.exe", "2.0.24-next"], ["DeepSeek Harness.exe", "0.2.2-rc.5"]]) {
+    const run = async (_file: string, args: string[]) => {
+      const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+      assert.match(script, /VersionInfo.FileVersion/);
+      return { stdout: `${version}\r\n` };
+    };
+    assert.equal(await readWindowsExecutableVersion(name, "win32", run), version);
+  }
+});
+
 test("安装版本扫描仅读取产品元数据，保留完整构建号并隐藏窗口", async () => {
   let calls = 0;
   const run = async (file: string, args: string[], options?: { timeout?: number; windowsHide?: boolean }) => {
