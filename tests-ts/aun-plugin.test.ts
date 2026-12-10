@@ -679,7 +679,7 @@ test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显
     await assert.rejects(plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: false }), /其他 AID 绑定.*replace/);
     await assert.rejects(plugin.aunManagement.bind({ aid: "old.agentid.cn", agentId: "personal-assistant", replace: true }), /已绑定到其他 Agent/);
     const created = await plugin.aunManagement.create({ aid: "new.agentid.cn" });
-    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "本机没有 Owner 的有效私钥，AID 已创建但无法在本机同步 Owner 名录" } });
+    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "当前 AUN SDK 不支持新协议归属核验，请升级 AUN 插件" } });
     assert.deepEqual(registered, ["new.agentid.cn"]);
     assert.doesNotMatch(JSON.stringify(created), /owner\.agentid\.cn|private-seed|token|path/i);
     failBinding = true;
@@ -1142,7 +1142,7 @@ test("AUN 命令动态筛选 Agent 并复用 AID 接口完成创建、关联和�
     assert.deepEqual([...new Set(timeoutDurations)], [5000, 120_000]);
     assert.ok(JSON.stringify(created.body).includes("new.agentid.cn"));
     assert.doesNotMatch(JSON.stringify(created.body), /owner\.agentid\.cn/);
-    assert.doesNotMatch(logs.join("\n"), /owner\.agentid\.cn/);
+    assert.match(logs.join("\n"), /owner\.agentid\.cn/);
     await plugin.deactivate("stop");
   } finally { globalThis.fetch = originalFetch; AbortSignal.timeout = originalTimeout; await rm(root, { recursive: true, force: true }); }
 });
@@ -1499,7 +1499,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
     registration = { ok: true, data: {} };
-    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "Owner AID 不在本地密钥库，AID 已创建但无法同步 Owner 名录" } });
+    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "当前 AUN SDK 不支持新协议归属核验，请升级 AUN 插件" } });
     assert.deepEqual(registerInputs.at(-1), { aid: "pending.agentid.pub", options: { type: "agent", owner: "owner.agentid.pub" } });
     assert.ok(calls.includes("register:pending.agentid.pub"));
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);
@@ -1547,12 +1547,17 @@ test("AUN 创建 AID 后将其加入 Owner 名录并保留已有联系人", asyn
       async register(aid: string) { registered.push(aid); return { ok: true, data: {} }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
       list() { return { ok: true, data: { identities: [ownerAid, ...registered].map(aid => ({ aid })) } }; }
+      async resolve(aid: string) { return { ok: true, data: {
+        agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\nowner: ${ownerAid}\nownership:\n  statement:\n    owner_aid: ${ownerAid}\n    sub_aid: ${aid}\n---\n`, verification: { status: "verified" } },
+        ownership: { status: "consensus", sub_aid: aid, owner_aid: ownerAid, cached: false },
+      } }; }
       close() {}
     },
     AUNClient: class {
       storage = storage;
       on() { return { unsubscribe() {} }; }
       async connect() {}
+      async checkOwnershipConsensus() { return { status: "consensus" }; }
       async close() {}
       async call() {}
     },
@@ -1573,7 +1578,7 @@ test("AUN 创建 AID 后将其加入 Owner 名录并保留已有联系人", asyn
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("Owner AID 不在本地密钥库时 AID 创建成功并报告名录未同步", async () => {
+test("SDK 缺少归属核验接口时保留已创建 AID 并报告实际原因", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-owner-directory-missing-owner-"));
   let registered = false;
   const sdk = {
@@ -1591,7 +1596,7 @@ test("Owner AID 不在本地密钥库时 AID 创建成功并报告名录未同�
     const result = await plugin.identity.create("new-agent.agentid.cn", "owner.agentid.cn");
     assert.equal(result.connection, "ready");
     assert.equal(result.directorySync?.status, "not_synced");
-    assert.match(result.directorySync?.error ?? "", /Owner AID 不在本地密钥库/);
+    assert.match(result.directorySync?.error ?? "", /不支持新协议归属核验/);
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

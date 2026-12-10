@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,7 @@ const owner = "owner.agentid.cn";
 async function fixture(status: string, verified = true, options: {
   ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean;
   localBindError?: boolean; localBindResult?: string; ownerLoadError?: boolean; selfOwner?: boolean;
-  requestResult?: string; requestId?: string | null; requestError?: boolean;
+  requestResult?: string; requestId?: string | null; requestCode?: string; requestReason?: string; requestError?: boolean;
 } = {}) {
   const requestedOwner = options.selfOwner ? aid : owner;
   const root = await mkdtemp(join(tmpdir(), "aun-create-ownership-"));
@@ -97,7 +97,7 @@ async function fixture(status: string, verified = true, options: {
             handler({ ...request, operation_id: "wrong-sender", requester_aid: owner });
             handler(request);
           }
-          return { status: options.requestResult ?? "completed", operation_id: options.requestId === null ? undefined : options.requestId ?? "bind-1" };
+          return { status: options.requestResult ?? "completed", code: options.requestCode, reason: options.requestReason, operation_id: options.requestId === null ? undefined : options.requestId ?? "bind-1" };
         }
         if (options.localBindError) throw new Error("自身 Owner 绑定提交失败，结果未知");
         if (target === aid) currentStatus = options.bindStatus ?? "consensus";
@@ -108,9 +108,11 @@ async function fixture(status: string, verified = true, options: {
   } as unknown as AunSdk;
   const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, (message: string, fields?: any) => logs.push({ level, message, fields })])) as any;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
-  await plugin.activate({ dataDir: root, config: options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {}, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), managementActor: () => "local",
+  const activate = (config: Record<string, unknown>) => plugin.activate({ dataDir: root, config, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), managementActor: () => "local",
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
+  await activate(options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {});
   return { calls, logs, registerOptions, plugin, requests,
+    async restart() { const config = JSON.parse(await readFile(join(root, "config.json"), "utf8")); await plugin.deactivate("stop"); routes.clear(); await activate(config); },
     setStatus(value: string) { currentStatus = value; },
     async ownership(authenticated = true) {
       const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv: ["ownership", aid] })); })();
@@ -148,11 +150,24 @@ test("AUN 注册初始声明后显式发送 Owner 请求，返回并记录 opera
     assert.ok(f.calls.includes("owner-bind"));
     assert.ok(f.logs.some(log => log.message === "Owner 请求已提交" && log.fields.operationId === "bind-1" && log.fields.ownerAid === owner));
     assert.equal(f.calls.filter(call => call === "owner-bind").length, 1);
+    const listStoreAids = (f.plugin as any).listStoreAids;
+    (f.plugin as any).listStoreAids = () => { throw new Error("模拟枚举失败"); };
+    await assert.rejects(f.plugin.identity.create(aid, owner), /模拟枚举失败/);
+    (f.plugin as any).listStoreAids = listStoreAids;
+    const resumed = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.equal(resumed.status, "等待 Owner 确认");
+    assert.equal(resumed.operation_id, undefined);
+    assert.equal(f.calls.filter(call => call === "owner-bind").length, 1);
+    assert.ok(f.logs.some(log => log.message.includes("未取得本次发送凭证，未重发")));
+    await f.restart();
+    await f.httpCreate();
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
+    assert.equal(f.calls.filter(call => call === "owner-bind").length, 1);
   } finally { await f.close(); }
 });
 
 for (const scenario of [
-  { requestError: true }, { requestResult: "error" }, { requestId: null },
+  { requestError: true }, { requestResult: "error" }, { requestId: null }, { requestId: " bad" },
 ]) test(`Owner 请求无成功发送凭证时不能声称已发送或在续装重发：${JSON.stringify(scenario)}`, async () => {
   const f = await fixture("single_sided", true, scenario);
   try {
@@ -161,7 +176,20 @@ for (const scenario of [
     assert.match(response.body.directorySync.error, /Owner 请求发送结果未确认/);
     assert.equal(response.body.operation_id, undefined);
     assert.ok(!f.logs.some(log => log.message === "Owner 请求已提交"));
+    await f.restart();
+    await f.httpCreate();
     assert.equal(f.calls.filter(call => call === "owner-bind").length, 1);
+  } finally { await f.close(); }
+});
+
+test("Owner SDK 错误回执会写入日志，且不计为已发送", async () => {
+  const f = await fixture("single_sided", true, { requestResult: "error", requestCode: "OWNER_BUSY", requestReason: "Owner 暂不可用" });
+  try {
+    const response = await f.httpCreate();
+    assert.match(response.body.directorySync.error, /OWNER_BUSY/);
+    const warning = f.logs.find(log => log.message === "Owner 请求发送结果未确认，未进入等待");
+    assert.equal(warning?.fields?.error.includes("OWNER_BUSY"), true);
+    assert.equal(warning?.fields?.error.includes("Owner 暂不可用"), true);
   } finally { await f.close(); }
 });
 

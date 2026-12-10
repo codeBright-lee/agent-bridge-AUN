@@ -19,7 +19,9 @@ export interface Wizard {
 }
 export interface SetupStep { id: string; label: string; status: "pending" | "running" | "done" | "preserved" | "failed" | "skipped"; detail: string; error?: string; }
 interface DesktopMessageTest { selfAid: string; threadId: string; token: string; bindingTime?: string; requestId?: string; reply?: string; }
-interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
+interface OwnerRequest { operationId: string; submittedAt: string; }
+const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
+interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
 class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
 export class AutomaticSetup {
@@ -57,24 +59,48 @@ export class AutomaticSetup {
       throw error;
     }
   }
-  async owner(aid: string, owner: string, timeout = aid === owner ? 120_000 : 0): Promise<void> {
+  async owner(aid: string, owner: string, timeout = aid === owner ? 120_000 : 0, request?: OwnerRequest | null): Promise<void> {
     const started = Date.now(); let errors = 0;
     for (;;) {
       this.ui.signal.throwIfAborted();
       let data: any;
+      let queryFailed = false;
+      const detail = `AID=${aid}；Owner=${owner}；operation_id=${request?.operationId ?? "无"}`;
+      this.log.write(`Owner 审批查询开始：${detail}`);
       try { data = (await this.api.command<any>(["ownership", aid])).data; errors = 0; }
-      catch (error) { if (++errors >= 5) throw error; this.log.write(`审批读取暂时失败：${String(error)}`); }
+      catch (error) { queryFailed = true; this.log.write(`Owner 审批查询失败：${detail}；错误=${String(error)}`); if (++errors >= 5) throw error; }
       if (data) {
-        if (data.type !== "agent" || data.declaredOwner !== owner) throw new OwnershipError(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
+        if (data.type !== "agent" || data.declaredOwner !== owner) {
+          this.log.write(`Owner 审批核验失败：${detail}；Owner 声明已改变。`);
+          throw new OwnershipError(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
+        }
         const snapshot = data.ownership;
+        this.log.write(`Owner 审批查询结果：${detail}；归属状态=${snapshot?.status ?? "未返回"}；已确认Owner=${snapshot?.owner_aid ?? "无"}；cached=${snapshot?.cached ?? "未返回"}`);
         // AUN 命令已校验签名和归属档案有效期，不因 SDK 复用有效缓存拒绝共识。
-        if (snapshot.status === "consensus" && snapshot.owner_aid === owner) return;
-        if (snapshot.status !== "single_sided") throw new OwnershipError(`身份 ${aid} 尚未获得目标 Owner 批准：${JSON.stringify(snapshot)}`);
+        if (snapshot?.status === "consensus" && snapshot.owner_aid === owner) { this.log.write(`Owner 共识已确认：${detail}`); return; }
+        if (request === null && snapshot?.status === "single_sided") {
+          const message = `Owner 请求发送凭证缺失：${detail}；仅有单边声明不能证明已发送，已停止等待且未自动重发，请先在 Owner 端核对。`;
+          this.log.write(message); this.ui.status(message); throw new Error(message);
+        }
+        if (!snapshot) {
+          const message = `Owner 归属核验无有效结果：${detail}；${request === null ? "本地没有发送凭证，已停止等待且未自动重发。" : "已停止自动配置。"}`;
+          this.log.write(message); throw new OwnershipError(message);
+        }
+        if (snapshot.status !== "single_sided") {
+          const message = `Owner 归属状态不支持自动等待：${detail}；状态=${JSON.stringify(snapshot)}`;
+          this.log.write(message); throw new OwnershipError(message);
+        }
       }
-      if (timeout && Date.now() - started > timeout) throw new Error(aid === owner
+      if (!data && !queryFailed) {
+        const message = `Owner 归属查询未返回数据：${detail}；${request === null ? "本地没有发送凭证，已停止等待且未自动重发。" : "已停止审批等待。"}`;
+        this.log.write(message); throw new OwnershipError(message);
+      }
+      if (timeout && Date.now() - started > timeout) { this.log.write(`Owner 审批查询超时：${detail}；已等待=${Date.now() - started}ms`); throw new Error(aid === owner
         ? `身份 ${aid} 的自身 Owner 确认超时，请检查 AUN 插件更新和服务状态后重试；原身份已保留。`
-        : `等待 ${aid} 的审批超时，重开向导可继续原身份。`);
-      this.ui.status(aid === owner ? `正在确认 ${aid} 的自身 Owner 共识，确认后自动继续。` : `等待 Owner ${owner} 批准 ${aid}，批准后自动继续。`);
+        : `等待 ${aid} 的审批超时，重开向导可继续原身份。`); }
+      const message = queryFailed ? `Owner 审批查询暂时失败，稍后重试：${detail}`
+        : aid === owner ? `正在确认 ${aid} 的自身 Owner 共识，确认后自动继续。` : `等待 Owner ${owner} 批准 ${aid}，${request ? `operation_id=${request.operationId}，` : ""}批准后自动继续。`;
+      this.log.write(message); this.ui.status(message);
       await pause(3000);
     }
   }
@@ -231,8 +257,33 @@ export class AutomaticSetup {
     state.completed = false; state.failures = []; await saveJson(file, state);
     this.log.step = "创建 Bridge 与审批";
     this.ui.status(`创建或恢复 Bridge：${state.bridgeAid}`);
-    await this.api.command(["create", state.bridgeAid, "--owner", state.ownerAid]);
-    await this.owner(state.bridgeAid, state.ownerAid);
+    const restored = local.aids.includes(state.bridgeAid);
+    const detail = `AID=${state.bridgeAid}；Owner=${state.ownerAid}`;
+    this.log.write(`${restored ? "恢复 Bridge 原身份连接，未重发 Owner 请求" : "开始调用 Bridge 创建接口"}：${detail}；已有operation_id=${state.ownerRequest?.operationId ?? "无"}`);
+    let result: any;
+    try {
+      result = (await this.api.command<any>(["create", state.bridgeAid, "--owner", state.ownerAid])).data;
+    } catch (error) {
+      const message = `Owner 请求发送结果未确认：${detail}；错误=${String(error)}；原身份已保留，未进入审批等待，未自动重发。`;
+      this.log.write(message); this.ui.status(message); throw new Error(message, { cause: error });
+    }
+    if (!restored) {
+      if (typeof result?.operationId !== "string" || !operationIdPattern.test(result.operationId)) {
+        const message = `Owner 请求发送结果未确认：${detail}；未取得有效 operation_id；创建状态=${result?.status ?? "未返回"}；${result?.directorySync?.error ?? "缺少 SDK 发送回执"}；原身份已保留，未进入审批等待，未自动重发。`;
+        this.log.write(message); this.ui.status(message); throw new Error(message);
+      }
+      state.ownerRequest = { operationId: result.operationId, submittedAt: new Date().toISOString() };
+      const receipt = `AUN SDK 已返回 Owner 请求提交凭证：${detail}；operation_id=${state.ownerRequest.operationId}；提交时间=${state.ownerRequest.submittedAt}。`;
+      this.log.write(receipt);
+      try { await saveJson(file, state); }
+      catch (error) {
+        const message = `Owner 请求已取得发送凭证，但安装进度保存失败：${detail}；operation_id=${state.ownerRequest.operationId}；错误=${String(error)}；不会自动重发。`;
+        this.log.write(message); this.ui.status(message); throw new Error(message, { cause: error });
+      }
+      const message = `Owner 请求已提交：${detail}；operation_id=${state.ownerRequest.operationId}；提交时间=${state.ownerRequest.submittedAt}；请由 Owner 批准。`;
+      this.log.write(message); this.ui.status(message);
+    } else this.log.write(`Bridge 原身份连接已恢复：${detail}；operation_id=${state.ownerRequest?.operationId ?? "无"}；接下来只查询归属，不重复发送。`);
+    await this.owner(state.bridgeAid, state.ownerAid, undefined, state.ownerRequest ?? null);
     const manager = await this.api.request<any>("/api/plugins/manager/config");
     await this.api.request("/api/plugins/manager/config", "PATCH", { allowedPeers: [...new Set([...(manager.allowedPeers ?? []), state.ownerAid])], allowedAgents: manager.allowedAgents ?? [] });
     await this.api.request("/api/plugins/manager/start", "POST");

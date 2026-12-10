@@ -8,11 +8,15 @@ import { inspect, promisify } from "node:util";
 
 export const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 export const aidPattern = /^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$/;
+const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 export const officeIds = ["workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes"];
 export function isValidOnboardingProgress(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const state = value as Record<string, any>, agents = state.agents;
   return state.schemaVersion === 1 && typeof state.ownerAid === "string" && aidPattern.test(state.ownerAid) && typeof state.bridgeAid === "string" && aidPattern.test(state.bridgeAid)
+    && (state.ownerRequest === undefined || !!state.ownerRequest && typeof state.ownerRequest === "object" && !Array.isArray(state.ownerRequest)
+      && typeof state.ownerRequest.operationId === "string" && operationIdPattern.test(state.ownerRequest.operationId)
+      && typeof state.ownerRequest.submittedAt === "string" && Number.isFinite(Date.parse(state.ownerRequest.submittedAt)))
     && !!agents && typeof agents === "object" && !Array.isArray(agents)
     && Object.entries(agents).every(([id, agent]: [string, any]) => officeIds.includes(id) && !!agent && typeof agent === "object" && !Array.isArray(agent) && typeof agent.status === "string"
       && (agent.mode === undefined || ["create", "bind", "skip"].includes(agent.mode))

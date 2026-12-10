@@ -94,6 +94,7 @@ const manifest: PluginManifest = {
 };
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const successfulSendStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
+const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 
 type CreationOwnerApproval = {
   submit(): Promise<AunOwnershipTask | undefined>;
@@ -102,8 +103,9 @@ type CreationOwnerApproval = {
 };
 
 function ownerTaskOperation(task: AunOwnershipTask | undefined, label: string): string {
-  if (!task || !["pending", "completed"].includes(task.status) || typeof task.operation_id !== "string" || !task.operation_id.trim()) {
-    throw new AunFsError("OWNERSHIP_REQUEST_UNCONFIRMED", `${label}发送结果未确认：SDK 未返回有效 operation_id（状态：${task?.status ?? "未知"}）`);
+  if (!task || !["pending", "completed"].includes(task.status) || typeof task.operation_id !== "string" || !operationIdPattern.test(task.operation_id)) {
+    const detail = task ? `状态：${task.status ?? "未知"}${task.code ? `；错误码：${task.code}` : ""}${task.reason ? `；原因：${task.reason}` : ""}` : "SDK 未返回任务";
+    throw new AunFsError("OWNERSHIP_REQUEST_UNCONFIRMED", `${label}发送结果未确认：SDK 未返回有效 operation_id（${detail}）`);
   }
   return task.operation_id;
 }
@@ -551,8 +553,8 @@ export class AunPlugin implements Plugin {
       if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
       if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("未由本工程创建的身份不能复用，请使用新的 AID");
       if (this.creating) throw new Error("正在创建身份，请稍后再试");
+      const existed = this.listStoreAids().includes(aid);
       this.creating = true;
-      const existed = this.identities.has(aid);
       let ownerApproval: CreationOwnerApproval | undefined;
       let operationId: string | undefined;
       try {
@@ -579,18 +581,22 @@ export class AunPlugin implements Plugin {
         let directorySync: OwnerDirectorySyncResult;
         try {
           if (!connectionError && !existed) {
-            let task: AunOwnershipTask | undefined;
-            try {
-              task = ownerApproval
-                ? await ownerApproval.submit()
-                : await this.clients.get(aid)?.client.bindOwneraid?.(owner);
-            } catch (error) {
-              if (error instanceof AunFsError) throw error;
-              throw new AunFsError("OWNERSHIP_REQUEST_UNCONFIRMED", `Owner 请求发送结果未确认：${safeError(error)}`);
+            const verified = await readAunOwnership(this.store!, this.clients.get(aid)!.client, aid);
+            if (verified.type !== "agent" || verified.declaredOwner !== owner) throw new AunFsError("OWNERSHIP_CONFLICT", "新身份 Owner 声明与创建申请不一致，未发送请求");
+            if (verified.ownership.status !== "consensus") {
+              let task: AunOwnershipTask | undefined;
+              try {
+                task = ownerApproval
+                  ? await ownerApproval.submit()
+                  : await this.clients.get(aid)?.client.bindOwneraid?.(owner);
+              } catch (error) {
+                const code = typeof (error as { code?: unknown } | null)?.code === "string" ? `；错误码：${(error as { code: string }).code}` : "";
+                throw new AunFsError("OWNERSHIP_REQUEST_UNCONFIRMED", `Owner 请求发送结果未确认：${safeError(error)}${code}`);
+              }
+              operationId = ownerTaskOperation(task, "Owner 请求");
+              this.context?.logger.info("Owner 请求已提交", { aid, ownerAid: owner, operationId, status: task?.status });
+              if (ownerApproval) await ownerApproval.approve();
             }
-            operationId = ownerTaskOperation(task, "Owner 请求");
-            this.context?.logger.info("Owner 请求已提交", { aid, ownerAid: owner, operationId, status: task?.status });
-            if (ownerApproval) await ownerApproval.approve();
           }
           await this.syncOwnerDirectory(aid, owner);
           directorySync = { status: "synced" };
@@ -599,7 +605,7 @@ export class AunPlugin implements Plugin {
           if (error instanceof AunFsError && error.code === "OWNERSHIP_PENDING") {
             status = "等待 Owner 确认";
             directorySync = { status: "not_synced" };
-            this.context?.logger.info("AUN AID 已创建并连接，Owner 请求已提交，等待 Owner 确认", { aid, ownerAid: owner, operationId });
+            this.context?.logger.info(operationId ? "AUN AID 已创建并连接，Owner 请求已提交，等待 Owner 确认" : "AUN 原身份连接已恢复；归属为单边，未取得本次发送凭证，未重发", { aid, ownerAid: owner, operationId });
           } else if (error instanceof AunFsError && error.code === "OWNERSHIP_REQUEST_UNCONFIRMED") {
             directorySync = { status: "not_synced", error: error.message };
             this.context?.logger.warn("Owner 请求发送结果未确认，未进入等待", { aid, ownerAid: owner, operationId, error: error.message });
@@ -865,7 +871,7 @@ export class AunPlugin implements Plugin {
     if (this.store?.resolve && subClient?.checkOwnershipConsensus) {
       const verified = await readAunOwnership(this.store, subClient, aid);
       if (verified.declaredOwner !== ownerAid) throw new AunFsError("OWNERSHIP_CONFLICT", "指定 Owner 与已验签的现有 Owner 不同，未同步名录");
-      if (verified.ownership.status === "single_sided") throw new AunFsError("OWNERSHIP_PENDING", "关联请求已发送，等待 Owner 确认；确认前暂不加入通信名录，请勿重复创建 AID");
+      if (verified.ownership.status === "single_sided") throw new AunFsError("OWNERSHIP_PENDING", "归属仍为单边，尚待 Owner 确认；此状态不能单独证明绑定请求已发送，确认前暂不加入通信名录");
       if (verified.ownership.status !== "consensus") throw new AunFsError("OWNERSHIP_UNAVAILABLE", `Owner 归属尚未核验完成（${verified.ownership.status}），未同步名录`);
     }
     let client = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client;
@@ -2453,7 +2459,7 @@ export class AunPlugin implements Plugin {
       }
     }
     return {
-      message: created.status === "等待 Owner 确认" ? `AID 已创建并连接${agent ? `并关联到 ${agent}` : ""}，关联请求已发送，等待 Owner 确认`
+      message: created.status === "等待 Owner 确认" ? `AID 已创建并连接${agent ? `并关联到 ${agent}` : ""}，${created.operation_id ? `Owner 请求已提交；operation_id=${created.operation_id}，` : ""}等待 Owner 确认`
         : created.directorySync?.status === "not_synced"
         ? `AID 已创建${agent ? `并关联到 ${agent}` : "并连接"}，但 Owner 名录未同步：${created.directorySync.error ?? "原因未知"}`
         : agent ? `AID 已创建并关联到 ${agent}` : "AID 已创建并连接",

@@ -48,6 +48,7 @@ class FakeApi implements Api {
   messageMode: "correct" | "pending" | "wrong" = "correct";
   messages: Array<{ argv: string[]; record: any; token: string }> = [];
   messageQueries = 0;
+  ownerQueries = 0;
   async command<T = any>(argv: string[]): Promise<T> {
     if (argv[0] === "message") {
       let message = this.messages.find(message => message.record.requestId === argv[2]);
@@ -66,9 +67,9 @@ class FakeApi implements Api {
     if (argv[0] === "create") {
       if (!this.owners.has(argv[1])) this.owners.set(argv[1], argv[3]); this.created.push(argv);
       if (this.failure === "create" && argv[1].startsWith("qw")) throw new Error("模拟创建中断，保留 planned AID。");
-      return { ok: true, data: { status: "existing" } } as T;
+      return { ok: true, data: { status: "existing", operationId: argv[3] === "owner.agentid.cn" ? "owner-op-1" : `child-op-${this.created.length}` } } as T;
     }
-    if (argv[0] === "ownership") return { data: { type: "agent", declaredOwner: this.failure === "owner" ? "changed.agentid.cn" : this.owners.get(argv[1]), ownership: { status: "consensus", owner_aid: this.owners.get(argv[1]), cached: false } } } as T;
+    if (argv[0] === "ownership") { this.ownerQueries++; return { data: { type: "agent", declaredOwner: this.failure === "owner" ? "changed.agentid.cn" : this.owners.get(argv[1]), ownership: { status: "consensus", owner_aid: this.owners.get(argv[1]), cached: false } } } as T; }
     throw new Error(`测试中出现未约定的命令：${argv}`);
   }
   async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
@@ -220,6 +221,16 @@ test("安装进度拒绝篡改的消息测试身份、话题和通过标记", ()
   }
 });
 
+test("安装进度只接受带时间的有限 operation_id 发送凭证", () => {
+  const valid = { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", ownerRequest: { operationId: "bind-1", submittedAt: "2026-12-10T09:00:00.000Z" }, agents: {}, completed: false };
+  assert.equal(isValidOnboardingProgress(valid), true);
+  for (const patch of [{ operationId: " bad" }, { operationId: "x".repeat(257) }, { submittedAt: "不是时间" }, { submittedAt: 1 }]) {
+    const state = structuredClone(valid);
+    Object.assign(state.ownerRequest, patch);
+    assert.equal(isValidOnboardingProgress(state), false);
+  }
+});
+
 test("精简安装仅下载检测到的桌面插件，单项失败不阻断其它客户端", async () => {
   const f = await fixture();
   const installed = [{ id: "manager", displayName: "管理员", status: "ready" }];
@@ -254,6 +265,9 @@ test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重�
     const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
     const result = await setup.run();
     assert.equal(result.completed, true); assert.equal(api.created.length, 3);
+    const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(saved.ownerRequest.operationId, "owner-op-1");
+    assert.match(await readFile(f.log.file, "utf8"), /Owner 请求已提交.*owner-op-1/);
     assert.equal(api.created[0][3], "owner.agentid.cn");
     assert.match(result.agents.workbuddy.aid!, /^wb\d{5}\.agentid\.cn$/);
     assert.match(result.agents.qwenwork.aid!, /^qw\d{5}\.agentid\.cn$/);
@@ -262,6 +276,60 @@ test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重�
     assert.equal(f.questions.length, 1);
     assert.equal(api.calls.some(([path]) => path.includes("restart-desktop")), false);
     await setup.run(); assert.equal(api.created.filter(a => !a[1].startsWith("bridge-")).length, 2);
+    assert.ok(api.ownerQueries > 1);
+    assert.match(await readFile(f.log.file, "utf8"), /恢复 Bridge 原身份连接.*operation_id=owner-op-1/);
+  } finally { await f.close(); }
+});
+
+test("Bridge 创建回执没有 operation_id 时停止，不把 Owner 等待误报成已发送", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    const result: any = await command(argv);
+    if (argv[0] === "create" && argv[1].startsWith("bridge-")) delete result.data.operationId;
+    return result;
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
+    await assert.rejects(setup.run(), /Owner 请求发送结果未确认/);
+    const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(saved.ownerRequest, undefined);
+    assert.match(await readFile(f.log.file, "utf8"), /Owner 请求发送结果未确认/);
+    assert.equal(api.ownerQueries, 0);
+  } finally { await f.close(); }
+});
+
+test("已有单边 Bridge 但没有发送凭证时不自动重发", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.owners.set("bridge.agentid.cn", "owner.agentid.cn");
+  api.bindings["bridge.agentid.cn"] = "manager";
+  await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {}, completed: false });
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    if (argv[0] === "ownership") return { data: { type: "agent", declaredOwner: "owner.agentid.cn", ownership: { status: "single_sided", owner_aid: null, cached: false } } } as T;
+    return command(argv);
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined);
+    await assert.rejects(setup.run(), /发送凭证缺失/);
+    assert.deepEqual(api.created, [["create", "bridge.agentid.cn", "--owner", "owner.agentid.cn"]], "仅恢复原身份连接，不重注册或发送");
+    assert.match(await readFile(f.log.file, "utf8"), /发送凭证缺失/);
+  } finally { await f.close(); }
+});
+
+test("Owner 尚未批准时日志保留发送凭证并明确记录单边状态", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    if (argv[0] === "ownership") return { data: { type: "agent", declaredOwner: "owner.agentid.cn", ownership: { status: "single_sided", owner_aid: null, cached: false } } } as T;
+    throw new Error(`测试中出现未约定的命令：${argv}`);
+  };
+  f.ui.status = message => { assert.match(message, /等待 Owner.*operation_id=bind-1/); throw new Error("等待审批"); };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined);
+    await assert.rejects(setup.owner("bridge.agentid.cn", "owner.agentid.cn", 0, { operationId: "bind-1", submittedAt: "2026-12-10T09:00:00.000Z" }), /等待审批/);
+    const log = await readFile(f.log.file, "utf8");
+    assert.match(log, /Owner 审批查询结果.*operation_id=bind-1.*归属状态=single_sided/);
+    assert.match(log, /等待 Owner owner.agentid.cn 批准 bridge.agentid.cn，operation_id=bind-1/);
   } finally { await f.close(); }
 });
 

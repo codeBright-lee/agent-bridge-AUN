@@ -90,6 +90,8 @@ MSI 使用三步配置：联网下载并启动后台、设置管理员 AID 与 O
 
 向导提供复制错误、下载诊断日志、打开日志目录。维护日志位于 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`，单文件最多 2 MiB；后台输出位于 `.agent-bridge\state\logs\daemon-output.log`，当前文件与一份轮转合计最多 4 MiB。状态目录暂缓迁移时，后台输出仍在实际使用的旧状态目录下。MSI 开启详细日志，失败页显示实际日志路径并提供打开按钮。客户不能远程时，请发送这些日志定位，不凭 Windows Installer 的通用报错认定具体原因。
 
+安装日志会逐条记录 Bridge AID、Owner AID、`operation_id`、提交时间、审批查询结果和最终共识。只有出现“Owner 请求已提交”并带有效 `operation_id` 才表示绑定请求已取得发送凭证；“Owner 请求发送结果未确认”表示脚本没有拿到可核对的发送结果，不能解释为 Owner 尚未回复。续装会记录原身份恢复和是否复用凭证，缺少凭证的单边归属会停止等待并提示先在 Owner 端核对，不会自动重发。
+
 ## 验证
 
 ```sh
