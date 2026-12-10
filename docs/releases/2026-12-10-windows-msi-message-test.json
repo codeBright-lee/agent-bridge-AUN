@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-10",
+  "sourceCommit": "e7ec2cfcd339b49ad8ad282a636b8a59ee5fe16f",
+  "msi": {
+    "version": "1.0.119",
+    "filename": "1.0.119-Bridge安装维护.msi",
+    "size": 30492697,
+    "sha256": "b8bfe0e6d883d204f08fbaea0e2c946eb7f783d8ae3ba97cfab6fc6d4cdac3fa",
+    "files": 2457,
+    "packaging": "msi-online",
+    "nodeVersion": "22.16.0",
+    "containsBackend": false,
+    "containsPlugins": false,
+    "status": "delivered",
+    "delivery": {
+      "desktop": "C:\\Users\\molian\\Desktop",
+      "target": "C:\\Users\\molian\\Desktop\\1.0.119-Bridge安装维护.msi",
+      "hash": "b8bfe0e6d883d204f08fbaea0e2c946eb7f783d8ae3ba97cfab6fc6d4cdac3fa",
+      "size": 30492697,
+      "removed": [
+        "1.0.118-Bridge安装维护.msi"
+      ],
+      "projectMsis": [
+        "1.0.119-Bridge安装维护.msi"
+      ],
+      "allDesktopMsis": [
+        "1.0.119-Bridge安装维护.msi"
+      ]
+    }
+  },
+  "local": {
+    "full": {
+      "tests": 3228,
+      "pass": 3194,
+      "fail": 0,
+      "skipped": 34
+    },
+    "installer": {
+      "tests": 108,
+      "pass": 95,
+      "fail": 1,
+      "skipped": 12,
+      "note": "本轮新增回归首次红绿过程中的旧失败日志不作为最终结果；最终专项已在后续单测及全量回归通过。"
+    },
+    "windowsLocal": {
+      "tests": 9,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 5
+    },
+    "buildPackages": true,
+    "diffCheck": true,
+    "topicRedGreen": true,
+    "requestIdRedGreen": true,
+    "skipReason": "Linux 环境跳过 Windows/PowerShell 专项；未进行攻击性测试。"
+  },
+  "real193": {
+    "hostname": "DESKTOP-56VQH0B",
+    "messageClosedLoop": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "replyObserved": true,
+      "desktopRestarted": false,
+      "productionInstallationChanged": false
+    },
+    "installerBuild": {
+      "exitCode": 0,
+      "sourceCommit": "e7ec2cfcd339b49ad8ad282a636b8a59ee5fe16f",
+      "installSourcePackaging": "msi-online",
+      "installSourceVersion": "1.0.119",
+      "nodeVersion": "22.16.0",
+      "files": 2457,
+      "sha256": "b8bfe0e6d883d204f08fbaea0e2c946eb7f783d8ae3ba97cfab6fc6d4cdac3fa"
+    },
+    "desktopDelivery": {
+      "desktop": "C:\\Users\\molian\\Desktop",
+      "target": "C:\\Users\\molian\\Desktop\\1.0.119-Bridge安装维护.msi",
+      "hash": "b8bfe0e6d883d204f08fbaea0e2c946eb7f783d8ae3ba97cfab6fc6d4cdac3fa",
+      "size": 30492697,
+      "removed": [
+        "1.0.118-Bridge安装维护.msi"
+      ],
+      "projectMsis": [
+        "1.0.119-Bridge安装维护.msi"
+      ],
+      "allDesktopMsis": [
+        "1.0.119-Bridge安装维护.msi"
+      ]
+    }
+  },
+  "limitations": [
+    "仅在 .193 的现有 WorkBuddy/CDP 上做真实消息闭环，未重启桌面应用。",
+    "未测试其它 Windows 主机或所有 Windows 版本。",
+    "首装需要访问 npm 与 AUN 网络服务；测试会在桌面 Agent 中产生测试会话。"
+  ]
+}
