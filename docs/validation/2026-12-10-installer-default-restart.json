@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-10",
+  "installerVersion": "1.0.125",
+  "sourceCommit": "61c392af66bc54b8e6022cdf765e672ba0330039",
+  "packaging": [
+    "msi-online",
+    "script-online"
+  ],
+  "artifacts": {
+    "1.0.125-AgentBridge-Install.zip": {
+      "bytes": 412127,
+      "sha256": "a38731e77ea28e98b0febd36c411c12eb72981aaf64ce4241c005bb6d5ce0fc1"
+    },
+    "1.0.125-Bridge安装维护.msi": {
+      "bytes": 30505357,
+      "sha256": "41a1ac806246cc97bbe860b6ce572678bedce19832d2a7e062e0a6c9f43d4ce6"
+    }
+  },
+  "localValidation": {
+    "fullTests": {
+      "tests": 3283,
+      "passed": 3248,
+      "failed": 0,
+      "skipped": 35
+    },
+    "buildPackages": true,
+    "diffCheck": true,
+    "msiExtractedFiles": 2459,
+    "scriptManifestFiles": 20,
+    "compiledModulesIdentical": true
+  },
+  "windows246": {
+    "host": "DESKTOP-HANKUMD",
+    "independentTask": {
+      "passed": true,
+      "callerTreeExited": true,
+      "preservedAunHome": true,
+      "preservedHermesHome": true
+    },
+    "controlledScriptPassed": true,
+    "registryBackend": "1.0.108",
+    "registryDownloadPassed": true,
+    "doubao": {
+      "defaultRestart": true,
+      "cdpReady": true,
+      "bridgeAid": "bridge246.agentid.cn",
+      "desktopAid": "doubao246.agentid.cn",
+      "requestId": "task-3899073d-9b92-49d0-96c4-e027b3b55564",
+      "reply": "安装测试通过-9b1c7aa2de3c",
+      "passed": true
+    }
+  },
+  "windows193": {
+    "host": "DESKTOP-56VQH0B",
+    "desktop": "C:\\Users\\molian\\Desktop",
+    "maintenance": {
+      "initialTests": 9,
+      "initialPassed": 8,
+      "initialFailed": 1,
+      "failure": "健康测试临时进程退出时清理目录 EBUSY",
+      "repeatedHealthPassed": true,
+      "msiInstallRepairUpgradeUninstallPassed": true,
+      "independentTaskPassed": true,
+      "controlledScriptPassed": true,
+      "scriptPreviewPassed": true,
+      "uninstallSelfTestPassed": true
+    },
+    "liveInstall": {
+      "backend": "1.0.108",
+      "health": "ok",
+      "bridgeAid": "bridge-a1b2c3.agentid.cn",
+      "ownerAid": "lihui7.agentid.cn",
+      "completed": false,
+      "reason": "现有身份为 single_sided，缺少 ownerRequest 发送凭证；未自动重发或重建身份",
+      "desktopMessagesSent": false
+    },
+    "delivered": true,
+    "oldProjectMsiRemoved": true,
+    "filesVerified": 20
+  },
+  "limitations": [
+    "未发布 npm 或创建正式发布标签",
+    "正式 .193 桌面关联及消息闭环因既有 Owner 发送凭证缺失停止；未绕过归属校验",
+    "DSH 沙箱仍需用户允许写入本机安装目录，不修改 ACL",
+    "MSI 维护采用独立产品标识；未对正式安装执行卸载"
+  ]
+}
