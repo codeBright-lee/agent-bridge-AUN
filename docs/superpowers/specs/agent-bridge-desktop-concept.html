@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Bridge 桌面配置界面设计示意</title>
+<style>
+  html, body { margin: 0; background: transparent; }
+  #bridge-concept {
+    --ab-surface: var(--card, Canvas);
+    --ab-ink: var(--foreground, CanvasText);
+    --ab-soft: var(--secondary, ButtonFace);
+    --ab-muted: var(--muted-foreground, GrayText);
+    --ab-line: var(--border, ButtonBorder);
+    --ab-active: var(--primary, Highlight);
+    --ab-on-active: var(--primary-foreground, HighlightText);
+    --ab-ok: var(--success, var(--ab-ink));
+    font: 14px/1.6 var(--font-sans, sans-serif);
+    color: var(--ab-ink);
+  }
+  #bridge-concept * { box-sizing: border-box; }
+  #bridge-concept [hidden] { display: none !important; }
+  #bridge-concept .ab-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--ab-muted); }
+  #bridge-concept .ab-demo label { margin-left: auto; }
+  #bridge-concept button, #bridge-concept select, #bridge-concept input { font: inherit; color: inherit; }
+  #bridge-concept button, #bridge-concept select { min-height: 36px; border: 1px solid var(--ab-line); border-radius: 8px; background: var(--ab-surface); padding: 5px 12px; }
+  #bridge-concept button:hover { background: var(--ab-soft); }
+  #bridge-concept button:disabled { opacity: .55; }
+  #bridge-concept .ab-primary { color: var(--ab-on-active); background: var(--ab-active); border-color: var(--ab-active); }
+  #bridge-concept .ab-primary:hover { opacity: .9; background: var(--ab-active); }
+  #bridge-concept .ab-window { background: var(--ab-surface); border: 1px solid var(--ab-line); border-radius: 14px; overflow: hidden; }
+  #bridge-concept .ab-titlebar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 13px 20px; border-bottom: 1px solid var(--ab-line); }
+  #bridge-concept .ab-logo { background: var(--ab-active); color: var(--ab-on-active); border-radius: 9px; padding: 4px 8px; font-weight: 500; }
+  #bridge-concept .ab-caption { color: var(--ab-muted); font-size: 12px; }
+  #bridge-concept .ab-status { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  #bridge-concept .ab-dot { color: var(--ab-ok); }
+  #bridge-concept .ab-nav { display: flex; gap: 6px; padding: 14px 20px 0; flex-wrap: wrap; }
+  #bridge-concept .ab-nav button { border-color: transparent; background: transparent; }
+  #bridge-concept .ab-nav [aria-selected="true"] { background: var(--ab-soft); color: var(--ab-ink); }
+  #bridge-concept .ab-main { padding: 24px; min-height: 390px; }
+  #bridge-concept h2 { font-size: 20px; font-weight: 500; margin: 0 0 4px; line-height: 1.45; }
+  #bridge-concept p { margin: 0; }
+  #bridge-concept .ab-muted { color: var(--ab-muted); }
+  #bridge-concept .ab-toolbar { display: flex; align-items: center; gap: 12px; margin: 20px 0 12px; flex-wrap: wrap; }
+  #bridge-concept .ab-toolbar .ab-count { margin-right: auto; }
+  #bridge-concept .ab-agents { border-top: 1px solid var(--ab-line); }
+  #bridge-concept .ab-agent { display: grid; grid-template-columns: 32px minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--ab-line); }
+  #bridge-concept .ab-avatar { width: 32px; height: 32px; background: var(--ab-soft); border-radius: 8px; display: grid; place-items: center; font-weight: 500; }
+  #bridge-concept .ab-agent-name { font-weight: 500; }
+  #bridge-concept .ab-detail { font-size: 12px; color: var(--ab-muted); overflow-wrap: anywhere; }
+  #bridge-concept .ab-pill { display: inline-block; font-size: 12px; padding: 1px 8px; background: var(--ab-soft); border-radius: 20px; margin-left: 8px; font-weight: 400; }
+  #bridge-concept .ab-summary { padding: 12px 0 0; font-size: 12px; color: var(--ab-muted); }
+  #bridge-concept .ab-footer { border-top: 1px solid var(--ab-line); padding: 12px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ab-muted); }
+  #bridge-concept .ab-footer button { margin-left: auto; }
+  #bridge-concept .ab-form { margin-top: 20px; display: grid; gap: 14px; max-width: 480px; }
+  #bridge-concept .ab-form label { display: grid; gap: 5px; }
+  #bridge-concept .ab-form input { border: 1px solid var(--ab-line); border-radius: 8px; padding: 8px 10px; background: var(--ab-surface); width: 100%; }
+  #bridge-concept .ab-task { padding: 12px 0; border-bottom: 1px solid var(--ab-line); }
+  #bridge-concept .ab-feedback { padding: 12px 0 0; color: var(--ab-muted); font-size: 12px; min-height: 31px; }
+  #bridge-concept .ab-tray { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--ab-muted); font-size: 12px; }
+  #bridge-concept .ab-menu { margin-top: 10px; width: min(100%,320px); border: 1px solid var(--ab-line); background: var(--ab-surface); border-radius: 10px; padding: 8px; }
+  #bridge-concept .ab-menu button { display: block; width: 100%; border: 0; text-align: left; }
+  #bridge-concept .ab-menu small { display: block; color: var(--ab-muted); padding: 5px 12px 9px; }
+  @media(max-width: 480px) {
+    #bridge-concept .ab-main { padding: 18px; }
+    #bridge-concept .ab-agent { grid-template-columns: 30px minmax(0,1fr); }
+    #bridge-concept .ab-agent > button { grid-column: 2; justify-self: start; }
+    #bridge-concept .ab-status { margin-left: 0; }
+    #bridge-concept .ab-pill { margin-left: 0; display: table; margin-top: 4px; }
+    #bridge-concept .ab-caption { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="bridge-concept" aria-label="Agent Bridge 桌面配置界面交互示意">
+  <div class="ab-demo">
+    <span>设计示意 · 示例数据 · 无真实调用</span>
+    <label>平台 <select id="ab-platform" aria-label="预览平台"><option value="windows">Windows</option><option value="mac">macOS</option></select></label>
+  </div>
+  <section class="ab-window" aria-label="Agent Bridge 管理窗口">
+    <header class="ab-titlebar">
+      <span class="ab-logo">AB</span>
+      <span>Agent Bridge <span class="ab-caption">管理器</span></span>
+      <span class="ab-status"><span class="ab-dot" aria-hidden="true">●</span> 后台运行中</span>
+    </header>
+    <nav class="ab-nav" role="tablist" aria-label="配置页面">
+      <button class="cursor-interaction" id="ab-agents-tab" role="tab" aria-selected="true" aria-controls="ab-agents-panel" type="button">桌面 Agent</button>
+      <button class="cursor-interaction" id="ab-identity-tab" role="tab" aria-selected="false" aria-controls="ab-identity-panel" type="button">桥接身份</button>
+      <button class="cursor-interaction" id="ab-settings-tab" role="tab" aria-selected="false" aria-controls="ab-settings-panel" type="button">诊断与设置</button>
+    </nav>
+    <div class="ab-main">
+      <section id="ab-agents-panel" role="tabpanel" aria-labelledby="ab-agents-tab">
+        <h2>连接你的桌面 Agent</h2>
+        <p class="ab-muted">先扫描，再选择需要接入的客户端。</p>
+        <div class="ab-toolbar"><span class="ab-count ab-muted">扫描示例：发现 2 个客户端</span><button class="cursor-interaction" id="ab-scan" type="button">重新扫描</button></div>
+        <div class="ab-agents">
+          <div class="ab-agent">
+            <span class="ab-avatar" aria-hidden="true">W</span>
+            <div><div class="ab-agent-name">WorkBuddy <span class="ab-pill">身份已关联</span></div><p class="ab-detail">测试示例：已收到回复 · 原绑定保留</p></div>
+            <button class="cursor-interaction" type="button" data-demo="现有身份和绑定保持不变；实际界面会显示绑定 AID、Owner 与测试时间。">查看详情</button>
+          </div>
+          <div class="ab-agent">
+            <span class="ab-avatar" aria-hidden="true">C</span>
+            <div><div class="ab-agent-name">Codex <span class="ab-pill" id="ab-codex-state">待接入</span></div><p class="ab-detail" id="ab-codex-detail">程序已发现 · 选择身份后开始接入</p></div>
+            <button class="ab-primary cursor-interaction" type="button" id="ab-connect">配置接入</button>
+          </div>
+          <div class="ab-agent">
+            <span class="ab-avatar" aria-hidden="true">Q</span>
+            <div><div class="ab-agent-name">QwenWork</div><p class="ab-detail">未找到程序 · 可选择安装位置</p></div>
+            <button class="cursor-interaction" type="button" data-demo="实际界面会打开系统文件选择器，再由已有识别规则核验程序。">选择位置</button>
+          </div>
+        </div>
+        <p class="ab-summary">接入会准备插件、确认身份与关联，并发送一次测试消息。需要重启客户端时另行确认。</p>
+      </section>
+      <section id="ab-identity-panel" role="tabpanel" aria-labelledby="ab-identity-tab" hidden>
+        <h2>桥接管理员身份</h2>
+        <p class="ab-muted">已有身份优先恢复，归属与 manager 关联分别确认。</p>
+        <div class="ab-form">
+          <label>桥接管理员 AID<input readonly value="bridge-demo.example.invalid" aria-label="示例桥接管理员 AID"></label>
+          <div class="ab-task">身份创建 <span class="ab-pill">示例：已完成</span></div>
+          <div class="ab-task">Owner 归属 <span class="ab-pill">示例：自身 Owner，已确认</span></div>
+          <div class="ab-task">manager 关联 <span class="ab-pill">示例：已回读确认</span></div>
+          <p class="ab-detail">此处为占位身份，不对应真实 AID。</p>
+        </div>
+      </section>
+      <section id="ab-settings-panel" role="tabpanel" aria-labelledby="ab-settings-tab" hidden>
+        <h2>诊断与设置</h2>
+        <p class="ab-muted">后台独立运行，管理器负责展示与调用。</p>
+        <div class="ab-form">
+          <label><span><input id="ab-autostart" type="checkbox" checked style="width:auto"> 登录时启动后台和管理器</span></label>
+          <div class="ab-task">后台连接 <span class="ab-pill">示例：健康检查通过</span></div>
+          <button class="cursor-interaction" type="button" data-demo="实际界面会打开本工程日志位置；本示意不访问本机文件。">打开日志位置</button>
+          <button class="cursor-interaction" type="button" data-demo="实际界面会在外部浏览器打开 ABWeb；管理器自身配置仍使用独立桌面界面。">在浏览器中打开 ABWeb</button>
+        </div>
+      </section>
+      <div class="ab-feedback" id="ab-feedback" role="status" aria-live="polite"></div>
+    </div>
+    <footer class="ab-footer"><span id="ab-close-hint">关闭窗口收起到 Windows 托盘</span><button class="cursor-interaction" type="button" id="ab-hide">收起到托盘</button></footer>
+  </section>
+  <div class="ab-tray"><span id="ab-tray-label">Windows 通知区域</span><button class="cursor-interaction" type="button" id="ab-tray-button" aria-expanded="false" aria-controls="ab-menu">AB · 菜单示例</button></div>
+  <div class="ab-menu" id="ab-menu" hidden aria-label="托盘菜单示例">
+    <small>Agent Bridge · 后台运行中</small>
+    <button class="cursor-interaction" type="button" data-demo="实际应用会恢复并聚焦已有窗口。">打开管理窗口</button>
+    <button class="cursor-interaction" type="button" data-demo="扫描仅发现程序，确认接入前不会创建 AID 或重启客户端。">扫描并绑定桌面 Agent…</button>
+    <button class="cursor-interaction" type="button" data-demo="实际应用会退出管理器，后台继续运行。">退出管理器（后台继续运行）</button>
+    <button class="cursor-interaction" type="button" data-demo="实际应用会先协调任务，再停止后台并退出。">停止后台并退出</button>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('bridge-concept');
+  const feedback = root.querySelector('#ab-feedback');
+  const tabs = [...root.querySelectorAll('[role="tab"]')];
+  const notify = text => { feedback.textContent = '示意：' + text; };
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(item => {
+      const selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+    });
+    feedback.textContent = '';
+  }));
+  root.querySelector('#ab-platform').addEventListener('change', event => {
+    const mac = event.target.value === 'mac';
+    root.querySelector('#ab-tray-label').textContent = mac ? 'macOS 菜单栏' : 'Windows 通知区域';
+    root.querySelector('.ab-count').textContent = mac ? 'Mac 布局示例 · Agent 兼容性待验证' : '扫描示例：发现 2 个客户端';
+    root.querySelector('#ab-close-hint').textContent = mac ? '关闭窗口后保留 Mac 菜单栏入口' : '关闭窗口收起到 Windows 托盘';
+    root.querySelector('#ab-hide').textContent = mac ? '收起窗口' : '收起到托盘';
+    notify(mac ? 'Mac 版共用配置页面，菜单栏、扫描和安装需单独适配。' : 'Windows 版使用通知区域菜单。');
+  });
+  root.querySelector('#ab-tray-button').addEventListener('click', event => {
+    const menu = root.querySelector('#ab-menu');
+    menu.hidden = !menu.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  root.querySelector('#ab-scan').addEventListener('click', () => notify('示例清单已显示；没有扫描本机、下载插件或创建身份。'));
+  root.querySelector('#ab-connect').addEventListener('click', () => notify('实际界面下一步选择“新建身份 / 使用已有身份 / 暂不绑定”，确认后才执行接入。'));
+  root.querySelector('#ab-hide').addEventListener('click', () => {
+    root.querySelector('#ab-menu').hidden = false;
+    root.querySelector('#ab-tray-button').setAttribute('aria-expanded', 'true');
+    notify('实际应用会收起窗口，后台和正在进行的任务继续运行。');
+  });
+  root.querySelector('#ab-autostart').addEventListener('change', () => notify('仅切换示例选项，没有修改系统登录项。'));
+  root.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => notify(button.dataset.demo)));
+})();
+</script>
+</body>
+</html>
