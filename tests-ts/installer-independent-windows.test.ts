@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { pause } from "../installer/node/common";
+import { paths, pause } from "../installer/node/common";
+import { independentInstall } from "../installer/node/independent";
 
 test("Windows 独立安装在调用方测试进程树退出后继续，并保存退出码和日志", { skip: process.platform !== "win32" || !process.env.MAB_INSTALLER_NATIVE_HELPER }, async () => {
   assert.ok(process.env.TMPDIR);
@@ -11,6 +12,10 @@ test("Windows 独立安装在调用方测试进程树退出后继续，并保存
   let caller: ReturnType<typeof spawn> | undefined;
   try {
     await cp(process.env.MAB_INSTALLER_NATIVE_HELPER!, join(directory, "windows-host.exe"));
+    // SSH 可能以提升权限启动测试；先进入与办公客户端相同的普通用户任务。
+    if (await independentInstall(paths(directory), directory)) {
+      assert.equal(process.exitCode ?? 0, 0, "普通用户任务中的 Windows 测试必须通过"); return;
+    }
     const fixture = join(directory, "安装测试.cjs"), launcher = join(directory, "调用方.cjs");
     const helper = resolve("dist/installer/node/independent.js"), common = resolve("dist/installer/node/common.js");
     await writeFile(fixture, `
