@@ -155,7 +155,7 @@ export function resolveRuntimePort(config: Readonly<Record<string, unknown>>, ru
 }
 export interface ChannelIdentity {
   list(): Promise<{ evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge?: string[] }>;
-  create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; connectionError?: string; directorySync?: { status: "synced" | "not_synced"; error?: string }; operation_id?: unknown }>;
+  create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; connectionError?: string; directorySync?: { status: "synced" | "not_synced"; error?: string }; operation_id?: string }>;
   bind(pluginId: string, aid: string, port: number): Promise<void>;
   unbind(pluginId: string, aid: string, port: number): Promise<void>;
 }

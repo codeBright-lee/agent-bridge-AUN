@@ -11,11 +11,13 @@ const owner = "owner.agentid.cn";
 async function fixture(status: string, verified = true, options: {
   ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean;
   localBindError?: boolean; localBindResult?: string; ownerLoadError?: boolean; selfOwner?: boolean;
+  requestResult?: string; requestId?: string | null; requestError?: boolean;
 } = {}) {
   const requestedOwner = options.selfOwner ? aid : owner;
   const root = await mkdtemp(join(tmpdir(), "aun-create-ownership-"));
   const calls: string[] = [];
-  const logs: Array<{ level: string; message: string }> = [];
+  const registerOptions: unknown[] = [];
+  const logs: Array<{ level: string; message: string; fields?: any }> = [];
   const routes = new Map<string, any>();
   let registered = false;
   let currentStatus = status;
@@ -25,15 +27,9 @@ async function fixture(status: string, verified = true, options: {
       constructor(readonly options: { slotId?: string }) {
         if (options.slotId?.startsWith("mab-create-owner-")) calls.push("owner-store");
       }
-      async register() {
+      async register(_target: string, registerOptionsValue: unknown) {
+        registerOptions.push(registerOptionsValue);
         calls.push("register"); registered = true;
-        const request = { operation: "bind", action: "bind.request", operation_id: "bind-1", owner_aid: requestedOwner, sub_aid: aid, requester_aid: aid };
-        for (const handler of requests) {
-          handler({ ...request, operation_id: "external", sub_aid: "external.agentid.cn" });
-          handler({ ...request, operation_id: "transfer", operation: "transfer" });
-          handler({ ...request, operation_id: "wrong-sender", requester_aid: owner });
-          handler(request);
-        }
         return { ok: true, data: {} };
       }
       list() { return { ok: true, data: { identities: [...(registered ? [{ aid }] : []), ...(options.localOwner ? [{ aid: owner }] : [])] } }; }
@@ -90,20 +86,31 @@ async function fixture(status: string, verified = true, options: {
       }
       async bindOwneraid(target: string) {
         assert.equal(this.identity, aid);
-        assert.equal(target, aid);
-        calls.push("self-bind");
+        if (target === aid) calls.push("self-bind");
+        else {
+          assert.equal(target, requestedOwner); calls.push("owner-bind");
+          if (options.requestError) throw new Error("Owner 请求连接中断");
+          const request = { operation: "bind", action: "bind.request", operation_id: "bind-1", owner_aid: requestedOwner, sub_aid: aid, requester_aid: aid };
+          for (const handler of requests) {
+            handler({ ...request, operation_id: "external", sub_aid: "external.agentid.cn" });
+            handler({ ...request, operation_id: "transfer", operation: "transfer" });
+            handler({ ...request, operation_id: "wrong-sender", requester_aid: owner });
+            handler(request);
+          }
+          return { status: options.requestResult ?? "completed", operation_id: options.requestId === null ? undefined : options.requestId ?? "bind-1" };
+        }
         if (options.localBindError) throw new Error("自身 Owner 绑定提交失败，结果未知");
-        currentStatus = options.bindStatus ?? "consensus";
-        return { status: options.localBindResult ?? "completed", operation_id: "self-bind-1" };
+        if (target === aid) currentStatus = options.bindStatus ?? "consensus";
+        return { status: target === aid ? options.localBindResult ?? "completed" : "pending", operation_id: target === aid ? "self-bind-1" : "bind-1" };
       }
       async close() { if (this.identity === owner) calls.push("owner-client-close"); }
     },
   } as unknown as AunSdk;
-  const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, (message: string) => logs.push({ level, message })])) as any;
+  const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, (message: string, fields?: any) => logs.push({ level, message, fields })])) as any;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   await plugin.activate({ dataDir: root, config: options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {}, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), managementActor: () => "local",
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
-  return { calls, logs, plugin, requests,
+  return { calls, logs, registerOptions, plugin, requests,
     setStatus(value: string) { currentStatus = value; },
     async ownership(authenticated = true) {
       const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv: ["ownership", aid] })); })();
@@ -130,6 +137,33 @@ async function fixture(status: string, verified = true, options: {
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+test("AUN 注册初始声明后显式发送 Owner 请求，返回并记录 operation_id，重试不重发", async () => {
+  const f = await fixture("single_sided");
+  try {
+    const response = await f.httpCreate();
+    assert.equal(response.statusCode, 202);
+    assert.deepEqual(f.registerOptions, [{ type: "agent", owner }]);
+    assert.equal(response.body.operation_id, "bind-1");
+    assert.ok(f.calls.includes("owner-bind"));
+    assert.ok(f.logs.some(log => log.message === "Owner 请求已提交" && log.fields.operationId === "bind-1" && log.fields.ownerAid === owner));
+    assert.equal(f.calls.filter(call => call === "owner-bind").length, 1);
+  } finally { await f.close(); }
+});
+
+for (const scenario of [
+  { requestError: true }, { requestResult: "error" }, { requestId: null },
+]) test(`Owner 请求无成功发送凭证时不能声称已发送或在续装重发：${JSON.stringify(scenario)}`, async () => {
+  const f = await fixture("single_sided", true, scenario);
+  try {
+    const response = await f.httpCreate();
+    assert.notEqual(response.body.status, "等待 Owner 确认");
+    assert.match(response.body.directorySync.error, /Owner 请求发送结果未确认/);
+    assert.equal(response.body.operation_id, undefined);
+    assert.ok(!f.logs.some(log => log.message === "Owner 请求已提交"));
+    assert.equal(f.calls.filter(call => call === "owner-bind").length, 1);
+  } finally { await f.close(); }
+});
 
 for (const entry of ["cli", "http"] as const) test(`${entry} 创建自身 Owner 时通过标准 SDK 完成共识与名录同步，重试不重复签署`, async () => {
   const f = await fixture("single_sided", true, { selfOwner: true });

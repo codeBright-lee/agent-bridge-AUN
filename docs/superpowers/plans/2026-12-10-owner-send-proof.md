@@ -4,7 +4,7 @@
 
 **Goal:** 让全新安装流程只有在 SDK 返回真实 `operation_id` 后才报告 Owner 请求已提交，并把提交、等待、失败和结果未知完整写入维护日志。
 
-**Architecture:** AUN 插件将注册与 Owner 绑定拆成两个明确阶段：先无 Owner 注册并连接，再调用当前身份客户端的 `bindOwneraid`。插件返回并记录绑定任务回执；安装器保存回执中的 `operation_id`，后续只查询原身份的归属状态，不重复发送。
+**Architecture:** AUN 插件将注册与 Owner 绑定拆成两个明确阶段：先按 SDK 要求带 Owner 注册并写入初始声明，再调用当前身份客户端的 `bindOwneraid`。插件返回并记录绑定任务回执；安装器保存回执中的 `operation_id`，后续只查询原身份的归属状态，不重复发送。
 
 **Tech Stack:** TypeScript、Node.js `node:test`、现有 AUN SDK 0.5.47、Windows 安装器维护日志。
 
@@ -19,15 +19,15 @@
 
 - [ ] **Step 1: 写失败测试**
 
-  扩展 AUN 创建 fixture，让 `AIDStore.register` 记录 options，已连接 subject 客户端的 `bindOwneraid` 返回 `{ status: "pending", operation_id: "bind-1" }`；断言注册不再传 `owner`、绑定调用发生、创建结果返回 `operation_id`。增加异常和缺少 `operation_id` 场景，断言创建结果为未同步且错误明确包含发送结果未确认。
+  扩展 AUN 创建 fixture，让 `AIDStore.register` 记录 options，已连接 subject 客户端的 `bindOwneraid` 返回 `{ status: "pending", operation_id: "bind-1" }`；断言注册只产生初始声明、绑定调用发生、创建结果返回 `operation_id`。增加异常和缺少 `operation_id` 场景，断言创建结果为未同步且错误明确包含发送结果未确认。
 
 - [ ] **Step 2: 运行测试确认失败**
 
-  运行 `npm run build:packages && node --test dist/tests-ts/aun-create-ownership.test.js`，预期新断言因当前 `register` 仍携带 Owner 且没有调用 `bindOwneraid` 而失败。
+  运行 `npm run build:packages && node --test dist/tests-ts/aun-create-ownership.test.js`，预期新断言因当前没有调用 `bindOwneraid` 而失败。
 
 - [ ] **Step 3: 最小实现**
 
-  将 `AunSdk.AIDStore.register` 的 options 改为仅 `{ type: "agent" }`；在 `ChannelIdentity.create` 注册并连接后调用 subject 客户端的 `bindOwneraid(owner)`，校验状态为 `pending` 或 `completed` 且 `operation_id` 为合法字符串。成功回执写入日志并返回；异常、无操作号或不支持时返回 `directorySync.status = not_synced` 与明确错误，不将 `single_sided` 描述为已发送。内部自动批准路径继续复用现有 `watchCreationOwner`，仅在它确实完成共识时跳过外部请求。
+  保留 SDK 要求的 `register(aid, { type: "agent", owner })`，区分初始声明与请求发送；在 `ChannelIdentity.create` 注册并连接后调用 subject 客户端的 `bindOwneraid(owner)`，校验状态为 `pending` 或 `completed` 且 `operation_id` 为合法字符串。成功回执写入日志并返回；异常、无操作号或不支持时返回 `directorySync.status = not_synced` 与明确错误，不将 `single_sided` 描述为已发送。内部自动批准路径继续复用现有 `watchCreationOwner`，仅在它确实完成共识时跳过外部请求。
 
 - [ ] **Step 4: 运行专项测试确认通过**
 
