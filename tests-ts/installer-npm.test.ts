@@ -244,23 +244,28 @@ test("npm 下载产物必须匹配后台名称、入口和内置清单", async (
   } finally { await f.close(); }
 });
 
-test("Skill 接受不携带插件的纯后台包并拒绝重新捆绑", async () => {
+test("Skill 接受纯后台和已发布旧默认插件包，拒绝新版重新捆绑", async () => {
   const { prepareNpmPackage } = require(modulePath), f = await fixture();
-  let bundled = false;
+  let bundled = false, version = "1.0.109";
   try {
     const download = async (argv: string[]) => {
       const root = join(argv[argv.indexOf("--prefix") + 1], "node_modules", "agent-bridge-aun");
-      await saveJson(join(root, "package.json"), { name: "agent-bridge-aun", version: "1.0.101" });
+      await saveJson(join(root, "package.json"), { name: "agent-bridge-aun", version });
       await mkdir(join(root, "dist", "src-ts"), { recursive: true });
       await writeFile(join(root, "dist", "src-ts", "cli.js"), "");
       if (bundled) await saveJson(join(root, "plugins", "aun", "plugin.json"), { id: "aun" });
       return "";
     };
     const result = await prepareNpmPackage(f.context, download);
-    assert.equal(result.version, "1.0.101");
+    assert.equal(result.version, "1.0.109");
     await rm(result.directory, { recursive: true, force: true });
     bundled = true;
     await assert.rejects(prepareNpmPackage(f.context, download), /插件副本/);
+    version = "1.0.108";
+    const legacy = await prepareNpmPackage(f.context, download);
+    assert.equal(legacy.version, "1.0.108");
+    assert.ok((await readdir(join(legacy.directory, "app", "node_modules", "agent-bridge-aun", "plugins"))).includes("aun"));
+    await rm(legacy.directory, { recursive: true, force: true });
   } finally { await f.close(); }
 });
 

@@ -111,3 +111,5 @@ npm test
 Windows 真机设置 `MAB_INSTALLER_NATIVE_HELPER` 为辅助程序的绝对路径后，运行 `dist/tests-ts/installer-node-windows.test.js`。设置 `MAB_WIX_EXE` 为 WiX 程序路径后，运行 `dist/tests-ts/installer-node-msi.test.js`。后者使用独立产品标识，在空 PATH 下验证真实 MSI 安装、修复、升级与带清理选项的卸载，不卸载用户的正式安装。
 
 本轮指定真机为 `.193`。验收须覆盖在线下载、管理员与桌面身份选择、续装、默认保留数据卸载、明确清除数据卸载以及 MSI 文件归属。`installer-uninstall-script.test.ts` 在 Windows PowerShell 中运行隔离目录验证；其它环境可通过 `MAB_INSTALLER_POWERSHELL` 指定可用 PowerShell，仅验证扫描与参数传递，不替代真机 MSI 验收。
+
+安装器兼容当前 registry 已发布的 `agent-bridge-aun@1.0.108` 及其三个默认插件。纯后台正式版本发布后自动采用独立插件流程；安装器不会改写已下载旧包，也不允许其它版本重新捆绑插件。
