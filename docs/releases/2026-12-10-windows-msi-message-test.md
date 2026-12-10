@@ -4,7 +4,7 @@
 
 ## 交付物
 
-- 文件：[1.0.119-Bridge安装维护.msi](../../../../tmp/aba-msi-message-20261210-fixed/1.0.119-Bridge安装维护.msi)（本地构建副本）
+- 文件：[1.0.119-Bridge安装维护.msi](/tmp/aba-msi-message-20261210-fixed/1.0.119-Bridge安装维护.msi)（本地构建副本）
 - 测试主机桌面：`C:\Users\molian\Desktop\1.0.119-Bridge安装维护.msi`
 - 大小：30,492,697 字节
 - SHA-256：`b8bfe0e6d883d204f08fbaea0e2c946eb7f783d8ae3ba97cfab6fc6d4cdac3fa`

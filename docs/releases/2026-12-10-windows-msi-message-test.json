@@ -37,10 +37,10 @@
     },
     "installer": {
       "tests": 108,
-      "pass": 95,
-      "fail": 1,
+      "pass": 96,
+      "fail": 0,
       "skipped": 12,
-      "note": "本轮新增回归首次红绿过程中的旧失败日志不作为最终结果；最终专项已在后续单测及全量回归通过。"
+      "note": "最终专项与全量回归均无失败；部分 Windows/PowerShell 项在 Linux 环境跳过。"
     },
     "windowsLocal": {
       "tests": 9,
