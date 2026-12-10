@@ -1204,3 +1204,85 @@ test("普通线程持续订阅排除 AUN 本轮，保留终端输入、工具和
   assert.ok(events.some(event => event.text === "终端的真实回答"));
   assert.ok(!JSON.stringify(events).includes("不重复"));
 });
+
+test("大量已加载线程分批读取，避免目录查询瞬间压满原生 RPC", async t => {
+  const ids = Array.from({ length: 138 }, (_, i) => `listed-${i}`);
+  let active = 0, peak = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ids } });
+    if (m.method !== "thread/read") return;
+    peak = Math.max(peak, ++active);
+    setTimeout(() => { active--; send({ id: m.id, result: { thread: { id: m.params.threadId, status: { type: "idle" } } } }); }, 2);
+  });
+  assert.deepEqual((await client.loadedThreads()).map(thread => thread.id), ids);
+  assert.ok(peak <= 4, `目录读取并发 ${peak} 超过 4`);
+});
+
+test("原生明确拒绝过载后退避重试，队列消息仅接收一次", async t => {
+  let requests = 0, accepted = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method !== "thread/queue/add") return;
+    if (++requests < 3) { send({ id: m.id, error: { code: -32001, message: "Server overloaded; retry later." } }); return; }
+    accepted++;
+    send({ id: m.id, result: { queuedSubmission: { id: "overload-queue" } } });
+  });
+  await client.connect();
+  const params = { threadId: "original", input: [{ type: "text", text: "原问题" }], clientUserMessageId: "stable-client-id" };
+  assert.equal((await client.request("thread/queue/add", params)).queuedSubmission.id, "overload-queue");
+  assert.equal(requests, 3);
+  assert.equal(accepted, 1);
+});
+
+for (const code of [-32600, -32603]) test(`其它原生拒绝 ${code} 不自动重发`, async t => {
+  let requests = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method !== "thread/queue/add") return;
+    requests++; send({ id: m.id, error: { code, message: "拒绝请求" } });
+  });
+  await client.connect();
+  await assert.rejects(client.request("thread/queue/add", {}), { code: `CODEX_RPC_${code}` });
+  assert.equal(requests, 1);
+});
+
+test("持续过载保留错误码和具体 RPC，达到重试上限后停止", async t => {
+  let requests = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method !== "thread/read") return;
+    requests++; send({ id: m.id, error: { code: -32001, message: "Server overloaded; retry later." } });
+  });
+  await client.connect();
+  await assert.rejects(client.request("thread/read", { threadId: "original" }), error => {
+    assert.equal((error as any).code, "CODEX_RPC_-32001");
+    assert.match((error as Error).message, /thread\/read/);
+    return true;
+  });
+  assert.equal(requests, 4);
+});
+
+test("过载退避中取消后不再投递，原生超时仍不自动重发", async t => {
+  let requests = 0;
+  const controller = new AbortController();
+  const client = await server(t, (m, send) => {
+    if (m.method !== "thread/queue/add") return;
+    requests++;
+    send({ id: m.id, error: { code: -32001, message: "Server overloaded; retry later." } });
+    controller.abort();
+  });
+  await client.connect();
+  await assert.rejects(client.request("thread/queue/add", {}, 1000, controller.signal), { name: "AbortError" });
+  assert.equal(requests, 1);
+});
+
+test("队列 RPC 超时保留状态未知且不重发，同一超时预算限制过载等待", async t => {
+  let requests = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method !== "thread/queue/add") return;
+    requests++;
+    if (m.params.overload) send({ id: m.id, error: { code: -32001, message: "Server overloaded; retry later." } });
+  });
+  await client.connect();
+  await assert.rejects(client.request("thread/queue/add", {}, 30), { code: "CODEX_RPC_TIMEOUT" });
+  assert.equal(requests, 1);
+  await assert.rejects(client.request("thread/queue/add", { overload: true }, 30), { code: "CODEX_RPC_-32001" });
+  assert.equal(requests, 2);
+});

@@ -253,7 +253,22 @@ export class CodexAppServerClient {
     // 异步提问后 Codex 仍会继续执行，后续事件交给原话题的持续订阅，避免留在无人消费的等待状态。
     this.active.delete(state.threadId);
   }
-  request(method: string, params: unknown, timeoutMs = 15_000): Promise<any> {
+  async request(method: string, params: unknown, timeoutMs = 15_000, signal?: AbortSignal): Promise<any> {
+    const socket = this.socket, deadline = Date.now() + timeoutMs;
+    for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
+      if (socket !== this.socket) throw new CodexAppServerError("CODEX_DISCONNECTED", `请求 ${method} 的原连接已变化，不会跨连接重发`);
+      try { return await this.requestOnce(method, params, Math.max(1, deadline - Date.now())); }
+      catch (error) {
+        // -32001 明确表示请求未被接收；超时、断线和其它错误均不能据此重发写操作。
+        if (!(error instanceof CodexAppServerError) || error.code !== "CODEX_RPC_-32001") throw error;
+        const backoff = 250 * 2 ** attempt + Math.floor(Math.random() * 100);
+        if (attempt >= 3 || Date.now() + backoff >= deadline) throw new CodexAppServerError(error.code, `请求 ${method} 遭原生服务过载拒绝，已重试 ${attempt} 次：${error.message}`, { cause: error });
+        await delay(backoff, undefined, { signal });
+      }
+    }
+  }
+  private requestOnce(method: string, params: unknown, timeoutMs: number): Promise<any> {
     if (!this.connected()) return Promise.reject(new CodexAppServerError("CODEX_NOT_CONNECTED", "Codex socket 未连接"));
     return new Promise((resolve, reject) => {
       const id = ++this.nextId;
@@ -269,7 +284,8 @@ export class CodexAppServerClient {
       const result = await this.request("thread/loaded/list", { limit: 100, ...(cursor ? { cursor } : {}) });
       ids.push(...result.data); cursor = result.nextCursor ?? undefined;
     } while (cursor);
-    const threads = await Promise.all(ids.map(async (id): Promise<LoadedThread | undefined> => {
+    const threads: Array<LoadedThread | undefined> = [];
+    for (let offset = 0; offset < ids.length; offset += 4) threads.push(...await Promise.all(ids.slice(offset, offset + 4).map(async (id): Promise<LoadedThread | undefined> => {
       let result;
       try { result = await this.request("thread/read", { threadId: id, includeTurns: false }); }
       catch (error) {
@@ -282,7 +298,7 @@ export class CodexAppServerClient {
       const title = thread.name || thread.title || thread.preview;
       const updatedAt = typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt;
       return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}), ...(thread.status ? { status: thread.status } : {}), ...(includeGoal ? { goalStatus: await this.readGoalStatus(thread.id) } : {}) };
-    }));
+    })));
     return threads.filter((thread): thread is LoadedThread => thread !== undefined);
   }
   private async readGoalStatus(threadId: string): Promise<GoalStatus> {
@@ -426,16 +442,16 @@ export class CodexAppServerClient {
             const read = await this.request("thread/read", { threadId, includeTurns: false });
             if (read.thread?.id !== threadId || read.thread.status?.type !== "idle") throw new CodexAppServerError("CODEX_GOAL_BUSY", "当前原生轮次尚未确认结束；暂停目标不代表中断当前轮，请等本轮完成或回答其问题后再发新任务");
           }
-          const resumed = await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
+          const resumed = await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" }, 15_000, signal);
           // 只有原生明确报告空闲时才手动恢复队首；状态未知时不冒险抢占活动任务。
           resumeQueue = resumed.thread?.status?.type === "idle";
           await this.observePrecedingTurns(state, resumed.thread?.status?.type === "active");
         }
         if (state.failure) throw state.failure;
-        const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }, ...imagePaths.map(path => ({ type: "localImage", path }))], clientUserMessageId: state.clientId });
+        const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }, ...imagePaths.map(path => ({ type: "localImage", path }))], clientUserMessageId: state.clientId }, 15_000, signal);
         state.queueId = queued.queuedSubmission.id;
         // 中断会让 Codex 保留队列但停止自动派发；显式启动队首恢复旧消息，仍按 FIFO 等待本条 clientId。
-        if (resumeQueue) await this.startQueuedIfIdle(threadId);
+        if (resumeQueue) await this.startQueuedIfIdle(threadId, signal);
         this.freshThreads.delete(threadId);
       }
       while (true) {
@@ -508,9 +524,9 @@ export class CodexAppServerClient {
       if (!(error instanceof CodexAppServerError) || error.code !== "CODEX_RPC_-32601") throw error;
     }
   }
-  private async startQueuedIfIdle(threadId: string): Promise<void> {
+  private async startQueuedIfIdle(threadId: string, signal?: AbortSignal): Promise<void> {
     try {
-      await this.request("thread/queue/start", { threadId });
+      await this.request("thread/queue/start", { threadId }, 15_000, signal);
     } catch (error) {
       const code = error instanceof CodexAppServerError ? error.code : "";
       // 自动派发已抢先启动、线程仍有活动，或队列已被消费都表示无需重复启动。
