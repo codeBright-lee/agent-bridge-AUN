@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Journal, Paths, pause, readJson, run } from "./common";
@@ -12,6 +13,7 @@ export async function independentInstall(context: Paths, source: string): Promis
   const name = `AgentBridge-Install-${randomUUID()}`;
   const directory = join(context.local, "mu-agent-bridge", "install-runs", name);
   const runner = join(directory, "worker.cjs"), output = join(directory, "output.log"), result = join(directory, "result.json");
+  const cancellation = join(directory, "cancel");
   await mkdir(directory, { recursive: true });
   const host = join(source, "windows-host.exe");
   const sid = (await run(host, ["sid"])).trim();
@@ -24,7 +26,7 @@ const output = fs.openSync(${JSON.stringify(output)}, 'a');
 fs.writeFileSync(${JSON.stringify(join(directory, "started"))}, String(process.pid));
 let result;
 try {
-  const child = spawnSync(${JSON.stringify(process.execPath)}, ${JSON.stringify(process.argv.slice(1))}, { cwd: ${JSON.stringify(process.cwd())}, env: { ...process.env, ...${JSON.stringify(environment)}, MAB_INSTALLER_TASK_WORKER: '1' }, windowsHide: true, stdio: ['ignore', output, output] });
+  const child = spawnSync(${JSON.stringify(process.execPath)}, ${JSON.stringify(process.argv.slice(1))}, { cwd: ${JSON.stringify(process.cwd())}, env: { ...process.env, ...${JSON.stringify(environment)}, MAB_INSTALLER_TASK_WORKER: '1', MAB_INSTALLER_CANCEL_FILE: ${JSON.stringify(cancellation)} }, windowsHide: true, stdio: ['ignore', output, output] });
   result = { code: child.status ?? 1, ...(child.error ? { error: String(child.error) } : {}) };
 } catch (error) { result = { code: 1, error: String(error) }; }
 fs.closeSync(output);
@@ -44,6 +46,9 @@ spawnSync(${JSON.stringify(scheduler)}, ['/Delete', '/TN', ${JSON.stringify(name
   console.log(`安装已交给独立 Windows 任务；办公客户端重启后仍会继续。进度日志：${output}；结果：${result}`);
   const deadline = Date.now() + 30_000;
   let offset = 0;
+  const cancel = () => { writeFileSync(cancellation, "取消"); console.log("已请求取消，等待安装器保存原身份和进度。"); };
+  process.on("SIGINT", cancel);
+  try {
   for (;;) {
     const text = await readFile(output, "utf8").catch(() => "");
     if (text.length > offset) { process.stdout.write(text.slice(offset)); offset = text.length; }
@@ -55,4 +60,5 @@ spawnSync(${JSON.stringify(scheduler)}, ['/Delete', '/TN', ${JSON.stringify(name
     if (Date.now() > deadline && !await readFile(join(directory, "started"), "utf8").catch(() => "")) throw new Error(`独立安装任务未能启动；请查看任务 ${name}；尚未执行安装。`);
     await pause(500);
   }
+  } finally { process.off("SIGINT", cancel); }
 }

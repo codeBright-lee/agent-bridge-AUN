@@ -111,6 +111,15 @@ test("通用控制台安装使用指定 Owner，默认允许重启且可显式�
     assert.equal(await allowed.ask("重启", "", true), "yes");
     const defaults = new ConsoleWizard(log, "owner.agentid.cn");
     assert.equal(await defaults.ask("重启", "", true), "yes");
+    const previous = process.env.MAB_INSTALLER_CANCEL_FILE;
+    try {
+      process.env.MAB_INSTALLER_CANCEL_FILE = join(directory, "cancel");
+      const cancellable = new ConsoleWizard(log);
+      await writeFile(process.env.MAB_INSTALLER_CANCEL_FILE, "取消");
+      await new Promise<void>(resolve => setTimeout(resolve, 400));
+      assert.equal(cancellable.signal.aborted, true);
+      assert.match(String(cancellable.signal.reason), /取消.*进度保留/);
+    } finally { if (previous === undefined) delete process.env.MAB_INSTALLER_CANCEL_FILE; else process.env.MAB_INSTALLER_CANCEL_FILE = previous; }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
