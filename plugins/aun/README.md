@@ -59,6 +59,8 @@ aba aun repair-old-aids --json
 
 旧 AID 修复不重新注册、不替换密钥、不改变 Agent 关联、不重启桌面。拥有本地 Owner 私钥时走 SDK 双边修复，否则提交正式请求等待合法 Owner 确认。仅新鲜共识核验成功才返回 `data.status: repaired`；SDK 任务返回 completed 而共识未完成时仍返回 `pending`。`data.directorySync` 单独报告名录同步结果；用户已有的 PA 限制与屏蔽项会保留。
 
+管理员以自身作为 Owner 时，创建过程会调用 SDK 完成自身归属签署，重新验签并写入实际名录，无需另一个身份批准。旧的自身归属未完成时，可执行 `aba aun repair-owner <管理员AID> --owner <同一个管理员AID> --json`；仍须真实共识通过，失败时保留原身份和密钥。
+
 `aba aun repair-old-aids --json` 会串行扫描已连接且关联桌面 Agent 的 AID，按每个 AID 的新鲜签名 Owner 声明执行同一修复流程。只会处理同 Owner 旧关系；无签名 Owner 声明的 AID 会跳过，Owner 需要确认时返回操作号，单项失败不会中断整批操作。CLI 连接关闭后不会启动后续 AID 的修复；已经进入的 SDK 操作不支持取消，仍可能完成当前 AID。
 
 `agent-bridge-auncore`（插件 ID 为 `aun`）为 `agent-bridge-aun` 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。

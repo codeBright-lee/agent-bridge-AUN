@@ -127,6 +127,34 @@ test("安装器接受 AUN 已核验且仍有效的缓存归属档案", async () 
   } finally { await f.close(); }
 });
 
+test("自身 Owner 的安装等待默认两分钟超时，保留原身份并提示核对 AUN", async t => {
+  const f = await fixture(), api = new FakeApi();
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  api.command = async <T = any>(): Promise<T> => {
+    now = 120_001;
+    return { data: { type: "agent", declaredOwner: "self.agentid.cn", ownership: { status: "single_sided" } } } as T;
+  };
+  f.ui.status = () => { throw new Error("未设置自身 Owner 等待上限"); };
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).owner("self.agentid.cn", "self.agentid.cn"), /自身 Owner.*超时.*AUN/);
+  } finally { await f.close(); }
+});
+
+test("外部 Owner 的安装审批仍默认持续等待用户确认", async t => {
+  const f = await fixture(), api = new FakeApi();
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  api.command = async <T = any>(): Promise<T> => {
+    now = 120_001;
+    return { data: { type: "agent", declaredOwner: "owner.agentid.cn", ownership: { status: "single_sided" } } } as T;
+  };
+  f.ui.status = message => { assert.match(message, /等待 Owner.*批准/); throw new Error("仍在等待外部 Owner"); };
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).owner("bridge.agentid.cn", "owner.agentid.cn"), /仍在等待外部 Owner/);
+  } finally { await f.close(); }
+});
+
 test("自动安装不关联 DSH Chrome，续装也不恢复其旧计划", async () => {
   const f = await fixture();
   const api = new class extends FakeApi {

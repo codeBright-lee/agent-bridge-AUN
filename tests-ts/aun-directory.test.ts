@@ -12,7 +12,7 @@ const self = "agentrouter.agentid.cn";
 const owner = "owner.agentid.cn";
 const contact = "test001.agentid.cn";
 
-async function fixture(options: { localOwner?: boolean; publicOwner?: boolean; multiple?: boolean; status?: string; declaredOwner?: string; verified?: boolean; bindStatus?: string; authenticated?: boolean; bindError?: boolean; legacyCore?: boolean; noDeclaredOwner?: boolean; unverifiedAids?: string[]; unboundStoreAid?: string; ownershipReadError?: boolean; disconnectDuringResolve?: boolean; disconnectDuringBind?: boolean } = {}) {
+async function fixture(options: { localOwner?: boolean; publicOwner?: boolean; multiple?: boolean; status?: string; declaredOwner?: string; verified?: boolean; bindStatus?: string; authenticated?: boolean; bindError?: boolean; legacyCore?: boolean; noDeclaredOwner?: boolean; unverifiedAids?: string[]; unboundStoreAid?: string; ownershipReadError?: boolean; disconnectDuringResolve?: boolean; disconnectDuringBind?: boolean; ownerAid?: string } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-directory-cli-"));
   let bytes: Uint8Array | undefined;
   let version = 0;
@@ -33,7 +33,7 @@ async function fixture(options: { localOwner?: boolean; publicOwner?: boolean; m
       return { ...opts, exists: Boolean(bytes), version, size_bytes: bytes?.length, content: Buffer.from(bytes!).toString("base64"), sha256: createHash("sha256").update(bytes!).digest("hex") };
     } },
   };
-  await addOwnerContact(storage, contact, owner);
+  await addOwnerContact(storage, contact, options.ownerAid ?? owner);
   calls.length = 0;
   let status = options.status ?? "consensus";
   let activeResponse: EventEmitter | undefined;
@@ -47,7 +47,7 @@ async function fixture(options: { localOwner?: boolean; publicOwner?: boolean; m
         calls.push({ action: "resolve", aid, options: opts });
         if (options.disconnectDuringResolve) activeResponse?.emit("close");
         if (options.ownershipReadError) return { ok: false, error: { code: "forbidden", message: "读取归属被拒绝" } };
-        const declared = options.noDeclaredOwner ? undefined : options.declaredOwner ?? owner;
+        const declared = options.noDeclaredOwner ? undefined : options.declaredOwner ?? options.ownerAid ?? owner;
         return { ok: true, data: {
           agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\n${status === "unbound" || !declared ? "" : `owner: ${declared}\nownership:\n  statement:\n    owner_aid: ${declared}\n    sub_aid: ${aid}\n`}---\n`, verification: { status: options.verified === false || options.unverifiedAids?.includes(aid) ? "invalid" : "verified" } },
           ownership: { status, sub_aid: aid, owner_aid: status === "consensus" ? declared : null, checked_at: Date.now(), cached: false },
@@ -226,6 +226,34 @@ test("旧 AID 本地双边修复，不重新注册或改 Agent 绑定", async ()
     assert.equal(f.calls.filter(item => item.action === "bindLocal").length, 1);
     assert.ok(f.calls.every(item => item.action !== "register" && !(item.action === "close" && item.aid === self)));
     assert.equal(((await f.plugin.health()).details?.bindings as Record<string, string>)[self], "workbuddy");
+  } finally { await f.close(); }
+});
+
+test("旧自身 Owner 通过同一身份标准绑定修复并保持 Agent 关联，重复修复不再签署", async () => {
+  const f = await fixture({ ownerAid: self, status: "single_sided", bindStatus: "consensus" });
+  try {
+    const result = await f.run(["repair-owner", self, "--owner", self]);
+    assert.equal(result.statusCode, 200, result.body.message);
+    assert.equal(result.body.data.status, "repaired");
+    assert.equal(result.body.data.ownership.owner_aid, self);
+    assert.equal(result.body.data.directorySync.status, "synced");
+    assert.equal(f.calls.filter(item => item.action === "bind" && item.aid === self).length, 1);
+    assert.ok(f.calls.every(item => !["bindLocal", "register", "close"].includes(item.action)));
+    const retried = await f.run(["repair-owner", self, "--owner", self]);
+    assert.equal(retried.body.data.status, "repaired");
+    assert.equal(f.calls.filter(item => item.action === "bind").length, 1);
+    assert.equal(((await f.plugin.health()).details?.bindings as Record<string, string>)[self], "workbuddy");
+  } finally { await f.close(); }
+});
+
+test("自身 Owner 修复签署完成仍为单边时保持 pending 且不写名录", async () => {
+  const f = await fixture({ ownerAid: self, status: "single_sided" });
+  try {
+    const result = await f.run(["repair-owner", self, "--owner", self]);
+    assert.equal(result.statusCode, 200, result.body.message);
+    assert.equal(result.body.data.status, "pending");
+    assert.equal(result.body.data.ownership.status, "single_sided");
+    assert.ok(f.calls.every(item => !["bindLocal", "write"].includes(item.action)));
   } finally { await f.close(); }
 });
 

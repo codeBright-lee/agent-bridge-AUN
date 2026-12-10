@@ -10,8 +10,9 @@ const owner = "owner.agentid.cn";
 
 async function fixture(status: string, verified = true, options: {
   ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean;
-  localBindError?: boolean; localBindResult?: string; ownerLoadError?: boolean;
+  localBindError?: boolean; localBindResult?: string; ownerLoadError?: boolean; selfOwner?: boolean;
 } = {}) {
+  const requestedOwner = options.selfOwner ? aid : owner;
   const root = await mkdtemp(join(tmpdir(), "aun-create-ownership-"));
   const calls: string[] = [];
   const logs: Array<{ level: string; message: string }> = [];
@@ -26,7 +27,7 @@ async function fixture(status: string, verified = true, options: {
       }
       async register() {
         calls.push("register"); registered = true;
-        const request = { operation: "bind", action: "bind.request", operation_id: "bind-1", owner_aid: owner, sub_aid: aid, requester_aid: aid };
+        const request = { operation: "bind", action: "bind.request", operation_id: "bind-1", owner_aid: requestedOwner, sub_aid: aid, requester_aid: aid };
         for (const handler of requests) {
           handler({ ...request, operation_id: "external", sub_aid: "external.agentid.cn" });
           handler({ ...request, operation_id: "transfer", operation: "transfer" });
@@ -48,9 +49,9 @@ async function fixture(status: string, verified = true, options: {
         return { ok: true, data: {
           agent_md: { aid: target, content: target === owner
             ? `---\naid: ${target}\ntype: ${options.ownerType ?? "agent"}\n---\n`
-            : `---\naid: ${target}\ntype: agent\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: verified ? "verified" : "invalid" } },
+            : `---\naid: ${target}\ntype: agent\nowner: ${requestedOwner}\nownership:\n  statement:\n    owner_aid: ${requestedOwner}\n    sub_aid: ${target}\n---\n`, verification: { status: verified ? "verified" : "invalid" } },
           ownership: { status: target === owner ? options.ownerType === "human" ? "not_applicable" : "unbound" : currentStatus,
-            sub_aid: target, owner_aid: target === aid && currentStatus === "consensus" ? owner : null, cached: false },
+            sub_aid: target, owner_aid: target === aid && currentStatus === "consensus" ? requestedOwner : null, cached: false },
         } };
       }
       close() { if (this.options.slotId?.startsWith("mab-create-owner-")) calls.push("owner-store-close"); }
@@ -87,6 +88,14 @@ async function fixture(status: string, verified = true, options: {
         currentStatus = options.bindStatus ?? "consensus";
         return { status: options.localBindResult ?? "completed", operation_id: "local-bind-1" };
       }
+      async bindOwneraid(target: string) {
+        assert.equal(this.identity, aid);
+        assert.equal(target, aid);
+        calls.push("self-bind");
+        if (options.localBindError) throw new Error("自身 Owner 绑定提交失败，结果未知");
+        currentStatus = options.bindStatus ?? "consensus";
+        return { status: options.localBindResult ?? "completed", operation_id: "self-bind-1" };
+      }
       async close() { if (this.identity === owner) calls.push("owner-client-close"); }
     },
   } as unknown as AunSdk;
@@ -107,13 +116,13 @@ async function fixture(status: string, verified = true, options: {
       return response;
     },
     async httpCreate() {
-      const request = (async function* () { yield Buffer.from(JSON.stringify({ aid, ownerAid: owner })); })();
+      const request = (async function* () { yield Buffer.from(JSON.stringify({ aid, ownerAid: requestedOwner })); })();
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
       await routes.get("POST /api/plugins/aun/aid")(request, response);
       return response;
     },
     async cliCreate() {
-      const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv: ["create", aid, "--owner", owner] })); })();
+      const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv: ["create", aid, "--owner", requestedOwner] })); })();
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
       await routes.get("POST /api/plugins/aun/commands")(request, response);
       return response;
@@ -121,6 +130,58 @@ async function fixture(status: string, verified = true, options: {
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+for (const entry of ["cli", "http"] as const) test(`${entry} 创建自身 Owner 时通过标准 SDK 完成共识与名录同步，重试不重复签署`, async () => {
+  const f = await fixture("single_sided", true, { selfOwner: true });
+  try {
+    const response = entry === "cli" ? await f.cliCreate() : await f.httpCreate();
+    const result = entry === "cli" ? response.body.data : response.body;
+    assert.equal(response.statusCode, entry === "cli" ? 200 : 201);
+    assert.equal(result.directorySync.status, "synced");
+    assert.notEqual(result.status, "等待 Owner 确认");
+    assert.equal(f.calls.filter(call => call === "self-bind").length, 1);
+    assert.ok(f.calls.indexOf("resolve") < f.calls.indexOf("self-bind"));
+    assert.ok(f.calls.lastIndexOf("resolve") > f.calls.indexOf("self-bind"));
+    const ownership = await f.ownership();
+    assert.equal(ownership.body.data.ownership.status, "consensus");
+    assert.equal(ownership.body.data.ownership.owner_aid, aid);
+    const retried = await f.plugin.aunManagement.create({ aid, ownerAid: aid });
+    assert.equal(retried.directorySync?.status, "synced");
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
+    assert.equal(f.calls.filter(call => call === "self-bind").length, 1);
+    assert.ok(!f.calls.includes("local-bind"));
+    assert.ok(!f.calls.includes("accept"));
+    assert.ok(!f.calls.includes("owner-store"));
+  } finally { await f.close(); }
+});
+
+test("自身 Owner 签署已返回完成但仍为单边时不报告共识或写入名录", async () => {
+  const f = await fixture("single_sided", true, { selfOwner: true, bindStatus: "single_sided" });
+  try {
+    const response = await f.httpCreate();
+    assert.equal(response.statusCode, 202);
+    assert.equal(response.body.status, "等待 Owner 确认");
+    assert.equal(response.body.directorySync.status, "not_synced");
+    assert.ok(f.calls.includes("self-bind"));
+    assert.ok(!f.calls.includes("write"));
+  } finally { await f.close(); }
+});
+
+for (const scenario of [
+  { name: "名片未通过验签", verified: false, expected: /归属核验失败/, bound: false },
+  { name: "SDK 签署异常", localBindError: true, expected: /自身 Owner 绑定提交失败/, bound: true },
+  { name: "SDK 返回失败", localBindResult: "error", expected: /自身 Owner 绑定未完成/, bound: true },
+]) test(`自身 Owner 创建在${scenario.name}时保留身份并报告实际错误`, async () => {
+  const f = await fixture("single_sided", scenario.verified ?? true, { selfOwner: true, ...scenario });
+  try {
+    const result = await f.plugin.aunManagement.create({ aid, ownerAid: aid });
+    assert.equal(result.connection, "ready");
+    assert.equal(result.directorySync?.status, "not_synced");
+    assert.match(result.directorySync?.error ?? "", scenario.expected);
+    assert.equal(f.calls.includes("self-bind"), scenario.bound);
+    assert.ok(!f.calls.includes("write"));
+  } finally { await f.close(); }
+});
 
 test("安装审批查询使用新鲜签名共识，等待期间不重建身份或代替 human 批准", async () => {
   const f = await fixture("single_sided");

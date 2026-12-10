@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { AutomaticSetup } from "../installer/node/automatic";
 import { Api, BridgeApi, Journal, paths, readJson, run, saveJson } from "../installer/node/common";
 import { ConsoleWizard } from "../installer/node/console";
-import { prepareNpmPackage, switchNpmPayload } from "../installer/node/npm-install";
+import { prepareNpmPackage, switchNpmPayload, updatePlugins } from "../installer/node/npm-install";
 import { WindowsBridge } from "../installer/node/windows";
 
 const enabled = process.env.MAB_ONLINE_INSTALLER_TEST === "1" && process.platform === "win32" && !!process.env.MAB_INSTALLER_NATIVE_HELPER;
@@ -28,6 +28,14 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
   const nativeSha256 = createHash("sha256").update(await readFile(helper)).digest("hex");
   const source = await readJson<{ commit: string }>("dist/src-ts/build-source.json");
   assert.match(source.commit, /^[a-f0-9]{40}$/);
+  const candidate = process.env.MAB_AUN_CANDIDATE ? resolve(process.env.MAB_AUN_CANDIDATE) : undefined;
+  let candidateVersion: string | null = null;
+  if (candidate) {
+    const metadata = await readJson<any>(join(candidate, "package.json")), manifest = await readJson<any>(join(candidate, "plugin.json"));
+    assert.equal(metadata.name, "agent-bridge-auncore", "候选包必须是 AUN Core");
+    assert.equal(manifest.id, "aun"); assert.match(metadata.version, /^\d+\.\d+\.\d+$/); assert.equal(manifest.version, metadata.version, "候选包与插件清单版本不一致");
+    candidateVersion = metadata.version;
+  }
   const npm = [dirname(process.execPath), ...(process.env.PATH ?? "").split(delimiter)].map(directory => join(directory, "node_modules", "npm", "bin", "npm-cli.js")).find(file => existsSync(file));
   assert.ok(npm, "需要当前 Node.js 对应的官方 npm-cli.js");
   const runtime = resolve(npm, "..", "..", "..", "..");
@@ -44,8 +52,20 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
   try {
     await mkdir(context.temp, { recursive: true });
     await saveJson(join(context.state, "update-policy.json"), { mode: "manual" });
+    const verifyAun = async (api: Api) => {
+      const aun = (await api.request<any>("/api/plugins")).plugins.find((plugin: any) => plugin.id === "aun");
+      assert.ok(aun, "真实后台没有加载 AUN 插件");
+      if (candidateVersion) assert.equal(aun.version, candidateVersion, "实际 AUN 插件与候选版本不一致");
+      const message = `真实后台 AUN 版本：${aun.version}；候选版本：${candidateVersion ?? "未覆盖，使用 registry 载荷"}`;
+      log.write(message); t.diagnostic(message);
+    };
     const prepare = async (installerVersion: string) => {
       const download = await prepareNpmPackage(context, argv => run(process.execPath, [npm, ...argv], 15 * 60_000));
+      if (candidate) {
+        const aun = join(download.directory, "app", "node_modules", "agent-bridge-aun", "plugins", "aun");
+        await rm(aun, { recursive: true });
+        await cp(candidate, aun, { recursive: true });
+      }
       await mkdir(join(download.directory, "runtime"), { recursive: true });
       await cp(process.execPath, join(download.directory, "runtime", "node.exe"));
       await cp(resolve(npm, "..", ".."), join(download.directory, "runtime", "node_modules", "npm"), { recursive: true });
@@ -56,7 +76,7 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
       return download;
     };
     const first = await prepare("1.0.112");
-    await switchNpmPayload(context, first.directory, worker, false);
+    await verifyAun(await switchNpmPayload(context, first.directory, worker, false));
     assert.ok(await worker.address(), "真实 registry 后台未通过健康检查");
     const original = await readFile(join(context.install, "bundle.json"), "utf8");
     const replacement = await prepare("1.0.113");
@@ -72,6 +92,8 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
     assert.equal(await readFile(join(context.install, "bundle.json"), "utf8"), original);
     const address = await worker.address(); assert.ok(address, "回滚后原后台未恢复健康");
     const live = new BridgeApi(address.port, t.signal);
+    assert.deepEqual(await updatePlugins(live, { status: value => t.diagnostic(value) }), [], "在线安装的基础插件更新未完成");
+    await verifyAun(live);
     const requests: string[] = [], commands: string[][] = [];
     const api: Api = {
       async request<T = any>(path: string, method?: string, body?: unknown, timeout?: number): Promise<T> {
@@ -117,7 +139,7 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
     assert.equal((await api.request<any>("/api/plugins/aun/identities")).bindings[aid], "workbuddy");
     assert.equal(commands.filter(argv => argv[0] === "create" && argv[1] === aid).length, 1, "续装或绑定已有身份重复创建桌面 AID");
     assert.equal(requests.some(path => path.includes("restart-desktop")), false);
-    await saveJson(join(root, "验收结果.json"), { version: first.version, rollback: true, bridgeAid: created.bridgeAid, ownerAid: created.ownerAid, workbuddyAid: aid, created: true, preserved: true, rebound: true, log: log.file });
+    await saveJson(join(root, "验收结果.json"), { version: first.version, candidateVersion, rollback: true, bridgeAid: created.bridgeAid, ownerAid: created.ownerAid, workbuddyAid: aid, created: true, preserved: true, rebound: true, log: log.file });
   } finally {
     try { await worker.stop(false, false); }
     finally { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }

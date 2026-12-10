@@ -55,7 +55,7 @@ export class AutomaticSetup {
       throw error;
     }
   }
-  async owner(aid: string, owner: string, timeout = 0): Promise<void> {
+  async owner(aid: string, owner: string, timeout = aid === owner ? 120_000 : 0): Promise<void> {
     const started = Date.now(); let errors = 0;
     for (;;) {
       this.ui.signal.throwIfAborted();
@@ -69,8 +69,10 @@ export class AutomaticSetup {
         if (snapshot.status === "consensus" && snapshot.owner_aid === owner) return;
         if (snapshot.status !== "single_sided") throw new OwnershipError(`身份 ${aid} 尚未获得目标 Owner 批准：${JSON.stringify(snapshot)}`);
       }
-      if (timeout && Date.now() - started > timeout) throw new Error(`等待 ${aid} 的审批超时，重开向导可继续原身份。`);
-      this.ui.status(`等待 Owner ${owner} 批准 ${aid}，批准后自动继续。`);
+      if (timeout && Date.now() - started > timeout) throw new Error(aid === owner
+        ? `身份 ${aid} 的自身 Owner 确认超时，请检查 AUN 插件更新和服务状态后重试；原身份已保留。`
+        : `等待 ${aid} 的审批超时，重开向导可继续原身份。`);
+      this.ui.status(aid === owner ? `正在确认 ${aid} 的自身 Owner 共识，确认后自动继续。` : `等待 Owner ${owner} 批准 ${aid}，批准后自动继续。`);
       await pause(3000);
     }
   }

@@ -86,7 +86,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.89", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.90", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -728,7 +728,7 @@ export class AunPlugin implements Plugin {
 
   private watchCreationOwner(aid: string, ownerAid: string): { approve(): Promise<void>; close(): void } | undefined {
     const client = this.clients.get(ownerAid)?.client;
-    if (aid === ownerAid) return;
+    if (aid === ownerAid) return { approve: () => this.bindCreationOwnerLocally(aid, ownerAid), close() {} };
     const hasLocalOwner = this.listStoreAids().includes(ownerAid);
     const localBindingSupported = typeof (this.sdk!.AUNClient as unknown as { prototype?: { bindLocalSubaid?: unknown } }).prototype?.bindLocalSubaid === "function";
     const managerOwner = this.isBridgeAid(ownerAid)
@@ -786,6 +786,15 @@ export class AunPlugin implements Plugin {
     if (verified.type !== "agent" || verified.declaredOwner !== ownerAid) throw new AunFsError("OWNERSHIP_CONFLICT", "新身份归属与创建申请不一致，未自动绑定");
     if (verified.ownership.status === "consensus") return;
     if (verified.ownership.status !== "single_sided") throw new AunFsError("OWNERSHIP_CONFLICT", "新身份尚无匹配的初始 Owner 声明，未自动绑定");
+    if (aid === ownerAid) {
+      if (!subjectClient!.bindOwneraid) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持自身 Owner 绑定");
+      // 同一身份的两个角色由 SDK 正式签署并提交 NS 验收，不向自己发送审批请求。
+      const task = await subjectClient!.bindOwneraid(ownerAid);
+      guard();
+      if (!["pending", "completed"].includes(task.status)) throw new AunFsError("OWNERSHIP_UNAVAILABLE", `自身 Owner 绑定未完成：${task.code ?? task.status}${task.reason ? `：${task.reason}` : ""}`);
+      this.context?.logger.info("本机 AID 已提交自身 Owner 归属绑定", { aid, operationId: task.operation_id });
+      return;
+    }
     // 使用独立 slot 加载 Owner；SDK 自行用双方私钥和短连接签署，不占用 Owner 的业务连接。
     const ownerStore = this.newStore(`mab-create-owner-${randomUUID()}`);
     let ownerClient: InstanceType<AunSdk["AUNClient"]> | undefined;
@@ -809,7 +818,6 @@ export class AunPlugin implements Plugin {
   }
 
   private async syncOwnerDirectory(aid: string, ownerAid: string): Promise<void> {
-    if (aid === ownerAid) throw new Error("新 AID 与 Owner AID 相同，未写入 Owner 名录");
     const subClient = this.clients.get(aid)?.client;
     if (this.store?.resolve && subClient?.checkOwnershipConsensus) {
       const verified = await readAunOwnership(this.store, subClient, aid);
@@ -2266,7 +2274,7 @@ export class AunPlugin implements Plugin {
 
   private async repairOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
     const [aid, flag, ownerAid] = args;
-    if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid) || !aidPattern.test(ownerAid) || aid === ownerAid) throw new AunFsError("INVALID_REQUEST", "用法：aba aun repair-owner <已连接 AID> --owner <不同的 Owner AID>");
+    if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid) || !aidPattern.test(ownerAid)) throw new AunFsError("INVALID_REQUEST", "用法：aba aun repair-owner <已连接 AID> --owner <Owner AID>");
     const client = this.clients.get(aid)?.client;
     if (!client) throw new AunFsError("INVALID_REQUEST", "修复对象必须是当前已连接的 AID");
     if (this.repairingOwners.has(aid)) throw new AunFsError("OWNERSHIP_BUSY", "此 AID 正在修复归属，请先查询结果，不要重复提交");
@@ -2282,7 +2290,7 @@ export class AunPlugin implements Plugin {
         const connectedOwner = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client;
         let temporary: InstanceType<AunSdk["AUNClient"]> | undefined;
         try {
-          if (connectedOwner || local?.ok && local.data) {
+          if (aid !== ownerAid && (connectedOwner || local?.ok && local.data)) {
             const ownerClient = connectedOwner ?? (temporary = new this.sdk!.AUNClient(local!.data!.aid));
             if (!ownerClient.bindLocalSubaid) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 SDK 不支持本地 Owner 双边修复");
             task = await ownerClient.bindLocalSubaid(client);
