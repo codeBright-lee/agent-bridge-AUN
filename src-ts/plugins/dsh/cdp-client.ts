@@ -110,7 +110,7 @@ export class DshCdpClient implements DshDesktopClient {
   async desktopIdentity(): Promise<LayoutIdentity | undefined> {
     if (!this.connected() || !this.pageUrlPrefix.startsWith("dsh-app:")) return;
     const ua = await this.evaluate("navigator.userAgent");
-    const version = typeof ua === "string" ? /@deepseek-ai\/dsh-desktop\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
+    const version = typeof ua === "string" ? /(?:@deepseek-ai\/dsh-desktop|dsh-desktop-next)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
     if (!version) return;
     return { pluginId: "dsh", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
   }
