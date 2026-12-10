@@ -30,6 +30,31 @@ MSI 需要 Windows、WiX 和既有辅助程序。`--desktop` 为显式选项，�
 
 `--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的管理器请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
 
+## 维护协议
+
+入口为 `node/entry.js desktop <操作>`，stdin 接收一个 JSON 对象，最多 1 MiB；stdout 返回一行 `{protocolVersion:1,ok,message,data}`。失败返回 `ok:false` 和非零退出码，诊断进入 stderr 与维护日志。C# 通过独立参数调用包内 Node.js，不解析日志或拼接 shell。
+
+| 操作 | 输入 | 返回或行为 |
+| --- | --- | --- |
+| `status` | `{}` | `installed`、`running`、`bridgeAid`、`ownerAid`、`agents`、`task`、`autostart`、`autostartAvailable`、`logPath`、`webUrl`、`error`、`supported` |
+| `scan` | `{}` | `agents` 数组，包含 `id`、`label`、`detected`，以及可选 `executablePath`、`aid`、`status`、`existingAids`、`error`；只读扫描 |
+| `setup` | `{ "noAutostart": false }`，字段可省略 | 启动独立后台准备任务，返回 `task` |
+| `onboard` | 管理员、Owner、显式客户端选择和重启许可 | 启动独立初始化/接入任务，返回 `task` |
+| `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
+| `cancel` | `{ "taskId": "任务凭证" }` | 请求执行器安全停止，返回最新 `task` |
+| `start`、`stop`、`restart` | `{}` | 通过既有维护逻辑启停后台，返回状态 |
+| `autostart` | `{ "enabled": true }` | 核验并修改本工程后台登录任务，返回回读值；管理器自身登录入口由 C# 同步设置 |
+
+`onboard` 示例：
+
+```json
+{"bridgeAid":"bridge-demo.agentid.cn","ownerAid":"bridge-demo.agentid.cn","agents":{"qwenwork":{"mode":"create"}},"noDesktopRestart":true}
+```
+
+管理员和 Owner 可省略，沿用原配置或按既有规则创建。`agents` 与 `noDesktopRestart` 必须明确传入；空 `agents` 只初始化管理员。客户端 `mode` 支持 `create`、`bind`、`skip`；`bind` 必须给出本地已有 `aid`，手选程序可附 `executablePath`。未选客户端不参与安装、身份创建、重启和测试消息。
+
+任务包含 `id`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。任务记录保存在 `%LOCALAPPDATA%\mu-agent-bridge\desktop-runs\<作用域>`，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
+
 ## 兼容性与资源口径
 
 首版交付 `win-x64`。Avalonia 的窗口代码可跨平台，但当前维护 CLI 的修改型操作、计划任务、登录启动及桌面客户端扫描仍是 Windows 适配；Mac 需要另行实现并真机验收。

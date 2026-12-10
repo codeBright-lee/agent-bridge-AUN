@@ -1,0 +1,51 @@
+{
+  "说明": "桌面管理器首版试用验收；未通过实际安装升级和新身份消息闭环验收。",
+  "sourceCommit": "e7dac3d420cf07e335bb6df317ce26298438e0aa",
+  "branch": "feat/desktop-avalonia",
+  "installer": {
+    "version": "1.0.126",
+    "bytes": 69190724,
+    "sha256": "af92535bad167f345cbb416a775a2277a810ec11825adce8287ed02e6908af7e",
+    "desktopPath": "C:\\Users\\molian\\Desktop\\1.0.126-Bridge桌面管理器.msi",
+    "desktopFilesVerified": 218,
+    "desktopPayloadBytes": 105186786,
+    "administrativeExtractionPassed": true,
+    "installedOrUpgraded": false
+  },
+  "tests": {
+    "npm": { "total": 3308, "passed": 3273, "failed": 0, "skipped": 35 },
+    "desktopAndMsi": { "passed": 27, "failed": 0 },
+    "csharp": { "passed": 17 },
+    "releaseBuildWarnings": 0,
+    "releaseBuildErrors": 0
+  },
+  "windows": {
+    "host": "DESKTOP-HANKUMD",
+    "guiSession": 2,
+    "scanVisible": true,
+    "hiddenAlive": true,
+    "restored": true,
+    "duplicateExit": 0,
+    "crossSessionClosePassed": true,
+    "readonlyConfigurationHashesUnchanged": true,
+    "existingBoundAgentCount": 7,
+    "existingScheduledTaskPreserved": true,
+    "existingDaemonPid": 11084,
+    "screenshotPassed": false,
+    "截图说明": "锁屏无法抓屏，实际控件及生命周期通过 UI Automation 验证。",
+    "memory": {
+      "windowWorkingSet": 185495552,
+      "windowPrivateBytes": 107339776,
+      "hiddenWorkingSet": 180494336,
+      "hiddenPrivateBytes": 99667968,
+      "口径": "扫描后及收起约五秒的单次管理器进程读数，不含后台与 CLI，不代表长期空闲。"
+    }
+  },
+  "pending": [
+    "首版 UI 创建 AID、真实桌面 Agent 接入与消息往返",
+    "隔离 Windows 用户或机器上的 MSI 安装、修复、升级和卸载",
+    "Mac 平台维护适配与真机验收"
+  ],
+  "npmPublished": false,
+  "mainMerged": false
+}
