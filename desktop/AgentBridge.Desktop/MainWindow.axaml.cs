@@ -110,9 +110,9 @@ public partial class MainWindow : Window
         {
             var id = Text(agent, "id")!; var aid = Text(agent, "aid"); var detected = Flag(agent, "detected");
             var manualOnly = Text(agent, "status") == "manual-only";
-            var selected = new CheckBox { Content = Text(agent, "label") ?? id, IsChecked = false, IsEnabled = detected && string.IsNullOrEmpty(aid) };
+            var selected = new CheckBox { Content = Text(agent, "label") ?? id, IsChecked = false, IsEnabled = detected };
             if (manualOnly) selected.IsEnabled = false;
-            var mode = new ComboBox { ItemsSource = new[] { "新建并绑定", "使用本地已有 AID", "暂不绑定" }, SelectedIndex = string.IsNullOrEmpty(aid) ? 0 : 2, MinWidth = 160, IsEnabled = detected && string.IsNullOrEmpty(aid) };
+            var mode = new ComboBox { ItemsSource = new[] { "新建并绑定", "使用本地已有 AID", "暂不绑定" }, SelectedIndex = string.IsNullOrEmpty(aid) ? 0 : 1, MinWidth = 160, IsEnabled = detected && string.IsNullOrEmpty(aid) };
             var identity = new TextBox { Text = aid, Watermark = "新建可留空；已有身份填写完整 AID", MinWidth = 230, IsReadOnly = !string.IsNullOrEmpty(aid) };
             var row = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10) };
             row.Children.Add(selected);
