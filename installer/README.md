@@ -58,7 +58,7 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
 ```
 
-首次须提供 Owner AID，并在 Owner 端批准 Bridge。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `--allow-workbuddy-restart` 时，该项记为失败，其它项目继续。
+上述旧版离线脚本仍须显式提供 Owner AID，并在 Owner 端批准 Bridge；新版在线脚本采用上文的默认自身 Owner 流程。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `--allow-workbuddy-restart` 时，该项记为失败，其它项目继续。
 
 默认会登记 `aba` 登录启动任务，并迁移已核验的旧 `mab` 任务。若选择 `--no-autostart`，安装器会核验并移除本工程的 `aba` 与旧 `mab` 任务，随后立即启动后台；重启电脑后可执行 `aba start`，停止用 `aba stop`，重启后台用 `aba restart`。
 

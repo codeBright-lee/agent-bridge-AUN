@@ -1,0 +1,149 @@
+{
+  "date": "2026-12-10",
+  "sourceCommit": "34c9d47c434ef16fa092a46e490838019d4333cf",
+  "msi": {
+    "version": "1.0.118",
+    "filename": "1.0.118-Bridge安装维护.msi",
+    "size": 30492697,
+    "sha256": "b52f859618a9c400fcafb74168fcb6fd453f1ccfe2a81acdc7547728e5c3e478",
+    "files": 2457,
+    "packaging": "msi-online",
+    "nodeVersion": "22.16.0",
+    "containsBackend": false,
+    "containsPlugins": false,
+    "status": "delivered",
+    "delivery": {
+      "desktop": "C:\\Users\\molian\\Desktop",
+      "file": "C:\\Users\\molian\\Desktop\\1.0.118-Bridge安装维护.msi",
+      "version": "1.0.118",
+      "sha256": "b52f859618a9c400fcafb74168fcb6fd453f1ccfe2a81acdc7547728e5c3e478",
+      "size": 30492697,
+      "projectMsiCount": 1,
+      "removed": [],
+      "desktopMsi": [
+        "1.0.118-Bridge安装维护.msi"
+      ]
+    }
+  },
+  "packages": [
+    {
+      "name": "agent-bridge-auncore",
+      "previousVersion": "1.0.89",
+      "version": "1.0.90",
+      "sourceCommit": "34c9d47c434ef16fa092a46e490838019d4333cf",
+      "previousSourceCommit": "83f203d2dd47577902fe36c68aee80f63f0a45b8",
+      "previousIntegrity": "sha512-9pl2fBkmHBUkQgj5JxkytcBuKTmqLwqSoFuGUlU7x2g+kCxykNbpgBItdzYMPQZxeEfNV580jWiSil3ZFDpSaA==",
+      "filename": "agent-bridge-auncore-1.0.90.tgz",
+      "size": 237711,
+      "files": 55,
+      "sha256": "b504a8239aacdc37757ebbc50af1847aa86cc175bfa526104e92ee7d3109739b",
+      "integrity": "sha512-jO8Dx/n5ulsaWl2rAFL62ZDYBAYadweSB8k1+03pa2JA7W4bbQMtVPDl6t4TqIfTmaMO/pNXS+t8mDM46wLQpQ==",
+      "shasum": "7affc045469cb13a3f23fbdad7856537fcc6ebd6",
+      "publishedAt": "2026-12-10T00:42:06.854Z",
+      "tag": "agent-bridge-auncore@1.0.90",
+      "publicationStatus": "registry-verified",
+      "changes": {
+        "added": [],
+        "removed": [],
+        "modified": [
+          "README.md",
+          "dist/src-ts/plugins/aun/index.js",
+          "package.json",
+          "plugin.json"
+        ]
+      }
+    }
+  ],
+  "local": {
+    "full": {
+      "tests": 3219,
+      "pass": 3185,
+      "fail": 0,
+      "skipped": 34
+    },
+    "special": {
+      "tests": 139,
+      "pass": 138,
+      "fail": 0,
+      "skipped": 1
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "packDryRun": true,
+    "sourceFilesMatched": 55,
+    "isolatedCandidateLoad": true,
+    "registry": {
+      "version": "1.0.90",
+      "filesMatched": 55,
+      "entry": true,
+      "schema": true,
+      "lockIntegrity": true,
+      "sdk": "0.5.47"
+    },
+    "diffCheck": true,
+    "skipReason": "完整回归按 Windows 或 PowerShell 条件跳过 34 项；专项有 1 项未指定 PowerShell，相关安装卸载行为在 .193 补验。未进行真实攻击性测试。"
+  },
+  "real193": {
+    "hostname": "DESKTOP-56VQH0B",
+    "maintenance": {
+      "tests": 9,
+      "pass": 9,
+      "fail": 0,
+      "skipped": 0
+    },
+    "msiLogRoot": "C:\\Users\\molian\\aba-msi-20261210\\temporary\\node-msi-test-QeXGgA",
+    "isolatedProduct": true,
+    "gui": {
+      "browser": "Microsoft Edge",
+      "mode": "headless",
+      "passed": true,
+      "checks": [
+        "默认自身 Owner",
+        "自定义管理员 AID",
+        "新建桌面 AID 默认值",
+        "选择已有本地身份"
+      ]
+    },
+    "candidateOnline": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0
+    },
+    "registryOnline": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0
+    },
+    "registryVerification": {
+      "root": "C:\\Users\\molian\\aba-msi-20261210\\temporary\\installer-online-windows-Kwqarp",
+      "result": {
+        "version": "1.0.108",
+        "candidateVersion": null,
+        "rollback": true,
+        "bridgeAid": "bridge-5867ed5a9f76.agentid.cn",
+        "ownerAid": "bridge-5867ed5a9f76.agentid.cn",
+        "workbuddyAid": "wb53915.agentid.cn",
+        "created": true,
+        "preserved": true,
+        "rebound": true,
+        "log": "C:\\Users\\molian\\aba-msi-20261210\\temporary\\installer-online-windows-Kwqarp\\Local\\mu-agent-bridge\\maintenance.log"
+      },
+      "packages": [
+        {
+          "directory": "C:\\Users\\molian\\aba-msi-20261210\\temporary\\installer-online-windows-Kwqarp\\profile\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+          "version": "1.0.90",
+          "filesMatched": 55
+        }
+      ]
+    },
+    "desktopRestarted": false,
+    "productionInstallationChanged": false
+  },
+  "limitations": [
+    "没有对原正式安装执行升级或卸载；MSI 维护采用独立产品标识与受控入口，真实后台由独立在线测试覆盖。",
+    "未测试其它主机或所有 Windows 版本；本轮未执行外部真人 Owner 的人工批准。",
+    "首次安装需要 npm 与 AUN 网络服务；测试身份及本地密钥保留在隔离目录。"
+  ]
+}
