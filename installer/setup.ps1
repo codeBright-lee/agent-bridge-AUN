@@ -481,9 +481,15 @@ function Invoke-AunCommand {
     }
     catch {
         $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
-        throw "AUN 命令失败（端口 $Port）：$detail"
+        $failure = [Exception]::new("AUN 命令失败（端口 $Port）：$detail", $_.Exception)
+        try { $failure.Data['AunData'] = ($_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction Stop).data } catch { }
+        throw $failure
     }
-    if ($result.ok -ne $true) { throw "AUN 命令失败（端口 $Port）：$($result.message)" }
+    if ($result.ok -ne $true) {
+        $failure = [Exception]::new("AUN 命令失败（端口 $Port）：$($result.message)")
+        $failure.Data['AunData'] = $result.data
+        throw $failure
+    }
     return $result
 }
 

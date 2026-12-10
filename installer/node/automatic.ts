@@ -21,9 +21,10 @@ export interface SetupStep { id: string; label: string; status: "pending" | "run
 interface DesktopMessageTest { selfAid: string; threadId: string; token: string; bindingTime?: string; requestId?: string; reply?: string; }
 interface OwnerRequest { operationId: string; submittedAt: string; }
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
-interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
+interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; generatedBridgeAid?: boolean; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
 class OwnershipError extends Error {}
-export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
+export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id === "bridge" ? "bridge-" + randomInt(36 ** 6).toString(36).padStart(6, "0") : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
+function isAidNameConflict(error: unknown, aid: string): boolean { return error instanceof BridgeApiError && error.data?.code === "AID_NAME_TAKEN" && error.data?.stage === "register" && error.data?.created === false && error.data?.aid === aid; }
 export class AutomaticSetup {
   constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}) {}
   private validateOptions(): void {
@@ -251,22 +252,41 @@ export class AutomaticSetup {
       local = await this.localIdentities();
       if (!managerAid && Object.values(local.bindings).includes("manager")) throw new Error("等待期间 manager 关联已改变，保留现状，尚未创建身份。");
       if (!managerAid && (local.aids.includes(selection.bridgeAid) || local.bindings[selection.bridgeAid])) throw new Error("管理员 AID 已在本机使用，尚未创建身份。");
-      state = { schemaVersion: 1, ownerAid: selection.ownerAid, bridgeAid: selection.bridgeAid, agents: {}, completed: false };
+      state = { schemaVersion: 1, ownerAid: selection.ownerAid, bridgeAid: selection.bridgeAid, generatedBridgeAid: !managerAid && this.options.bridgeAid === undefined && selection.bridgeAid === bridgeAid, agents: {}, completed: false };
       await saveJson(file, state);
     }
     state.completed = false; state.failures = []; await saveJson(file, state);
     this.log.step = "创建 Bridge 与审批";
     this.ui.status(`创建或恢复 Bridge：${state.bridgeAid}`);
     const restored = local.aids.includes(state.bridgeAid);
-    const detail = `AID=${state.bridgeAid}；Owner=${state.ownerAid}`;
-    this.log.write(`${restored ? "恢复 Bridge 原身份连接，未重发 Owner 请求" : "开始调用 Bridge 创建接口"}：${detail}；已有operation_id=${state.ownerRequest?.operationId ?? "无"}`);
     let result: any;
-    try {
-      result = (await this.api.command<any>(["create", state.bridgeAid, "--owner", state.ownerAid])).data;
-    } catch (error) {
-      const message = `Owner 请求发送结果未确认：${detail}；错误=${String(error)}；原身份已保留，未进入审批等待，未自动重发。`;
-      this.log.write(message); this.ui.status(message); throw new Error(message, { cause: error });
+    let collisionRetries = 0;
+    while (true) {
+      const detail = `AID=${state.bridgeAid}；Owner=${state.ownerAid}`;
+      this.log.write(`${restored ? "恢复 Bridge 原身份连接，未重发 Owner 请求" : "开始调用 Bridge 创建接口"}：${detail}；已有operation_id=${state.ownerRequest?.operationId ?? "无"}`);
+      try {
+        result = (await this.api.command<any>(["create", state.bridgeAid, "--owner", state.ownerAid])).data;
+        break;
+      } catch (error) {
+        if (state.generatedBridgeAid && !state.ownerRequest && !restored && !managerAid && !Object.keys(state.agents).length && isAidNameConflict(error, state.bridgeAid) && collisionRetries < 5) {
+          const previousAid = state.bridgeAid;
+          let nextAid = newAgentAid("bridge");
+          while (nextAid === previousAid || local.aids.includes(nextAid)) nextAid = newAgentAid("bridge");
+          state.bridgeAid = nextAid;
+          if (state.ownerAid === previousAid) state.ownerAid = nextAid;
+          collisionRetries++;
+          await saveJson(file, state);
+          const message = `生成的 Bridge AID ${previousAid} 已重名，未创建本地身份；已更换为 ${nextAid}，第 ${collisionRetries} 次重试（最多 5 次）。`;
+          this.log.write(message); this.ui.status(message);
+          continue;
+        }
+        const message = isAidNameConflict(error, state.bridgeAid)
+          ? `Bridge AID 名称已被占用：${detail}；${collisionRetries >= 5 ? "已达到 5 次重试上限" : "保留指定或原有名称，请核对身份"}；本次未发送 Owner 请求。`
+          : `Owner 请求发送结果未确认：${detail}；错误=${String(error)}；原身份已保留，未进入审批等待，未自动重发。`;
+        this.log.write(message); this.ui.status(message); throw new Error(message, { cause: error });
+      }
     }
+    const detail = `AID=${state.bridgeAid}；Owner=${state.ownerAid}`;
     if (!restored) {
       if (typeof result?.operationId !== "string" || !operationIdPattern.test(result.operationId)) {
         const message = `Owner 请求发送结果未确认：${detail}；未取得有效 operation_id；创建状态=${result?.status ?? "未返回"}；${result?.directorySync?.error ?? "缺少 SDK 发送回执"}；原身份已保留，未进入审批等待，未自动重发。`;

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { createContext, Script } from "node:vm";
 import test from "node:test";
 import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
-import { Api, BridgeApi, isValidOnboardingProgress, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
+import { Api, BridgeApi, BridgeApiError, isValidOnboardingProgress, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
 import { ConsoleWizard } from "../installer/node/console";
 import { isTopicId } from "../src-ts/plugins/aun/thread-types";
@@ -42,6 +42,10 @@ class FakeApi implements Api {
   bindingTimes: Record<string, string> = {};
   unmanagedAids = new Set<string>();
   created: string[][] = [];
+  attemptedCreates: string[][] = [];
+  bridgeNameConflicts = 0;
+  bridgeCreateFailure = false;
+  foreignBridgeAids = new Set<string>();
   calls: Array<[string, string, unknown]> = [];
   failure?: string;
   workbuddyTransport = "cdp";
@@ -65,6 +69,13 @@ class FakeApi implements Api {
     if (argv[0] === "list") return { data: { aids: [...this.owners.keys()], bindings: { ...this.bindings } } } as T;
     if (argv[0] === "default-owner") return { data: { owner_aid: "owner.agentid.cn" } } as T;
     if (argv[0] === "create") {
+      this.attemptedCreates.push([...argv]);
+      if (argv[1].startsWith("bridge-") && this.bridgeNameConflicts > 0) {
+        this.bridgeNameConflicts--;
+        throw new BridgeApiError("AID 名称已被占用", { code: "AID_NAME_TAKEN", stage: "register", created: false, aid: argv[1] });
+      }
+      if (this.foreignBridgeAids.has(argv[1])) throw new BridgeApiError("AID 名称已被占用", { code: "AID_NAME_TAKEN", stage: "register", created: false, aid: argv[1] });
+      if (argv[1].startsWith("bridge-") && this.bridgeCreateFailure) throw new Error("模拟连接超时，创建结果未确认");
       if (!this.owners.has(argv[1])) this.owners.set(argv[1], argv[3]); this.created.push(argv);
       if (this.failure === "create" && argv[1].startsWith("qw")) throw new Error("模拟创建中断，保留 planned AID。");
       return { ok: true, data: { status: "existing", operationId: argv[3] === "owner.agentid.cn" ? "owner-op-1" : `child-op-${this.created.length}` } } as T;
@@ -228,6 +239,102 @@ test("安装进度只接受带时间的有限 operation_id 发送凭证", () => 
     const state = structuredClone(valid);
     Object.assign(state.ownerRequest, patch);
     assert.equal(isValidOnboardingProgress(state), false);
+  }
+});
+
+test("默认 Bridge 使用六位随机后缀", () => {
+  for (let i = 0; i < 30; i++) assert.match(newAgentAid("bridge"), /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
+});
+
+test("生成的 Bridge AID 明确重名时换名重试且同步自身 Owner", async () => {
+  const f = await fixture(), api = new FakeApi(); api.bridgeNameConflicts = 1;
+  f.ui.identity = async initial => initial;
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    const attempts = api.attemptedCreates.filter(args => args[1].startsWith("bridge-"));
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[0][1], attempts[1][1]);
+    assert.equal(attempts[1][3], state.bridgeAid);
+    assert.equal(state.ownerAid, state.bridgeAid);
+    assert.match(state.bridgeAid, /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.match(await readFile(f.log.file, "utf8"), /已重名.*第 1 次重试/);
+  } finally { await f.close(); }
+});
+
+test("续装遇到已存在的生成 Bridge AID 时只在明确重名后换名", async () => {
+  const f = await fixture(), api = new FakeApi(), existingAid = "bridge-a1b2c.agentid.cn";
+  api.foreignBridgeAids.add(existingAid);
+  await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: existingAid, ownerAid: "owner.agentid.cn", generatedBridgeAid: true, agents: {}, completed: false });
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    const attempts = api.attemptedCreates.filter(args => args[1].startsWith("bridge-"));
+    assert.equal(attempts[0][1], existingAid, "首个请求应真实尝试已经存在的名称");
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[1][1], existingAid);
+    assert.equal(state.ownerAid, "owner.agentid.cn");
+    assert.equal(api.owners.has(existingAid), false, "重复 AID 不得被记作本次已创建");
+  } finally { await f.close(); }
+});
+
+test("手填 Bridge 名称或未确认错误不触发重命名重试", async () => {
+  for (const duplicate of [true, false]) {
+    const f = await fixture(), api = new FakeApi();
+    if (duplicate) api.bridgeNameConflicts = 1;
+    else api.bridgeCreateFailure = true;
+    Object.assign(f.ui, { async identity() { return { bridgeAid: "bridge-manual.agentid.cn", ownerAid: "owner.agentid.cn" }; } });
+    try {
+      await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run());
+      assert.equal(api.attemptedCreates.length, 1);
+      assert.equal(api.attemptedCreates[0][1], "bridge-manual.agentid.cn");
+    } finally { await f.close(); }
+  }
+});
+
+test("自动生成 Bridge 的网络异常不换名，明确重名重试保留外部 Owner", async () => {
+  for (const conflict of [false, true]) {
+    const f = await fixture(), api = new FakeApi();
+    api.bridgeNameConflicts = conflict ? 1 : 0; api.bridgeCreateFailure = !conflict;
+    try {
+      const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { ownerAid: "owner.agentid.cn" });
+      if (conflict) assert.equal((await setup.run()).ownerAid, "owner.agentid.cn");
+      else await assert.rejects(setup.run(), /发送结果未确认/);
+      const bridgeAttempts = api.attemptedCreates.filter(args => args[1].startsWith("bridge-"));
+      assert.equal(bridgeAttempts.length, conflict ? 2 : 1);
+      assert.ok(bridgeAttempts.every(args => args[3] === "owner.agentid.cn"));
+    } finally { await f.close(); }
+  }
+});
+
+test("Bridge 重名达到五次重试上限后停止且不进入 Owner 等待", async () => {
+  const f = await fixture(), api = new FakeApi(); api.bridgeNameConflicts = 10;
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run(), /已达到 5 次重试上限/);
+    assert.equal(api.attemptedCreates.filter(args => args[1].startsWith("bridge-")).length, 6, "初次请求后最多重试五次");
+    assert.equal(api.ownerQueries, 0);
+    const state = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(state.generatedBridgeAid, true);
+    assert.match(state.bridgeAid, /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.match(await readFile(f.log.file, "utf8"), /第 5 次重试/);
+  } finally { await f.close(); }
+});
+
+test("旧安装或已经创建的冲突结果保留原 Bridge AID", async () => {
+  for (const code of ["旧进度", "已创建", "错误阶段", "其他身份"]) {
+    const f = await fixture(), api = new FakeApi(), bridgeAid = "bridge-123456abcdef.agentid.cn";
+    const state = { schemaVersion: 1, bridgeAid, ownerAid: "owner.agentid.cn", ...(code === "旧进度" ? {} : { generatedBridgeAid: true }), agents: {}, completed: false };
+    await saveJson(join(f.context.state, "installer-onboarding.json"), state);
+    const command = api.command.bind(api); let attempts = 0;
+    api.command = async <T = any>(args: string[]): Promise<T> => {
+      if (args[0] !== "create") return command<T>(args);
+      attempts++;
+      throw new BridgeApiError("冲突", { code: "AID_NAME_TAKEN", stage: code === "错误阶段" ? "ownership" : "register", created: code === "已创建", aid: code === "其他身份" ? "other.agentid.cn" : args[1] });
+    };
+    try {
+      await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run());
+      assert.equal(attempts, 1);
+      assert.equal((await readJson<any>(join(f.context.state, "installer-onboarding.json"))).bridgeAid, bridgeAid);
+      assert.equal(api.ownerQueries, 0);
+    } finally { await f.close(); }
   }
 });
 
@@ -673,7 +780,7 @@ test("管理员表单预填新 AID 和自身 Owner，提交时允许一起修改
   Object.assign(f.ui, { async identity(value: any) { initial = value; return { bridgeAid: "custom-bridge.agentid.cn", ownerAid: "custom-bridge.agentid.cn" }; } });
   try {
     const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
-    assert.match(initial.bridgeAid, /^bridge-[a-f0-9]+\.agentid\.cn$/);
+    assert.match(initial.bridgeAid, /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
     assert.equal(initial.ownerAid, initial.bridgeAid);
     assert.equal(state.bridgeAid, "custom-bridge.agentid.cn"); assert.equal(state.ownerAid, state.bridgeAid);
     assert.deepEqual(api.created[0], ["create", state.bridgeAid, "--owner", state.bridgeAid]);

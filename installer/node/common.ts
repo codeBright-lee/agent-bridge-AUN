@@ -14,6 +14,7 @@ export function isValidOnboardingProgress(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const state = value as Record<string, any>, agents = state.agents;
   return state.schemaVersion === 1 && typeof state.ownerAid === "string" && aidPattern.test(state.ownerAid) && typeof state.bridgeAid === "string" && aidPattern.test(state.bridgeAid)
+    && (state.generatedBridgeAid === undefined || typeof state.generatedBridgeAid === "boolean")
     && (state.ownerRequest === undefined || !!state.ownerRequest && typeof state.ownerRequest === "object" && !Array.isArray(state.ownerRequest)
       && typeof state.ownerRequest.operationId === "string" && operationIdPattern.test(state.ownerRequest.operationId)
       && typeof state.ownerRequest.submittedAt === "string" && Number.isFinite(Date.parse(state.ownerRequest.submittedAt)))
