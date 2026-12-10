@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -135,7 +135,8 @@ test("任务目录按安装与状态隔离，死亡进程锁可恢复", async ()
     const record = await readJson<any>(join(directory, "status.json"));
     record.createdAt = Date.now() - 120_000; record.pid = 2147483647;
     await saveJson(join(directory, "status.json"), record);
-    await saveJson(tasks.lockFile, { taskId: first.id, pid: 2147483647, createdAt: record.createdAt });
+    const ownerFile = join(tasks.lockDirectory, (await readdir(tasks.lockDirectory))[0]);
+    await saveJson(ownerFile, { ...await readJson<any>(ownerFile), pid: 2147483647, createdAt: record.createdAt });
     assert.equal((await tasks.get(first.id)).status, "failed");
     const next = await tasks.start("setup", {});
     assert.equal(next.status, "running");
@@ -202,5 +203,129 @@ test("无法核验已有登录任务时仍返回状态与诊断，禁止改动�
     const result = await service.status();
     assert.equal(result.running, false); assert.ok(Array.isArray(result.agents));
     assert.equal(result.autostartAvailable, false); assert.match(result.error!, /无法核验/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+test("失效查询与新任务创建交错时，旧查询不能删除新锁", async t => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths, readJson, saveJson } = await import("../installer/node/common");
+  const fs: typeof import("node:fs/promises") = require("node:fs/promises");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-race-"));
+  let resume!: () => void;
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context), async () => {});
+    const first = await tasks.start("onboard", { agents: {} });
+    const statusFile = join(tasks.directory(first.id), "status.json"), record = await readJson<any>(statusFile);
+    record.createdAt = Date.now() - 120_000; record.pid = 2147483647;
+    await saveJson(statusFile, record);
+    const lockPath = join(tasks.lockDirectory, (await readdir(tasks.lockDirectory))[0]);
+    await saveJson(lockPath, { ...await readJson<any>(lockPath), pid: 2147483647, createdAt: record.createdAt });
+    let paused!: () => void; const blocked = new Promise<void>(resolve => paused = resolve);
+    const release = new Promise<void>(resolve => resume = resolve), original = fs.rm;
+    let intercepted = false;
+    t.mock.method(fs, "rm", async (path: any, options: any) => {
+      if (String(path) === lockPath && !intercepted) { intercepted = true; paused(); await release; }
+      return original(path, options);
+    });
+    const oldQuery = tasks.get(first.id);
+    await blocked;
+    const next = await tasks.start("setup", {});
+    resume(); await oldQuery;
+    assert.equal((await tasks.get(next.id)).status, "running");
+    await assert.rejects(tasks.start("setup", {}), /正在运行/, "旧查询必须保留新任务锁");
+  } finally { resume?.(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("进程身份核验失败后不发布空锁，恢复后可以重试", async t => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths } = await import("../installer/node/common");
+  const fs = await import("node:fs/promises");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-identity-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context), async () => {});
+    const mocked = t.mock.method(tasks as any, "currentIdentity", async () => { throw new Error("临时身份查询失败"); });
+    await assert.rejects(tasks.exclusive(async () => assert.fail("未核验身份不得执行")), /临时身份查询失败/);
+    mocked.mock.restore();
+    let ran = false;
+    await tasks.exclusive(async () => { ran = true; });
+    assert.equal(ran, true);
+    assert.deepEqual(await fs.readdir(tasks.root), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("身份初始化期间并发维护只能读取完整锁", async t => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths } = await import("../installer/node/common");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-initializing-"));
+  let resume!: () => void, pending: Promise<void> | undefined;
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const first = new DesktopTasks(context, new Journal(context), async () => {}), second = new DesktopTasks(context, new Journal(context), async () => {});
+    const original = (first as any).currentIdentity.bind(first);
+    let paused!: () => void; const blocked = new Promise<void>(resolve => paused = resolve);
+    const release = new Promise<void>(resolve => resume = resolve);
+    t.mock.method(first as any, "currentIdentity", async () => { paused(); await release; return original(); });
+    let firstRan = false, secondRan = false;
+    pending = first.exclusive(async () => { firstRan = true; });
+    await blocked;
+    await second.exclusive(async () => { secondRan = true; });
+    resume(); await pending;
+    assert.equal(firstRan, true); assert.equal(secondRan, true);
+  } finally { resume?.(); await pending?.catch(() => {}); await rm(root, { recursive: true, force: true }); }
+});
+test("锁私有文件准备期间其它维护看不到半成品", async t => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths } = await import("../installer/node/common");
+  const fs: typeof import("node:fs/promises") = require("node:fs/promises");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-preparing-"));
+  let resume!: () => void, pending: Promise<void> | undefined;
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const first = new DesktopTasks(context, new Journal(context)), second = new DesktopTasks(context, new Journal(context));
+    let paused!: () => void; const blocked = new Promise<void>(resolve => paused = resolve);
+    const release = new Promise<void>(resolve => resume = resolve), original = fs.writeFile;
+    let intercepted = false;
+    t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      if (String(args[0]).includes(".lock-") && !intercepted) { intercepted = true; paused(); await release; }
+      return original(...args);
+    });
+    let ran = false;
+    pending = first.exclusive(async () => { ran = true; });
+    await blocked;
+    await second.exclusive(async () => {});
+    resume(); await pending;
+    assert.equal(ran, true);
+    assert.deepEqual(await readdir(first.root), []);
+  } finally { resume?.(); await pending?.catch(() => {}); await rm(root, { recursive: true, force: true }); }
+});
+
+test("私有锁准备失败清理本次目录并允许重试，空锁目录可恢复", async t => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths } = await import("../installer/node/common");
+  const fs: typeof import("node:fs/promises") = require("node:fs/promises");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-prepare-error-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context));
+    const original = fs.writeFile;
+    const mocked = t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      if (String(args[0]).includes(".lock-")) throw new Error("模拟私有锁写入失败");
+      return original(...args);
+    });
+    await assert.rejects(tasks.exclusive(async () => assert.fail("准备失败不得执行")), /模拟私有锁写入失败/);
+    assert.deepEqual(await readdir(tasks.root), []);
+    mocked.mock.restore();
+    const originalRename = fs.rename;
+    const publish = t.mock.method(fs, "rename", async (...args: Parameters<typeof fs.rename>) => {
+      if (String(args[1]) === tasks.lockDirectory) throw Object.assign(new Error("模拟锁发布失败"), { code: "EIO" });
+      return originalRename(...args);
+    });
+    await assert.rejects(tasks.exclusive(async () => assert.fail("发布失败不得执行")), /模拟锁发布失败/);
+    assert.deepEqual(await readdir(tasks.root), []);
+    publish.mock.restore();
+    await fs.mkdir(tasks.lockDirectory);
+    await tasks.exclusive(async () => {});
+    assert.deepEqual(await readdir(tasks.root), []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

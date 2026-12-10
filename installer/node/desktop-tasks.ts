@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, writeFileSync } from "node:fs";
-import { mkdir, open, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SetupStep, Wizard } from "./automatic";
 import { Journal, Paths, readJson, run, saveJson, systemExe } from "./common";
@@ -8,16 +8,16 @@ import { WindowsBridge } from "./windows";
 
 export interface Task { id: string; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; }
 interface RecordFile { task: Task; operation: "setup" | "onboard"; pid?: number; createdAt: number; processCreated?: string; processCommand?: string; }
-interface Lock { taskId: string; pid: number; createdAt: number; processCreated?: string; processCommand?: string; }
+interface Lock { taskId: string; ownerId: string; pid: number; createdAt: number; processCreated?: string; processCommand?: string; }
 const xml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!);
 const alive = (pid: number) => { if (!Number.isSafeInteger(pid) || pid < 1) return false; try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
 
 export class DesktopTasks {
   readonly root: string;
-  readonly lockFile: string;
+  readonly lockDirectory: string;
   constructor(readonly context: Paths, readonly log: Journal, readonly launch?: (id: string) => Promise<void>) {
     const scope = createHash("sha256").update(context.install + "\0" + context.state).digest("hex").slice(0, 24);
-    this.root = join(context.local, "mu-agent-bridge", "desktop-runs", scope); this.lockFile = join(this.root, "active.lock");
+    this.root = join(context.local, "mu-agent-bridge", "desktop-runs", scope); this.lockDirectory = join(this.root, "active.lock");
   }
   static assertId(id: unknown): asserts id is string {
     if (typeof id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)) throw new Error("任务编号无效。");
@@ -28,9 +28,27 @@ export class DesktopTasks {
     if (value?.task?.id !== id || !["running", "completed", "failed", "cancelled"].includes(value.task.status) || !Array.isArray(value.task.steps) || !Number.isFinite(value.createdAt)) throw new Error("桌面任务记录无效。");
     return value;
   }
+  private async readLock(): Promise<Lock | undefined> {
+    let entries: string[];
+    try { entries = await readdir(this.lockDirectory); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+    if (!entries.length) return undefined;
+    if (entries.length !== 1 || !/^[a-f0-9-]{36}\.json$/.test(entries[0])) throw new Error("维护锁所有者记录无效，已保留原目录。");
+    const lock = await readJson<Lock | undefined>(join(this.lockDirectory, entries[0]), undefined);
+    if (!lock) return undefined;
+    DesktopTasks.assertId(lock.ownerId); DesktopTasks.assertId(lock.taskId);
+    if (entries[0] !== lock.ownerId + ".json" || !Number.isSafeInteger(lock.pid) || lock.pid < 1 || !Number.isFinite(lock.createdAt)) throw new Error("维护锁内容无效，已保留原目录。");
+    return lock;
+  }
+  private async releaseOwner(lock: Lock): Promise<void> {
+    await rm(join(this.lockDirectory, lock.ownerId + ".json"), { force: true });
+    // 旧查询只能删除旧所有者文件；新锁仍非空时，操作系统会拒绝删除目录。
+    try { await rmdir(this.lockDirectory); }
+    catch (error) { if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
+  }
   private async release(id: string): Promise<void> {
-    const lock = await readJson<Lock | undefined>(this.lockFile, undefined);
-    if (lock?.taskId === id) await rm(this.lockFile, { force: true });
+    const lock = await this.readLock();
+    if (lock?.taskId === id) await this.releaseOwner(lock);
   }
   private async processIdentity(pid: number): Promise<{ created?: string; command?: string; alive: boolean }> {
     if (!alive(pid)) return { alive: false };
@@ -41,33 +59,50 @@ export class DesktopTasks {
       return process ? { alive: true, created: process.created, command: process.command } : { alive: false };
     } catch (error) { throw new Error("无法核对维护进程创建身份，已保留任务锁。", { cause: error }); }
   }
-  private async ownerAlive(lock: Lock): Promise<boolean> {
-    const identity = await this.processIdentity(lock.pid);
+  private async ownerAlive(lock: { pid?: number; processCreated?: string; processCommand?: string }): Promise<boolean> {
+    if (!Number.isSafeInteger(lock.pid) || lock.pid! < 1) return false;
+    const identity = await this.processIdentity(lock.pid!);
     if (!identity.alive) return false;
     if (process.platform !== "win32") return true;
     return !!identity.created && identity.created === lock.processCreated && !!identity.command && identity.command === lock.processCommand;
   }
   private async currentIdentity() {
     const identity = await this.processIdentity(process.pid);
+    if (!identity.alive || process.platform === "win32" && (!identity.created || !identity.command)) throw new Error("无法确认当前维护进程身份，未发布任务锁。");
     return { ...(identity.created ? { processCreated: identity.created } : {}), ...(identity.command ? { processCommand: identity.command } : {}) };
   }
-  private async lock(id: string): Promise<void> {
-    await mkdir(this.root, { recursive: true });
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const handle = await open(this.lockFile, "wx");
-        try { await handle.writeFile(JSON.stringify({ taskId: id, pid: process.pid, createdAt: Date.now(), ...await this.currentIdentity() })); } finally { await handle.close(); }
-        return;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const previous = await readJson<Lock>(this.lockFile);
-        DesktopTasks.assertId(previous.taskId);
-        if (await this.ownerAlive(previous) || Date.now() - previous.createdAt < 60_000) throw new Error("另一个桌面维护任务正在运行，请等待完成或取消。");
-        if (existsSync(join(this.directory(previous.taskId), "status.json"))) await this.get(previous.taskId);
-        await this.release(previous.taskId);
-      }
+  private async lockAlive(lock: Lock): Promise<boolean> {
+    if (existsSync(join(this.directory(lock.taskId), "status.json"))) {
+      const record = await this.record(lock.taskId);
+      if (record.task.status !== "running") return false;
+      if (record.pid !== undefined) return this.ownerAlive(record);
     }
-    throw new Error("无法取得桌面维护锁。");
+    return await this.ownerAlive(lock) || Date.now() - lock.createdAt < 60_000;
+  }
+  private async lock(id: string): Promise<void> {
+    const identity = await this.currentIdentity(), ownerId = randomUUID();
+    await mkdir(this.root, { recursive: true });
+    const prepared = await mkdtemp(join(this.root, ".lock-"));
+    let published = false;
+    try {
+      await writeFile(join(prepared, ownerId + ".json"), JSON.stringify({ taskId: id, ownerId, pid: process.pid, createdAt: Date.now(), ...identity }), "utf8");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { await rename(prepared, this.lockDirectory); published = true; return; }
+        catch (error) { if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
+        const previous = await this.readLock();
+        if (!previous) {
+          try { await rmdir(this.lockDirectory); }
+          catch (error) { if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
+          continue;
+        }
+        if (await this.lockAlive(previous)) throw new Error("另一个桌面维护任务正在运行，请等待完成或取消。");
+        if (existsSync(join(this.directory(previous.taskId), "status.json"))) await this.get(previous.taskId);
+        await this.releaseOwner(previous);
+      }
+      throw new Error("无法取得桌面维护锁。");
+    } finally {
+      if (!published) await rm(prepared, { recursive: true, force: true });
+    }
   }
   async exclusive<T>(work: () => Promise<T>): Promise<T> {
     const id = randomUUID(); await this.lock(id);
@@ -75,7 +110,7 @@ export class DesktopTasks {
   }
   async get(id: string): Promise<Task> {
     const record = await this.record(id);
-    if (record.task.status === "running" && (record.pid !== undefined ? !await this.ownerAlive({ taskId: id, ...record, pid: record.pid }) : Date.now() - record.createdAt > 60_000)) {
+    if (record.task.status === "running" && (record.pid !== undefined ? !await this.ownerAlive(record) : Date.now() - record.createdAt > 60_000)) {
       record.task.status = "failed"; record.task.error = "任务进程已退出，已有后台与身份进度保留，可重新执行。"; record.task.message = record.task.error;
       await saveJson(join(this.directory(id), "status.json"), record); await this.release(id);
     }
@@ -132,20 +167,22 @@ export class DesktopTasks {
   async work(id: string, operation: (operation: "setup" | "onboard", input: any, wizard: Wizard) => Promise<unknown>): Promise<void> {
     const directory = this.directory(id), record = await this.record(id), request = await readJson<any>(join(directory, "input.json"));
     if (record.task.status !== "running" || !["setup", "onboard"].includes(request.operation) || request.operation !== record.operation) throw new Error("桌面任务状态与输入不一致，未执行。");
-    const lock = await readJson<Lock>(this.lockFile);
-    if (lock.taskId !== id) throw new Error("桌面任务不持有维护锁，未执行。");
-    if (record.pid !== undefined && await this.ownerAlive({ taskId: id, ...record, pid: record.pid })) throw new Error("桌面任务已有工作进程，未重复执行。");
+    const lock = await this.readLock();
+    if (lock?.taskId !== id) throw new Error("桌面任务不持有维护锁，未执行。");
+    if (record.pid !== undefined && await this.ownerAlive(record)) throw new Error("桌面任务已有工作进程，未重复执行。");
+    const identity = await this.currentIdentity();
     const claim = join(directory, "worker.claim");
     try {
       const handle = await open(claim, "wx");
-      try { await handle.writeFile(JSON.stringify({ taskId: id, pid: process.pid, createdAt: Date.now(), ...await this.currentIdentity() })); } finally { await handle.close(); }
+      try { await handle.writeFile(JSON.stringify({ taskId: id, pid: process.pid, createdAt: Date.now(), ...identity })); }
+      catch (error) { await handle.close(); await rm(claim, { force: true }); throw error; }
+      await handle.close();
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       throw new Error("桌面任务已被工作进程领取，未重复执行。");
     }
     record.pid = process.pid;
-    Object.assign(record, await this.currentIdentity());
-    await saveJson(this.lockFile, { taskId: id, pid: process.pid, createdAt: record.createdAt, ...await this.currentIdentity() });
+    Object.assign(record, identity);
     const controller = new AbortController(), cancellation = join(directory, "cancel");
     const persist = () => {
       const file = join(directory, "status.json"), temporary = file + "." + process.pid + ".new";
