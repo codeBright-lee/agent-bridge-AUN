@@ -6,21 +6,18 @@ public sealed record BridgeLocation(string InstallRoot, string Node, string Entr
 {
     public bool Available => File.Exists(Node) && File.Exists(Entry);
 
-    public static BridgeLocation Resolve(string[] args)
+    public static BridgeLocation Resolve(string[] args, string? applicationDirectory = null)
     {
         string? Option(string name) { var index = Array.IndexOf(args, name); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var explicitRoot = Option("--install-root");
-        var root = Path.GetFullPath(explicitRoot ?? (OperatingSystem.IsWindows()
+        var adjacentRoot = Path.GetFullPath(Path.Combine(applicationDirectory ?? AppContext.BaseDirectory, ".."));
+        var adjacentEntry = Path.Combine(adjacentRoot, "node", "entry.js");
+        var root = Path.GetFullPath(explicitRoot ?? (File.Exists(adjacentEntry) ? adjacentRoot : OperatingSystem.IsWindows()
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge")
             : Path.Combine(home, ".agent-bridge", "desktop")));
         var node = Path.Combine(root, "runtime", OperatingSystem.IsWindows() ? "node.exe" : "node");
         var entry = Path.Combine(root, "node", "entry.js");
-        if (explicitRoot is null && !File.Exists(entry))
-        {
-            var beside = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-            if (File.Exists(Path.Combine(beside, "node", "entry.js"))) { root = beside; node = Path.Combine(root, "runtime", OperatingSystem.IsWindows() ? "node.exe" : "node"); entry = Path.Combine(root, "node", "entry.js"); }
-        }
         if (explicitRoot is null && !File.Exists(entry))
         {
             try

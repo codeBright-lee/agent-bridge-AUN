@@ -17,7 +17,8 @@ public sealed class SingleInstance : IDisposable
         if (OperatingSystem.IsWindows()) scope = scope.ToUpperInvariant();
         name = "agent-bridge-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserName + "\0" + scope)))[..24];
         // 对象句柄保留到进程退出，不依赖异步线程间的互斥锁所有权。
-        mutex = new Mutex(false, name, out var created); IsPrimary = created;
+        // Windows 跨桌面与维护会话共享实例；作用域及管道仍限制到当前用户。
+        mutex = new Mutex(false, OperatingSystem.IsWindows() ? @"Global\" + name : name, out var created); IsPrimary = created;
     }
 
     public async Task<int> NotifyAsync(bool close = false)

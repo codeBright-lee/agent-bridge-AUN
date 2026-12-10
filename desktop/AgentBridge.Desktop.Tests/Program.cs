@@ -38,6 +38,11 @@ try
         Check(elapsed.Elapsed < TimeSpan.FromSeconds(2), "任意输出流超限后应立即释放查询进程");
     }
     Check(BridgeLocation.Resolve(["--install-root", directory]).InstallRoot == directory, "明确安装目录优先");
+    var packaged = Path.Combine(directory, "解压安装");
+    Directory.CreateDirectory(Path.Combine(packaged, "node")); Directory.CreateDirectory(Path.Combine(packaged, "desktop"));
+    await File.WriteAllTextAsync(Path.Combine(packaged, "node", "entry.js"), "");
+    Check(BridgeLocation.Resolve([], Path.Combine(packaged, "desktop")).InstallRoot == packaged, "优先使用本管理器相邻维护入口");
+    Check(BridgeLocation.Resolve(["--install-root", directory], Path.Combine(packaged, "desktop")).InstallRoot == directory, "显式路径仍优先于相邻入口");
     var scope = Guid.NewGuid().ToString();
     using (var primary = new SingleInstance(scope))
     using (var secondary = new SingleInstance(scope))
@@ -52,7 +57,7 @@ try
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
         primary.Dispose(); await listener.WaitAsync(TimeSpan.FromSeconds(3));
     }
-    Console.WriteLine("通过：15 项 CLI、路径与单实例通信验证。");
+    Console.WriteLine("通过：17 项 CLI、路径与单实例通信验证。");
 }
 finally { Directory.Delete(directory, true); }
 

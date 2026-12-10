@@ -11,7 +11,7 @@ dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release
 dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录>
 ```
 
-开发期可额外传入 `--node <Node可执行文件>`、`--entry <编译后的installer/node/entry.js>`。默认读取本用户标准安装位置，随后尝试程序相邻目录和 `~/.agent-bridge/paths.json`。路径通过参数列表传递，不使用 shell 拼接。
+开发期可额外传入 `--node <Node可执行文件>`、`--entry <编译后的installer/node/entry.js>`。优先使用显式安装目录，其次使用程序相邻的维护入口，再尝试本用户标准安装位置和 `~/.agent-bridge/paths.json`，避免解压版调用另一套旧 CLI。路径通过参数列表传递，不使用 shell 拼接。
 
 窗口提供桥接身份、桌面 Agent、诊断与设置三个页面。扫描只查询客户端和既有关联；勾选客户端并点击确认后才进行安装或绑定。允许重启默认不勾选，接入任务包含现有安全测试消息。已有成功关联不能在此直接改绑。手选程序位置也需确认后才保存。
 
