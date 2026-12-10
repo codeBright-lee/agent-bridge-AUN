@@ -563,7 +563,13 @@ export class AunPlugin implements Plugin {
           if (!this.listStoreAids().includes(aid)) {
             await this.prepareTrustRoots(aid);
             const result = await this.store!.register(aid, { type: "agent", owner });
-            if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+            if (!result.ok) {
+              // SDK 的落盘竞态也使用同一错误码，仅服务端预查重可安全换名。
+              if (result.error?.code === "IDENTITY_CONFLICT" && /is already registered on server\./i.test(result.error.message ?? "")) {
+                throw new AunCommandError("AID 名称已被占用，尚未创建本地身份。", 409, { code: "AID_NAME_TAKEN", sdkCode: result.error.code, stage: "register", created: false, aid });
+              }
+              throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+            }
             this.createdAids.add(aid);
             await this.persist();
           }
@@ -2474,6 +2480,7 @@ export class AunPlugin implements Plugin {
       if (this.identities.has(aid) || this.listStoreAids().includes(aid)) {
         throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 aba aun list 确认，不要重试创建", 502, { created: true, aid });
       }
+      if (error instanceof AunCommandError) throw error;
       throw new AunCommandError(`AID 创建失败：${safeError(error).replaceAll(owner, "[已隐藏]")}`, 502);
     }
   }

@@ -1,5 +1,5 @@
 // .246 隔离验收：真实 SDK 发送、Owner 收到相同操作号、批准与安装日志闭环。
-// 用法：node 本脚本 <候选插件目录> <已编译安装器目录> <验收目录> <源码提交>。
+// 用法：node 本脚本 <候选插件目录> <已编译安装器目录> <验收目录> <源码提交> [已存在的冲突AID]。
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -7,20 +7,21 @@ const { randomUUID, createHash } = require("node:crypto");
 
 async function main() {
   assert.equal(process.platform, "win32", "须在 Windows 测试主机执行");
-  const [packageRoot, installerRoot, output, sourceCommit] = process.argv.slice(2);
+  const [packageRoot, installerRoot, output, sourceCommit, conflictAid] = process.argv.slice(2);
   assert.match(sourceCommit ?? "", /^[0-9a-f]{40}$/);
   for (const dir of [packageRoot, installerRoot, output]) assert.ok(path.isAbsolute(dir));
   process.env.AUN_LOG_INI_DISABLE = "1";
   const { AunPlugin } = require(path.join(packageRoot, "dist/src-ts/plugins/aun/index.js"));
-  const { AutomaticSetup } = require(path.join(installerRoot, "automatic.js"));
-  const { Journal, paths } = require(path.join(installerRoot, "common.js"));
+  const { AutomaticSetup, newAgentAid } = require(path.join(installerRoot, "automatic.js"));
+  const { BridgeApiError, Journal, paths, saveJson } = require(path.join(installerRoot, "common.js"));
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
-  const ownerAid = `proof-owner-${suffix}.agentid.cn`, bridgeAid = `proof-bridge-${suffix}.agentid.cn`;
+  const ownerAid = `proof-owner-${suffix}.agentid.cn`;
+  let bridgeAid = conflictAid ?? newAgentAid("bridge");
   const root = path.resolve(output), logs = [], received = [], approvals = [];
   const onlineConfig = path.join(process.env.USERPROFILE, ".agent-bridge/state/aun/config.json");
   const before = await fs.readFile(onlineConfig);
   const context = paths(path.join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: path.join(root, "Local"), TMPDIR: root });
-  const journal = new Journal(context), result = { sourceCommit, ownerAid, bridgeAid, receivedOperationIds: received, approvalResults: [], passed: false };
+  const journal = new Journal(context), result = { sourceCommit, ownerAid, bridgeAid, conflictAid, createAttempts: [], conflicts: [], receivedOperationIds: received, approvalResults: [], passed: false };
   const plugins = [];
   async function activate(label, config) {
     const plugin = new AunPlugin({ ingress: { publish: async () => undefined } }), routes = new Map();
@@ -38,7 +39,11 @@ async function main() {
       const input = (async function* () { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); })();
       const response = { statusCode: 0, body: null, setHeader() {}, end(value) { this.body = JSON.parse(value); } };
       const handler = routes.get(`${method} ${uri}`); assert.ok(handler, uri); await handler(input, response);
-      assert.ok(response.statusCode < 400, JSON.stringify(response)); return response.body;
+      if (response.statusCode >= 400) {
+        if (response.body?.data?.code === "AID_NAME_TAKEN") result.conflicts.push(response.body.data);
+        throw new BridgeApiError(JSON.stringify(response), response.body?.data);
+      }
+      return response.body;
     } };
   }
   try {
@@ -60,7 +65,10 @@ async function main() {
     });
     const bridge = await activate("bridge", { aun_path: path.join(root, "bridge", "keystore") });
     const api = {
-      command: argv => bridge.request("POST", "/api/plugins/aun/commands", { protocolVersion: 1, argv }),
+      command: argv => {
+        if (argv[0] === "create") { bridgeAid = argv[1]; result.createAttempts.push(bridgeAid); }
+        return bridge.request("POST", "/api/plugins/aun/commands", { protocolVersion: 1, argv });
+      },
       async request(uri, method = "GET", body) {
         if (uri === "/api/plugins/aun/identities") return bridge.request(method, uri, body);
         if (uri === "/api/plugins/manager/aid") { await bridge.plugin.identity.bind("manager", body.aid, 0); return { ok: true }; }
@@ -72,8 +80,18 @@ async function main() {
       },
     };
     const ui = { signal: AbortSignal.timeout(120_000), status(message) { journal.write(message); }, progress() {}, async ask() { throw new Error("验收不应询问桌面配置"); } };
-    const setup = new AutomaticSetup(api, context, journal, ui, async () => undefined, { bridgeAid, ownerAid });
+    if (conflictAid) await saveJson(path.join(context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid, ownerAid, generatedBridgeAid: true, agents: {}, completed: false });
+    const setup = new AutomaticSetup(api, context, journal, ui, async () => undefined, conflictAid ? { ownerAid } : { bridgeAid, ownerAid });
     const state = await setup.run();
+    result.bridgeAid = state.bridgeAid;
+    assert.match(state.bridgeAid, /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
+    if (conflictAid) {
+      assert.equal(result.conflicts.length, 1);
+      assert.equal(result.conflicts[0].created, false);
+      assert.equal(result.createAttempts[0], conflictAid);
+      assert.equal(result.createAttempts.length, 2);
+      assert.notEqual(state.bridgeAid, conflictAid);
+    }
     assert.equal(state.completed, true); assert.ok(state.ownerRequest?.operationId);
     await Promise.all(approvals);
     assert.deepEqual(received, [state.ownerRequest.operationId], "Owner 收到的申请须与安装器回执一致");

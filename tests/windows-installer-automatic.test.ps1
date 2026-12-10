@@ -37,6 +37,13 @@ function Invoke-AunCommand {
         'default-owner' { return @{ data = @{ owner_aid = 'person.agentid.cn' } } }
         'create' {
             $aid = $Arguments[1]; $owner = $Arguments[3]
+            $script:createAttempts++
+            if ($aid.StartsWith('bridge-') -and $script:conflicts -gt 0) {
+                $script:conflicts--
+                $conflictError = [Exception]::new('名称已被占用')
+                $conflictError.Data['AunData'] = @{ code = 'AID_NAME_TAKEN'; stage = 'register'; created = $false; aid = $aid }
+                throw $conflictError
+            }
             if (-not $script:identities.ContainsKey($aid)) { $script:identities[$aid] = $owner; $script:registered++ }
             if ($owner -eq 'person.agentid.cn') { $script:bridge = $aid }
             elseif ($owner -ne $script:bridge -or -not $script:approved) { throw '子身份没有使用已批准 Bridge 作为 Owner' }
@@ -107,6 +114,7 @@ function Invoke-RestMethod {
 function Reset-Fixture {
     $script:identities = @{}; $script:bindings = @{}; $script:approved = $false
     $script:registered = 0; $script:waits = 0; $script:scans = 0; $script:failAgent = ''; $script:wrongOwner = $false
+    $script:conflicts = 0; $script:createAttempts = 0
 }
 $script:agentId = 'qwenwork'; $script:agentStarts = 0; $script:configReads = 0; $script:configPatches = 0; $script:executableSearches = 0; $script:foundExecutable = 'C:\QwenWorkCN.exe'; $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
 & $automaticAgent -Id 'qwenwork' -Port 53123
@@ -137,12 +145,24 @@ New-Item -ItemType Directory -Force $fixture | Out-Null
 try {
     Reset-Fixture
     $state = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
+    if ($state.bridgeAid -notmatch '^bridge-[a-z0-9]{6}\.agentid\.cn$') { throw 'Bridge 没有使用六位随机数字字母。' }
     if (-not $state.completed -or $script:registered -ne 4 -or $script:bindings.Count -ne 4 -or $script:waits -eq 0) { throw '未完成 Bridge 审批后自动创建三个客户端的闭环' }
     if ($state.agents.workbuddy.aid -notmatch '^wb[0-9]{5}\.agentid\.cn$' -or $state.agents.qwenwork.aid -notmatch '^qw[0-9]{5}\.agentid\.cn$') { throw 'WorkBuddy 或千问办公没有使用指定 AID 命名。' }
     $original = $state | ConvertTo-Json -Depth 10
     $resumed = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
     if ($script:registered -ne 4 -or ($resumed | ConvertTo-Json -Depth 10) -ne $original) { throw '重复运行创建了重复身份或改变了原映射' }
     '审批等待、自动创建关联与重复运行验证通过。'
+
+    Reset-Fixture
+    $script:conflicts = 1
+    $state = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'conflict')
+    if (-not $state.completed -or $script:createAttempts -ne 5 -or $state.ownerAid -ne 'person.agentid.cn') { throw '重名后未换名重试或改变了外部 Owner。' }
+    Reset-Fixture
+    $script:conflicts = 10
+    $failed = $false
+    try { Invoke-AutomaticSetup 53123 (Join-Path $fixture 'conflict-limit') | Out-Null } catch { $failed = $_.Exception.Message -match '重试上限' }
+    if (-not $failed -or $script:createAttempts -ne 6 -or $script:registered) { throw '超过五次重名重试后没有停止。' }
+    'Bridge 六位命名、重名重试与次数上限验证通过。'
 
     Reset-Fixture
     $script:bindings['wb12345.agentid.cn'] = 'workbuddy'

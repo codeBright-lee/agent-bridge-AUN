@@ -111,6 +111,7 @@ function New-AutomaticAgentAid {
         default { $null }
     }
     if ($prefix) { return "$prefix$(Get-Random -Minimum 10000 -Maximum 100000).agentid.cn" }
+    if ($Id -eq 'bridge') { return ('bridge-' + (-join (1..6 | ForEach-Object { '0123456789abcdefghijklmnopqrstuvwxyz'[(Get-Random -Minimum 0 -Maximum 36)] })) + '.agentid.cn') }
     return ($Id + '-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.agentid.cn')
 }
 
@@ -147,14 +148,30 @@ function Invoke-AutomaticSetup {
         $ownerAid = Show-WizardInput '请输入你的 Owner AID；Bridge 创建后会等待你批准。' $defaultOwner
         if ($ownerAid -notmatch '^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$') { throw '未提供有效的 Owner AID，安装进度尚未改变。' }
         if ($bridgeAid -and $ownerAid -ne $defaultOwner) { throw '已有 Bridge 的 Owner 与输入不同，未转移归属或新增 Bridge。' }
-        if (-not $bridgeAid) { $bridgeAid = 'bridge-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.agentid.cn' }
-        $state = [pscustomobject]@{ schemaVersion = 1; ownerAid = $ownerAid; bridgeAid = $bridgeAid; agents = [pscustomobject]@{}; completed = $false }
+        $generated = -not $bridgeAid
+        if ($generated) { $bridgeAid = New-AutomaticAgentAid 'bridge' }
+        $state = [pscustomobject]@{ schemaVersion = 1; ownerAid = $ownerAid; bridgeAid = $bridgeAid; generatedBridgeAid = $generated; agents = [pscustomobject]@{}; completed = $false }
         Save-AutomaticSetup $state $path
     }
     Set-WizardStep 1 "创建或恢复 Bridge：$($state.bridgeAid)。"
     Write-SetupLog "步骤：创建或恢复 Bridge $($state.bridgeAid)，Owner 为 $($state.ownerAid)。"
     # create 对本工程已登记的身份只恢复连接，不重新注册或重发归属申请。
-    Invoke-AunCommand @('create', $state.bridgeAid, '--owner', $state.ownerAid) $Port | Out-Null
+    $retries = 0
+    while ($true) {
+        try { Invoke-AunCommand @('create', $state.bridgeAid, '--owner', $state.ownerAid) $Port | Out-Null; break }
+        catch {
+            $data = $_.Exception.Data['AunData']
+            if ($data.code -ne 'AID_NAME_TAKEN' -or $data.stage -ne 'register' -or $data.created -cne $false -or $data.aid -ne $state.bridgeAid) { throw }
+            if ($state.generatedBridgeAid -cne $true -or $state.ownerRequest -or @($state.agents.psobject.Properties).Count) { throw }
+            if ($retries -ge 5) { throw 'Bridge AID 名称已被占用，已达到 5 次重试上限；本次未发送 Owner 请求。' }
+            $previous = $state.bridgeAid
+            do { $state.bridgeAid = New-AutomaticAgentAid 'bridge' } while ($state.bridgeAid -eq $previous)
+            if ($state.ownerAid -eq $previous) { $state.ownerAid = $state.bridgeAid }
+            $retries++
+            Save-AutomaticSetup $state $path
+            Write-SetupLog "生成的 Bridge AID $previous 已重名，未创建本地身份；已更换为 $($state.bridgeAid)，第 $retries 次重试（最多 5 次）。"
+        }
+    }
     Wait-AutomaticOwner $state.bridgeAid $state.ownerAid $Port
     Write-SetupLog 'Bridge 的 Owner 审批已确认，开始配置管理入口。'
     $managerConfig = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/manager/config" -TimeoutSec 15

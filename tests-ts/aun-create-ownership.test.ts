@@ -12,6 +12,7 @@ async function fixture(status: string, verified = true, options: {
   ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean;
   localBindError?: boolean; localBindResult?: string; ownerLoadError?: boolean; selfOwner?: boolean;
   requestResult?: string; requestId?: string | null; requestCode?: string; requestReason?: string; requestError?: boolean;
+  registerError?: { code: string; message: string };
 } = {}) {
   const requestedOwner = options.selfOwner ? aid : owner;
   const root = await mkdtemp(join(tmpdir(), "aun-create-ownership-"));
@@ -29,7 +30,9 @@ async function fixture(status: string, verified = true, options: {
       }
       async register(_target: string, registerOptionsValue: unknown) {
         registerOptions.push(registerOptionsValue);
-        calls.push("register"); registered = true;
+        calls.push("register");
+        if (options.registerError) return { ok: false, error: options.registerError };
+        registered = true;
         return { ok: true, data: {} };
       }
       list() { return { ok: true, data: { identities: [...(registered ? [{ aid }] : []), ...(options.localOwner ? [{ aid: owner }] : [])] } }; }
@@ -139,6 +142,29 @@ async function fixture(status: string, verified = true, options: {
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+test("AUN 只把 SDK 明确注册重名作为可重试冲突回传", async () => {
+  const f = await fixture("single_sided", true, { registerError: { code: "IDENTITY_CONFLICT", message: `IdentityConflictError: AID '${aid}' is already registered on server. Choose a different name.` } });
+  try {
+    const response = await f.cliCreate();
+    assert.equal(response.statusCode, 409);
+    assert.deepEqual(response.body.data, {
+      code: "AID_NAME_TAKEN", sdkCode: "IDENTITY_CONFLICT", stage: "register", created: false, aid,
+    });
+    assert.deepEqual(f.calls.filter(call => call === "register"), ["register"]);
+    assert.equal(f.calls.some(call => call === "owner-bind"), false, "注册冲突时不能发 Owner 请求");
+  } finally { await f.close(); }
+});
+
+test("AUN 注册中的竞态冲突不能伪报为可重试名称重复", async () => {
+  const f = await fixture("single_sided", true, { registerError: { code: "IDENTITY_CONFLICT", message: `IdentityConflictError: AID '${aid}' was created by another process during registration; pending dir kept for cleanup.` } });
+  try {
+    const response = await f.cliCreate();
+    assert.equal(response.statusCode, 502);
+    assert.equal(response.body.data?.code, undefined);
+    assert.equal(f.calls.some(call => call === "owner-bind"), false);
+  } finally { await f.close(); }
+});
 
 test("AUN 注册初始声明后显式发送 Owner 请求，返回并记录 operation_id，重试不重发", async () => {
   const f = await fixture("single_sided");
