@@ -8,10 +8,11 @@ import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, 
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 import { ensureDefaultPlugins } from "./plugin-packages";
+import { independentInstall } from "./independent";
 
-const help = "用法：node scripts/install.cjs [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--allow-workbuddy-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
+const help = "用法：node scripts/install.cjs [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--no-desktop-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。默认允许重启需要建立调试连接的办公客户端，请先保存工作。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
 export function npmInstallOptions(argv: string[]) {
-  const result: SetupOptions & { preview: boolean; noAutostart: boolean; allowWorkbuddyRestart: boolean; help: boolean } = { agents: {}, preview: false, noAutostart: false, allowWorkbuddyRestart: false, help: false };
+  const result: SetupOptions & { preview: boolean; noAutostart: boolean; help: boolean } = { agents: {}, preview: false, noAutostart: false, noDesktopRestart: false, help: false };
   const value = (index: number, label: string) => {
     if (!argv[index] || argv[index].startsWith("--")) throw new Error(`${label} 后必须提供有效参数。`);
     return argv[index];
@@ -32,7 +33,8 @@ export function npmInstallOptions(argv: string[]) {
     }
     else if (argv[i] === "--preview") result.preview = true;
     else if (argv[i] === "--no-autostart") result.noAutostart = true;
-    else if (argv[i] === "--allow-workbuddy-restart") result.allowWorkbuddyRestart = true;
+    else if (argv[i] === "--no-desktop-restart") result.noDesktopRestart = true;
+    else if (["--allow-workbuddy-restart", "--allow-desktop-restart"].includes(argv[i])) result.noDesktopRestart = false;
     else if (["--help", "-h"].includes(argv[i])) result.help = true;
     else throw new Error(`不支持的参数：${argv[i]}。\n${help}`);
   }
@@ -217,7 +219,8 @@ export async function npmInstallMain(source: string, argv = process.argv.slice(2
   const npm = await npmCli();
   console.log(`Node.js ${process.version}；npm ${(await run(process.execPath, [npm, "--version"])).trim()}；工具完整性通过。`);
   if (options.preview) { console.log("预检通过，未下载软件、停止后台或修改身份。"); return; }
-  const log = new Journal(context), wizard = new ConsoleWizard(log, options.ownerAid, options.allowWorkbuddyRestart);
+  if (await independentInstall(context, source)) return;
+  const log = new Journal(context), wizard = new ConsoleWizard(log, options.ownerAid, !options.noDesktopRestart);
   process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有配置和身份进度保留。")));
   try {
     const { api, worker, pluginFailures, version } = await installNpmBackend(context, source, options, log, wizard);

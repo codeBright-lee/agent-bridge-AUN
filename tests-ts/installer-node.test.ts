@@ -640,13 +640,75 @@ test("Node 安装器记录 AUN 身份接口的阶段和超时类型，不记录�
   } finally { await f.close(); }
 });
 
-test("Node WorkBuddy 需要切换时保留确认，并且重启后不重复启动", async () => {
+test("Node WorkBuddy 需要切换时默认重启，并且重启后不重复启动", async () => {
   const f = await fixture(), api = new FakeApi(); api.workbuddyTransport = "cli";
   try {
     await new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).initialize("workbuddy");
-    assert.equal(f.questions.length, 1);
+    assert.equal(f.questions.length, 0);
     assert.equal(api.calls.filter(([path]) => path.endsWith("/restart-desktop")).length, 1);
     assert.equal(api.calls.some(([path]) => path.endsWith("/start")), false);
+  } finally { await f.close(); }
+});
+
+for (const scenario of ["恢复", "禁止重启", "重启失败", "其它错误", "CDP配置错误", "未知结果", "路径未核验", "再次失败"] as const) test(`安装器跨调用方处理豆包 CDP：${scenario}`, async () => {
+  const f = await fixture();
+  let starts = 0, stops = 0, restarts = 0;
+  const api: Api = {
+    command: async () => { throw new Error("测试不应创建或发送消息"); },
+    async request<T = any>(path: string, method = "GET"): Promise<T> {
+      if (path === "/api/plugins") return { plugins: [{ id: "doubao", status: starts > 1 ? "ready" : "failed" }] } as T;
+      if (path.endsWith("/config")) return { executablePath: "C:\\Doubao\\Doubao.exe" } as T;
+      if (path.endsWith("/stop")) { stops++; return {} as T; }
+      if (path.endsWith("/start")) {
+        starts++;
+        if (starts === 1 || scenario === "再次失败") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError(scenario === "其它错误" ? "HTTP 400 Bad Request\n配置文件损坏" : scenario === "CDP配置错误" ? "HTTP 400 Bad Request\nstartupArgs 无效，CDP 地址和端口由插件配置管理" : scenario === "未知结果" ? "请求超时，结果未知" : "HTTP 400 Bad Request\nDOUBAO_CDP_UNAVAILABLE：连接豆包 CDP 失败：ECONNREFUSED", undefined) });
+        return {} as T;
+      }
+      throw new Error(`未预期请求：${method} ${path}`);
+    },
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => scenario === "路径未核验" ? undefined : "C:\\Doubao\\Doubao.exe", { noDesktopRestart: scenario === "禁止重启" }, async executable => {
+      assert.equal(executable, "C:\\Doubao\\Doubao.exe"); restarts++;
+      if (scenario === "重启失败") throw new Error("对应客户端停止失败");
+    });
+    if (scenario === "恢复") {
+      await setup.initialize("doubao");
+      assert.equal(starts, 2); assert.equal(stops, 1); assert.equal(restarts, 1);
+    } else {
+      await assert.rejects(setup.initialize("doubao"), scenario === "重启失败" ? /对应客户端停止失败/ : /启动失败/);
+      assert.equal(starts, scenario === "再次失败" ? 2 : 1);
+      assert.equal(restarts, ["重启失败", "再次失败"].includes(scenario) ? 1 : 0);
+    }
+  } finally { await f.close(); }
+});
+
+test("ChatGPT SSH 远端 CDP 失败时不重启本机桌面", async () => {
+  const f = await fixture(); let pluginStops = 0, desktopStops = 0;
+  const api: Api = {
+    command: async () => { throw new Error("测试不应发送消息"); },
+    async request<T = any>(path: string, method = "GET"): Promise<T> {
+      if (path === "/api/plugins") return { plugins: [{ id: "chatgpt", status: "failed" }] } as T;
+      if (path === "/api/plugins/chatgpt/config") return { sshHost: "agent.example", sshUser: "tester", executablePath: "C:\\Codex\\ChatGPT.exe", autoStart: true } as T;
+      if (path === "/api/plugins/chatgpt/start") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError("HTTP 400 Bad Request\nChatGPT CDP 连接超时；SSH CDP 隧道已关闭", undefined) });
+      if (path === "/api/plugins/chatgpt/stop") { pluginStops++; return {} as T; }
+      throw new Error(`未预期请求：${method} ${path}`);
+    },
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "C:\\Codex\\ChatGPT.exe", {}, async () => { desktopStops++; });
+    await assert.rejects(setup.initialize("chatgpt"), (error: unknown) => {
+      assert.match(f.log.error(error), /SSH CDP 隧道已关闭/); return true;
+    });
+    assert.equal(pluginStops, 0); assert.equal(desktopStops, 0);
+  } finally { await f.close(); }
+});
+
+test("安装器显式禁止重启时不修改 WorkBuddy 传输或停止客户端", async () => {
+  const f = await fixture(), api = new FakeApi(); api.workbuddyTransport = "cli";
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => "WorkBuddy.exe", { noDesktopRestart: true }).initialize("workbuddy"), /禁止.*重启/);
+    assert.equal(api.calls.some(([, method]) => method === "POST" || method === "PATCH"), false);
   } finally { await f.close(); }
 });
 
@@ -707,7 +769,7 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
   const configure = async () => {
     runs++;
     if (runs === 2) await new Promise<void>(done => { release = done; });
-    const state = await new AutomaticSetup(api, f.context, f.log, ui, async id => ["chatgpt", "doubao"].includes(id) ? "ChatGPT.exe" : undefined).run();
+    const state = await new AutomaticSetup(api, f.context, f.log, ui, async id => ["chatgpt", "doubao"].includes(id) ? "ChatGPT.exe" : undefined, {}, async () => {}).run();
     ui.finish("http://127.0.0.1:26107/abweb/", !state.completed);
   };
   try {

@@ -7,6 +7,7 @@ import { Journal, migrateLegacyUserConfig, open, paths, readJson, run, verifyPay
 import { closeExistingUi, InstallerUi } from "./ui";
 import { WindowsBridge } from "./windows";
 import { ConsoleWizard } from "./console";
+import { independentInstall } from "./independent";
 
 async function main(): Promise<void> {
   const context = paths(), log = new Journal(context);
@@ -45,7 +46,8 @@ async function main(): Promise<void> {
       const options = npmInstallOptions(argv);
       await checkSetupProgress(context, options);
       if (operation === "automatic-check") { console.log("管理员 AID、Owner 和已有安装进度核对通过。"); return; }
-      const wizard = new ConsoleWizard(log, options.ownerAid, options.allowWorkbuddyRestart);
+      if (await independentInstall(context, context.install)) return;
+      const wizard = new ConsoleWizard(log, options.ownerAid, !options.noDesktopRestart);
       process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有进度保留。")));
       const worker = new WindowsBridge(context, log, wizard.signal);
       const registerAutostart = !options.noAutostart;

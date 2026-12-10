@@ -9,13 +9,15 @@ description: 在 Windows 安装、更新或卸载 Agent Bridge，并为本机桌
 
 安装、升级及首次启动时自动迁移旧目录，无需再让用户挑选身份或逐项确认：旧默认 AUN 目录仅在本次配置使用默认 AUN 路径时迁入新位置；旧配置若把 `aun_path` 指向 `.evolcore`，只移动 Agent Bridge 自己的 `created_aids` 和旧版 `created-aids.json` 账本记录的 `AIDs/<AID>` 子目录，迁移后恢复其绑定。绝不搬动 EvolCore 根目录、未登记 AID 或共享文件，也不顺带搬迁另一份旧默认 AUN 库。冲突时停止并保留源身份和目标数据；迁移成功后只删除已移动的源身份子目录。
 
-开始前确认用户指定的管理员 AID、Owner、桌面 Agent 身份选择、自启动和 WorkBuddy 重启许可；已有选择直接复用，不重复询问。`--aid` 指定管理员 AID；全新安装省略时生成一个，`--owner` 省略时以管理员自身为 Owner。已有安装始终沿用原管理员与 Owner，不允许借重试转移归属。外部 Owner 必须使用用户提供的真实 AID。桌面 Agent 可用 `--create 客户端=AID` 新建，`--bind 客户端=AID` 绑定本工程已有的本地身份，或 `--skip 客户端` 暂不绑定；未指定时由原自动发现流程处理。没有重启许可时保留 WorkBuddy 当前状态，继续处理其它 Agent。关闭自启动使用 `--no-autostart`。
+开始前确认用户指定的管理员 AID、Owner、桌面 Agent 身份选择和自启动；已有选择直接复用，不重复询问。`--aid` 指定管理员 AID；全新安装省略时生成一个，`--owner` 省略时以管理员自身为 Owner。已有安装始终沿用原管理员与 Owner，不允许借重试转移归属。外部 Owner 必须使用用户提供的真实 AID。桌面 Agent 可用 `--create 客户端=AID` 新建，`--bind 客户端=AID` 绑定本工程已有的本地身份，或 `--skip 客户端` 暂不绑定；未指定时由原自动发现流程处理。安装默认允许重启需要建立调试连接的办公客户端，已就绪连接复用；用户明确禁止时添加 `--no-desktop-restart`。脚本可在 DSH、WorkBuddy、其它桌面 Agent 或 SSH 中执行。关闭自启动使用 `--no-autostart`。
+
+脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\mu-agent-bridge\install-runs`。预检不会创建任务或重启客户端。
 
 先运行一次预检，再运行一次正式安装：
 
 ```text
 node scripts/install.cjs --preview --aid <用户指定的管理员AID>
-node scripts/install.cjs --aid <用户指定的管理员AID> [--owner <外部Owner-AID>] [--create workbuddy=<新建AID>] [--bind qwenwork=<已有本地AID>] [--skip doubao] [--allow-workbuddy-restart] [--no-autostart]
+node scripts/install.cjs --aid <用户指定的管理员AID> [--owner <外部Owner-AID>] [--create workbuddy=<新建AID>] [--bind qwenwork=<已有本地AID>] [--skip doubao] [--no-desktop-restart] [--no-autostart]
 ```
 
 命令方括号部分按用户刚才确认的选择添加；不询问相同许可。检查预检结果后运行正式安装并持续读取输出。安装器会下载并校验后台、切换载荷、保留旧版本供失败回滚、通过控制 API 独立安装并验证 AUN、ABWeb、manager，更新已就绪插件，再检测本机桌面程序并下载缺少的对应插件。单个客户端失败时继续处理其它客户端，并列明失败项。

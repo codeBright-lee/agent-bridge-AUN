@@ -26,6 +26,8 @@ test("npm 安装支持自身 Owner 默认值及明确的管理员和桌面选择
   assert.equal(npmInstallOptions(["--owner", "owner.agentid.cn"]).ownerAid, "owner.agentid.cn");
   assert.equal(npmInstallOptions(["--preview"]).preview, true);
   assert.equal(npmInstallOptions([]).ownerAid, undefined);
+  assert.equal(npmInstallOptions([]).noDesktopRestart, false);
+  assert.equal(npmInstallOptions(["--no-desktop-restart"]).noDesktopRestart, true);
   const chosen = npmInstallOptions(["--aid", "admin.agentid.cn", "--bind", "qwenwork=existing.agentid.cn", "--create", "workbuddy=new.agentid.cn", "--skip", "doubao"]);
   assert.equal(chosen.bridgeAid, "admin.agentid.cn");
   assert.deepEqual(chosen.agents, { qwenwork: { mode: "bind", aid: "existing.agentid.cn" }, workbuddy: { mode: "create", aid: "new.agentid.cn" }, doubao: { mode: "skip" } });

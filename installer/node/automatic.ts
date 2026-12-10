@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,7 +9,7 @@ export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
 export interface IdentityInput extends IdentitySelection { locked: boolean; }
 export interface DesktopSelection { mode: "create" | "bind" | "skip"; aid?: string; }
 export interface DesktopInput { id: string; label: string; aid: string; existingAids: string[]; }
-export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; }
+export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; }
 export interface Wizard {
   signal: AbortSignal;
   status(message: string): void;
@@ -26,7 +27,11 @@ class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id === "bridge" ? "bridge-" + randomInt(36 ** 6).toString(36).padStart(6, "0") : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
 function isAidNameConflict(error: unknown, aid: string): boolean { return error instanceof BridgeApiError && error.data?.code === "AID_NAME_TAKEN" && error.data?.stage === "register" && error.data?.created === false && error.data?.aid === aid; }
 export class AutomaticSetup {
-  constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}) {}
+  constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}, readonly stopDesktop: (executable: string) => Promise<unknown> = async executable => {
+    // 复用实际安装后台中的同用户、同程序路径核验，避免按进程名结束其它客户端。
+    const { terminateWindowsDesktop } = require(join(context.install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "plugins", "desktop-launch.js"));
+    await terminateWindowsDesktop(executable);
+  }) {}
   private validateOptions(): void {
     if (!this.options || typeof this.options !== "object" || Array.isArray(this.options)) throw new Error("安装选项无效，尚未创建身份。");
     for (const field of ["bridgeAid", "ownerAid"] as const) if (this.options[field] !== undefined && (typeof this.options[field] !== "string" || !aidPattern.test(this.options[field]!))) throw new Error("管理员或 Owner AID 格式无效，尚未创建身份。");
@@ -199,8 +204,8 @@ export class AutomaticSetup {
     const executablePath = await this.findExecutable(id, config.executablePath);
     let needsStart = current?.status !== "ready";
     if (id === "workbuddy" && (current?.status !== "ready" || config.transport !== "cdp")) {
-      const confirmed = await this.ui.ask("WorkBuddy 需要切换为 CDP；这会关闭并重新打开 WorkBuddy。请先保存工作，是否继续？", "", true);
-      if (confirmed !== "yes") throw new Error("用户取消 WorkBuddy 重启，身份进度已保留。");
+      if (this.options.noDesktopRestart) throw new Error("本次禁止办公客户端重启，未切换 WorkBuddy CDP，身份进度已保留。");
+      this.ui.status("WorkBuddy 需要切换为 CDP，按安装默认设置关闭并重新打开客户端，用户数据和原身份保留。");
       await this.api.request("/api/plugins/workbuddy/stop", "POST");
       await this.api.request("/api/plugins/workbuddy/config", "PATCH", { transport: "cdp", ...(executablePath ? { executablePath } : {}) });
       await this.api.request("/api/plugins/workbuddy/restart-desktop", "POST");
@@ -212,8 +217,25 @@ export class AutomaticSetup {
       this.log.write(`启动 ${id}：程序=${executablePath ?? config.executablePath ?? "后台自动查找"}；自动启动=${config.autoStart !== false}；CDP端口=${config.localCdpPort ?? (id === "chatgpt" ? 9230 : "默认")}。`);
       try { await this.api.request(`/api/plugins/${id}/start`, "POST"); }
       catch (error) {
-        if (id !== "chatgpt") throw error;
-        throw new Error(`ChatGPT（Codex）桌面连接未就绪。调试地址：http://127.0.0.1:${config.localCdpPort ?? 9230}/json；程序：${executablePath ?? config.executablePath ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause: error });
+        const executable = executablePath;
+        const detail = inspect(error, { depth: 6 });
+        const diagnostic = (cause: unknown) => id === "chatgpt" ? new Error(`ChatGPT（Codex）桌面连接未就绪。调试地址：http://127.0.0.1:${config.localCdpPort ?? 9230}/json；程序：${executable ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause }) : cause;
+        if (!this.options.noDesktopRestart && config.autoStart !== false && config.sshHost === undefined && config.sshUser === undefined && executable && ["qwenwork", "doubao", "dsh", "chatgpt", "zcode"].includes(id) && /HTTP 400\b/.test(detail) && /DOUBAO_CDP_UNAVAILABLE|CDP(?: WebSocket)? 连接(?:失败|超时)|ECONNREFUSED/i.test(detail)) {
+          this.ui.signal.throwIfAborted();
+          this.log.write(`客户端首次启动失败，准备重启一次：${detail}`);
+          this.ui.status(`${id} 调试连接未就绪，按安装默认设置重启对应办公客户端；程序：${executable}。`);
+          try {
+            await this.api.request(`/api/plugins/${id}/stop`, "POST");
+            this.ui.signal.throwIfAborted();
+            await this.stopDesktop(executable);
+            this.ui.signal.throwIfAborted();
+            await this.api.request(`/api/plugins/${id}/start`, "POST");
+          } catch (restartError) {
+            throw diagnostic(new Error(`重启 ${id} 后仍未连接：${String(restartError)}`, { cause: new AggregateError([error, restartError], "首次连接与重启错误") }));
+          }
+        } else {
+          throw diagnostic(error);
+        }
       }
     }
     const actual = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);

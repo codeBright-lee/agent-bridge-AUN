@@ -19,14 +19,15 @@ const local = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
 const installRoot = join(local, "mu-agent-bridge");
 const logFile = join(installRoot, "workbuddy-install.log");
 const payloadPath = join(root, payloadName);
-const help = `用法：node "${process.argv[1]}" --owner <Owner-AID> [--preview] [--allow-workbuddy-restart] [--no-autostart]\n--no-autostart 跳过 aba 登录启动任务，并核验后移除本工程旧 mab 任务。`;
+const help = `用法：node "${process.argv[1]}" --owner <Owner-AID> [--preview] [--no-desktop-restart] [--no-autostart]\n可由 DSH、WorkBuddy、其它桌面 Agent 或 SSH 在 Windows 本机执行；默认允许重启需要建立调试连接的办公客户端，请先保存工作。\n--no-autostart 跳过 aba 登录启动任务，并核验后移除本工程旧 mab 任务。`;
 
 function options(argv) {
-  const result = { preview: false, allowWorkbuddyRestart: false, noAutostart: false };
+  const result = { preview: false, noDesktopRestart: false, noAutostart: false };
   for (let index = 0; index < argv.length; index++) {
     const value = argv[index];
     if (value === "--preview") result.preview = true;
-    else if (value === "--allow-workbuddy-restart") result.allowWorkbuddyRestart = true;
+    else if (value === "--no-desktop-restart") result.noDesktopRestart = true;
+    else if (["--allow-workbuddy-restart", "--allow-desktop-restart"].includes(value)) result.noDesktopRestart = false;
     else if (value === "--no-autostart") result.noAutostart = true;
     else if (value === "--owner") result.ownerAid = argv[++index];
     else if (value === "--help" || value === "-h") result.help = true;
@@ -91,12 +92,12 @@ async function expandArchive(archive, destination) {
 async function main() {
   const config = options(process.argv.slice(2));
   if (config.help) { process.stdout.write(`${help}\n`); return 0; }
-  if (process.platform !== "win32") throw new Error("该安装脚本只能在 Windows 的 WorkBuddy 环境中运行。");
+  if (process.platform !== "win32") throw new Error("该安装脚本只能在 Windows 本机运行，调用方可以是任意桌面 Agent 或 SSH。");
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || major === 22 && minor < 16) throw new Error(`Node.js 版本过低：${process.version}；需要 22.16 或更高版本。`);
 
   await mkdir(installRoot, { recursive: true });
-  await status(`WorkBuddy Node.js 安装入口启动：版本 ${expectedVersion}；运行时 ${process.version}；源码 ${expectedSourceCommit}。`);
+  await status(`Agent Bridge Node.js 安装入口启动：版本 ${expectedVersion}；运行时 ${process.version}；源码 ${expectedSourceCommit}。`);
   if (await hashFile(payloadPath) !== expectedPayloadSha256) throw new Error(`载荷 SHA-256 校验失败：${payloadPath}`);
 
   const temporaryRoot = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), `mab-workbuddy-${randomUUID()}-`));
@@ -158,7 +159,7 @@ async function main() {
     await runCaptured(installedNode, [installedEntry, "self-test"], "安装后自检");
     await status("正在配置 Bridge 并自动关联办公 AI；下方会逐项显示进度。");
     const automaticArgs = [installedEntry, "automatic", "--owner", config.ownerAid];
-    if (config.allowWorkbuddyRestart) automaticArgs.push("--allow-workbuddy-restart");
+    if (config.noDesktopRestart) automaticArgs.push("--no-desktop-restart");
     if (config.noAutostart) automaticArgs.push("--no-autostart");
     const code = await runInherited(installedNode, automaticArgs);
     if (code === 2) { await status("安装完成，部分办公 AI 关联未完成；已保留成功项，可重新运行脚本继续。"); return 2; }

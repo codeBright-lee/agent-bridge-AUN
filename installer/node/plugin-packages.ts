@@ -18,7 +18,7 @@ export async function ensureDefaultPlugins(api: PluginApi, progress: Progress): 
     if (!plugin) {
       progress.status(`从 npm 安装默认插件 ${packageName}。`);
       await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
-    } else if (plugin.managed !== true) {
+    } else if (plugin.managed === false) {
       progress.status(`将默认插件 ${id}@${plugin.version} 迁入独立包目录。`);
       await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
     }
@@ -27,7 +27,8 @@ export async function ensureDefaultPlugins(api: PluginApi, progress: Progress): 
     if (!["ready", "degraded"].includes(plugin?.status)) await api.request(`/api/plugins/${id}/start`, "POST", undefined, 180_000);
     ({ plugins } = await api.request<any>("/api/plugins"));
     plugin = plugins.find((item: any) => item.id === id);
-    if (plugin?.packageName !== packageName || plugin.managed !== true || !["ready", "degraded"].includes(plugin.status)) throw new Error(`默认插件 ${id} 未就绪：${plugin?.error ?? plugin?.status ?? "未安装"}。`);
+    // 已发布的旧后台尚不返回 managed；它已有的默认插件由原更新流程维护。
+    if (plugin?.packageName !== packageName || plugin.managed === false || !["ready", "degraded"].includes(plugin.status)) throw new Error(`默认插件 ${id} 未就绪：${plugin?.error ?? plugin?.status ?? "未安装"}。`);
   }
 }
 

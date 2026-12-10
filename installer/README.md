@@ -40,7 +40,7 @@ node scripts/build-workbuddy-install-skill.mjs <windows-host.exe> <全新输出�
 
 输出目录包含完整技能目录和 `agent-bridge-install.zip`。直接给 WorkBuddy 的指令见 [普通文本说明](WorkBuddy自动安装说明.txt)。技能先预检环境、管理员和归属，下载并核验后台后才切换安装；健康失败回滚原载荷，下载失败不停止原后台。配置、会话、AID 和已有关联保留，审批与办公 AI 自动关联继续复用原安装器。
 
-使用 `--aid <管理员AID>` 指定管理员；全新安装省略时自动生成。全新安装省略 `--owner` 时以自身为 Owner，已有安装沿用原归属。`--create workbuddy=<新建AID>`、`--bind qwenwork=<已有本地AID>`、`--skip doubao` 分别指定桌面身份处理方式。默认启用自启动；关闭时加 `--no-autostart`。只有用户明确允许才添加 `--allow-workbuddy-restart`。
+使用 `--aid <管理员AID>` 指定管理员；全新安装省略时自动生成。全新安装省略 `--owner` 时以自身为 Owner，已有安装沿用原归属。`--create workbuddy=<新建AID>`、`--bind qwenwork=<已有本地AID>`、`--skip doubao` 分别指定桌面身份处理方式。默认启用自启动；关闭时加 `--no-autostart`。安装默认允许重启需要建立调试连接的办公客户端；不需要时加 `--no-desktop-restart`。调用方可以是 DSH、WorkBuddy、其它桌面 Agent 或 SSH。
 
 新生成的管理员 AID 为 `bridge-xxxxxx.agentid.cn`，后缀为六位随机小写字母或数字。只有注册服务明确拒绝名称已被占用时，安装器才更换自动生成的名称，最多重试五次，并在 `maintenance.log` 记录原名称、新名称与次数。手填名称、旧安装进度和现有身份保持原值；网络失败或创建结果不明时停止。自身 Owner 随新名称更新，外部 Owner 不变。
 
@@ -63,10 +63,12 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 推荐使用上方在线安装 Skill；以下指令仅用于已准备配套载荷的离线安装。
 
 ```text
-请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
+请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；默认允许重启需要开启调试连接的办公客户端。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
 ```
 
-上述旧版离线脚本仍须显式提供 Owner AID，并在 Owner 端批准 Bridge；新版在线脚本采用上文的默认自身 Owner 流程。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `--allow-workbuddy-restart` 时，该项记为失败，其它项目继续。
+上述旧版离线脚本仍须显式提供 Owner AID，并在 Owner 端批准 Bridge；新版在线脚本采用上文的默认自身 Owner 流程。已有进度与关联保留，失败重试复用原 AID。默认允许重启需要建立调试连接的办公客户端，已就绪连接直接复用。其它客户端明确返回 CDP 失败时，只停止对应插件和已核验路径下的同用户进程，再启动一次；重启失败不循环尝试。`--no-desktop-restart` 禁止安装器主动重启，旧 `--allow-workbuddy-restart` 参数保持兼容。
+
+脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\mu-agent-bridge\install-runs`。预检不会创建任务或重启客户端。
 
 默认会登记 `aba` 登录启动任务，并迁移已核验的旧 `mab` 任务。若选择 `--no-autostart`，安装器会核验并移除本工程的 `aba` 与旧 `mab` 任务，随后立即启动后台；重启电脑后可执行 `aba start`，停止用 `aba stop`，重启后台用 `aba restart`。
 

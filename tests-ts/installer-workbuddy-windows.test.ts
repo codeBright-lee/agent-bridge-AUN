@@ -47,6 +47,9 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     await execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: environment });
     const calls = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(calls.at(-1), ["automatic", "--owner", "owner.agentid.cn"]);
+    await execute(process.execPath, [script, "--owner", "owner.agentid.cn", "--no-desktop-restart"], { env: environment });
+    const noRestartCalls = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(noRestartCalls.at(-1), ["automatic", "--owner", "owner.agentid.cn", "--no-desktop-restart"]);
     const installed = join(local, "mu-agent-bridge");
     assert.ok(existsSync(join(installed, "runtime", "node.exe")));
     assert.equal(await readFile(join(installed, chinesePath), "utf8"), "校验中文文件名与内容");

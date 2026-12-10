@@ -140,6 +140,16 @@ test("默认插件从旧路径接管时保留版本，不覆盖不同 npm 来源
   await assert.rejects(ensureDefaultPlugins(api, { status() {} }), /来源/);
 });
 
+test("在线安装兼容尚未返回托管标记的正式后台，保留已就绪默认插件", async () => {
+  const { ensureDefaultPlugins } = require("../installer/node/plugin-packages");
+  const plugins = ["aun", "abweb", "manager"].map(id => ({ id, packageName: id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`, status: "ready" }));
+  const api = { async request(path: string, method?: string) {
+    assert.equal(path, "/api/plugins"); assert.equal(method, undefined);
+    return { plugins };
+  } };
+  await ensureDefaultPlugins(api, { status() {} });
+});
+
 test("默认插件卸载先检查依赖，成功后保留配置且可重复执行", async () => {
   const { uninstallDefaultPlugins } = require("../installer/node/plugin-packages");
   let plugins: any[] = ["aun", "abweb", "manager"].map(id => ({ id, packageName: id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`, managed: true, manifest: {} }));

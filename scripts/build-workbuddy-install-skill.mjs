@@ -19,7 +19,7 @@ await cp(join(root, "skills", "agent-bridge-install"), skill, { recursive: true 
 await cp(join(root, "installer", "uninstall.ps1"), join(skill, "scripts", "uninstall.ps1"));
 const target = join(skill, "scripts", "node");
 await mkdir(target, { recursive: true });
-for (const name of ["automatic", "common", "console", "entry", "windows", "ui", "npm-install", "plugin-packages"]) await cp(join(root, "dist", "installer", "node", name + ".js"), join(target, name + ".js"));
+for (const name of ["automatic", "common", "console", "entry", "windows", "ui", "npm-install", "plugin-packages", "independent"]) await cp(join(root, "dist", "installer", "node", name + ".js"), join(target, name + ".js"));
 await writeFile(join(skill, "scripts", "windows-host.exe"), helperBytes);
 await writeFile(join(skill, "scripts", "install-source.json"), JSON.stringify({ installerVersion, sourceCommit, nativeSha256: native.binarySha256 }, null, 2));
 const archive = join(resolve(output), "agent-bridge-install.zip");

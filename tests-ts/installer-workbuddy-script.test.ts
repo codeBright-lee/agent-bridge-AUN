@@ -48,6 +48,8 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     assert.doesNotMatch(script, /Expand-Archive/);
     const { stdout: help } = await execute(process.execPath, [result.script, "--help"]);
     assert.match(help, /--no-autostart/);
+    assert.match(help, /--no-desktop-restart/);
+    assert.match(script, /automaticArgs\.push\("--no-desktop-restart"\)/);
     assert.match(help, /核验后移除本工程旧 mab 任务/);
     assert.match(script, /(?:运行|使用) aba start 手动启动/);
     assert.ok(script.includes('const expectedSourceCommit = "2222222222222222222222222222222222222222"'));
@@ -92,7 +94,7 @@ test("WorkBuddy 直接安装脚本拒绝载荷后台版本不一致", async () =
   }
 });
 
-test("WorkBuddy 控制台安装使用指定 Owner，未明确允许时拒绝重启调用方", async () => {
+test("通用控制台安装使用指定 Owner，默认允许重启且可显式禁止", async () => {
   assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");
   const directory = await mkdtemp(join(process.env.TMPDIR, "mab-workbuddy-console-"));
   try {
@@ -107,6 +109,8 @@ test("WorkBuddy 控制台安装使用指定 Owner，未明确允许时拒绝重�
     await assert.rejects(interactiveRequired.ask("Owner", "default.agentid.cn"), /通过 -OwnerAid 指定/);
     const allowed = new ConsoleWizard(log, "owner.agentid.cn", true, () => {});
     assert.equal(await allowed.ask("重启", "", true), "yes");
+    const defaults = new ConsoleWizard(log, "owner.agentid.cn");
+    assert.equal(await defaults.ask("重启", "", true), "yes");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
