@@ -84,5 +84,19 @@
     "未替换正式后台，未打正式发布标签",
     "未新建网络身份、发送 AUN 消息或执行桌面 Agent/CDP 业务；身份及会话保留检查使用隔离标记文件",
     "旧后台 1.0.106 还包含其它内置插件；本轮只迁移三个默认插件，不删除其它未知或用户目录"
-  ]
+  ],
+  "integration": {
+    "mergeCommit": "2629b1b8",
+    "mainTests": {
+      "tests": 3266,
+      "passed": 3232,
+      "failed": 0,
+      "skipped": 34
+    },
+    "standaloneArchive": "dist/agent-bridge-install-77126907.zip",
+    "archiveSha256": "8688750b863e8063b85d40ee0b465fa64be129a8c4cdd78d1d615d8320b8d7c7",
+    "archiveSourceCommit": "771269073454cdaa38026c6613bd03b6b98142b9",
+    "remoteTemporaryDirectoriesRemoved": true,
+    "productionHealthyAfterCleanup": true
+  }
 }

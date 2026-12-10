@@ -33,3 +33,11 @@
 `npm run build:packages` 生成 `dist/agent-bridge-install/`，完整目录包含 `install.cjs`、`uninstall.cjs`、`plugins.cjs`、运行模块、辅助程序及说明。Windows x64 用户已有 Node.js 22.16 及 npm 后，在此目录执行 `node install.cjs` 安装，`node uninstall.cjs` 卸载；可先添加 `--preview`。默认保留配置、会话与身份。
 
 本轮尚未发布新的纯后台 npm 版本，当前 registry 的旧版不能用于验证新安装方式。正式交付前须提升后台版本，并按发布门槛完成发布及 registry 复核；本地工具已准备完成。
+
+## 合并与交付复核
+
+已合入本地主线 `2629b1b8`；合并后再次运行完整 `npm test`，仍为 3232 通过、0 失败、34 条件跳过。保留主工作区原有无关改动。
+
+独立工具压缩包为 `dist/agent-bridge-install-77126907.zip`，取自已验收的干净源码构建，SHA-256 为 `8688750b863e8063b85d40ee0b465fa64be129a8c4cdd78d1d615d8320b8d7c7`。包内附迁移验收说明；后台和插件正式发布前，安装入口不能用当前 registry 的旧后台包完成新方式安装。
+
+真机临时验收目录及上传载荷已清理，清理后正式后台健康检查仍通过。
