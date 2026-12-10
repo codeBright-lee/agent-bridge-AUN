@@ -16,6 +16,12 @@ export function isValidOnboardingProgress(value: unknown): boolean {
     && !!agents && typeof agents === "object" && !Array.isArray(agents)
     && Object.entries(agents).every(([id, agent]: [string, any]) => officeIds.includes(id) && !!agent && typeof agent === "object" && !Array.isArray(agent) && typeof agent.status === "string"
       && (agent.mode === undefined || ["create", "bind", "skip"].includes(agent.mode))
+      && (agent.messageTest === undefined || !!agent.messageTest && typeof agent.messageTest === "object" && !Array.isArray(agent.messageTest)
+        && agent.messageTest.selfAid === state.bridgeAid && typeof agent.messageTest.threadId === "string" && /^thread-[0-9]+-[a-f0-9]{4}-[a-f0-9]{4}$/.test(agent.messageTest.threadId)
+        && typeof agent.messageTest.token === "string" && /^安装测试通过-[a-f0-9]{12}$/.test(agent.messageTest.token)
+        && (agent.messageTest.bindingTime === undefined || typeof agent.messageTest.bindingTime === "string")
+        && (agent.messageTest.requestId === undefined || typeof agent.messageTest.requestId === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(agent.messageTest.requestId))
+        && (agent.messageTest.reply === undefined || agent.messageTest.reply === agent.messageTest.token && typeof agent.messageTest.requestId === "string"))
       && (agent.mode === "skip" ? agent.status === "skipped" && agent.aid === undefined : typeof agent.aid === "string" && aidPattern.test(agent.aid)));
 }
 export interface Paths { install: string; state: string; user: string; local: string; home: string; temp: string; node: string; cli: string; host: string; }

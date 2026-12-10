@@ -6,9 +6,10 @@ import { createServer } from "node:http";
 import { createContext, Script } from "node:vm";
 import test from "node:test";
 import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
-import { Api, BridgeApi, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
+import { Api, BridgeApi, isValidOnboardingProgress, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
 import { ConsoleWizard } from "../installer/node/console";
+import { isTopicId } from "../src-ts/plugins/aun/thread-types";
 import { WindowsBridge } from "../installer/node/windows";
 import { promisify } from "node:util";
 
@@ -44,7 +45,22 @@ class FakeApi implements Api {
   calls: Array<[string, string, unknown]> = [];
   failure?: string;
   workbuddyTransport = "cdp";
+  messageMode: "correct" | "pending" | "wrong" = "correct";
+  messages: Array<{ argv: string[]; record: any; token: string }> = [];
+  messageQueries = 0;
   async command<T = any>(argv: string[]): Promise<T> {
+    if (argv[0] === "message") {
+      let message = this.messages.find(message => message.record.requestId === argv[2]);
+      if (argv[1] === "send") {
+        const option = (name: string) => argv[argv.indexOf(name) + 1];
+        const text = option("--text"), token = text.split("只回复：")[1]?.trim() ?? "";
+        const record = { selfAid: option("--self"), peerAid: option("--to"), requestId: `test-${this.messages.length + 1}`, status: "pending", payload: { type: "text", text, thread_id: option("--thread") } };
+        message = { argv: [...argv], record, token }; this.messages.push(message);
+      } else this.messageQueries++;
+      assert.ok(message, "消息查询必须复用原请求");
+      const response = this.messageMode === "pending" ? undefined : { type: "text", role: "reply", request_id: message.record.requestId, thread_id: message.record.payload.thread_id, text: this.messageMode === "correct" ? message.token : "这不是所要求的校验码" };
+      return { ok: true, data: { action: argv[1], record: { ...message.record, deliveryStatus: "delivered", response } } } as T;
+    }
     if (argv[0] === "list") return { data: { aids: [...this.owners.keys()], bindings: { ...this.bindings } } } as T;
     if (argv[0] === "default-owner") return { data: { owner_aid: "owner.agentid.cn" } } as T;
     if (argv[0] === "create") {
@@ -67,6 +83,112 @@ class FakeApi implements Api {
     return { ok: true } as T;
   }
 }
+
+test("桌面绑定后通过管理员 AID 发送测试，必须收到原请求的正确回复才完成", async () => {
+  const f = await fixture(), api = new FakeApi();
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
+    const result = await setup.run();
+    assert.equal(result.completed, true);
+    assert.equal(api.messages.length, 2, "绑定成功后仍缺少真实消息测试");
+    const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    for (const message of api.messages) {
+      assert.equal(isTopicId(message.record.payload.thread_id), true, "测试话题必须符合 AUN 协议，才能独立路由桌面会话");
+      assert.equal(message.record.selfAid, result.bridgeAid);
+      assert.ok(message.token.length >= 12);
+      assert.equal(message.argv[message.argv.indexOf("--encrypt") + 1], "yes");
+      const id = api.bindings[message.record.peerAid];
+      assert.equal(saved.agents[id].messageTest.reply, message.token);
+      assert.equal(saved.agents[id].messageTest.requestId, message.record.requestId);
+      assert.ok(f.steps.some(step => step.id === id && step.detail.includes(message.token)));
+    }
+    await setup.run();
+    assert.equal(api.messages.length, 2, "已通过的连通性测试不应在续装重复发送");
+  } finally { await f.close(); }
+});
+
+for (const mode of ["pending", "wrong"] as const) test(`桌面测试${mode === "pending" ? "仅投递" : "回复不符"}时保留绑定，重试查询原请求不重发`, async t => {
+  const f = await fixture(), api = new FakeApi();
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  api.messageMode = mode;
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    const result = await command<T>(argv);
+    if (argv[0] === "message" && argv[1] === "query") now += 180_001;
+    return result;
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined, { agents: { qwenwork: { mode: "skip" } } });
+    const first = await setup.run();
+    assert.equal(first.completed, false, "消息未得到正确回复不能报告完成");
+    assert.equal(api.bindings[first.agents.workbuddy.aid!], "workbuddy");
+    assert.equal(api.messages.length, 1, "跳过项不得发送测试");
+    assert.match(first.failures?.join("\n") ?? "", mode === "wrong" ? /回复.*不符|不匹配/ : /超时/);
+    api.messageMode = "correct";
+    const repeated = await setup.run();
+    assert.equal(repeated.completed, true);
+    assert.equal(api.messages.length, 1);
+    assert.ok(api.messageQueries > 0);
+    assert.equal(api.created.filter(args => args[1].startsWith("wb")).length, 1);
+  } finally { await f.close(); }
+});
+
+test("测试发送结果未知时保留现场，续装不得自动重发", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    if (argv[0] === "message" && argv[1] === "send") { await command(argv); throw new Error("发送连接中断，投递结果未知"); }
+    return command<T>(argv);
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined, { agents: { qwenwork: { mode: "skip" } } });
+    assert.equal((await setup.run()).completed, false);
+    const second = await setup.run();
+    assert.equal(second.completed, false);
+    assert.equal(api.messages.length, 1);
+    assert.match(second.failures?.join("\n") ?? "", /未知.*未.*重发|未取得请求号/);
+  } finally { await f.close(); }
+});
+
+test("测试回包身份或话题不符时拒绝成功，不解除原绑定", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const command = api.command.bind(api);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    const result: any = await command(argv);
+    if (argv[0] === "message") result.data.record.peerAid = "other.agentid.cn";
+    return result;
+  };
+  try {
+    const result = await new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined, { agents: { qwenwork: { mode: "skip" } } }).run();
+    assert.equal(result.completed, false);
+    assert.match(result.failures?.join("\n") ?? "", /测试.*不一致|消息.*不匹配/);
+    assert.equal(api.bindings[result.agents.workbuddy.aid!], "workbuddy");
+  } finally { await f.close(); }
+});
+
+test("桌面关联时间改变后重新发送测试，已有其它通过项不重复", async () => {
+  const f = await fixture(), api = new FakeApi();
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined);
+    const first = await setup.run();
+    assert.equal(api.messages.length, 2);
+    api.bindingTimes[first.agents.workbuddy.aid!] = "新的关联时间";
+    assert.equal((await setup.run()).completed, true);
+    assert.equal(api.messages.length, 3);
+    assert.equal(api.messages[2].record.peerAid, first.agents.workbuddy.aid);
+  } finally { await f.close(); }
+});
+
+test("安装进度拒绝篡改的消息测试身份、话题和通过标记", () => {
+  const valid = { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "bridge.agentid.cn", agents: { workbuddy: { aid: "wb12345.agentid.cn", status: "bound", messageTest: { selfAid: "bridge.agentid.cn", threadId: "thread-1795065289347-1234-abcd", token: "安装测试通过-123456abcdef", requestId: "task-one", reply: "安装测试通过-123456abcdef" } } } };
+  assert.equal(isValidOnboardingProgress(valid), true);
+  for (const patch of [{ selfAid: "other.agentid.cn" }, { threadId: "other-thread" }, { token: {} }, { reply: "随便一个回复" }, { requestId: undefined }]) {
+    const state = structuredClone(valid);
+    Object.assign(state.agents.workbuddy.messageTest, patch);
+    assert.equal(isValidOnboardingProgress(state), false);
+  }
+});
 
 test("精简安装仅下载检测到的桌面插件，单项失败不阻断其它客户端", async () => {
   const f = await fixture();
@@ -340,7 +462,7 @@ test("Node 接口错误保存 HTTP、URL、正文及底层错误，浏览器可�
     new Script(html.match(/<script>([\s\S]*)<\/script>/)![1]).runInContext(browser);
     const view = { status: "安装完成", completed: true, partial: true, canRetry: true, steps: [{ id: "chatgpt", label: "ChatGPT", status: "failed", detail: "尚未关联", error: "HTTP 400 CDP 超时" }, { id: "doubao", label: "豆包", status: "done", detail: "已关联" }] };
     browser.show(view);
-    assert.equal(elements.get("result").textContent, "安装完成，部分关联未完成");
+    assert.equal(elements.get("result").textContent, "安装完成，部分关联或消息测试未完成");
     assert.match(elements.get("counts").textContent, /已处理 2 \/ 2 项.*失败 1 项/);
     assert.equal(elements.get("completed").hidden, false); assert.equal(elements.get("retry").hidden, false);
     const errorDetails = elements.get("steps").children[0].children[1]; errorDetails.open = true;
@@ -402,7 +524,7 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
     };
     await poll(s => s.completed && !s.running);
     assert.equal(state.error, undefined); assert.equal(state.partial, true); assert.equal(state.canRetry, true);
-    assert.match(state.status, /关联失败 1 个/);
+    assert.match(state.status, /关联或测试失败 1 个/);
     const failed = state.steps.find((s: SetupStep) => s.id === "chatgpt");
     for (const detail of ["CDP", "9230", "HTTP 400", "fetch failed"]) assert.ok(failed.error.includes(detail), detail);
     assert.equal(state.steps.find((s: SetupStep) => s.id === "doubao").status, "done");

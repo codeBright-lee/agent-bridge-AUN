@@ -116,6 +116,9 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
     assert.equal(created.ownerAid, created.bridgeAid, "全新管理员没有默认以自身为 Owner");
     const desktop = created.agents.workbuddy;
     assert.equal(desktop?.status, "bound"); assert.equal(desktop.mode, "create"); assert.ok(desktop.aid);
+    assert.ok(desktop.messageTest?.requestId, "绑定后没有发送真实消息测试");
+    assert.equal(desktop.messageTest.reply, desktop.messageTest.token, "WorkBuddy 没有返回正确测试回复");
+    t.diagnostic(`真实桌面测试回复：${desktop.messageTest.reply}；请求 ${desktop.messageTest.requestId}`);
     const aid = desktop.aid;
     const ownership = async (value: string, owner: string) => {
       const data = (await api.command<any>(["ownership", value])).data;
@@ -127,6 +130,7 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
     assert.equal(repeated.completed, true, JSON.stringify(repeated.failures));
     assert.equal(repeated.bridgeAid, created.bridgeAid); assert.equal(repeated.agents.workbuddy.aid, aid); assert.equal(repeated.agents.workbuddy.status, "preserved");
     assert.equal((await api.request<any>("/api/plugins/aun/identities")).bindingTimes[aid], identities.bindingTimes[aid], "续装重复写入原绑定");
+    assert.equal(commands.filter(argv => argv[0] === "message" && argv[1] === "send").length, 1, "续装重复发送已通过的测试");
     assert.equal((await api.request<any>("/api/plugins/aun/unbind", "POST", { aid })).ok, true);
     assert.equal((await api.request<any>("/api/plugins/aun/identities")).bindings[aid], undefined);
     const progress = await readJson<any>(join(context.state, "installer-onboarding.json"));
@@ -138,8 +142,9 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
     await ownership(aid, created.bridgeAid);
     assert.equal((await api.request<any>("/api/plugins/aun/identities")).bindings[aid], "workbuddy");
     assert.equal(commands.filter(argv => argv[0] === "create" && argv[1] === aid).length, 1, "续装或绑定已有身份重复创建桌面 AID");
+    assert.equal(rebound.agents.workbuddy.messageTest?.reply, rebound.agents.workbuddy.messageTest?.token);
     assert.equal(requests.some(path => path.includes("restart-desktop")), false);
-    await saveJson(join(root, "验收结果.json"), { version: first.version, candidateVersion, rollback: true, bridgeAid: created.bridgeAid, ownerAid: created.ownerAid, workbuddyAid: aid, created: true, preserved: true, rebound: true, log: log.file });
+    await saveJson(join(root, "验收结果.json"), { version: first.version, candidateVersion, rollback: true, bridgeAid: created.bridgeAid, ownerAid: created.ownerAid, workbuddyAid: aid, created: true, preserved: true, rebound: true, messageTest: desktop.messageTest, reboundMessageTest: rebound.agents.workbuddy.messageTest, log: log.file });
   } finally {
     try { await worker.stop(false, false); }
     finally { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }

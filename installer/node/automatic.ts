@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { aidPattern, Api, BridgeApi, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
 
 export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
@@ -17,7 +18,8 @@ export interface Wizard {
   desktop?(input: DesktopInput): Promise<DesktopSelection>;
 }
 export interface SetupStep { id: string; label: string; status: "pending" | "running" | "done" | "preserved" | "failed" | "skipped"; detail: string; error?: string; }
-interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"] }>; completed: boolean; failures?: string[]; }
+interface DesktopMessageTest { selfAid: string; threadId: string; token: string; bindingTime?: string; requestId?: string; reply?: string; }
+interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
 class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
 export class AutomaticSetup {
@@ -104,6 +106,50 @@ export class AutomaticSetup {
     } catch (error) {
       try { await this.rollbackBinding(aid, id, receipt); } catch (rollbackError) { this.log.error(rollbackError); }
       throw error;
+    }
+  }
+  private async testDesktop(state: Progress, id: string, label: string, file: string): Promise<string> {
+    const entry = state.agents[id], aid = entry.aid!;
+    const current = await this.identities(`测试 ${id} 前核验`);
+    if (current.bindings?.[aid] !== id) throw new Error("测试前桌面关联已改变，未发送消息。");
+    const bindingTime = current.bindingTimes?.[aid];
+    if (entry.messageTest && (entry.messageTest.selfAid !== state.bridgeAid || entry.messageTest.bindingTime !== bindingTime)) delete entry.messageTest;
+    let check = entry.messageTest;
+    if (check && check.reply === check.token) return check.reply;
+    await this.initialize(id);
+    this.ui.progress({ id, label, status: "running", detail: `${state.bridgeAid} → ${aid}；正在发送或查询测试消息，等待桌面 Agent 回复。` });
+    let record: any;
+    if (!check) {
+      const first = randomUUID().replace(/-/g, ""), second = randomUUID().replace(/-/g, "");
+      check = entry.messageTest = { selfAid: state.bridgeAid, threadId: `thread-${Date.now()}-${first.slice(0, 4)}-${second.slice(0, 4)}`, token: `安装测试通过-${randomUUID().replace(/-/g, "").slice(0, 12)}`, bindingTime };
+      // 先记录发送意图；中断且未取得请求号时不自动重发，避免重复派活。
+      await saveJson(file, state);
+      this.ui.status(`向 ${label} 发送安装测试：${state.bridgeAid} → ${aid}；预期回复：${check.token}`);
+      record = (await this.api.command<any>(["message", "send", "--self", check.selfAid, "--to", aid, "--thread", check.threadId, "--text", `这是安装连通性测试。请勿调用工具或修改文件，只回复：${check.token}`, "--encrypt", "yes", "--wait", "0", "--ttl", "180"])).data?.record;
+      if (!record || typeof record.requestId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(record.requestId)) throw new Error("测试发送结果未知，未取得请求号，未自动重发；请查看日志核对。");
+      check.requestId = record.requestId; await saveJson(file, state);
+    } else if (!check.requestId) throw new Error("测试发送结果未知，未取得请求号，未自动重发；请查看日志核对。");
+    const deadline = Date.now() + 120_000;
+    let lastReply = "";
+    for (;;) {
+      this.ui.signal.throwIfAborted();
+      if (!record) record = (await this.api.command<any>(["message", "query", check.requestId!, "--self", check.selfAid, "--to", aid])).data?.record;
+      if (!record || record.selfAid !== check.selfAid || record.peerAid !== aid || record.requestId !== check.requestId || record.payload?.thread_id !== check.threadId) throw new Error("测试消息身份、请求号或话题不一致，未确认连通。");
+      const replies = [...(Array.isArray(record.replies) ? record.replies.map((item: any) => item?.payload) : []), record.response];
+      for (const reply of replies) {
+        if (reply?.type !== "text" || reply.thread_id !== check.threadId || reply.request_id !== check.requestId || typeof reply.text !== "string") continue;
+        lastReply = reply.text.trim().slice(0, 500);
+        if (reply.text.trim() !== check.token) continue;
+        const actual = await this.identities(`测试 ${id} 后核验`);
+        if (actual.bindings?.[aid] !== id || actual.bindingTimes?.[aid] !== bindingTime) throw new Error("测试期间桌面关联已改变，原回复不作为当前测试结果。");
+        check.reply = check.token; await saveJson(file, state);
+        this.ui.status(`${label} 消息测试通过：${aid} 回复“${check.reply}”；请求 ${check.requestId}`);
+        return check.reply;
+      }
+      if (record.status === "failed") throw new Error(`桌面消息测试失败：${lastReply || "目标 Agent 未完成请求"}；绑定已保留。`);
+      if (Date.now() >= deadline) throw new Error(lastReply ? `桌面消息测试回复不符：${lastReply}；预期：${check.token}。绑定和原请求已保留。` : "桌面消息测试等待回复超时；绑定和原请求已保留，重试只查询原消息。");
+      this.ui.status(`等待 ${label} 回复测试消息；请求 ${check.requestId}，${record.deliveryStatus ?? record.status}，${lastReply ? `当前回复：${lastReply}` : "尚未收到正确回复"}。`);
+      if (record !== undefined) { record = undefined; await delay(1000, undefined, { signal: this.ui.signal }); }
     }
   }
   async initialize(id: string): Promise<void> {
@@ -226,8 +272,10 @@ export class AutomaticSetup {
         if (existing.length === 1) {
           const saved = state.agents[id];
           if (saved?.mode === "bind" && saved.status === "planned" && saved.aid === existing[0]) await this.verifyBinding(existing[0], id, { written: false });
-          state.agents[id] = { aid: existing[0], status: "preserved", mode: state.agents[id]?.aid === existing[0] ? state.agents[id].mode : undefined }; await saveJson(file, state);
-          preserved++; this.log.write(`保留已有关联：${existing[0]} -> ${id}`); report("preserved", `${existing[0]}；保留已有关联。`); continue;
+          state.agents[id] = { ...(saved?.aid === existing[0] ? saved : {}), aid: existing[0], status: "preserved" }; await saveJson(file, state);
+          preserved++; this.log.write(`保留已有关联：${existing[0]} -> ${id}`);
+          const reply = await this.testDesktop(state, id, plugin.displayName, file);
+          report("preserved", `${existing[0]}；保留已有关联，消息测试通过，回复：${reply}。`); continue;
         }
         if (state.agents[id]?.status === "preserved") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
         if (state.agents[id]?.status === "skipped") { report("skipped", "已选择暂不绑定，保留原选择。"); continue; }
@@ -271,17 +319,18 @@ export class AutomaticSetup {
         }
         entry.status = "bound"; await saveJson(file, state); created++;
         this.log.write(`关联完成：${aid} -> ${id}；${entry.mode === "bind" ? "保留原 Owner" : `Owner 为 Bridge ${state.bridgeAid}`}`);
-        report("done", `${aid}；已关联${entry.mode === "bind" ? "，保留原 Owner" : "，Owner 为 Bridge"}。`);
+        const reply = await this.testDesktop(state, id, plugin.displayName, file);
+        report("done", `${aid}；已关联，消息测试通过，回复：${reply}。`);
       } catch (error) {
         this.ui.signal.throwIfAborted();
         const detail = this.log.error(error);
-        report("failed", "本项关联未完成，原 AID 和其它成功项已保留。", detail);
+        report("failed", "本项关联或消息测试未完成，原 AID、关联和其它成功项已保留。", detail);
         if (error instanceof OwnershipError) throw error;
         failures.push(`${plugin.displayName}：${detail}`);
       }
     }
     state.completed = failures.length === 0; state.failures = failures; await saveJson(file, state);
-    this.ui.status(`${failures.length ? "安装完成，部分关联未完成" : "配置完成"}：Bridge ${state.bridgeAid}；新关联 ${created} 个，保留 ${preserved} 个，关联失败 ${failures.length} 个。${failures.length ? "可以直接完成，或重试未完成项。" : ""}`);
+    this.ui.status(`${failures.length ? "安装完成，部分关联或消息测试未完成" : "配置完成"}：Bridge ${state.bridgeAid}；新关联 ${created} 个，保留 ${preserved} 个，关联或测试失败 ${failures.length} 个。${failures.length ? "可以直接完成，或重试未完成项。" : ""}`);
     return state;
   }
 }
