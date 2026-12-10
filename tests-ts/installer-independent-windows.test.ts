@@ -6,12 +6,12 @@ import test from "node:test";
 import { paths, pause } from "../installer/node/common";
 import { independentInstall } from "../installer/node/independent";
 
-test("Windows 独立安装在调用方测试进程树退出后继续，并保存退出码和日志", { skip: process.platform !== "win32" || !process.env.MAB_INSTALLER_NATIVE_HELPER }, async () => {
+test("Windows 独立安装在调用方测试进程树退出后继续，并保存退出码和日志", { skip: process.platform !== "win32" }, async () => {
   assert.ok(process.env.TMPDIR);
   const directory = await mkdtemp(join(process.env.TMPDIR, "installer-independent-"));
   let caller: ReturnType<typeof spawn> | undefined;
   try {
-    await cp(process.env.MAB_INSTALLER_NATIVE_HELPER!, join(directory, "windows-host.exe"));
+    await cp(process.env.MAB_INSTALLER_NATIVE_HELPER ?? resolve("installer/native/windows-host.exe"), join(directory, "windows-host.exe"));
     // SSH 可能以提升权限启动测试；先进入与办公客户端相同的普通用户任务。
     if (await independentInstall(paths(directory), directory)) {
       assert.equal(process.exitCode ?? 0, 0, "普通用户任务中的 Windows 测试必须通过"); return;

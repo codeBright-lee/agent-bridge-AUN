@@ -650,7 +650,7 @@ test("Node WorkBuddy 需要切换时默认重启，并且重启后不重复启�
   } finally { await f.close(); }
 });
 
-for (const scenario of ["恢复", "禁止重启", "重启失败", "其它错误", "CDP配置错误", "未知结果", "路径未核验", "再次失败"] as const) test(`安装器跨调用方处理豆包 CDP：${scenario}`, async () => {
+for (const scenario of ["恢复", "已运行但无CDP", "禁止重启", "重启失败", "其它错误", "CDP配置错误", "未知结果", "路径未核验", "再次失败"] as const) test(`安装器跨调用方处理豆包 CDP：${scenario}`, async () => {
   const f = await fixture();
   let starts = 0, stops = 0, restarts = 0;
   const api: Api = {
@@ -661,6 +661,7 @@ for (const scenario of ["恢复", "禁止重启", "重启失败", "其它错误"
       if (path.endsWith("/stop")) { stops++; return {} as T; }
       if (path.endsWith("/start")) {
         starts++;
+        if (starts === 1 && scenario === "已运行但无CDP") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError("HTTP 400 Bad Request\n客户端已运行但 CDP 不可用，请关闭客户端后重试以开启 CDP", undefined) });
         if (starts === 1 || scenario === "再次失败") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError(scenario === "其它错误" ? "HTTP 400 Bad Request\n配置文件损坏" : scenario === "CDP配置错误" ? "HTTP 400 Bad Request\nstartupArgs 无效，CDP 地址和端口由插件配置管理" : scenario === "未知结果" ? "请求超时，结果未知" : "HTTP 400 Bad Request\nDOUBAO_CDP_UNAVAILABLE：连接豆包 CDP 失败：ECONNREFUSED", undefined) });
         return {} as T;
       }
@@ -672,7 +673,7 @@ for (const scenario of ["恢复", "禁止重启", "重启失败", "其它错误"
       assert.equal(executable, "C:\\Doubao\\Doubao.exe"); restarts++;
       if (scenario === "重启失败") throw new Error("对应客户端停止失败");
     });
-    if (scenario === "恢复") {
+    if (scenario === "恢复" || scenario === "已运行但无CDP") {
       await setup.initialize("doubao");
       assert.equal(starts, 2); assert.equal(stops, 1); assert.equal(restarts, 1);
     } else {

@@ -220,7 +220,7 @@ export class AutomaticSetup {
         const executable = executablePath;
         const detail = inspect(error, { depth: 6 });
         const diagnostic = (cause: unknown) => id === "chatgpt" ? new Error(`ChatGPT（Codex）桌面连接未就绪。调试地址：http://127.0.0.1:${config.localCdpPort ?? 9230}/json；程序：${executable ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause }) : cause;
-        if (!this.options.noDesktopRestart && config.autoStart !== false && config.sshHost === undefined && config.sshUser === undefined && executable && ["qwenwork", "doubao", "dsh", "chatgpt", "zcode"].includes(id) && /HTTP 400\b/.test(detail) && /DOUBAO_CDP_UNAVAILABLE|CDP(?: WebSocket)? 连接(?:失败|超时)|ECONNREFUSED/i.test(detail)) {
+        if (!this.options.noDesktopRestart && config.autoStart !== false && config.sshHost === undefined && config.sshUser === undefined && executable && ["qwenwork", "doubao", "dsh", "chatgpt", "zcode"].includes(id) && /HTTP 400\b/.test(detail) && /DOUBAO_CDP_UNAVAILABLE|客户端已运行但 CDP 不可用|CDP(?: WebSocket)? 连接(?:失败|超时)|ECONNREFUSED/i.test(detail)) {
           this.ui.signal.throwIfAborted();
           this.log.write(`客户端首次启动失败，准备重启一次：${detail}`);
           this.ui.status(`${id} 调试连接未就绪，按安装默认设置重启对应办公客户端；程序：${executable}。`);
