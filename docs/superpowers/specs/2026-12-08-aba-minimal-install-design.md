@@ -1,10 +1,10 @@
 # ABA 统一命令与最小安装设计
 
-用户已确定：主包为 `agent-bridge-aun`，AUN 插件为 `agent-bridge-auncore`，短命令由 `mab` 改为 `aba`。离线载荷只保留后台、AUN、ABWeb 与 `agent-bridge-manager`，不包含 Feishu；桌面插件按本机实际安装情况联网下载。保留 `agent-bridge` 长命令；AUN 身份、后台状态、安装器配置和令牌统一迁入 `~/.agent-bridge`，旧 `.mab` 文件迁移并保留冲突副本。
+用户已确定：主包为 `agent-bridge-aun`，AUN 插件为 `agent-bridge-auncore`，短命令由 `mab` 改为 `aba`。主包只发布后台和安装维护工具；AUN、ABWeb 与 `agent-bridge-manager` 作为独立包安装，不携带插件副本。桌面插件按本机实际安装情况联网下载；AUN 身份、后台状态、安装器配置和令牌统一迁入 `~/.agent-bridge`，旧 `.mab` 文件迁移并保留冲突副本。
 
 ## 交付边界
 
-主包发布清单只包含后台运行文件和三个基础插件，排除测试、安装器、图谱缓存及其它插件实现。后台复用已有 WorkBuddy 路径查找逻辑，将纯路径函数放在共享模块，避免为检测而加载插件。插件仍可独立构建和测试。
+主包发布清单只包含后台运行文件和安装维护工具，排除测试、插件副本、图谱缓存及其它插件实现。AUN、ABWeb 和 manager 由普通安装流程通过现有插件 API 安装到状态目录；已有后台可以单独运行 `plugins.cjs install` 或 `plugins.cjs uninstall`。后台复用已有 WorkBuddy 路径查找逻辑，将纯路径函数放在共享模块，避免为检测而加载插件。插件仍可独立构建和测试。
 
 在线 Skill 与离线向导使用同一桌面发现流程：查询已有插件配置与就绪情况，结合 Windows 已安装应用和文件路径探测；只为实际检测到且尚未安装的桌面 Agent 调用现有 npm 安装 API。已经安装、配置或关联的插件不删除，不重复安装。单项下载失败保留日志、继续其它客户端，安装结果标记为部分完成。DSH Chrome 不自动关联。
 

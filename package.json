@@ -11,6 +11,7 @@
     "dist/src-ts/*.js",
     "dist/src-ts/build-source.json",
     "dist/skills/",
+    "dist/agent-bridge-install/",
     "dist/src-ts/desktop-layouts/",
     "dist/src-ts/plugins/desktop-launch.js",
     "dist/src-ts/plugins/desktop-runtime.js",
@@ -25,9 +26,6 @@
     "dist/src-ts/plugins/aun/collaboration-service.js",
     "dist/src-ts/plugins/aun/peer-messaging.js",
     "dist/src-ts/plugins/aun/remote-ability-cli.js",
-    "plugins/aun/",
-    "plugins/abweb/",
-    "plugins/manager/",
     "README.md",
     "docs/安装升级迁移卸载.md"
   ],

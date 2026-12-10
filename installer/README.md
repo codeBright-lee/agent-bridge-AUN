@@ -4,6 +4,12 @@
 
 `WindowsHost.cpp` 只封装 Node.js 未直接提供的 Windows 用户 SID、进程核验、注册表、系统打开和 UAC 接口。辅助程序静态链接，不需要额外安装 .NET 或 C++ 运行库。`uninstall.ps1` 随 MSI 和安装技能提供独立卸载入口；MSI 的维护动作使用 Node.js。其它旧 PowerShell 安装文件供既有安装器兼容和回归参考。
 
+## 独立安装与卸载脚本
+
+`npm run build:packages` 生成 `dist/agent-bridge-install/`，包含 `install.cjs`、`uninstall.cjs`、`plugins.cjs` 及完整辅助文件。可将整个目录单独交付，不包含后台或插件副本。用户已有 Node.js/npm 时执行 `node install.cjs` 完成后台、三个默认插件和桌面接入，执行 `node uninstall.cjs` 卸载并保留配置和身份；先加 `--preview` 可预检。
+
+只维护默认插件时，后台运行后执行 `node plugins.cjs install` 或 `node plugins.cjs uninstall`，支持 `--preview`。详细行为见[安装升级迁移卸载说明](../docs/安装升级迁移卸载.md)。
+
 ## 构建
 
 npm 总包随包提供 `dist/skills/agent-bridge-install` 和 `dist/skills/agent-bridge-migrate`，用户可直接按主包 README 运行，不必单独安装 Skill。`npm run build:packages` 复用这里的 TypeScript 安装器，并校验 `native/windows-host.exe` 与 `WindowsHost.cpp` 的源码、二进制哈希。辅助程序源码变更后，用下方构建命令重新生成 `installer/native/windows-host.exe` 及其 `.json`，一并提交；不得只更改校验值。
@@ -20,7 +26,7 @@ Windows 构建机安装 Node.js、项目开发依赖和 WiX 6 或 7，并设置�
 node scripts/build-installer.mjs --source-commit <40位安装器源码提交> --installer-version <独立MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
 ```
 
-可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包，保留官方 npm。构建器核验辅助程序源码及二进制哈希，并将工具版本、源码提交、运行环境哈希及 `packaging: "msi-online"` 写入 `install-source.json`。后台下载、包名与插件清单核验成功后才切换 `app`，不替换 MSI 拥有的运行时和工具。同名安装包已存在时停止，不覆盖已交付版本。
+可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包，保留官方 npm。构建器核验辅助程序源码及二进制哈希，并将工具版本、源码提交、运行环境哈希及 `packaging: "msi-online"` 写入 `install-source.json`。后台下载及包名核验成功后切换 `app`，控制 API 健康后独立安装并启动 AUN、ABWeb、manager；默认插件失败回滚后台载荷，不替换 MSI 拥有的运行时和工具。同名安装包已存在时停止，不覆盖已交付版本。
 
 ### WorkBuddy 在线安装 Skill（推荐）
 

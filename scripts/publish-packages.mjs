@@ -7,7 +7,6 @@ import { createRequire } from "node:module";
 
 const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/feishu-desktop", "packages/chatgpt", "packages/codex-cli", "packages/codex-tunnel", "packages/claude-cli", "packages/cc-tunnel", "packages/personal-assistant", "packages/manager"];
 roots.push("dist/packages/legacy-bridge", "dist/packages/legacy-daemon");
-const bundledPluginIds = ["abweb", "aun", "manager"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const packageName = (root) => root === "dist/packages/legacy-bridge" ? "mu-agent-bridge" : root === "dist/packages/legacy-daemon" ? "mu-agent-daemon" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
@@ -35,13 +34,11 @@ function checkPackage(root, env) {
   const pack = Array.isArray(raw) ? raw[0] : Object.values(raw)[0];
   const files = new Set(pack.files.map((file) => file.path));
   const required = core
-    ? ["dist/src-ts/cli.js", "dist/skills/agent-bridge-install/SKILL.md", "dist/skills/agent-bridge-install/scripts/install.cjs", "dist/skills/agent-bridge-install/scripts/node/npm-install.js", "dist/skills/agent-bridge-install/scripts/windows-host.exe", "dist/skills/agent-bridge-install/scripts/install-source.json", "dist/skills/agent-bridge-migrate/SKILL.md", "dist/skills/agent-bridge-migrate/scripts/migrate.cjs", ...bundledPluginIds.flatMap((id) => {
-      const manifest = JSON.parse(readFileSync(`${root}/plugins/${id}/plugin.json`, "utf8"));
-      return [`plugins/${id}/plugin.json`, `plugins/${id}/config.schema.json`, `plugins/${id}/${manifest.entry}`];
-    })]
+    ? ["dist/src-ts/cli.js", "dist/skills/agent-bridge-install/SKILL.md", "dist/skills/agent-bridge-install/scripts/install.cjs", "dist/skills/agent-bridge-install/scripts/node/npm-install.js", "dist/skills/agent-bridge-install/scripts/node/plugin-packages.js", "dist/skills/agent-bridge-install/scripts/plugins.cjs", "dist/skills/agent-bridge-install/scripts/windows-host.exe", "dist/skills/agent-bridge-install/scripts/install-source.json", "dist/skills/agent-bridge-migrate/SKILL.md", "dist/skills/agent-bridge-migrate/scripts/migrate.cjs"]
     : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : []), ...(root === "packages/doubao" ? ["node_modules/yaml/package.json"] : [])];
+  if (core && [...files].some(file => file.startsWith("plugins/"))) throw new Error(`${meta.name} 不得携带插件副本`);
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
-  for (const directory of core ? bundledPluginIds.map(id => join(root, "plugins", id)) : [root]) {
+  for (const directory of core ? [] : [root]) {
     const metadata = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     const manifest = JSON.parse(readFileSync(join(directory, metadata.agentBridge.plugin), "utf8"));
     const entry = load(resolve(directory, manifest.entry));

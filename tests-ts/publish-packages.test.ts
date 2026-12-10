@@ -24,17 +24,10 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
     }
     await mkdir(join(root, "dist", "src-ts"), { recursive: true });
     await writeFile(join(root, "dist", "src-ts", "cli.js"), "");
-    for (const file of ["agent-bridge-install/SKILL.md", "agent-bridge-install/scripts/install.cjs", "agent-bridge-install/scripts/node/npm-install.js", "agent-bridge-install/scripts/windows-host.exe", "agent-bridge-install/scripts/install-source.json", "agent-bridge-migrate/SKILL.md", "agent-bridge-migrate/scripts/migrate.cjs"]) {
+    for (const file of ["agent-bridge-install/SKILL.md", "agent-bridge-install/scripts/install.cjs", "agent-bridge-install/scripts/node/npm-install.js", "agent-bridge-install/scripts/node/plugin-packages.js", "agent-bridge-install/scripts/plugins.cjs", "agent-bridge-install/scripts/windows-host.exe", "agent-bridge-install/scripts/install-source.json", "agent-bridge-migrate/SKILL.md", "agent-bridge-migrate/scripts/migrate.cjs"]) {
       const target = join(root, "dist/skills", file);
       await mkdir(join(target, ".."), { recursive: true });
       await writeFile(target, "测试技能文件");
-    }
-    for (const id of ids) {
-      const directory = join(root, "plugins", id); await mkdir(directory, { recursive: true });
-      await writeFile(join(directory, "package.json"), JSON.stringify({ name: id === "aun" ? "agent-bridge-auncore" : id === "personal-assistant" ? "agent-bridge-pa" : `agent-bridge-${id}`, version: "1.0.0", agentBridge: { id, plugin: "./plugin.json" } }));
-      await writeFile(join(directory, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js" }));
-      await writeFile(join(directory, "config.schema.json"), "{}");
-      await writeFile(join(directory, "index.js"), `module.exports=class { manifest={id:${JSON.stringify(id)},version:'1.0.0'}; };`);
     }
     for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
       const legacy = join(root, "dist/packages", directory);
@@ -42,7 +35,6 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
       await writeFile(join(legacy, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
       await writeFile(join(legacy, "dist/src-ts/cli.js"), "");
       await cp(join(root, "dist/skills"), join(legacy, "dist/skills"), { recursive: true });
-      await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
     }
     await mkdir(bin);
     await writeFile(join(bin, "npm"), `#!${process.execPath}\nif(process.argv[2]==='pack'){const {readdirSync}=require('node:fs');const files=readdirSync('.',{recursive:true,withFileTypes:true}).filter(f=>f.isFile()).map(f=>({path:require('node:path').relative('.',require('node:path').join(f.parentPath,f.name))}));process.stdout.write(JSON.stringify([{files}]))}`);

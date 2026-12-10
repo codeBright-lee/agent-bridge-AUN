@@ -123,10 +123,9 @@ export class WindowsBridge {
       if (address?.pid === child.pid) {
         try {
           const api = new BridgeApi(address.port, this.signal);
-          const plugins = await api.request<any>("/api/plugins", "GET", undefined, 2000);
-          const aun = plugins.plugins.find((p: any) => p.id === "aun");
-          if (["ready", "degraded"].includes(aun?.status)) { this.log.write(`后台 ${bundle.version} 已就绪；PID=${child.pid}；端口=${address.port}`); return api; }
-        } catch { /* 后台逐项加载插件，继续等待本次进程就绪。 */ }
+          const health = await api.request<any>("/api/health", "GET", undefined, 2000);
+          if (health.status === "ok") { this.log.write(`后台 ${bundle.version} 已就绪；PID=${child.pid}；端口=${address.port}`); return api; }
+        } catch { /* 控制服务尚未响应，继续等待本次进程就绪。 */ }
       }
       await pause(500);
     }

@@ -1,6 +1,6 @@
 import { isDesktopAgent, isDesktopSessionCommand } from "./desktop-agents";
 import { agentAvailability } from "./agent-availability";
-import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, rm, rmdir, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
@@ -33,7 +33,7 @@ import { DesktopProcessManager } from "./desktop-process-manager";
 import { DesktopLayoutService, isDesktopLayoutsCapability } from "./desktop-layouts/service";
 import { buildSourceCommit } from "./build-source";
 
-export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; hostConstraint?: string; dependencyStatus?: string[]; }
+export interface PluginRecord { managed?: boolean; id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; hostConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
@@ -53,6 +53,7 @@ interface IssuedAunExecution { pluginId: string; instance: Plugin; sourceInstanc
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
 const execFileAsync = promisify(execFile);
+const DEFAULT_PLUGIN_PACKAGES: Record<string, string> = { aun: "agent-bridge-auncore", abweb: "agent-bridge-abweb", manager: "agent-bridge-manager" };
 const PLUGIN_UPGRADE_WAIT_MS = 2 * 60 * 60 * 1000;
 
 export class PluginManager {
@@ -203,7 +204,58 @@ export class PluginManager {
     await this.resolvePendingPublisherLookups();
     return this.list();
   }
-  list(): PluginRecord[] { return [...this.plugins.values()].map(({ record }) => ({ ...record, capabilities: [...record.capabilities], dependencyStatus: this.dependencyStatus(record) })); }
+  async migrateBundledPlugins(legacyRoot = this.root): Promise<void> {
+    for (const [id, packageName] of Object.entries(DEFAULT_PLUGIN_PACKAGES)) {
+      const directory = resolve(legacyRoot, id);
+      try {
+        const info = await lstat(directory).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+        if (!info) continue;
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new AgentError("旧插件目录不是普通目录，未迁移");
+        if (!await this.hasManifest(directory)) continue;
+        const metadata = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+        const manifest = validateManifest(JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")), directory);
+        if (manifest.id !== id || manifest.version !== metadata.version || ![packageName, ...(id === "aun" ? ["agent-bridge-aun"] : [])].includes(metadata.name)) throw new AgentError("旧插件的包名或清单不匹配，未清理");
+        if (!this.plugins.has(id)) await this.discoverDirectory(directory, id);
+        const current = this.plugins.get(id)!.record;
+        if (current.packageName !== packageName) throw new AgentError("默认插件来源冲突，未覆盖");
+        if (!this.packageInfo(id).managed) {
+          if (resolve(current.path) !== directory) continue;
+          await this.upgradePackage(id, packageName, current.version);
+        } else {
+          try { await this.start(id, { automatic: true }); }
+          catch (managedError) {
+            const managed = this.plugins.get(id)!;
+            if (managed.instance) await this.stop(id, "reload");
+            this.plugins.delete(id);
+            try {
+              await this.discoverDirectory(directory, id);
+              if (resolve(this.plugins.get(id)?.record.path ?? "") !== directory) throw new AgentError("无法选择保留的旧插件副本");
+              await this.start(id, { automatic: true });
+              this.log("warn", "独立插件启动失败，已恢复旧副本并保留独立包", { id, packageName, managedVersion: current.version, fallbackVersion: manifest.version, error: managedError instanceof Error ? managedError.message : String(managedError) }, "插件迁移");
+              continue;
+            } catch (fallbackError) {
+              this.plugins.delete(id);
+              this.plugins.set(id, managed);
+              throw new AggregateError([managedError, fallbackError], "独立插件与保留的旧副本均未能启动");
+            }
+          }
+        }
+        if (!this.packageInfo(id).managed || !["ready", "degraded"].includes(this.plugins.get(id)!.record.status)) throw new AgentError("独立插件尚未就绪，保留旧副本");
+        await this.removeBundledPlugin(directory);
+        this.log("info", "默认插件已由独立包接管，旧副本已清理", { id, packageName }, "插件迁移");
+      } catch (error) {
+        this.log("warn", "默认插件迁移暂缓，保留当前可用来源", { id, error: error instanceof Error ? error.message : String(error) }, "插件迁移");
+      }
+    }
+  }
+  private async removeBundledPlugin(directory: string): Promise<void> {
+    const info = await lstat(directory);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new AgentError("旧插件目录不是普通目录，未清理");
+    // 只清理旧发布文件，保留用户复制的版本目录和未知文件。
+    for (const entry of ["dist", "plugin.json", "package.json", "config.schema.json", "README.md"]) await rm(join(directory, entry), { recursive: true, force: true });
+    if (!(await readdir(directory)).length) await rmdir(directory);
+  }
+  list(): PluginRecord[] { return [...this.plugins.values()].map(({ record }) => ({ ...record, managed: this.packageInfo(record.id).managed, capabilities: [...record.capabilities], dependencyStatus: this.dependencyStatus(record) })); }
   packageInfo(id: string): { packageName?: string; managed: boolean; version: string } {
     const record = this.plugins.get(id)?.record; if (!record) throw new AgentError(`unknown plugin: ${id}`);
     const root = resolve(this.options.stateDir, "npm");
@@ -351,7 +403,14 @@ export class PluginManager {
     const name = packageName.replace(/@.*$/, "");
     if (name === "agent-bridge-aun") throw new AgentError("agent-bridge-aun 是总包，请使用 agent-bridge-auncore 安装 AUN 插件");
     const version = packageName.slice(name.length + 1);
-    if (this.list().some((record) => record.packageName === name)) throw new AgentError("插件已经存在，请使用升级操作");
+    const existing = this.list().find(record => record.packageName === name);
+    if (existing) {
+      if (DEFAULT_PLUGIN_PACKAGES[existing.id] === name && !this.packageInfo(existing.id).managed) {
+        if (await this.existsDir(join(this.options.stateDir, "npm", name))) throw new AgentError("独立插件包已安装但当前未就绪，未覆盖原版本；请使用升级操作修复");
+        return this.upgradePackage(existing.id, name, version || existing.version);
+      }
+      throw new AgentError("插件已经存在，请使用升级操作");
+    }
     const prefix = join(this.options.stateDir, "npm", name);
     if (await this.existsDir(prefix)) throw new AgentError("插件包已经安装");
     await mkdir(prefix, { recursive: true });
@@ -879,6 +938,10 @@ export class PluginManager {
     const isManaged = path === join(managedPrefix, "node_modules", packageName);
     const isCopied = dirname(path) === sourceRoot && basename(path) === loaded.record.version;
     if (!isManaged && !isCopied) throw new AgentError("只能卸载已安装插件，不能删除内置插件");
+    if (isManaged && !existsSync(resolve(this.root, "..", "src-ts")) && DEFAULT_PLUGIN_PACKAGES[id] === loaded.record.packageName && await this.hasManifest(sourceRoot)) {
+      const metadata = JSON.parse(await readFile(join(sourceRoot, "package.json"), "utf8"));
+      if ([DEFAULT_PLUGIN_PACKAGES[id], ...(id === "aun" ? ["agent-bridge-aun"] : [])].includes(metadata.name)) await this.removeBundledPlugin(sourceRoot);
+    }
     if (loaded.instance) await this.stop(id, "uninstall");
     await rm(isManaged ? managedPrefix : path, { recursive: true, force: true }); this.plugins.delete(id);
   }
@@ -1635,11 +1698,12 @@ export class PluginManager {
         const versionOrder = compareVersions(record.version, existing.record.version);
         const candidateManaged = resolve(directory).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);
         const existingManaged = resolve(existing.record.path).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);
-        // 新版本优先；同版本保留托管包，避免核心内置旧副本遮蔽显式安装包。
+        // 默认插件由托管包接管；其它候选仍按兼容性和版本选择。
         const existingFailed = existing.record.status === "failed";
         const candidateFailed = record.status === "failed";
         const renamedManaged = candidateManaged && existingManaged && manifest.id === "aun" && basename(directory) === "agent-bridge-auncore" && basename(existing.record.path) === "agent-bridge-aun";
-        const keepExisting = candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && !renamedManaged && (!candidateManaged || existingManaged));
+        const independentDefault = DEFAULT_PLUGIN_PACKAGES[manifest.id] === packageName && candidateManaged !== existingManaged;
+        const keepExisting = independentDefault ? existingManaged : candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && !renamedManaged && (!candidateManaged || existingManaged));
         if (keepExisting) {
           this.log("info", "忽略插件候选，保留当前可用版本", { id: manifest.id, ignoredPath: directory, ignoredVersion: record.version, selectedVersion: existing.record.version, reason: record.error }, "插件发现");
           return;

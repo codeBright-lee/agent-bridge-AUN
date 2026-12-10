@@ -1,7 +1,7 @@
 # agent-bridge-aun 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
-源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。`agent-bridge-aun` 总包一次提供四个核心组件：后台、AUN Core、ABWeb 与桌面 Agent 管理员；其它插件由安装过程按需下载和升级。总包包括安装、迁移脚本和[安装升级迁移卸载说明](docs/安装升级迁移卸载.md)。
+源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。`agent-bridge-aun` 仅发布后台与维护工具；安装器会分别下载 AUN Core、ABWeb 与桌面 Agent 管理员三个独立 npm 包，再按本机桌面下载其它插件。各插件单独发布、升级，不需要同步发布后台。总包包括安装、迁移脚本和[安装升级迁移卸载说明](docs/安装升级迁移卸载.md)。
 
 ## 从桌面 Agent 安装（Windows）
 
@@ -67,14 +67,15 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 
 ## npm 插件
 
-默认包 `agent-bridge-aun` 内置 ABWeb、AUN 与桌面 Agent 管理员。安装器检测到本机桌面客户端后，才下载对应桌面插件：
+后台包 `agent-bridge-aun` 不再内置插件。安装器先启动控制服务，再安装、启动三个默认插件；检测到本机桌面客户端后，再下载对应桌面插件。已有后台也可单独补装默认插件：
 
 ```powershell
 npm install -g agent-bridge-aun@latest
 aba start
+node "$(npm root -g)/agent-bridge-aun/dist/agent-bridge-install/plugins.cjs" install
 ```
 
-三个基础插件会从核心包的 `plugins/` 目录自动发现。桌面及其它可选插件仍分别发布为独立 npm 包；安装与发布说明见
+三个默认插件与其它 npm 插件统一位于 `~/.agent-bridge/state/npm/<包名>/node_modules/<包名>`。已安装托管包为默认插件的唯一有效来源，后台升级不会带回内置版本。旧内置副本在同版本独立包下载、校验并启动成功后清理；断网或加载失败时保留原副本并记录原因，下次启动重试。源码开发仍使用工程 `plugins/`。安装与发布说明见
 [`docs/npm-publishing.md`](docs/npm-publishing.md)。
 
 `aba start` 启动时会查询核心包和托管插件的 npm 最新版本，检查状态保存于 aba 状态目录的
@@ -116,9 +117,9 @@ abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，�
 插件仍在 daemon 的同一个 Node.js 进程内运行。修改插件入口依赖后应重启 daemon，避免模块缓存
 影响新代码。
 
-npm 尚未发布时，核心包内置的 AUN、ABWeb 与 manager 仍会出现在插件列表。ABWeb 的“安装本地插件”
+源码开发时，工程目录中的 AUN、ABWeb 与 manager 会出现在插件列表。ABWeb 的“安装本地插件”
 可填写 **Windows 主机上**包含 `plugin.json` 的目录路径，例如编译后的
-`C:\path\to\agent_bridge\packages\dsh`；安装后可在下拉框中启动。已内置的千问办公无需再次安装。
+`C:\path\to\agent_bridge\packages\dsh`；安装后可在下拉框中启动。源码目录中已发现的千问办公无需再次安装。
 “安装 npm 插件”只适用于包已经公开发布的情况。npm 发布令牌仅供发布脚本向 npm 官网认证，
 与 abweb 配置码无关；账号锁定期间无需填写发布令牌。
 
@@ -233,4 +234,4 @@ Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README
 自动升级需先发布新总包，再按发布门槛发布高于旧安装版本的旧名过渡包；只发布新总包或只发布 `mu-agent-bridge`，不能使上述旧后台自动发现更新。这里的构建支持不代表过渡包已经发布，也不代表旧启动脚本、目录迁移与回滚已在所有旧安装上验收。
 abweb“版本管理”显示各包 npm 最新版本的“最新更新时间”，取该版本的发布时间；本地化显示，无有效数据时为“未知”，不会用检查时间代替。
 
-默认主包仅携带 AUN、ABWeb 与 manager。安装器仅为本机检测到的桌面客户端下载对应插件；其它可选插件可在 ABWeb 中显式安装。旧 `.mab` 配置首次运行时迁入 `.agent-bridge`，冲突文件保存在 `migration-conflicts/legacy-mab`。
+默认主包不携带插件，安装器独立下载 AUN、ABWeb 与 manager。安装器仅为本机检测到的桌面客户端下载对应插件；其它可选插件可在 ABWeb 中显式安装。旧 `.mab` 配置首次运行时迁入 `.agent-bridge`，冲突文件保存在 `migration-conflicts/legacy-mab`。

@@ -1,6 +1,6 @@
 # 千问办公插件
 
-供 `mu-agent-bridge` 使用的千问办公插件。核心包已内置此插件；独立包适用于单独发布和安装。
+供 `agent-bridge-aun` 后台使用的千问办公独立插件。核心包不携带插件副本，安装器只在检测到千问客户端后下载。
 
 安装：`npm install -g agent-bridge-qwenwork`。插件需要 Windows 千问办公开启 CDP 端口 `9228`。
 

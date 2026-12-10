@@ -25,7 +25,7 @@ test("Windows 安装向导隔离旧后台并固定 AUN 请求端口", { skip: pr
   assert.match(stdout, /验证通过/);
 });
 
-test("Windows 安装包包括三个基础插件、桌面按需发现和 per-user 卸载定义", async () => {
+test("Windows 安装器独立安装默认插件、桌面按需发现并提供 per-user 卸载", async () => {
   const [wxs, setup, launcher, build, uninstall, maintenance, qwenPlugin, workbuddyPlugin] = await Promise.all([
     readFile("installer/Product.wxs", "utf8"),
     readFile("installer/setup.ps1", "utf8"),
@@ -78,6 +78,9 @@ test("Windows 安装包包括三个基础插件、桌面按需发现和 per-user
   assert.match(await readFile("installer/automatic.ps1", "utf8"), /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
   assert.match(setup, /function Update-BridgeScheduledTask/);
+  assert.match(setup, /dist\\skills\\agent-bridge-install\\scripts\\plugins\.cjs/);
+  assert.match(setup, /\$pluginInstaller install 2>&1/);
+  assert.match(setup, /默认插件安装失败/);
   assert.match(setup, /function Remove-OldBridgeInstallations/);
   assert.match(setup, /function Read-SetupJsonFile/);
   assert.match(setup, /ConvertFrom-Json -InputObject \$json/);

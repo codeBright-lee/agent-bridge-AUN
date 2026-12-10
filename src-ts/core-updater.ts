@@ -129,16 +129,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
         for (const scoped of await readdir(join(candidate, "node_modules", entry.name))) entries.push(join("node_modules", entry.name, scoped));
       } else entries.push(join("node_modules", entry.name));
     }
-    // 本地安装的插件及其高版本也在 plugins 下，只替换发布包管理的文件。
-    for (const plugin of await readdir(join(candidate, "plugins"), { withFileTypes: true }).catch(error => {
-      if (error.code === "ENOENT") return [];
-      throw error;
-    })) {
-      const pluginPath = join("plugins", plugin.name);
-      if (plugin.isDirectory()) {
-        for (const entry of await readdir(join(candidate, pluginPath))) entries.push(join(pluginPath, entry));
-      } else entries.push(pluginPath);
-    }
+    // 插件由独立包管理；旧副本由新后台接管成功后清理，不随后台覆盖。
     const previousEntries = new Set<string>();
     await mkdir(backup);
     for (const entry of entries) {

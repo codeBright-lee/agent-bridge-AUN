@@ -35,7 +35,7 @@ try {
 } finally { Remove-Item -LiteralPath $npmPathFixture -Recurse -Force }
 
 # 用真实 cmd 子进程验证 npm 标准错误流的警告不触发 PowerShell 提前中止。
-$installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最新合并 npm 包 agent-bridge-aun@latest。'")
+$installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最新后台 npm 包 agent-bridge-aun@latest。'")
 $installEnd = $source.IndexOf("    Write-SetupLog 'npm 包安装完成。'", $installStart)
 if ($installStart -lt 0 -or $installEnd -lt 0) { throw '缺少 npm 安装流程。' }
 $installFlow = $source.Substring($installStart, $installEnd - $installStart)
@@ -45,6 +45,7 @@ New-Item -ItemType Directory $npmFixtureRoot | Out-Null
 try {
     $npmCommand = [pscustomobject]@{ Source = (Join-Path $npmFixtureRoot 'npm.cmd') }
     $modulesRoot = Join-Path $npmFixtureRoot 'node_modules'
+    $script:AgentBridgeUserRoot = Join-Path $npmFixtureRoot 'user-config'
     $bridgeRoot = Join-Path $modulesRoot 'agent-bridge-aun'
     New-Item -ItemType Directory -Force $bridgeRoot | Out-Null
     $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'
@@ -307,11 +308,12 @@ catch {
 }
 if (-not $failed) { throw 'HTTP 失败被错误标记为成功。' }
 
-# 地址文件仍指向旧进程时继续等待，并等待本次进程的 AUN 插件就绪。
+# 忽略旧进程地址，先等纯后台健康，再执行独立插件安装入口。
 $start = $source.IndexOf("    Write-SetupLog '步骤：启动桥接后台。'")
 $end = $source.IndexOf('    $result = Invoke-AutomaticSetup', $start)
 if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
-function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
+$script:nodeExecutable = (Get-Command node.exe).Source
+function Get-Command { [pscustomobject]@{ Source = $script:nodeExecutable } }
 function Start-Process { [pscustomobject]@{ Id = 301 } }
 $bridgeCli = 'C:\Users\molian\node_modules\agent-bridge-aun\dist\src-ts\cli.js'
 $script:addressReads = 0
@@ -322,16 +324,29 @@ function Read-SetupJsonFile {
     return ConvertFrom-Json -InputObject $json
 }
 $script:healthReads = 0
+$script:pluginReads = 0
 function Invoke-RestMethod {
     param($Uri)
-    if ($Uri -ne 'http://127.0.0.1:51111/api/plugins') { throw '查询了旧进程的状态。' }
-    $script:healthReads++
-    $status = if ($script:healthReads -eq 1) { 'starting' } else { 'ready' }
-    return @{ plugins = @(@{ id = 'aun'; status = $status }) }
+    if ($Uri -eq 'http://127.0.0.1:51111/api/health') {
+        $script:healthReads++
+        return @{ status = $(if ($script:healthReads -eq 1) { 'starting' } else { 'ok' }) }
+    }
+    if ($Uri -eq 'http://127.0.0.1:51111/api/plugins') {
+        $script:pluginReads++
+        return @{ plugins = @(@{ id = 'aun'; status = 'ready'; version = '1.0.90' }) }
+    }
+    throw '查询了旧进程的状态。'
 }
 function Start-Sleep { }
-Invoke-Expression $source.Substring($start, $end - $start)
-if ($port -ne 51111 -or $script:addressReads -ne 3 -or $script:healthReads -ne 2) { throw '后台等待逻辑没有忽略旧进程或未等待 AUN 就绪。' }
+$bridgeRoot = Join-Path $env:TEMP ('bridge-plugin-entry-' + [guid]::NewGuid().ToString('N'))
+$entryDirectory = Join-Path $bridgeRoot 'dist\skills\agent-bridge-install\scripts'
+New-Item -ItemType Directory -Force $entryDirectory | Out-Null
+try {
+    [IO.File]::WriteAllText((Join-Path $entryDirectory 'plugins.cjs'), "if(process.argv[2]!=='install')process.exit(19);console.log('plugin-entry-ok');")
+    Invoke-Expression $source.Substring($start, $end - $start)
+    if ($port -ne 51111 -or $script:addressReads -ne 3 -or $script:healthReads -ne 2 -or $script:pluginReads -ne 1) { throw '后台等待逻辑没有先核验健康再安装插件。' }
+    if (($script:setupMessages -join "`n") -notmatch 'plugin-entry-ok') { throw '没有运行独立插件安装入口。' }
+} finally { Remove-Item -LiteralPath $bridgeRoot -Recurse -Force }
 
 $script:aidChoice = '1'
 $script:aidChoiceReads = 0

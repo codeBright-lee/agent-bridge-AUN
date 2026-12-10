@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-10",
+  "scope": "默认插件独立安装与加载迁移；只做隔离验收，不正式发布 npm",
+  "artifact": {
+    "commit": "771269073454cdaa38026c6613bd03b6b98142b9",
+    "package": {
+      "name": "agent-bridge-aun",
+      "version": "1.0.108",
+      "filename": "agent-bridge-aun-1.0.108.tgz",
+      "integrity": "sha512-zMXWdz4ejUKtxtCktLJHRqJ7gdi/at/9Pq6e+7SYq6YKOnIWxGsgwukh0rxga7XD4UvRlYfB9m4FMpI2bHKaRA==",
+      "shasum": "3a20b50907efc0553165d2e38356f4cb0c2e221b"
+    },
+    "sha256": "73c818928eb5cd5f5e0f240d00fffee4c6be2199bfadfbd93f8d04ff90360c9f"
+  },
+  "local": {
+    "tests": 3266,
+    "passed": 3232,
+    "failed": 0,
+    "skipped": 34,
+    "skippedReason": "Windows 平台、原生辅助程序或交互条件不满足；本轮另在 .246 执行安装向导与回滚专项",
+    "packagePreflight": "21 个包均通过，仅预检",
+    "isolatedInstall": "后台 tarball 实际安装并加载，三个独立插件入口加载，三个工具 --help 成功",
+    "diffCheck": "通过"
+  },
+  "windows": {
+    "host": "molian@192.168.31.246",
+    "hostname": "DESKTOP-HANKUMD",
+    "node": "v24.22.1",
+    "powershell": "5.1.26100.10248",
+    "installerRegression": "安装向导、npm 输出处理、纯后台健康等待、独立插件入口及回滚重试通过",
+    "result": {
+      "sourceCommit": "771269073454cdaa38026c6613bd03b6b98142b9",
+      "checks": [
+        "无插件副本的后台可独立启动并通过健康检查",
+        "通过真实 npm 下载三个独立插件；重复安装保留版本及加载来源",
+        "重启从 state/npm 加载三个独立插件",
+        "真实后台 1.0.106 切换至提交候选 1.0.108 并重启健康，托管插件未被覆盖",
+        "候选后台实际启动后注入验收拒绝，旧后台 1.0.106 恢复并通过健康检查",
+        "卸载默认插件保留配置、会话和身份；重启不复活，重复卸载成功",
+        "仅有旧副本时按原版本从真实 npm 迁入独立包，清理旧发布文件并通过重启加载"
+      ],
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.90",
+          "path": "C:\\Users\\molian\\AppData\\Local\\Temp\\agent-bridge-independent-77126907-r3\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+          "managed": true,
+          "status": "ready"
+        },
+        {
+          "id": "abweb",
+          "version": "1.0.33",
+          "path": "C:\\Users\\molian\\AppData\\Local\\Temp\\agent-bridge-independent-77126907-r3\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+          "managed": true,
+          "status": "ready"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.7",
+          "path": "C:\\Users\\molian\\AppData\\Local\\Temp\\agent-bridge-independent-77126907-r3\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+          "managed": true,
+          "status": "ready"
+        }
+      ],
+      "productionUnchanged": true,
+      "legacyVersions": [
+        {
+          "id": "aun",
+          "version": "1.0.87"
+        },
+        {
+          "id": "abweb",
+          "version": "1.0.31"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.6"
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "未正式发布 npm；候选沿用源码版本 1.0.108，只用于隔离验收，不能作为同版本正式产物发布",
+    "未替换正式后台，未打正式发布标签",
+    "未新建网络身份、发送 AUN 消息或执行桌面 Agent/CDP 业务；身份及会话保留检查使用隔离标记文件",
+    "旧后台 1.0.106 还包含其它内置插件；本轮只迁移三个默认插件，不删除其它未知或用户目录"
+  ]
+}

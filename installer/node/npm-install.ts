@@ -7,6 +7,7 @@ import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
 import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
+import { ensureDefaultPlugins } from "./plugin-packages";
 
 const help = "用法：node scripts/install.cjs [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--allow-workbuddy-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
 export function npmInstallOptions(argv: string[]) {
@@ -74,23 +75,16 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
     const metadata = await readJson<any>(join(root, "package.json"));
     if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
     await readFile(join(root, "dist", "src-ts", "cli.js"));
-    const ids = await readdir(join(root, "plugins"));
-    if (ids.length !== 3 || !["aun", "manager", "abweb"].every(id => ids.includes(id))) throw new Error("后台包不符合 AUN、管理员与 ABWeb 三插件清单。");
-    for (const id of ids) {
-      const pluginRoot = join(root, "plugins", id);
-      const manifest = await readJson<any>(join(pluginRoot, "plugin.json"));
-      const pkg = await readJson<any>(join(pluginRoot, "package.json"));
-      if (manifest.id !== id || manifest.version !== pkg.version) throw new Error(`插件 ${id} 的包与清单不一致。`);
-      for (const file of [manifest.entry, manifest.configSchema]) {
-        if (typeof file !== "string" || !resolve(pluginRoot, file).startsWith(resolve(pluginRoot) + "/") && !resolve(pluginRoot, file).startsWith(resolve(pluginRoot) + "\\")) throw new Error(`插件 ${id} 的入口或 schema 路径无效。`);
-        await readFile(join(pluginRoot, file));
-      }
-    }
+    const plugins = await readdir(join(root, "plugins")).catch(error => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    if (plugins.length) throw new Error("后台包不得携带插件副本，请使用独立插件包。");
     return { directory, version: metadata.version as string };
   } catch (error) { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); throw error; }
 }
 
-export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "install">, registerAutostart: boolean, recovery = worker): Promise<Api> {
+export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "install">, registerAutostart: boolean, recovery = worker, validate?: (api: Api) => Promise<void>): Promise<Api> {
   const backup = await mkdtemp(join(context.install, ".npm-rollback-"));
   const moved: string[] = [], installed: string[] = [];
   const hadApp = existsSync(join(context.install, "app"));
@@ -103,7 +97,9 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
       if (existsSync(join(context.install, name))) { await rename(join(context.install, name), join(backup, name)); moved.push(name); }
       await rename(join(payload, name), join(context.install, name)); installed.push(name);
     }
-    return await worker.install(registerAutostart);
+    const api = await worker.install(registerAutostart);
+    await validate?.(api);
+    return api;
   } catch (error) {
     if (!moved.length && !installed.length) throw error;
     try {
@@ -196,7 +192,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
     wizard.status(`后台 ${download.version} 下载并校验完成，正在启动并核验健康状态。`);
     const worker = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log, wizard.signal);
     switching = true;
-    const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery);
+    const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery, api => ensureDefaultPlugins(api, wizard));
     wizard.progress({ id: "backend", label: "1. 安装准备", status: "done", detail: `后台 ${download.version} 已启动并通过健康检查。` });
     const pluginFailures = await updatePlugins(api, wizard);
     return { api, worker, pluginFailures, version: download.version };
