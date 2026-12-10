@@ -71,7 +71,9 @@ async function main() {
         assert(plugin && plugin.managed === true && plugin.status === 'ready', id + ' 独立插件未就绪。');
         assert(path.resolve(plugin.path).startsWith(path.join(context.state, 'npm') + path.sep), id + ' 加载来源不是独立目录。');
       }
-      assert(!existsSync(path.resolve(context.cli, '../../..', 'plugins')), '安装目录残留插件副本。');
+      // 后台发现插件时会创建空的搜索目录；只拒绝其中存在实际发布文件。
+      const copies = await fs.readdir(path.resolve(context.cli, '../../..', 'plugins')).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+      assert.equal(copies.length, 0, '安装目录残留插件副本。');
       assert.deepEqual((await api.request('/api/plugins/aun/identities')).bindings, beforeIdentities.bindings, '原身份关联发生变化。');
       assert.equal(hash(await fs.readFile(progressFile)), hash(progressBefore), '原安装身份进度发生变化。');
       return plugins.map(({ id, version, status, path, managed }) => ({ id, version, status, path, managed }));
