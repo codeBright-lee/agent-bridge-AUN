@@ -20,7 +20,7 @@ async function main() {
   const onlineConfig = path.join(process.env.USERPROFILE, ".agent-bridge/state/aun/config.json");
   const before = await fs.readFile(onlineConfig);
   const context = paths(path.join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: path.join(root, "Local"), TMPDIR: root });
-  const journal = new Journal(context), result = { sourceCommit, ownerAid, bridgeAid, passed: false };
+  const journal = new Journal(context), result = { sourceCommit, ownerAid, bridgeAid, receivedOperationIds: received, approvalResults: [], passed: false };
   const plugins = [];
   async function activate(label, config) {
     const plugin = new AunPlugin({ ingress: { publish: async () => undefined } }), routes = new Map();
@@ -46,11 +46,17 @@ async function main() {
     const createdOwner = await owner.plugin.identity.create(ownerAid, ownerAid);
     assert.equal(createdOwner.directorySync.status, "synced", JSON.stringify(createdOwner));
     const ownerClient = owner.plugin.clients.get(ownerAid).client;
+    // SDK 仅在有消息订阅时自动拉取 P2P 消息，单独订阅 ownership.request 不会启动拉取。
+    ownerClient.on("message.received", () => {});
     ownerClient.on("ownership.request", request => {
       if (request.sub_aid !== bridgeAid || request.owner_aid !== ownerAid || request.requester_aid !== bridgeAid || request.action !== "bind.request") return;
       received.push(request.operation_id);
+      journal.write(`测试 Owner 收到申请：AID=${bridgeAid}；Owner=${ownerAid}；operation_id=${request.operation_id}`);
       // 离开 SDK 事件回调后批准，避免阻塞同一消息队列。
-      setTimeout(() => { const task = ownerClient.acceptOwnershipRequest(request.operation_id); task.catch(() => {}); approvals.push(task); }, 0);
+      setTimeout(() => {
+        const task = ownerClient.acceptOwnershipRequest(request.operation_id).then(value => { result.approvalResults.push(value); return value; });
+        task.catch(error => journal.error(error)); approvals.push(task);
+      }, 0);
     });
     const bridge = await activate("bridge", { aun_path: path.join(root, "bridge", "keystore") });
     const api = {
@@ -79,6 +85,8 @@ async function main() {
     assert.deepEqual(received, [state.ownerRequest.operationId], "续装不得重新发送 Owner 申请");
     result.operationId = received[0]; result.submittedAt = state.ownerRequest.submittedAt;
     result.maintenanceLog = journal.file; result.resumedWithoutResend = true; result.passed = true;
+  } catch (error) {
+    result.error = String(error); journal.error(error); throw error;
   } finally {
     for (const plugin of plugins.reverse()) await plugin.deactivate("stop");
     const after = await fs.readFile(onlineConfig);
