@@ -1,0 +1,121 @@
+{
+  "verifiedAt": "2026-12-10T13:32:36.581Z",
+  "host": "DESKTOP-56VQH0B",
+  "source": {
+    "commit": "771269073454cdaa38026c6613bd03b6b98142b9",
+    "dirty": false
+  },
+  "health": {
+    "status": "ok",
+    "plugins": 3
+  },
+  "plugins": [
+    {
+      "id": "abweb",
+      "version": "1.0.33",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+      "managed": true
+    },
+    {
+      "id": "aun",
+      "version": "1.0.90",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+      "managed": true
+    },
+    {
+      "id": "manager",
+      "version": "1.0.7",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+      "managed": true
+    }
+  ],
+  "sessionId": "session-adbbdc54-7b7e-4a89-b64c-aaf4b3e10890",
+  "candidateSha256": "73c818928eb5cd5f5e0f240d00fffee4c6be2199bfadfbd93f8d04ff90360c9f",
+  "scriptSha256": "d884adf780d06e955bbf319ea85db7b35f5aefcf6e88d057c608f13344c96bf8",
+  "bridgeAid": "bridge-a1b2c3.agentid.cn",
+  "ownerAid": "lihui7.agentid.cn",
+  "ownerStatus": "single_sided",
+  "ownerConfirmedAid": null,
+  "installerCompleted": false,
+  "report": {
+    "completedAt": "2026-12-10T13:32:01.158Z",
+    "sourceCommit": "771269073454cdaa38026c6613bd03b6b98142b9",
+    "candidateSha256": "73c818928eb5cd5f5e0f240d00fffee4c6be2199bfadfbd93f8d04ff90360c9f",
+    "daemonVersion": "1.0.108",
+    "installed": [
+      {
+        "id": "abweb",
+        "version": "1.0.33",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+        "managed": true
+      },
+      {
+        "id": "aun",
+        "version": "1.0.90",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+        "managed": true
+      },
+      {
+        "id": "manager",
+        "version": "1.0.7",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+        "managed": true
+      }
+    ],
+    "restarted": [
+      {
+        "id": "abweb",
+        "version": "1.0.33",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+        "managed": true
+      },
+      {
+        "id": "aun",
+        "version": "1.0.90",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+        "managed": true
+      },
+      {
+        "id": "manager",
+        "version": "1.0.7",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+        "managed": true
+      }
+    ],
+    "bindingsPreserved": true,
+    "onboardingPreserved": true,
+    "ownerApproval": "保留原状态，未修改或宣称已批准",
+    "npmPublished": false
+  },
+  "dsh": {
+    "sessionId": "session-adbbdc54-7b7e-4a89-b64c-aaf4b3e10890",
+    "title": "Agent Bridge 插件迁移安装验收 — DeepSeek Harness",
+    "previewExitCode": 0,
+    "installExitCode": 0,
+    "evidence": "CDP 只读采集桌面实际会话的最终结果；DSH 执行命令，工程维护者另查本机后台 API。",
+    "finalText": "脚本已正常执行到结束，真实退出码为 0，result.json 已生成并保存，后台重启后的复核通过。\n\n执行记录\n步骤\t命令\t退出码\n预检\tnode .\\install-local.cjs --preview\t0\n正式安装\tnode .\\install-local.cjs\t0\n\n脚本输出确认：首次加载通过，正在重新启动后台并复核独立插件。 → 安装成功，重启复核通过，退出码 0。原身份与 Owner 进度保留。\n\n后台健康\n地址 127.0.0.1:26107，当前 PID 为 21648；重启前的替换进程已退出，PID 已变更，说明重启确实发生\n/api/health → {\"status\":\"ok\",\"plugins\":3}\n版本 1.0.108，候选 SHA-256 73c81892…60c9f，源码 commit 77126907…42b9 均与预期一致\n三个插件：首次加载与重启后一致\n插件\t版本\t首次加载\t重启后\tmanaged\t独立路径\nAUN\t1.0.90\tready\tready\ttrue\tC:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore\nABWeb\t1.0.33\tready\tready\ttrue\tC:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb\nmanager\t1.0.7\tready\tready\ttrue\tC:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager\n\n我另外查询了实时接口，确认与 result.json 完全吻合，三个插件均从 state\\npm 独立目录加载；后台包内的插件搜索目录实际条目数为 0，也就是此前误判的空搜索目录，没有插件副本。\n\n身份与 Owner（如实单列）\nbindingsPreserved: true：AUN 身份关联与安装前完全一致\nonboardingPreserved: true：installer-onboarding.json 的哈希未变\nOwner 审批：保留原状态，未修改，也不是已完成或已批准。 未新建或改绑身份，未改动审批状态，本次未运行全量身份关联或桌面 Agent AID 关联流程；这两项仍需按原流程继续\nnpmPublished: false：本次只使用固定摘要校验的本地候选，未改用 registry 旧后台，也未发布新版本\n其它\n沿用原有 MSI 运行时与 msi-online 安装来源，未改动；用户数据未卸载\n仅操作了本候选目录与本工程安装，未升级 DSH 或其它应用，未修改脚本、tools\\ 或 README.md\n\n结果文件：result.json"
+  },
+  "installerScriptCommit": "0401346c",
+  "delivery": {
+    "path": "C:\\Users\\molian\\Desktop\\ab193-install-candidate",
+    "zip": "agent-bridge-install-193-candidate-0401346c.zip",
+    "sha256": "4a3a0978a187ad9c1d820f2731fb0e803445c8b0607caf1d03dcd2a1a06bab73"
+  },
+  "cleanup": {
+    "temporary193TasksRemoved": true,
+    "temporary193ScriptsRemoved": true,
+    "isolated246PreviewRemoved": true,
+    "postCleanup193Health": "ok",
+    "postCleanup246Health": "ok",
+    "deliveredNewMsi": false
+  }
+}
