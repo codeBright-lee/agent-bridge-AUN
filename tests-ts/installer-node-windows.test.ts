@@ -48,9 +48,15 @@ test("后台控制 API 健康后即可返回安装器，不等待 AUN 插件", a
     pid = (await readJson<any>(join(state, "daemon-address.json"))).pid;
     assert.equal((await api.request<any>("/api/health")).plugins, 0);
   } finally {
-    if (pid) process.kill(pid);
+    if (pid) {
+      process.kill(pid);
+      for (let i = 0; i < 50; i++) {
+        try { process.kill(pid, 0); } catch { break; }
+        await pause(100);
+      }
+    }
     if (previous === undefined) delete process.env.AGENT_BRIDGE_STATE_DIR; else process.env.AGENT_BRIDGE_STATE_DIR = previous;
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
   }
 });
 
