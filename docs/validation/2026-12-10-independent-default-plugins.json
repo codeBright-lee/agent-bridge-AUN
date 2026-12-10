@@ -98,5 +98,14 @@
     "archiveSourceCommit": "771269073454cdaa38026c6613bd03b6b98142b9",
     "remoteTemporaryDirectoriesRemoved": true,
     "productionHealthyAfterCleanup": true
+  },
+  "documentationUpdate": {
+    "archive": "dist/agent-bridge-install-77126907-docs.zip",
+    "sha256": "f984d1787d0367e4c5dad5282c7d78202dcda8d720489f57c7e76bd65b2f9412",
+    "changedEntries": [
+      "agent-bridge-install/README.md"
+    ],
+    "runtimeFilesUnchanged": true,
+    "validation": "对比原压缩包全部文件内容，仅 README.md 更新；提示词命令与现有入口一致"
   }
 }

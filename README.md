@@ -15,6 +15,8 @@ node node_modules/agent-bridge-aun/dist/skills/agent-bridge-install/scripts/inst
 
 需要 Windows x64、Node.js 22.16 或更高版本及 npm。`npm install` 只下载包；第二行是只读预检，第三行才安装后台、按已安装桌面下载对应插件并处理身份关联。管理员 AID 默认生成，可用 `--aid` 指定；全新安装默认以管理员自身作为 Owner，填写 `--owner` 时由该 Owner 完成真实协议批准。安装说明和可复用技能分别位于包内 `dist/skills/agent-bridge-install/SKILL.md`、`dist/skills/agent-bridge-migrate/SKILL.md`；所有脚本运行文件随总包提供，桌面 Agent 可以直接读说明、执行脚本并在当前对话展示输出。目录位置以本次 `npm install` 的工作目录为准；全局安装时可用 `npm root -g` 定位总包。
 
+使用独立安装工具包时，可直接复制[给 WorkBuddy 或 DSH 的安装提示词](docs/安装升级迁移卸载.md#单独交给桌面-agent-执行)，替换工具目录后让桌面 Agent 执行。
+
 升级后的后台会自动检测、迁移旧目录。仅需手动重试时，在已安装总包的目录执行：
 
 ```powershell
