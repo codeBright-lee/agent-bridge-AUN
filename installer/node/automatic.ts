@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { aidPattern, Api, BridgeApi, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
+import { aidPattern, Api, BridgeApi, BridgeApiError, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
 
 export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
 export interface IdentityInput extends IdentitySelection { locked: boolean; }
@@ -125,7 +125,16 @@ export class AutomaticSetup {
       // 先记录发送意图；中断且未取得请求号时不自动重发，避免重复派活。
       await saveJson(file, state);
       this.ui.status(`向 ${label} 发送安装测试：${state.bridgeAid} → ${aid}；预期回复：${check.token}`);
-      record = (await this.api.command<any>(["message", "send", "--self", check.selfAid, "--to", aid, "--thread", check.threadId, "--text", `这是安装连通性测试。请勿调用工具或修改文件，只回复：${check.token}`, "--encrypt", "yes", "--wait", "0", "--ttl", "180"])).data?.record;
+      try {
+        record = (await this.api.command<any>(["message", "send", "--self", check.selfAid, "--to", aid, "--thread", check.threadId, "--text", `这是安装连通性测试。请勿调用工具或修改文件，只回复：${check.token}`, "--encrypt", "yes", "--wait", "0", "--ttl", "180"])).data?.record;
+      } catch (error) {
+        const data = error instanceof BridgeApiError ? error.data : undefined;
+        if (data?.selfAid === check.selfAid && data.peerAid === aid && data.status === "unknown" && typeof data.requestId === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(data.requestId)) {
+          check.requestId = data.requestId; await saveJson(file, state);
+          this.ui.status(`测试发送状态未知，已保留请求 ${check.requestId}；重试将只查询原消息。`);
+        }
+        throw error;
+      }
       if (!record || typeof record.requestId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(record.requestId)) throw new Error("测试发送结果未知，未取得请求号，未自动重发；请查看日志核对。");
       check.requestId = record.requestId; await saveJson(file, state);
     } else if (!check.requestId) throw new Error("测试发送结果未知，未取得请求号，未自动重发；请查看日志核对。");

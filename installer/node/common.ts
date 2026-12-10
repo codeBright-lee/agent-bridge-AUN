@@ -125,6 +125,9 @@ export async function run(file: string, argv: string[], timeout = 120_000): Prom
 export function systemExe(name: string): string { return join(process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows", "System32", name); }
 export async function open(context: Paths, value: string): Promise<void> { await run(context.host, ["open", value]); }
 export interface Api { request<T = any>(path: string, method?: string, body?: unknown, timeout?: number): Promise<T>; command<T = any>(argv: string[]): Promise<T>; }
+export class BridgeApiError extends Error {
+  constructor(message: string, readonly data: any, options?: ErrorOptions) { super(message, options); }
+}
 export class BridgeApi implements Api {
   constructor(readonly port: number, readonly signal?: AbortSignal) { if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("后台端口无效"); }
   async request<T = any>(path: string, method = "GET", body?: unknown, timeout = 120_000): Promise<T> {
@@ -132,13 +135,17 @@ export class BridgeApi implements Api {
     try {
       const response = await fetch(url, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: this.signal ? AbortSignal.any([this.signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout) });
       const text = await response.text();
-      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}\n${text}`);
+      if (!response.ok) {
+        let data: unknown;
+        try { data = JSON.parse(text)?.data; } catch { /* 非 JSON 错误仍保留原始正文。 */ }
+        throw new BridgeApiError(`HTTP ${response.status} ${response.statusText}\n${text}`, data);
+      }
       return JSON.parse(text) as T;
-    } catch (error) { throw new Error(`后台接口失败：${method} ${url}`, { cause: error }); }
+    } catch (error) { throw new BridgeApiError(`后台接口失败：${method} ${url}`, error instanceof BridgeApiError ? error.data : undefined, { cause: error }); }
   }
   async command<T = any>(argv: string[]): Promise<T> {
     const result = await this.request<any>("/api/plugins/aun/commands", "POST", { protocolVersion: 1, argv });
-    if (result.ok !== true) throw new Error(`AUN 命令失败（${argv[0]}）：${JSON.stringify(result)}`);
+    if (result.ok !== true) throw new BridgeApiError(`AUN 命令失败（${argv[0]}）：${JSON.stringify(result)}`, result.data);
     return result;
   }
 }

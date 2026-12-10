@@ -151,6 +151,36 @@ test("测试发送结果未知时保留现场，续装不得自动重发", async
   } finally { await f.close(); }
 });
 
+for (const matching of [true, false]) test(`发送报错含${matching ? "原" : "其它"}身份请求号时${matching ? "保存并查询" : "拒绝保存"}，不重复发送`, async () => {
+  const f = await fixture(), api = new FakeApi();
+  const server = createServer(async (req, res) => {
+    try {
+      let raw = ""; for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : undefined;
+      const result: any = req.url === "/api/plugins/aun/commands" ? await api.command(body.argv) : await api.request(req.url!, req.method, body);
+      if (body?.argv?.[0] === "message" && body.argv[1] === "send") {
+        const record = result.data.record;
+        res.writeHead(502, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, data: { requestId: record.requestId, selfAid: matching ? record.selfAid : "other.agentid.cn", peerAid: record.peerAid, status: "unknown" } })); return;
+      }
+      res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, ...result }));
+    } catch (error) { res.writeHead(500); res.end(String(error)); }
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  try {
+    const setup = new AutomaticSetup(new BridgeApi(address.port), f.context, f.log, f.ui, async id => id === "workbuddy" ? "客户端.exe" : undefined, { agents: { qwenwork: { mode: "skip" } } });
+    const first = await setup.run();
+    assert.equal(first.completed, false);
+    const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(saved.agents.workbuddy.messageTest.requestId, matching ? api.messages[0].record.requestId : undefined);
+    const repeated = await setup.run();
+    assert.equal(repeated.completed, matching, JSON.stringify(repeated.failures));
+    assert.equal(api.messages.length, 1);
+    assert.equal(api.messageQueries, matching ? 1 : 0);
+  } finally { await new Promise<void>(done => server.close(() => done())); await f.close(); }
+});
+
 test("测试回包身份或话题不符时拒绝成功，不解除原绑定", async () => {
   const f = await fixture(), api = new FakeApi();
   const command = api.command.bind(api);
