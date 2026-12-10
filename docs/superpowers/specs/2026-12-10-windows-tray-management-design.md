@@ -4,7 +4,7 @@
 
 ## 1. 建议与产品边界
 
-建议优先评估 **Avalonia＋C#**，以 **Flutter＋Dart** 为另一候选：两者均可制作独立的 Windows/macOS 桌面界面，无需嵌入浏览器。Avalonia 更接近用户熟悉的 WPF/XAML 开发方式；Flutter 可参考本机 ACP-APP 的实现经验。最终选型应在评审后通过小样验证外观、托盘行为和实际资源占用。
+结合“不要自建 C++/Rust 桥接、界面直接调用 CLI”的要求，建议优先评估 **Avalonia＋C#**，以 **Flutter＋Dart** 为对照。两者都能制作独立的 Windows/macOS 桌面界面，无需嵌入浏览器。Avalonia 更接近用户熟悉的 WPF/XAML 开发方式，而且 Windows 程序可由 C# 进程直接启动 CLI，不必维护 Flutter Windows 宿主。对这个简单管理壳，Avalonia 有机会减少常驻渲染开销和构建链复杂度；但没有同机实测，不能先承诺包体或内存一定更小。最终用同一配置页、托盘入口和 CLI 调用做小样比较。
 
 **WPF 只能运行在 Windows。** .NET 跨平台不等于 WPF 跨平台。WinForms 与 WPF 是两个不同的界面框架，也都不能把同一套界面直接发布到 macOS。若明确需要 Mac，首版即使用跨平台框架，可减少后续重写界面的工作。
 
@@ -14,6 +14,7 @@
 
 - 桌面管理器拥有独立界面，不加载 ABWeb 页面；ABWeb 继续作为独立 Web 管理入口。
 - 桌面壳不要求使用 TypeScript。C#、Dart 或 C++ 程序均可启动既有 CLI；后台与安装业务可继续使用 TypeScript/Node.js。
+- 桌面壳不新增自有 C++/Rust 业务桥接，不把 Rust 库链接进 UI 进程。界面通过有参数边界的子进程直接调用现有 CLI；即使 CLI 进程失败，也不应连带崩掉界面。
 - 不把后台、AUN 身份协议、插件接入逻辑复制到界面层。优先复用现有 CLI 与安装执行流程，仅补足界面调用需要的结构化入口。
 - npm 负责后台与插件的安装、升级；普通按钮调用已安装的 CLI，不在每次点击时执行 npm 安装。
 - 首版只做管理与配置，不做聊天客户端、任意命令终端或多主机控制台。
@@ -26,8 +27,8 @@
 
 | 方案 | Windows / macOS | 界面与运行方式 | 交付及维护成本 | 对本需求的判断 |
 | --- | --- | --- | --- | --- |
-| **Avalonia / C# / XAML** | 均支持 | 独立桌面 UI，常用 Skia 渲染；支持主题、模板和自定义控件；不是网页，也不是在 Mac 上运行 WPF | 通常需要 .NET 运行时及框架原生库，可随应用打包；托盘、登录启动与安装需平台适配 | **优先建议**：适合状态、列表和配置窗口，开发方式接近 WPF |
-| **Flutter / Dart** | 均支持 | 自有渲染引擎，可制作统一且精细的界面；发布包含编译后的 Dart 代码、引擎及插件 | 不携带 Chromium，但包含 Flutter 引擎、资源和平台插件；托盘由插件或原生代码接入 | **另一候选**：ACP-APP 已有参考，适合偏重视觉一致性的界面 |
+| **Avalonia / C# / XAML** | 均支持 | 独立桌面 UI，常用 Skia 渲染；支持主题、模板和自定义控件；不是网页，也不是在 Mac 上运行 WPF | 自包含发布需携带 .NET 运行时、Avalonia 与 Skia 原生库；常规构建主要是 .NET 工具链；托盘和登录启动需验证平台实现 | **优先建议**：C# 直接启动 CLI，不必为界面自建 C++/Rust 宿主；小配置壳有机会减少运行时开销 |
+| **Flutter / Dart** | 均支持 | 自有渲染引擎，可制作统一且精细的界面；不是网页 | 不携带 Chromium，但包含 Flutter 引擎、Dart 运行组件、资源与插件；Windows 默认构建 C++ Runner 和 CMake 工程，仍需 MSVC 工具链；加 Rust FFI 才会再引入 Rust 编译链 | **可做对照**：ACP-APP 有参考，但默认 Windows 结构仍包含 C++ 宿主；Flutter 本身并不要求加 Rust |
 | Qt Quick / C++ / QML | 均支持 | QML 声明界面，C++ 处理平台能力；可做现代界面，不必采用传统 Qt Widgets 外观 | 需要 Qt 运行库与模块部署；引入 C++/QML 开发体系 | 成熟可行，团队已有 Qt 经验时更有优势 |
 | WPF / C# / XAML | 仅 Windows | 样式与模板能力强，不必使用传统 Windows 按钮外观 | 有 .NET 部署成本；未来 Mac 版需迁移或重写 UI | 仅做 Windows 时合适，不作为本次跨平台首选 |
 | WinUI 3 / WinForms | 仅 Windows | WinUI 3 提供现代 Windows 界面；WinForms 偏传统控件 | 仍需对应运行组件，Mac 版另做 | 不满足共享 Windows/Mac 界面的目标 |
@@ -38,6 +39,21 @@
 Avalonia 不是 WPF 换一个编译目标：两者 XAML、绑定、样式等思路相近，但控件、平台 API 与部分语法不同，既有 WPF UI 不能保证原样使用。建议直接创建 Avalonia 界面，而非先做 WPF 再等待自动迁移。
 
 外观从框架内置主题起步，统一间距、字体、圆角、状态标签和表单反馈。Avalonia 可从 `FluentTheme` 起步，再做小范围样式调整；首版不叠加多个控件库，不为简单配置页制作复杂动效。
+
+### 2.1 按本项目的调用方式比较
+
+| 关注点 | Avalonia | Flutter |
+| --- | --- | --- |
+| 调用 CLI | C# 用进程 API 启动 CLI，异步读标准输出、错误输出和退出码 | Dart 用 `Process.start` 启动 CLI，异步读标准流和退出码 |
+| 自己维护的语言边界 | 业务 UI 与流程可都在 C#；无需 Rust FFI。若托盘控件不足，可先找成熟 Avalonia 控件，再决定是否用少量 C# 平台调用 | UI 在 Dart；Windows 默认仍有生成的 C++ Runner。托盘插件可能带 C++/Objective-C 等平台代码，但没有必要接 Rust 业务库 |
+| 构建工具链 | .NET SDK/MSBuild；打包自包含 .NET 运行时后用户无需预装。Skia 等库作为预编译原生依赖交付 | Flutter SDK/Dart 加 Windows 的 Visual Studio C++/CMake 工具链；macOS 需要 Xcode 工具链。构建 Flutter 界面不会重编整个 Flutter 引擎；不用 Rust 时无需 Rust/Cargo 工具链 |
+| 体积与内存 | .NET 运行时和 Skia 是固定成本；窗口关闭、托盘常驻时仍会保留部分运行时内存 | Flutter 引擎、Dart runtime/AOT 产物和资源是固定成本；也会在托盘常驻时保留引擎内存 |
+| 崩溃隔离 | CLI 独立进程崩溃只返回错误，不应带崩 UI；框架自带的 Skia/.NET 本机部分仍可能出现运行时故障 | CLI 同样可独立隔离；Dart 可捕获的异常不等同于原生 Runner/插件故障，原生崩溃可能结束整个应用进程 |
+| 代码维护倾向 | 界面、状态和 CLI 调用都可写在 C# 中，不必维护额外的 C++ Runner | ACP-APP 的复杂度来自 Flutter、C++ 托盘与 Rust 业务库组合；只用 Flutter＋CLI 会简单很多，但仍保留默认 Runner 与 C++ 构建链 |
+
+这里的“避免 C++/Rust”指本项目不编写、维护或链接自有 C++/Rust 业务桥接，不代表图形运行时完全没有原生代码。Avalonia 的 Skia、Flutter 的引擎都含原生组件。桌面托盘和系统窗口最终也要调用操作系统能力。关键区别是把成熟框架的原生实现作为依赖，还是再维护一套项目自有 C++/Rust 桥接。崩溃也不是由 C++ 这个语言本身必然造成；减少自有进程内桥接可以降低需要排查的语言边界，并让独立 CLI 的失败与界面进程隔离。
+
+资源结论应保守表述：**从复杂度和组件数量看，Avalonia 更可能适合这个小型托盘工具；它的常驻内存有机会低于带完整 Flutter 引擎的版本，但安装体积和内存都没有实测保证。** 如果 Windows 包体积优先，可先评估依赖系统 .NET Desktop Runtime 的 framework-dependent 发布；若要求单个安装包完全自包含，则应把 .NET runtime 也计入，不可只量管理器 EXE。Flutter 的 MSVC/CMake/Rust 编译工具链只占构建环境，不会作为编译器装进用户的安装包；用户包里携带的是实际运行库和资源。
 
 ## 3. 参考工程核对
 
