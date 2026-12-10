@@ -1,0 +1,85 @@
+{
+  "sourceCommit": "6ad202323502b7dc510af54e20c12145241c55ee",
+  "sha256": "e9ea2f8a6f8bed9ea8cc89ed4c21ec5fedd6f230b566de3109c4f96fdbe06dab",
+  "integrity": "sha512-7wNX3zNjCE4AgXBs1UHPVt7xfN548y+2n0aO3aVU0+rtYciAMlAHUFZATKAaSL8kW6NQtzaaTePGu1ywjjM40g==",
+  "formalRelease": false,
+  "hosts": {
+    "246": {
+      "hostname": "DESKTOP-HANKUMD",
+      "sourceCommit": "6ad202323502b7dc510af54e20c12145241c55ee",
+      "mocked": false,
+      "executable": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe",
+      "installedVersion": "0.2.2-rc.5",
+      "runningIdentity": {
+        "pluginId": "dsh",
+        "desktopVersion": "0.2.2-rc.5",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "layoutProbe": {
+        "ok": true,
+        "reason": "DSH 控件、会话和空闲状态通过只读检查",
+        "controls": {
+          "input": {
+            "matches": 1,
+            "visible": true,
+            "blocked": false
+          },
+          "session": {
+            "matches": 1,
+            "visible": true,
+            "blocked": false
+          }
+        }
+      },
+      "versions": {
+        "running": {
+          "pluginId": "dsh",
+          "desktopVersion": "0.2.2-rc.5",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "installed": {
+          "pluginId": "dsh",
+          "desktopVersion": "0.2.2-rc.5",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        }
+      },
+      "runningChecked": true
+    },
+    "193": {
+      "hostname": "DESKTOP-56VQH0B",
+      "sourceCommit": "6ad202323502b7dc510af54e20c12145241c55ee",
+      "mocked": false,
+      "executable": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+      "installedVersion": "2.0.24-next",
+      "versions": {
+        "installed": {
+          "pluginId": "dsh",
+          "desktopVersion": "2.0.24-next",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        }
+      },
+      "runningChecked": false
+    }
+  },
+  "localTests": {
+    "tests": 142,
+    "pass": 134,
+    "skipped": 8,
+    "fail": 0
+  },
+  "checks": {
+    "build": true,
+    "buildPackages": true,
+    "packagePreflight": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  }
+}
