@@ -315,7 +315,10 @@ export class WindowsBridge {
       }
       return inside ? entries.filter(e => e.isFile() && product.names.some(n => n.toLowerCase() === e.name.toLowerCase())).map(e => join(directory, e.name))[0] : undefined;
     };
-    for (const root of [...new Set(roots)]) { const found = await search(root, 6, product.pattern.test(root) || !!configured && normalize(root) === normalize(dirname(configured))); if (found) return found; }
+    for (const root of [...new Set(roots)]) {
+      if (/(?:^|[\\/])(?:User Data|update_data|launcher)(?:[\\/]|$)/i.test(root)) continue;
+      const found = await search(root, 6, product.pattern.test(root) || !!configured && normalize(root) === normalize(dirname(configured))); if (found) return found;
+    }
     return undefined;
   }
 }
