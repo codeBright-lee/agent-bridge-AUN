@@ -19,7 +19,7 @@ export async function independentInstall(context: Paths, source: string): Promis
   const sid = (await run(host, ["sid"])).trim();
   if (!/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("无法确认安装用户，未启动独立安装任务。");
   const scheduler = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "schtasks.exe");
-  const environment = Object.fromEntries(["USERPROFILE", "LOCALAPPDATA", "APPDATA", "TMPDIR", "AGENT_BRIDGE_STATE_DIR"].filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
+  const environment = Object.fromEntries(["USERPROFILE", "LOCALAPPDATA", "APPDATA", "TMPDIR", "AGENT_BRIDGE_STATE_DIR", "AUN_HOME", "HERMES_HOME"].filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
   await writeFile(runner, `const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const output = fs.openSync(${JSON.stringify(output)}, 'a');

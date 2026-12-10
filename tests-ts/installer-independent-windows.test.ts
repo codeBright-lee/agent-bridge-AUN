@@ -18,6 +18,8 @@ const { independentInstall } = require(${JSON.stringify(helper)});
 const { paths } = require(${JSON.stringify(common)});
 (async () => {
   if (await independentInstall(paths(${JSON.stringify(directory)}), ${JSON.stringify(directory)})) return;
+  require('node:assert/strict').equal(process.env.AUN_HOME, ${JSON.stringify(join(directory, "AUN"))});
+  require('node:assert/strict').equal(process.env.HERMES_HOME, ${JSON.stringify(join(directory, "Hermes"))});
   require('node:child_process').execFileSync(process.env.SystemRoot + '/System32/taskkill.exe', ['/PID', process.argv[2], '/T', '/F']);
   console.log('调用方退出后独立安装仍完成');
   process.exitCode = 2;
@@ -25,7 +27,8 @@ const { paths } = require(${JSON.stringify(common)});
 `);
     await writeFile(launcher, `require('node:child_process').spawn(process.execPath, [${JSON.stringify(fixture)}, String(process.pid)], { stdio: 'ignore' }); setInterval(() => {}, 1000);`);
     const local = join(directory, "Local"); await mkdir(local);
-    caller = spawn(process.execPath, [launcher], { stdio: "ignore", env: { ...process.env, USERPROFILE: directory, LOCALAPPDATA: local, APPDATA: join(directory, "Roaming"), TMPDIR: directory, MAB_INSTALLER_TASK_WORKER: "" } });
+    const aunHome = join(directory, "AUN"), hermesHome = join(directory, "Hermes");
+    caller = spawn(process.execPath, [launcher], { stdio: "ignore", env: { ...process.env, USERPROFILE: directory, LOCALAPPDATA: local, APPDATA: join(directory, "Roaming"), TMPDIR: directory, AUN_HOME: aunHome, HERMES_HOME: hermesHome, MAB_INSTALLER_TASK_WORKER: "" } });
     const runs = join(local, "mu-agent-bridge", "install-runs");
     let result: { code: number } | undefined, output = "";
     for (let i = 0; i < 120; i++) {
