@@ -100,4 +100,15 @@
 - AUN 与安装器专项 167 项通过；覆盖回执、错误码/原因、进度、等待日志、插件重启不重发及旧 SDK 夹具兼容。
 - 只读审阅未发现 Bridge 请求路径的 P1/P2；已修复并测试“枚举身份库异常时创建锁未释放”的 P3。
 - `.225` 只读调查没有找到本次 1.0.119 的维护日志；这个事实不足以证明整机从未发过申请。本轮修复为后续安装提供可核对凭证。
-- `.246` 隔离真机验收将在代码提交后运行；不替换在线后台或重启桌面应用，不发布 npm。
+
+## `.246` 隔离真机验收记录
+
+- 主机：`molian@192.168.31.246`，`DESKTOP-HANKUMD`；目录：`C:\Users\molian\ab-owner-proof-8f6f09df`。候选在独立 npm 前缀实际安装，不替换在线后台，不重启桌面应用。
+- 候选构建源码：`8f6f09df598305b5752c55200b6849548d344e90`，构建清单 `dirty=false`；验收脚本提交：`81350ba0`。使用真实 AUN SDK、插件 HTTP/CLI 处理器及安装器 `AutomaticSetup`，管理员启动与桌面发现为验收替身，本次不验证桌面对话。
+- 隔离候选：`agent-bridge-auncore-1.0.90.tgz`；完整性：`sha512-aCFc3tgZsPnoDfBNtKblE0r/CVTJ6rupw0ikPKX5+Y/nTVOdGm1p74PYgU6HnTAzj926HsGLykrO+Myy8XBLvQ==`。此包仅用于本次验收，没有正式发布或升级其它主机。
+- 首次验收因测试 Owner 仅订阅 `ownership.request`、没有消息订阅而未启动 SDK 的 P2P 自动拉取，最终超时。补齐测试订阅和接收、批准、异常日志后重新运行，未修改生产实现。
+- 通过时间：北京时间 2026-12-10 16:19；Bridge：`proof-bridge-51b72e83aa85.agentid.cn`；Owner：`proof-owner-51b72e83aa85.agentid.cn`，使用相互独立的测试身份库。
+- 安装器取得、进度保存及 Owner 收到的操作号一致：`833dcd15-2f2b-47cd-b522-3eebf2e7eabb`，回执时间：`2026-12-10T08:19:08.427Z`。Owner 批准返回 `completed`，安装器查询得到目标 Owner 共识。
+- 重启隔离插件后续装成功，Owner 仅收到一次申请，`resumedWithoutResend=true`。在线配置前后 SHA256 均为 `bd3db624d180204cff2251b130306a5e0ba128f5e47c074ebfe311e20f6bdb55`。
+- 真机证据：上述目录内 `run2\result.json`、`run2\aun-logs.json`、`run2\Local\mu-agent-bridge\maintenance.log` 与 `run2.log`；只取回结果和日志，不复制身份私钥。日志包含“Owner 请求已提交”、Owner 接收的同一操作号、审批查询及“Owner 共识已确认”。
+- 真机退出码为 0，结果 `passed=true`。SDK 在空名录检查及隔离客户端关闭时输出过 `storage.fs.stat: object not found` 和 `message.v2.pull: rpc cancelled` 警告；上述回执、共识、续装和在线配置断言均通过。
