@@ -62,8 +62,8 @@ public partial class MainWindow : Window
         if (!string.IsNullOrEmpty(owner)) { OwnerAid.Text = owner; OwnerAid.IsReadOnly = true; }
         IdentitySummary.Text = string.IsNullOrEmpty(aid) ? "管理员尚未初始化。" : $"管理员：{aid}\nOwner：{owner ?? "尚未确认"}；详细归属以初始化任务回读结果为准。";
         AutoStart.IsChecked = Flag(status, "autostart") && DesktopAutostart.IsEnabled;
-        AutoStart.IsEnabled = OperatingSystem.IsWindows() && taskId is null;
-        Details.Text = $"安装目录：{location.InstallRoot}\nCLI：{location.Entry}\n界面：Avalonia 11.3.23 / .NET {Environment.Version}\n平台：{System.Runtime.InteropServices.RuntimeInformation.OSDescription}\n{Text(status, "message")}";
+        AutoStart.IsEnabled = Flag(status, "autostartAvailable") && taskId is null;
+        Details.Text = $"安装目录：{location.InstallRoot}\nCLI：{location.Entry}\n界面：Avalonia 11.3.23 / .NET {Environment.Version}\n平台：{System.Runtime.InteropServices.RuntimeInformation.OSDescription}\n{Text(status, "error") ?? Text(status, "message")}";
         if (status["task"] is JsonObject current) UpdateTask(current);
         if (taskId is not null)
         {

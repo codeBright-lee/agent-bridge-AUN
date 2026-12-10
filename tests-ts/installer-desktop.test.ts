@@ -185,3 +185,22 @@ test("自启开关只修改并回读登录任务，不停止后台", async () =>
     assert.equal(await service.autostart(), false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("无法核验已有登录任务时仍返回状态与诊断，禁止改动原任务", async () => {
+  const { DesktopMaintenance } = await import("../installer/node/desktop");
+  const { Journal, paths } = await import("../installer/node/common");
+  const { WindowsBridge } = await import("../installer/node/windows");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-foreign-task-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    class FixtureBridge extends WindowsBridge {
+      async address() { return undefined; }
+      async taskXml(): Promise<undefined> { throw new Error("已有 aba 任务无法核验"); }
+      async changeTasks(): Promise<void> { assert.fail("状态查询不能修改任务"); }
+    }
+    const log = new Journal(context), service = new DesktopMaintenance(context, log, new FixtureBridge(context, log), "win32");
+    const result = await service.status();
+    assert.equal(result.running, false); assert.ok(Array.isArray(result.agents));
+    assert.equal(result.autostartAvailable, false); assert.match(result.error!, /无法核验/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

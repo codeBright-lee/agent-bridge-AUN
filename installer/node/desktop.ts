@@ -125,8 +125,11 @@ export class DesktopMaintenance {
       const aid = aids.length === 1 ? aids[0] : saved?.aid;
       return { id, label, detected: false, ...(aid ? { aid } : {}), ...(saved?.status ? { status: saved.status } : {}), existingAids: [] as string[] };
     });
+    let autostart = false, autostartAvailable = this.platform === "win32";
+    if (autostartAvailable) try { autostart = await this.autostart(); }
+    catch (cause) { autostartAvailable = false; error = [error, String(cause)].filter(Boolean).join("；"); this.log.error(cause); }
     const data = { installed: existsSync(this.context.cli) && existsSync(join(this.context.install, "bundle.json")), running: !!api,
-      bridgeAid, ownerAid, agents, task, autostart: this.platform === "win32" ? await this.autostart() : false,
+      bridgeAid, ownerAid, agents, task, autostart, autostartAvailable,
       logPath: this.log.file, webUrl: api ? "http://127.0.0.1:" + api.port + "/abweb/" : undefined, error,
       supported: this.platform === "win32" };
     return data;
