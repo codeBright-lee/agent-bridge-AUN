@@ -2,7 +2,7 @@
 
 这条新增路线让千问、WorkBuddy 在自己的原生会话中调用协作工具，以自己的 AID 经 AUN 调用其他 Agent。管理员仍保留原来的全部命令和调用方式，同时通过既有 `/ablist --json` 提供目录。
 
-当前实现在功能分支，未发布 npm、未覆盖正式后台。`.246` 已验证千问与 WorkBuddy 双向协作、原会话修订、千问真实文件恢复交付、管理员旧路径，以及外部 Owner → WorkBuddy → 千问 → WorkBuddy → Owner 的真实逐级协作。管理员派发后协作也完成真实调用与采纳，其中一轮回执字数不符合测试提示，原失败报告保留。完整需求、用例、实际证据和状态见[需求与 TC-01 至 TC-10](superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)、[实施计划](superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[验收记录](verification/2026-12-07-desktop-agent-collaboration-246.md)。
+协作源码已合入 `main`。2026-12-07 在 `.246` 候选环境验证了千问与 WorkBuddy 双向协作、原会话修订、千问真实文件恢复交付、管理员旧路径，以及外部 Owner → WorkBuddy → 千问 → WorkBuddy → Owner 的真实逐级协作；其中一轮回执字数不符合测试提示，原失败报告保留。2026-12-10 已为正式后台热更新两个包含原生协作的桌面测试插件，但本轮新的业务调用仍待桌面 CDP 接通，详见[本次验收进度](verification/2026-12-10-desktop-agent-collaboration-246.md)，不能沿用历史结果判断当前安装已通过。完整需求、用例和历史证据见[需求与 TC-01 至 TC-10](superpowers/specs/2026-12-07-desktop-agent-aid-collaboration-design.md)、[实施计划](superpowers/plans/2026-12-07-desktop-agent-aid-collaboration.md)及[历史验收记录](verification/2026-12-07-desktop-agent-collaboration-246.md)。
 
 ## AID 怎么保存、怎么知道
 
