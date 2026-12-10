@@ -129,6 +129,32 @@ test("桌面绑定后通过管理员 AID 发送测试，必须收到原请求的
   } finally { await f.close(); }
 });
 
+test("桌面按显式选择范围配置，不触碰未选择的客户端", async () => {
+  const f = await fixture(), api = new FakeApi();
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui,
+      async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined,
+      { selectedAgentIds: ["qwenwork"] }).run();
+    assert.equal(state.completed, true);
+    assert.equal(api.calls.some(([path]) => path.startsWith("/api/plugins/workbuddy/")), false);
+    assert.equal(api.created.some(args => args[1].startsWith("wb")), false);
+    assert.equal(api.bindings[Object.keys(api.bindings).find(aid => aid.startsWith("qw"))!], "qwenwork");
+  } finally { await f.close(); }
+});
+
+test("空桌面选择仅初始化 Bridge 管理员，不探测客户端", async () => {
+  const f = await fixture(), api = new FakeApi();
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => {
+      assert.fail("空选择不应扫描客户端");
+    }, { selectedAgentIds: [] }).run();
+    assert.equal(state.completed, true);
+    assert.deepEqual(api.created.map(args => args[0]), ["create"]);
+    assert.equal(Object.values(api.bindings).filter(id => id === "manager").length, 1);
+    assert.equal(api.calls.some(([path]) => path === "/api/plugins"), false);
+  } finally { await f.close(); }
+});
+
 for (const mode of ["pending", "wrong"] as const) test(`桌面测试${mode === "pending" ? "仅投递" : "回复不符"}时保留绑定，重试查询原请求不重发`, async t => {
   const f = await fixture(), api = new FakeApi();
   let now = 1000;
@@ -1303,5 +1329,19 @@ test("旧 preserved 进度缺少 mode 时按 create 校验，不允许续装改�
     await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined, { agents: { qwenwork: { mode: "bind", aid: "original.agentid.cn" } } }).run(), /选择与原安装进度不同/);
     assert.equal(api.created.length, 0);
     assert.deepEqual(await readJson(join(f.context.state, "installer-onboarding.json")), original);
+  } finally { await f.close(); }
+});
+test("桌面显式选择可重新接入旧跳过项，成功身份仍禁止更改", async () => {
+  const f = await fixture(), api = new FakeApi();
+  try {
+    const skipped = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe",
+      { selectedAgentIds: ["qwenwork"], agents: { qwenwork: { mode: "skip" } } }).run();
+    assert.equal(skipped.agents.qwenwork.status, "skipped");
+    const selected = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe",
+      { selectedAgentIds: ["qwenwork"], agents: { qwenwork: { mode: "create", aid: "chosen.agentid.cn" } } }).run();
+    assert.equal(selected.completed, true); assert.equal(api.bindings["chosen.agentid.cn"], "qwenwork");
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe",
+      { selectedAgentIds: ["qwenwork"], agents: { qwenwork: { mode: "create", aid: "changed.agentid.cn" } } }).run(), /选择与原安装进度不同/);
+    assert.equal(api.created.some(args => args[1] === "changed.agentid.cn"), false);
   } finally { await f.close(); }
 });

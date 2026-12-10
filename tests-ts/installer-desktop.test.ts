@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+
+async function cli(operation: string, input = "") {
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-cli-"));
+  try {
+    return await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [join(process.cwd(), "dist/installer/node/entry.js"), "desktop", operation], {
+        env: { ...process.env, USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), AGENT_BRIDGE_STATE_DIR: join(root, "state") }, stdio: "pipe",
+      });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", data => stdout += data); child.stderr.on("data", data => stderr += data);
+      child.once("error", reject); child.once("exit", code => resolve({ code, stdout, stderr })); child.stdin.on("error", () => {}); child.stdin.end(input);
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+test("桌面维护 status 仅返回一个版本化 JSON", async () => {
+  const result = await cli("status");
+  assert.equal(result.code, 0);
+  const response = JSON.parse(result.stdout);
+  assert.equal(response.protocolVersion, 1); assert.equal(response.ok, true);
+  assert.equal(response.data.installed, false); assert.equal(response.data.running, false);
+  assert.ok(Array.isArray(response.data.agents));
+});
+
+test("桌面维护拒绝非对象、超限输入与路径越界任务", async () => {
+  for (const [operation, input] of [["status", "[]"], ["status", "x".repeat(1024 * 1024 + 1)], ["task", '{"taskId":"../outside"}']]) {
+    const result = await cli(operation, input);
+    assert.notEqual(result.code, 0);
+    const response = JSON.parse(result.stdout);
+    assert.equal(response.protocolVersion, 1); assert.equal(response.ok, false); assert.ok(response.message);
+  }
+});
+
+test("桌面维护在非 Windows 明确拒绝修改操作", { skip: process.platform === "win32" }, async () => {
+  for (const [operation, input] of [["start", "{}"], ["autostart", '{"enabled":false}'], ["onboard", '{"agents":{},"noDesktopRestart":true}']]) {
+    const result = await cli(operation, input), response = JSON.parse(result.stdout);
+    assert.notEqual(result.code, 0); assert.equal(response.ok, false); assert.match(response.message, /Windows/);
+  }
+});
+
+test("状态轮询不扫描磁盘或安装注册表", async () => {
+  const { DesktopMaintenance } = await import("../installer/node/desktop");
+  const { Journal, paths } = await import("../installer/node/common");
+  const { WindowsBridge } = await import("../installer/node/windows");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-status-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    let scans = 0;
+    class FixtureBridge extends WindowsBridge {
+      async address() { return undefined; }
+      async taskXml() { return undefined; }
+      async findExecutable(): Promise<undefined> { scans++; return undefined; }
+    }
+    const log = new Journal(context), service = new DesktopMaintenance(context, log, new FixtureBridge(context, log), "win32");
+    const result = await service.status();
+    assert.equal(scans, 0, "状态轮询不得物理扫描");
+    assert.equal(result.running, false); assert.ok(Array.isArray(result.agents));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("只读扫描离线仍查找主程序，配置单项失败保留检测结果", async () => {
+  const { DesktopMaintenance } = await import("../installer/node/desktop");
+  const { Journal, paths } = await import("../installer/node/common");
+  const { WindowsBridge } = await import("../installer/node/windows");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-scan-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const scanned: string[] = [];
+    class FixtureBridge extends WindowsBridge {
+      async findExecutable(id: string) { scanned.push(id); return id === "doubao" ? "Doubao.exe" : undefined; }
+    }
+    const log = new Journal(context), service = new DesktopMaintenance(context, log, new FixtureBridge(context, log), "win32");
+    const offline = await service.scan();
+    assert.equal(offline.find(agent => agent.id === "doubao")?.detected, true);
+    assert.ok(scanned.includes("workbuddy"));
+    const api = {
+      async request(path: string, method = "GET") {
+        assert.equal(method, "GET", "扫描不得修改后台");
+        if (path === "/api/plugins") return { plugins: [{ id: "doubao", status: "ready" }] };
+        if (path === "/api/agents/availability") return { agents: [{ id: "doubao", available: true }] };
+        if (path === "/api/plugins/aun/identities") return { bindings: {}, groups: { muAgentBridge: ["local.agentid.cn"] } };
+        throw new Error("单项配置读取失败");
+      },
+      async command(argv: string[]) { assert.deepEqual(argv, ["list"]); return { data: { aids: ["local.agentid.cn"] } }; },
+    };
+    const online = await service.scan(api as any), doubao = online.find(agent => agent.id === "doubao")!;
+    assert.equal(doubao.detected, true); assert.match(doubao.error!, /单项配置读取失败/);
+    assert.deepEqual(doubao.existingAids, ["local.agentid.cn"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("任务持久化步骤结果并互斥，取消不会强杀安装切换", async () => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths, readJson } = await import("../installer/node/common");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-task-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context), async () => {});
+    const first = await tasks.start("onboard", { agents: {} });
+    await assert.rejects(tasks.start("setup", {}), /正在运行/);
+    await tasks.work(first.id, async (_operation, input, wizard) => {
+      assert.deepEqual(input, { agents: {} });
+      wizard.progress({ id: "bridge", label: "管理员", status: "done", detail: "已核验" });
+      return { aid: "bridge.agentid.cn" };
+    });
+    assert.equal((await tasks.get(first.id)).status, "completed");
+    assert.equal((await tasks.get(first.id)).steps[0].detail, "已核验");
+    assert.deepEqual(await readJson(join(tasks.directory(first.id), "result.json")), { aid: "bridge.agentid.cn" });
+    const second = await tasks.start("setup", {});
+    await tasks.work(second.id, async (_operation, _input, wizard) => {
+      await tasks.cancel(second.id);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      assert.equal(wizard.signal.aborted, false, "安装切换必须执行至安全边界");
+      return {};
+    });
+    assert.equal((await tasks.get(second.id)).status, "cancelled");
+    assert.equal((await tasks.latest())?.id, second.id);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+test("任务目录按安装与状态隔离，死亡进程锁可恢复", async () => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths, readJson, saveJson } = await import("../installer/node/common");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-isolation-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context), async () => {});
+    const isolated = new DesktopTasks({ ...context, state: join(root, "其它状态") }, new Journal(context), async () => {});
+    assert.notEqual(tasks.root, isolated.root);
+    const first = await tasks.start("onboard", { agents: {} }), directory = tasks.directory(first.id);
+    const record = await readJson<any>(join(directory, "status.json"));
+    record.createdAt = Date.now() - 120_000; record.pid = 2147483647;
+    await saveJson(join(directory, "status.json"), record);
+    await saveJson(tasks.lockFile, { taskId: first.id, pid: 2147483647, createdAt: record.createdAt });
+    assert.equal((await tasks.get(first.id)).status, "failed");
+    const next = await tasks.start("setup", {});
+    assert.equal(next.status, "running");
+    await tasks.cancel(next.id);
+    await tasks.work(next.id, async () => assert.fail("已取消任务不得执行"));
+    assert.equal((await tasks.get(next.id)).status, "cancelled");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("重复工作进程不能领取同一任务，运行取消通过 AbortSignal 结束", async () => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, paths } = await import("../installer/node/common");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-claim-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context), async () => {}), first = await tasks.start("onboard", { agents: {} });
+    let ready!: () => void; const started = new Promise<void>(resolve => ready = resolve);
+    const running = tasks.work(first.id, async (_operation, _input, wizard) => {
+      ready();
+      await new Promise<void>((_resolve, reject) => wizard.signal.addEventListener("abort", () => reject(wizard.signal.reason), { once: true }));
+    });
+    await started;
+    await assert.rejects(tasks.work(first.id, async () => assert.fail("重复工作不得执行")), /已有工作进程|已被工作进程领取/);
+    await tasks.cancel(first.id); await running;
+    assert.equal((await tasks.get(first.id)).status, "cancelled");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+test("自启开关只修改并回读登录任务，不停止后台", async () => {
+  const { DesktopMaintenance } = await import("../installer/node/desktop");
+  const { Journal, paths, readJson } = await import("../installer/node/common");
+  const { WindowsBridge } = await import("../installer/node/windows");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-autostart-"));
+  try {
+    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new Map<string, string>();
+    class FixtureBridge extends WindowsBridge {
+      async taskXml(name = "aba") { return tasks.get(name); }
+      async stop(): Promise<void> { assert.fail("关闭自启不得停止后台"); }
+      async registerTask() { tasks.set("aba", "<Task><Enabled>true</Enabled></Task>"); }
+      assertTask() {}
+      async changeTasks(commands: string[][]) { for (const command of commands) if (command[0] === "/Delete") tasks.delete(command[2]); }
+    }
+    const log = new Journal(context), service = new DesktopMaintenance(context, log, new FixtureBridge(context, log), "win32");
+    assert.equal((await service.run("autostart", { enabled: true })).enabled, true);
+    assert.equal((await service.run("autostart", { enabled: false })).enabled, false);
+    assert.equal((await readJson<any>(join(context.user, "paths.json"))).autostart, false);
+    assert.equal(await service.autostart(), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

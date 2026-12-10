@@ -9,7 +9,7 @@ export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
 export interface IdentityInput extends IdentitySelection { locked: boolean; }
 export interface DesktopSelection { mode: "create" | "bind" | "skip"; aid?: string; }
 export interface DesktopInput { id: string; label: string; aid: string; existingAids: string[]; }
-export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; }
+export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; selectedAgentIds?: string[]; }
 export interface Wizard {
   signal: AbortSignal;
   status(message: string): void;
@@ -26,6 +26,9 @@ interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string;
 class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id === "bridge" ? "bridge-" + randomInt(36 ** 6).toString(36).padStart(6, "0") : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
 function isAidNameConflict(error: unknown, aid: string): boolean { return error instanceof BridgeApiError && error.data?.code === "AID_NAME_TAKEN" && error.data?.stage === "register" && error.data?.created === false && error.data?.aid === aid; }
+export function hasHermesBackend(context: Paths, config: Record<string, any>): boolean {
+  return existsSync(join(typeof config.hermesHome === "string" ? config.hermesHome : process.env.HERMES_HOME ?? join(context.local, "hermes"), "backend"));
+}
 export class AutomaticSetup {
   constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}, readonly stopDesktop: (executable: string) => Promise<unknown> = async executable => {
     // 复用实际安装后台中的同用户、同程序路径核验，避免按进程名结束其它客户端。
@@ -35,7 +38,9 @@ export class AutomaticSetup {
   private validateOptions(): void {
     if (!this.options || typeof this.options !== "object" || Array.isArray(this.options)) throw new Error("安装选项无效，尚未创建身份。");
     for (const field of ["bridgeAid", "ownerAid"] as const) if (this.options[field] !== undefined && (typeof this.options[field] !== "string" || !aidPattern.test(this.options[field]!))) throw new Error("管理员或 Owner AID 格式无效，尚未创建身份。");
+    if (this.options.selectedAgentIds !== undefined && (!Array.isArray(this.options.selectedAgentIds) || this.options.selectedAgentIds.some(id => typeof id !== "string" || !officeIds.includes(id) || id === "dsh-chrome") || new Set(this.options.selectedAgentIds).size !== this.options.selectedAgentIds.length)) throw new Error("桌面 Agent 选择范围无效，尚未创建身份。");
     if (this.options.agents !== undefined && (!this.options.agents || typeof this.options.agents !== "object" || Array.isArray(this.options.agents))) throw new Error("桌面身份选项无效，尚未创建身份。");
+    if (this.options.selectedAgentIds && Object.keys(this.options.agents ?? {}).some(id => !this.options.selectedAgentIds!.includes(id))) throw new Error("身份选择包含未选中的客户端，尚未创建身份。");
     for (const [id, choice] of Object.entries(this.options.agents ?? {})) {
       if (!officeIds.includes(id) || id === "dsh-chrome") throw new Error(`不支持自动配置客户端：${id}`);
       this.validateDesktop(choice);
@@ -255,7 +260,8 @@ export class AutomaticSetup {
       if (this.options.bridgeAid !== undefined && this.options.bridgeAid !== state.bridgeAid || this.options.ownerAid !== undefined && this.options.ownerAid !== state.ownerAid) throw new Error("指定身份或 Owner 与原安装进度不同，未转移归属。");
       for (const [id, choice] of Object.entries(this.options.agents ?? {})) {
         const saved = state.agents[id];
-        if (saved && ((saved.mode ?? (saved.status === "skipped" ? "skip" : "create")) !== choice.mode || choice.aid !== undefined && choice.aid !== saved.aid)) throw new Error(`客户端 ${id} 的选择与原安装进度不同，已保留原选择。`);
+        const reselectSkipped = this.options.selectedAgentIds?.includes(id) && saved?.status === "skipped" && choice.mode !== "skip";
+        if (saved && !reselectSkipped && ((saved.mode ?? (saved.status === "skipped" ? "skip" : "create")) !== choice.mode || choice.aid !== undefined && choice.aid !== saved.aid)) throw new Error(`客户端 ${id} 的选择与原安装进度不同，已保留原选择。`);
       }
     }
     const managerOwner = managerAid ? state?.bridgeAid === managerAid ? state.ownerAid : (await this.api.command<any>(["ownership", managerAid])).data.declaredOwner : undefined;
@@ -334,16 +340,22 @@ export class AutomaticSetup {
     this.log.step = "自动查找办公 AI";
     this.ui.progress({ id: "discovery", label: "查找办公 AI", status: "running", detail: "正在检查已安装的办公客户端。" });
     this.ui.status("Bridge 已批准，正在自动查找本机办公 AI。");
-    const plugins = (await this.api.request<any>("/api/plugins")).plugins as any[];
-    const available = (await this.api.request<any>("/api/agents/availability")).agents as any[];
+    const selectedAgentIds = this.options.selectedAgentIds ?? officeIds.filter(id => id !== "dsh-chrome");
+    if (this.options.selectedAgentIds) for (const id of selectedAgentIds) {
+      if (this.options.agents?.[id]?.mode === "skip" && !state.agents[id]) state.agents[id] = { mode: "skip", status: "skipped" };
+    }
+    const activeAgentIds = this.options.selectedAgentIds === undefined ? selectedAgentIds : selectedAgentIds.filter(id => this.options.agents?.[id]?.mode !== "skip"
+      && !(state!.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode === undefined));
+    const plugins = activeAgentIds.length ? (await this.api.request<any>("/api/plugins")).plugins as any[] : [];
+    const available = activeAgentIds.length ? (await this.api.request<any>("/api/agents/availability")).agents as any[] : [];
     const detected: any[] = [];
     const failures: string[] = [];
-    for (const id of officeIds.filter(id => id !== "dsh-chrome")) {
+    for (const id of activeAgentIds) {
       try {
         let plugin = plugins.find(p => p.id === id);
         const config = plugin ? await this.api.request<any>(`/api/plugins/${id}/config`) : {};
         const executable = await this.findExecutable(id, config.executablePath);
-        if (!available.find(a => a.id === id)?.available && !executable && !(id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend")))) continue;
+        if (!available.find(a => a.id === id)?.available && !executable && !(id === "hermes" && hasHermesBackend(this.context, config))) continue;
         if (!plugin) {
           this.ui.status(`检测到 ${id}，正在下载对应插件。`);
           plugin = await this.api.request<any>("/api/plugins/install", "POST", { packageName: `agent-bridge-${id}` }, 600_000);
@@ -380,6 +392,9 @@ export class AutomaticSetup {
           report("preserved", `${existing[0]}；保留已有关联，消息测试通过，回复：${reply}。`); continue;
         }
         if (state.agents[id]?.status === "preserved") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
+        if (this.options.selectedAgentIds?.includes(id) && state.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode !== undefined && this.options.agents[id].mode !== "skip") {
+          delete state.agents[id]; await saveJson(file, state);
+        }
         if (state.agents[id]?.status === "skipped") { report("skipped", "已选择暂不绑定，保留原选择。"); continue; }
         let entry = state.agents[id];
         let identities = await this.localIdentities();
