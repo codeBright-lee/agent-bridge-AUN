@@ -1,6 +1,6 @@
 # abweb 管理插件
 
-供 `agent-bridge-aun` 总包使用的网页管理插件。当前版本：`1.0.33`。总包已内置此插件，与后台、AUN Core、Manager 一起提供；默认页面为 `http://127.0.0.1:26107/abweb/`。
+供 `agent-bridge-aun` 总包使用的网页管理插件。当前版本：`1.0.33`。本插件独立发布，由安装器与 AUN Core、Manager 分别下载并启动；默认页面为 `http://127.0.0.1:26107/abweb/`。
 
 独立安装：`npm install -g agent-bridge-abweb`。
 

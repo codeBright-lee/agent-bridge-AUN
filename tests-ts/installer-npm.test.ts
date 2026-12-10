@@ -242,31 +242,39 @@ test("npm 下载产物必须匹配后台名称、入口和内置清单", async (
   } finally { await f.close(); }
 });
 
-test("Skill 拒绝包含额外桌面插件的非精简主包", async () => {
-  const { prepareNpmPackage } = require(modulePath);
-  const f = await fixture();
-  let extra = true;
+test("Skill 接受不携带插件的纯后台包并拒绝重新捆绑", async () => {
+  const { prepareNpmPackage } = require(modulePath), f = await fixture();
+  let bundled = false;
   try {
     const download = async (argv: string[]) => {
-      const prefix = argv[argv.indexOf("--prefix") + 1];
-      const root = join(prefix, "node_modules", "agent-bridge-aun");
+      const root = join(argv[argv.indexOf("--prefix") + 1], "node_modules", "agent-bridge-aun");
       await saveJson(join(root, "package.json"), { name: "agent-bridge-aun", version: "1.0.101" });
       await mkdir(join(root, "dist", "src-ts"), { recursive: true });
       await writeFile(join(root, "dist", "src-ts", "cli.js"), "");
-      for (const id of ["aun", "abweb", "manager", ...(extra ? ["workbuddy"] : [])]) {
-        const directory = join(root, "plugins", id);
-        await saveJson(join(directory, "package.json"), { name: "agent-bridge-" + id, version: "1.0.0" });
-        await saveJson(join(directory, "plugin.json"), { id, version: "1.0.0", entry: "index.js", configSchema: "config.schema.json" });
-        await writeFile(join(directory, "index.js"), "");
-        await saveJson(join(directory, "config.schema.json"), { type: "object" });
-      }
+      if (bundled) await saveJson(join(root, "plugins", "aun", "plugin.json"), { id: "aun" });
       return "";
     };
-    await assert.rejects(prepareNpmPackage(f.context, download), /三插件清单/);
-    extra = false;
     const result = await prepareNpmPackage(f.context, download);
     assert.equal(result.version, "1.0.101");
     await rm(result.directory, { recursive: true, force: true });
+    bundled = true;
+    await assert.rejects(prepareNpmPackage(f.context, download), /插件副本/);
+  } finally { await f.close(); }
+});
+
+test("默认插件验证失败时后台切换恢复原载荷", async () => {
+  const { switchNpmPayload } = require(modulePath), f = await fixture();
+  try {
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.100" });
+    const payload = join(f.root, "download");
+    await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+    await saveJson(join(payload, "bundle.json"), { version: "1.0.101" });
+    let starts = 0;
+    const worker = { async stop() {}, async install() { starts++; return {}; } };
+    await assert.rejects(switchNpmPayload(f.context, payload, worker, false, worker, async () => { throw new Error("AUN 下载失败"); }), /已恢复原载荷/);
+    assert.equal(starts, 2);
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
   } finally { await f.close(); }
 });
 

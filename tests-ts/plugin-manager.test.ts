@@ -712,8 +712,8 @@ test("启动按钮恢复已退出的桌面 Agent，健康实例和依赖保持�
   }
 });
 
-test("AUN 改名保留新旧插件版本优先级，旧托管包更新目标使用 auncore", async () => {
-  for (const [bundled, managed, expectedManaged] of [["1.0.31", "1.0.29", false], ["1.0.31", "1.0.32", true], ["1.0.31", "1.0.31", true], ["1.0.10", "1.0.9", false], ["1.0.9", "1.0.10", true]] as const) {
+test("AUN 托管包优先于旧内置副本，旧托管包更新目标使用 auncore", async () => {
+  for (const [bundled, managed] of [["1.0.31", "1.0.29"], ["1.0.31", "1.0.32"], ["1.0.31", "1.0.31"], ["1.0.10", "1.0.9"], ["1.0.9", "1.0.10"]] as const) {
     const root = await mkdtemp(join(tmpdir(), "mab-plugin-precedence-"));
     const bundledDir = join(root, "plugins", "aun");
     const managedDir = join(root, "state", "npm", "agent-bridge-aun", "node_modules", "agent-bridge-aun");
@@ -726,9 +726,9 @@ test("AUN 改名保留新旧插件版本优先级，旧托管包更新目标使�
       }
       const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
       await manager.discover();
-      assert.equal(manager.list()[0].path, expectedManaged ? managedDir : bundledDir);
-      assert.equal(manager.list()[0].version, expectedManaged ? managed : bundled);
-      assert.equal(manager.packageInfo("aun").managed, expectedManaged);
+      assert.equal(manager.list()[0].path, managedDir);
+      assert.equal(manager.list()[0].version, managed);
+      assert.equal(manager.packageInfo("aun").managed, true);
       assert.equal(manager.packageInfo("aun").packageName, "agent-bridge-auncore");
       (manager as any).downloadPackage = async (name: string) => { assert.equal(name, "agent-bridge-auncore"); throw new Error("下载探针"); };
       await assert.rejects(manager.upgradePackage("aun"), /下载探针/);

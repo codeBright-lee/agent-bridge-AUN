@@ -4,6 +4,8 @@
 
 本文合并总包边界、插件按需下载、AUN 身份隔离和本工程目录统一四项要求，取代[上一份分离实施计划](../plans/2026-12-07-aun-complete-separation-review.md)中的待执行方案。按用户后续指示，后台和 AUN 插件名称固定，撤回此前 `agent-bridge-host` 候选提议；PA 暂不下载安装。用户已要求在 `.246` 复测当前 AUN 包，其余按需打包和目录统一仍待 review；不因复测顺带改实现、升级在线实例或发布 npm。
 
+> 更新：2026-12-10 的实施决定以[默认插件独立安装与加载迁移计划](../plans/2026-12-10-independent-default-plugins.md)为准。本轮默认安装 AUN、ABWeb 与 manager 三个独立包；裸 npm 安装只下载后台，桌面安装脚本会自动装齐默认插件，已有后台可用独立 `plugins.cjs` 脚本补装或卸载。
+
 ## 一、交付目标与包名
 
 1. **后台总包固定为现有 `agent-bridge-aun`，AUN 插件固定为 `agent-bridge-auncore`，通过测试后不再反复改名。** 不改用 `agent-bridge-host`，也不把插件包名改回 `agent-bridge-aun`。

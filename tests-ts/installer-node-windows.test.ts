@@ -28,6 +28,32 @@ test("安装器默认配置与后台状态都位于 .agent-bridge", async () => 
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+test("后台控制 API 健康后即可返回安装器，不等待 AUN 插件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "node-backend-health-"));
+  const install = join(root, "install"), cli = join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js");
+  const state = join(root, "state"), host = join(root, "windows-host.exe");
+  const context = paths(install, { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root, AGENT_BRIDGE_STATE_DIR: state });
+  context.node = process.execPath; context.cli = cli; context.host = host;
+  const previous = process.env.AGENT_BRIDGE_STATE_DIR;
+  process.env.AGENT_BRIDGE_STATE_DIR = state;
+  await mkdir(join(cli, ".."), { recursive: true });
+  await saveJson(join(install, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.0" });
+  await saveJson(join(install, "bundle.json"), { version: "1.0.0" });
+  await writeFile(host, "fixture");
+  await writeFile(cli, `const http=require('node:http');const fs=require('node:fs');const path=require('node:path');const server=http.createServer((req,res)=>{if(req.url==='/api/health'){res.setHeader('content-type','application/json');res.end(JSON.stringify({status:'ok',plugins:0}));}else{res.statusCode=404;res.end('{}');}});server.listen(0,'127.0.0.1',()=>{fs.mkdirSync(process.env.AGENT_BRIDGE_STATE_DIR,{recursive:true});fs.writeFileSync(path.join(process.env.AGENT_BRIDGE_STATE_DIR,'daemon-address.json'),JSON.stringify({pid:process.pid,port:server.address().port}));});setInterval(()=>{},1000);`);
+  let pid: number | undefined;
+  try {
+    const bridge = new WindowsBridge(context, new Journal(context), AbortSignal.timeout(5000));
+    const api = await bridge.start();
+    pid = (await readJson<any>(join(state, "daemon-address.json"))).pid;
+    assert.equal((await api.request<any>("/api/health")).plugins, 0);
+  } finally {
+    if (pid) process.kill(pid);
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_STATE_DIR; else process.env.AGENT_BRIDGE_STATE_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Windows 安装器识别 Codex 版本目录中的桌面程序", { skip: !available }, async () => {
   assert.ok(process.env.TMPDIR);
   const root = await mkdtemp(join(process.env.TMPDIR, "node-codex-"));

@@ -124,7 +124,7 @@ for (const directory of ["node_modules/agent-bridge-aun", "测试目录/package"
       assert.equal(await readFile(join(value.packageRoot, "node_modules", "local-tool", "index.js"), "utf8"), "保留本地依赖");
       assert.equal(await readFile(join(value.packageRoot, "plugins", "local-plugin", "plugin.json"), "utf8"), "本地插件");
       assert.equal(await readFile(join(value.packageRoot, "plugins", "dsh", "9.0.0", "plugin.json"), "utf8"), "高版本插件");
-      assert.equal(await readFile(join(value.packageRoot, "plugins", "dsh", "plugin.json"), "utf8"), "新版内置插件");
+      await assert.rejects(readFile(join(value.packageRoot, "plugins", "dsh", "plugin.json")), { code: "ENOENT" });
       if (process.platform !== "win32") assert.equal(await readlink(join(value.packageRoot, "node_modules", ".bin", "fixture")), "../fixture-dependency/index.js");
       await assert.rejects(readFile(join(value.packageRoot, "dist", "obsolete.js")), { code: "ENOENT" });
       assert.deepEqual(await readdir(value.stateDir), []);

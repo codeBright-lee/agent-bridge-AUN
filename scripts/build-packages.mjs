@@ -82,7 +82,13 @@ const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 if (native.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp"))) || native.binarySha256 !== digest(await readFile(helper))) throw new Error("npm 安装技能的 Windows 辅助程序与源码或完整性记录不一致。");
 await cp(helper, join(installScripts, "windows-host.exe"));
 const source = JSON.parse(await readFile(join(compiled, "build-source.json"), "utf8"));
-await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.112", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
+await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.113", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
+
+// 独立交付安装与卸载工具，运行时不依赖总包目录。
+const tools = join(root, "dist", "agent-bridge-install");
+await rm(tools, { recursive: true, force: true });
+await cp(installScripts, tools, { recursive: true });
+await cp(join(root, "docs", "安装升级迁移卸载.md"), join(tools, "README.md"));
 
 // 旧后台查询 mu-agent-daemon；两个旧包名都提供同源码过渡版。
 const metadata = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -91,10 +97,9 @@ for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-
   await rm(legacy, { recursive: true, force: true });
   await mkdir(join(legacy, "dist"), { recursive: true });
   for (const entry of await readdir(join(root, "dist"))) {
-    if (["packages", "installer"].includes(entry)) continue;
+    if (["packages", "installer", "agent-bridge-install"].includes(entry)) continue;
     await cp(join(root, "dist", entry), join(legacy, "dist", entry), { recursive: true });
   }
-  await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
   await cp(join(root, "README.md"), join(legacy, "README.md"));
   await mkdir(join(legacy, "docs"), { recursive: true });
   await cp(join(root, "docs", "安装升级迁移卸载.md"), join(legacy, "docs", "安装升级迁移卸载.md"));

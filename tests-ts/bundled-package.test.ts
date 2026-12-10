@@ -13,21 +13,20 @@ const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "dsh-chro
 const taskAbilityIds = [...abilityIds, "hermes"];
 const sharedTaskAbilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "hermes"];
 
-test("主包仅发布三个基础插件并提供统一的 aba 命令", async () => {
+test("后台总包不携带默认插件副本并提供独立维护脚本", async () => {
   const meta = JSON.parse(await readFile("package.json", "utf8"));
   assert.deepEqual(Object.keys(meta.bin).sort(), ["aba", "agent-bridge"]);
-  assert.match(await readFile("scripts/publish-packages.mjs", "utf8"), /const bundledPluginIds = \["abweb", "aun", "manager"\]/);
   const { stdout } = await promisify(execFile)(process.platform === "win32" ? "npm.cmd" : "npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { maxBuffer: 8 * 1024 * 1024, shell: process.platform === "win32" });
   const packed = JSON.parse(stdout);
   const files: string[] = (Array.isArray(packed) ? packed[0] : packed[meta.name]).files.map((file: { path: string }) => file.path);
   assert.ok(files.includes("docs/安装升级迁移卸载.md"), "总包必须包含安装、迁移与卸载说明");
-  assert.deepEqual([...new Set(files.filter(file => file.startsWith("plugins/")).map(file => file.split("/")[1]))].sort(), ["abweb", "aun", "manager"]);
-  for (const id of ["abweb", "aun", "manager"]) assert.ok(files.includes(`plugins/${id}/README.md`), `总包必须包含 ${id} 的说明`);
+  assert.equal(files.some(file => file.startsWith("plugins/")), false, "后台包不得携带插件副本");
+  assert.ok(files.includes("dist/agent-bridge-install/plugins.cjs"), "npm 总包须提供单独交付的维护脚本目录");
   assert.equal(files.some(file => /^dist\/(tests-ts|installer|packages)\//.test(file)), false);
   assert.equal(files.includes("dist/src-ts/plugins/workbuddy/index.js"), false);
   assert.ok(files.includes("dist/src-ts/plugins/workbuddy/executable.js"));
   assert.ok(files.includes("dist/src-ts/plugins/aun/identity-paths.js"), "CLI 迁移入口必须携带 AUN 路径模块");
-  for (const file of ["agent-bridge-install/SKILL.md", "agent-bridge-install/scripts/install.cjs", "agent-bridge-install/scripts/windows-host.exe", "agent-bridge-install/scripts/install-source.json", ...["automatic", "common", "console", "entry", "windows", "ui", "npm-install"].map(name => `agent-bridge-install/scripts/node/${name}.js`), "agent-bridge-migrate/SKILL.md", "agent-bridge-migrate/scripts/migrate.cjs"]) {
+  for (const file of ["agent-bridge-install/SKILL.md", "agent-bridge-install/scripts/install.cjs", "agent-bridge-install/scripts/plugins.cjs", "agent-bridge-install/scripts/windows-host.exe", "agent-bridge-install/scripts/install-source.json", ...["automatic", "common", "console", "entry", "windows", "ui", "npm-install", "plugin-packages"].map(name => `agent-bridge-install/scripts/node/${name}.js`), "agent-bridge-migrate/SKILL.md", "agent-bridge-migrate/scripts/migrate.cjs"]) {
     assert.ok(files.includes(`dist/skills/${file}`), `npm 安装后必须能使用完整技能：${file}`);
   }
   for (const file of ["attachments.js", "collaboration-context.js", "collaboration-mcp.js", "collaboration-service.js", "peer-messaging.js", "remote-ability-cli.js"]) {
@@ -64,7 +63,7 @@ test("管理员宿主约束兼容旧后台识别的依赖键与 1.0.82 基线", 
 });
 
 for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
-  test(`${name} 过渡产物包含当前后台、内置管理员且不递归打包自身`, async () => {
+  test(`${name} 过渡产物只包含当前后台且不递归打包自身`, async () => {
     const root = join(process.cwd(), "dist/packages", directory);
     const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
     const core = JSON.parse(await readFile("package.json", "utf8"));
@@ -72,7 +71,7 @@ for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-
     assert.equal(meta.version, core.version);
     assert.deepEqual(meta.dependencies, core.dependencies);
     await access(join(root, "dist/src-ts/cli.js"));
-    await access(join(root, "plugins/manager/dist/src-ts/plugins/manager/index.js"));
+    await assert.rejects(access(join(root, "plugins")), { code: "ENOENT" });
     await assert.rejects(access(join(root, "dist/packages")), { code: "ENOENT" });
   });
 }
@@ -102,9 +101,9 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
   await access(join(process.cwd(), "packages", "doubao", "dist/src-ts/plugins/personal-assistant/skill-files.js"));
 });
 
-test("核心插件目录包含全部默认插件及其可加载入口", async () => {
+test("默认插件由独立包发布并保留源码构建目录", async () => {
   const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { files?: string[] };
-  assert.ok(packageJson.files?.includes("plugins/aun/"));
+  assert.equal(packageJson.files?.some(file => file.startsWith("plugins/")), false);
   for (const id of ids) {
     const directory = join(process.cwd(), "plugins", id);
     const manifest = JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")) as { id: string; entry: string };

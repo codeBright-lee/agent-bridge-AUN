@@ -11,8 +11,8 @@
 发布账号为 `brightlee7788`。本机当前没有 npm 登录状态。仓库根目录的 `.env` 已被 Git 忽略，
 只用于本机发布；不要把 `.env`、密码或令牌提交到 Git，也不要将令牌发送到聊天中。
 
-如 npm 账号暂时锁定，先使用核心包内置的三个基础插件，或在 abweb 中通过 Windows
-本地插件目录安装其他插件。`aba pair` 显示的是 abweb 浏览器配置码，不能用于 npm 发布。
+如 npm 账号暂时锁定，已安装的后台与插件仍可继续运行；需要新安装时，AUN、ABWeb、manager
+分别从 npm 获取，或在 abweb 中通过 Windows 本地插件目录安装其它插件。`aba pair` 显示的是 abweb 浏览器配置码，不能用于 npm 发布。
 
 在 npm 网站进入 **Access Tokens** 创建可发布新包的令牌，并按 npm 当前要求完成双因素认证或使用支持发布的令牌。将令牌填入仓库根目录的 `.env`：
 
@@ -31,7 +31,7 @@ NPM_TOKEN=在这里填写令牌
 
 | 包 | 作用 |
 |---|---|
-| `agent-bridge-aun` | 总包（常驻后台），只内置 AUN、ABWeb 与桌面 Agent 管理员 |
+| `agent-bridge-aun` | 常驻后台、CLI 与安装维护工具，不携带插件副本 |
 | `agent-bridge-qwenwork` | 千问办公独立插件包 |
 | `agent-bridge-dsh` | DeepSeek Harness 独立插件包 |
 | `agent-bridge-dsh-chrome` | Linux Google Chrome 中 DSH 网页版的 CDP 插件 |
@@ -46,7 +46,7 @@ NPM_TOKEN=在这里填写令牌
 | `agent-bridge-claude-cli` | Claude CLI 独立插件包 |
 | `agent-bridge-pa` | 个人助理，运行时 ID 为 `personal-assistant` |
 
-正式 npm 核心包只包含三个基础插件。其它桌面和可选插件仍以独立包发布，按需安装。
+正式 npm 后台包不包含插件代码。AUN、ABWeb 与桌面 Agent 管理员是独立 npm 包，由安装脚本安装；其它桌面和可选插件也按独立包发布并按需安装。
 
 当前使用非 scope 包名，不要求先创建 npm 组织。若公司已有 npm scope，可将包名改成
 `@公司scope/agent-bridge` 和 `@公司scope/agent-bridge-qwenwork`，并把发布命令的权限改为
@@ -59,9 +59,12 @@ NPM_TOKEN=在这里填写令牌
 ```powershell
 npm install -g agent-bridge-aun@latest
 aba start
+node "$(npm root -g)/agent-bridge-aun/dist/agent-bridge-install/plugins.cjs" install
 
 # 管理页面：http://127.0.0.1:26107/abweb/
 ```
+
+普通桌面安装由 `dist/skills/agent-bridge-install/scripts/install.cjs` 一次完成后台和默认插件安装。若只安装了 npm 后台包，可在后台启动后运行上面的 `plugins.cjs install`；只卸载三个默认插件时运行 `plugins.cjs uninstall`，配置、会话和身份会保留。
 
 如需单独替换或测试某个插件，也可以安装独立包：
 
@@ -75,10 +78,10 @@ aba start
 `agentBridge.plugin` 声明。新增 npm 包后，重启 daemon 最可靠；已加载插件的代码或配置可通过
 管理 API 的 `POST /api/plugins/:id/reload` 重载。
 
-`aba start` 会并行检查核心包、随包插件和已安装的独立 npm 插件版本，结果保存在
+`aba start` 会并行检查核心包和已安装的独立 npm 插件版本，结果保存在
 `state/versions.json`，并由 abweb 的“版本管理”区域显示。插件出现新版本时可在页面点击“升级”；
 新包校验或启动失败会恢复旧目录。`aba start` 在 Windows、Linux 和 macOS 的 npm 全局安装中检查 daemon 新版本；发现更新时备份旧包、安装新包、启动新进程并检查 `/api/health`，失败会恢复旧包并继续启动当前版本。网络检查失败不会阻止 daemon 启动。Windows `start-aba.ps1` 计划任务仍会在启动时先执行 npm 更新并进行健康检查。
-daemon 每次启动检查一次，不在运行期间定时更新。插件则每五分钟重复版本检测。随包插件保留独立包元数据；提供者信任只用于核验发布者，只有用户明确允许的插件才自动下载、替换及重载。桌面插件由安装器按本机检测结果下载，其它可选插件通过 ABWeb 安装。新副本放在状态目录并优先加载，原内置目录保留供回滚；配置继续使用原状态目录。
+daemon 每次启动检查一次，不在运行期间定时更新。插件则每五分钟重复版本检测。独立插件统一安装在状态目录并由后台发现和加载；提供者信任只用于核验发布者，只有用户明确允许的插件才自动下载、替换及重载。桌面插件由安装器按本机检测结果下载，其它可选插件通过 ABWeb 安装。旧版随包默认插件按原版本下载为独立包并确认启动后，再清理旧发布文件；迁移失败时保留旧副本和配置，下次启动重试。
 
 ## 发布者流程
 
@@ -95,7 +98,7 @@ npm run publish:packages
 npm run publish:packages -- --publish
 ```
 
-脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包和独立插件包。核心包预检会检查三个基础插件的清单、配置 schema 和构建入口。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
+脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序预检核心包和独立插件包。核心包预检检查后台入口、安装工具及无插件副本；每个插件包单独核对清单、配置 schema、依赖和构建入口。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
 
 也可以只发布单个独立插件：
 

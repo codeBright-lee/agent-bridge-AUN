@@ -351,6 +351,7 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   await mkdir(stateDirectory(), { recursive: true });
   await writeFile(addressFile, JSON.stringify({ host: address.host, port: address.port, pid: process.pid }));
   logger.info(`daemon listening on http://${address.host}:${address.port}`);
+  if (!process.env.AGENT_BRIDGE_PLUGINS_DIR && !existsSync(resolve(__dirname, "../../src-ts"))) await manager.migrateBundledPlugins();
 
   const order = ["abweb", ...manager.list().map((plugin) => plugin.id).filter((id) => id !== "abweb")];
   manager.beginInitialStartup();

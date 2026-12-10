@@ -943,13 +943,14 @@ try {
     Write-Host "Node.js 版本检查通过：$activeNodeVersion（最低要求 22.16.0）"
     Write-SetupLog "Node.js 版本检查通过：$activeNodeVersion。"
     $modulesRoot = Get-NpmGlobalDirectory $npmCommand.Source 'root'
-    $bridgeCli = Join-Path $modulesRoot 'agent-bridge-aun\dist\src-ts\cli.js'
+    $bridgeRoot = Join-Path $modulesRoot 'agent-bridge-aun'
+    $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'
     Write-SetupLog '步骤：停止已核验的启动任务和后台，删除旧版本。'
     Stop-BridgeDaemons $bridgeCli
     Remove-OldBridgeInstallations
     $script:BridgeMigrationInstalling = $true
     Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
-    Write-SetupLog '步骤：下载并安装最新合并 npm 包 agent-bridge-aun@latest。'
+    Write-SetupLog '步骤：下载并安装最新后台 npm 包 agent-bridge-aun@latest。'
     $bundleFile = Join-Path $PSScriptRoot 'bundle.json'
     $bundle = $null
     if (Test-Path -LiteralPath $bundleFile) {
@@ -978,7 +979,7 @@ try {
     Write-SetupLog "已安装核心版本：$($installedPackage.version)。"
     Write-SetupLog 'npm 包安装完成。'
 
-    Set-WizardStep 0 '正在启动桥接后台并等待 AUN 就绪。'
+    Set-WizardStep 0 '正在启动桥接后台并安装独立默认插件。'
     Write-SetupLog '步骤：启动桥接后台。'
     $daemon = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList ('"{0}" start' -f $bridgeCli) -WorkingDirectory (Split-Path $bridgeCli -Parent) -WindowStyle Hidden -PassThru
     $script:BridgeMigrationDaemon = $daemon
@@ -991,15 +992,18 @@ try {
         try {
             $candidate = Read-SetupJsonFile $addressPath
             if ($candidate.pid -ne $daemon.Id) { throw '等待本次启动的后台写入地址。' }
-            $pluginState = Invoke-RestMethod -Uri "http://127.0.0.1:$($candidate.port)/api/plugins" -TimeoutSec 2
-            $aunState = $pluginState.plugins | Where-Object id -eq 'aun' | Select-Object -First 1
-            if (-not $aunState -or $aunState.status -notin @('ready', 'degraded')) { throw '等待 AUN 插件就绪。' }
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$($candidate.port)/api/health" -TimeoutSec 2
+            if ($health.status -ne 'ok') { throw '等待后台控制服务就绪。' }
             $address = $candidate
         } catch { Start-Sleep -Milliseconds 500 }
     } while (-not $address -and (Get-Date) -lt $deadline)
     if (-not $address) { throw '后台服务在 180 秒内未能启动，请重新运行配置向导。' }
     $port = [int]$address.port
     Write-SetupLog "后台服务已启动，端口：$port，进程：$($daemon.Id)。"
+    $pluginInstaller = Join-Path $bridgeRoot 'dist\skills\agent-bridge-install\scripts\plugins.cjs'
+    & (Get-Command node.exe).Source $pluginInstaller install 2>&1 | ForEach-Object { Write-SetupLog ([string]$_) }
+    if ($LASTEXITCODE -ne 0) { throw "默认插件安装失败，退出码：$LASTEXITCODE。原配置与身份已保留。" }
+    $pluginState = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins" -TimeoutSec 15
     Write-SetupLog ('本次后台加载的插件版本：' + (($pluginState.plugins | ForEach-Object { "$($_.id)@$($_.version)" }) -join '，') + '。')
     Update-BridgeScheduledTask (Get-Command node.exe).Source $bridgeCli
     $script:BridgeMigrationComplete = $true
