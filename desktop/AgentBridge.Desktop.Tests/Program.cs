@@ -11,6 +11,8 @@ if(operation==='invalid'){console.log('不是JSON');return}
 if(operation==='failure'){console.error('测试错误');process.exit(2)}
 if(operation==='timeout'){setTimeout(()=>{},10000);return}
 if(operation==='overflow'){process.stdout.write('x'.repeat(2*1024*1024));return}
+if(operation==='overflow-after-stderr'){fs.closeSync(2);setTimeout(()=>process.stdout.write('x'.repeat(2*1024*1024)),150);setInterval(()=>{},1000);return}
+if(operation==='overflow-after-stdout'){fs.closeSync(1);setTimeout(()=>process.stderr.write('x'.repeat(2*1024*1024)),150);setInterval(()=>{},1000);return}
 if(operation==='wrong-protocol'){console.log(JSON.stringify({protocolVersion:2,ok:true,data:{}}));return}
 const request=JSON.parse(fs.readFileSync(0,'utf8'));
 console.log(JSON.stringify({protocolVersion:1,ok:true,data:{argv:process.argv.slice(2),request}}));
@@ -29,6 +31,12 @@ try
     await Fails(() => client.RunAsync("timeout", cancellationToken: cancellation.Token), "取消");
     await Fails(() => client.RunAsync("overflow", timeout: TimeSpan.FromSeconds(3)), "1 MiB");
     await Fails(() => client.RunAsync("wrong-protocol"), "协议");
+    foreach (var operation in new[] { "overflow-after-stderr", "overflow-after-stdout" })
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        await Fails(() => client.RunAsync(operation, timeout: TimeSpan.FromSeconds(4)), "1 MiB");
+        Check(elapsed.Elapsed < TimeSpan.FromSeconds(2), "任意输出流超限后应立即释放查询进程");
+    }
     Check(BridgeLocation.Resolve(["--install-root", directory]).InstallRoot == directory, "明确安装目录优先");
     var scope = Guid.NewGuid().ToString();
     using (var primary = new SingleInstance(scope))
@@ -44,7 +52,7 @@ try
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
         primary.Dispose(); await listener.WaitAsync(TimeSpan.FromSeconds(3));
     }
-    Console.WriteLine("通过：13 项 CLI、路径与单实例通信验证。");
+    Console.WriteLine("通过：15 项 CLI、路径与单实例通信验证。");
 }
 finally { Directory.Delete(directory, true); }
 

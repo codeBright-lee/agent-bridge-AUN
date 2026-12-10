@@ -11,6 +11,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Contains("--remove-login-start"))
+        {
+            try { DesktopAutostart.RemoveOwned(); return 0; }
+            catch (Exception error) { Console.Error.WriteLine("清理管理器登录入口失败：" + error.Message); return 1; }
+        }
         if (args.Length >= 2 && args[0] == "--probe-cli")
         {
             var info = new ProcessStartInfo(args[1]) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };

@@ -4,6 +4,14 @@ namespace AgentBridge.Desktop;
 
 internal static class DesktopAutostart
 {
+    public static void RemoveOwned()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
+        if (key?.GetValue("AgentBridge.Desktop") is string value && value.Equals($"\"{Environment.ProcessPath}\" --tray", StringComparison.OrdinalIgnoreCase))
+            key.DeleteValue("AgentBridge.Desktop", false);
+    }
+
     public static bool IsEnabled
     {
         get

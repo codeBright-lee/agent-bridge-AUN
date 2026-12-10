@@ -23,14 +23,11 @@ public sealed class CliClient(BridgeLocation location)
         using var process = Process.Start(info) ?? throw new InvalidOperationException("无法启动安装维护 CLI。");
         try
         {
-            var output = ReadBoundedAsync(process.StandardOutput, deadline.Token);
-            var errors = ReadBoundedAsync(process.StandardError, deadline.Token);
+            var output = ReadOutputAsync(process.StandardOutput, process, deadline.Token);
+            var errors = ReadOutputAsync(process.StandardError, process, deadline.Token);
             await process.StandardInput.WriteAsync((input?.ToJsonString() ?? "{}").AsMemory(), deadline.Token);
             process.StandardInput.Close();
             var exited = process.WaitForExitAsync(deadline.Token);
-            // 读取失败时立即释放子进程，避免输出管道填满后只能等待超时。
-            var first = await Task.WhenAny(output, errors, exited);
-            if (first.IsFaulted) await first;
             await Task.WhenAll(output, errors, exited);
             var stdout = await output; var stderr = await errors;
             JsonObject result;
@@ -44,10 +41,23 @@ public sealed class CliClient(BridgeLocation location)
         catch (OperationCanceledException)
         {
             // 只结束查询子进程；持久任务的取消使用独立 cancel 命令。
-            if (!process.HasExited) process.Kill();
+            Terminate(process);
             throw new InvalidOperationException(cancellationToken.IsCancellationRequested ? "CLI 调用已取消。" : "CLI 调用超时；独立任务仍可从管理器查询。");
         }
-        finally { if (!process.HasExited) process.Kill(); }
+        finally { Terminate(process); }
+    }
+
+    private static void Terminate(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(); }
+        catch (InvalidOperationException) { }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
+
+    private static async Task<string> ReadOutputAsync(StreamReader reader, Process process, CancellationToken cancellationToken)
+    {
+        try { return await ReadBoundedAsync(reader, cancellationToken); }
+        catch { Terminate(process); throw; }
     }
 
     private static async Task<string> ReadBoundedAsync(StreamReader reader, CancellationToken cancellationToken)

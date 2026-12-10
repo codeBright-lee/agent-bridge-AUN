@@ -215,3 +215,10 @@ test("在线 MSI 显式纳入并复核独立桌面完整载荷", async () => {
     await assert.rejects(prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, desktop }), /校验/);
   } finally { await f.close(); }
 });
+
+test("管理器登录入口仅在真正卸载清理，大版本升级保留用户设置", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.doesNotMatch(wxs, /<RemoveRegistryValue[^>]*Name="AgentBridge\.Desktop"/);
+  assert.match(wxs, /<CustomAction Id="RemoveDesktopLogin"[^>]*--remove-login-start/);
+  assert.match(wxs, /<Custom Action="RemoveDesktopLogin"[^>]*Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/);
+});

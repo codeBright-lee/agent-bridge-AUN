@@ -16,9 +16,6 @@
           <?else?>
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
           <?endif?>
-          <?ifdef DesktopEnabled?>
-          <RemoveRegistryValue Id="RemoveDesktopLogin" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="AgentBridge.Desktop" Action="removeOnUninstall" />
-          <?endif?>
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="ProductCode" Type="string" Value="[ProductCode]" />
@@ -30,6 +27,7 @@
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot;" Return="asyncNoWait" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot;" Return="asyncNoWait" />
     <CustomAction Id="CloseDesktop" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot; --close-for-update" Return="ignore" />
+    <CustomAction Id="RemoveDesktopLogin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot; --remove-login-start" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?else?>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
@@ -165,6 +163,7 @@
     <InstallExecuteSequence>
       <?ifdef DesktopEnabled?>
       <Custom Action="CloseDesktop" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="RemoveDesktopLogin" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <?endif?>
       <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED" />
