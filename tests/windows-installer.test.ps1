@@ -45,6 +45,7 @@ New-Item -ItemType Directory $npmFixtureRoot | Out-Null
 try {
     $npmCommand = [pscustomobject]@{ Source = (Join-Path $npmFixtureRoot 'npm.cmd') }
     $modulesRoot = Join-Path $npmFixtureRoot 'node_modules'
+    $script:AgentBridgeUserRoot = Join-Path $npmFixtureRoot 'user-config'
     $bridgeRoot = Join-Path $modulesRoot 'agent-bridge-aun'
     New-Item -ItemType Directory -Force $bridgeRoot | Out-Null
     $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'

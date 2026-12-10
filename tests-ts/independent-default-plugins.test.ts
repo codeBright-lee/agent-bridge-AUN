@@ -66,6 +66,38 @@ for (const mode of ["migrate", "managed", "offline", "broken"]) {
   });
 }
 
+for (const mode of ["incompatible", "broken"]) {
+  test(`既有托管插件不可用时保留包并回退旧副本：${mode}`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "independent-fallback-")), stateDir = join(root, "state");
+    const legacy = join(root, "plugins"), old = join(legacy, "aun");
+    const managed = join(stateDir, "npm", "agent-bridge-auncore", "node_modules", "agent-bridge-auncore");
+    const manager = new PluginManager({ pluginsDir: legacy, stateDir, publisherResolver: async () => "m2lihui" });
+    try {
+      await plugin(old, "1.0.2");
+      await plugin(managed, "9.0.0");
+      if (mode === "incompatible") {
+        const metadata = JSON.parse(await readFile(join(managed, "package.json"), "utf8"));
+        metadata.agentBridge.requires = { "agent-bridge-aun": ">=99.0.0" };
+        await writeFile(join(managed, "package.json"), JSON.stringify(metadata));
+      } else await writeFile(join(managed, "dist", "index.js"), "throw new Error('托管入口损坏');");
+      const original = await readFile(join(managed, "package.json"), "utf8");
+      manager.downloadPackage = async () => { throw new Error("不应覆盖已有托管包"); };
+      await manager.discover();
+      await manager.migrateBundledPlugins();
+      assert.equal(manager.get("aun")!.record.path, old);
+      await manager.start("aun");
+      assert.equal(manager.get("aun")!.record.status, "ready");
+      assert.equal(await readFile(join(managed, "package.json"), "utf8"), original);
+      await access(join(old, "plugin.json"));
+      await assert.rejects(manager.installPackage("agent-bridge-auncore"), /未覆盖/);
+      assert.equal(await readFile(join(managed, "package.json"), "utf8"), original);
+    } finally {
+      if (manager.get("aun")?.instance) await manager.stop("aun");
+      await manager.logs.flush(); await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 test("独立默认插件安装可续装，保留现有版本，并验证就绪", async () => {
   const { ensureDefaultPlugins } = require("../installer/node/plugin-packages");
   const plugins: any[] = [{ id: "aun", packageName: "agent-bridge-auncore", version: "9.0.0", managed: true, status: "ready" }];

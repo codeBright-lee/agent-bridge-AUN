@@ -221,7 +221,25 @@ export class PluginManager {
         if (!this.packageInfo(id).managed) {
           if (resolve(current.path) !== directory) continue;
           await this.upgradePackage(id, packageName, current.version);
-        } else await this.start(id, { automatic: true });
+        } else {
+          try { await this.start(id, { automatic: true }); }
+          catch (managedError) {
+            const managed = this.plugins.get(id)!;
+            if (managed.instance) await this.stop(id, "reload");
+            this.plugins.delete(id);
+            try {
+              await this.discoverDirectory(directory, id);
+              if (resolve(this.plugins.get(id)?.record.path ?? "") !== directory) throw new AgentError("无法选择保留的旧插件副本");
+              await this.start(id, { automatic: true });
+              this.log("warn", "独立插件启动失败，已恢复旧副本并保留独立包", { id, packageName, managedVersion: current.version, fallbackVersion: manifest.version, error: managedError instanceof Error ? managedError.message : String(managedError) }, "插件迁移");
+              continue;
+            } catch (fallbackError) {
+              this.plugins.delete(id);
+              this.plugins.set(id, managed);
+              throw new AggregateError([managedError, fallbackError], "独立插件与保留的旧副本均未能启动");
+            }
+          }
+        }
         if (!this.packageInfo(id).managed || !["ready", "degraded"].includes(this.plugins.get(id)!.record.status)) throw new AgentError("独立插件尚未就绪，保留旧副本");
         await this.removeBundledPlugin(directory);
         this.log("info", "默认插件已由独立包接管，旧副本已清理", { id, packageName }, "插件迁移");
@@ -387,7 +405,10 @@ export class PluginManager {
     const version = packageName.slice(name.length + 1);
     const existing = this.list().find(record => record.packageName === name);
     if (existing) {
-      if (DEFAULT_PLUGIN_PACKAGES[existing.id] === name && !this.packageInfo(existing.id).managed) return this.upgradePackage(existing.id, name, version || existing.version);
+      if (DEFAULT_PLUGIN_PACKAGES[existing.id] === name && !this.packageInfo(existing.id).managed) {
+        if (await this.existsDir(join(this.options.stateDir, "npm", name))) throw new AgentError("独立插件包已安装但当前未就绪，未覆盖原版本；请使用升级操作修复");
+        return this.upgradePackage(existing.id, name, version || existing.version);
+      }
       throw new AgentError("插件已经存在，请使用升级操作");
     }
     const prefix = join(this.options.stateDir, "npm", name);
@@ -1682,7 +1703,7 @@ export class PluginManager {
         const candidateFailed = record.status === "failed";
         const renamedManaged = candidateManaged && existingManaged && manifest.id === "aun" && basename(directory) === "agent-bridge-auncore" && basename(existing.record.path) === "agent-bridge-aun";
         const independentDefault = DEFAULT_PLUGIN_PACKAGES[manifest.id] === packageName && candidateManaged !== existingManaged;
-        const keepExisting = candidateFailed !== existingFailed ? candidateFailed : independentDefault ? existingManaged : versionOrder < 0 || (versionOrder === 0 && !renamedManaged && (!candidateManaged || existingManaged));
+        const keepExisting = independentDefault ? existingManaged : candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && !renamedManaged && (!candidateManaged || existingManaged));
         if (keepExisting) {
           this.log("info", "忽略插件候选，保留当前可用版本", { id: manifest.id, ignoredPath: directory, ignoredVersion: record.version, selectedVersion: existing.record.version, reason: record.error }, "插件发现");
           return;
