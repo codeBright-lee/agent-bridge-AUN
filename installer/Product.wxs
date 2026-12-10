@@ -11,7 +11,14 @@
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
         <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
+          <?ifdef DesktopEnabled?>
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Agent Bridge 管理器" Target="[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe" />
+          <?else?>
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
+          <?endif?>
+          <?ifdef DesktopEnabled?>
+          <RemoveRegistryValue Id="RemoveDesktopLogin" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="AgentBridge.Desktop" Action="removeOnUninstall" />
+          <?endif?>
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="ProductCode" Type="string" Value="[ProductCode]" />
@@ -19,8 +26,14 @@
         </Component>
       </Directory>
     </StandardDirectory>
+    <?ifdef DesktopEnabled?>
+    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="CloseDesktop" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot; --close-for-update" Return="ignore" />
+    <?else?>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
+    <?endif?>
     <!-- 在 Windows 检查文件占用前释放 Bridge 文件。旧入口缺失时仍允许修复。 -->
     <CustomAction Id="ReleaseBridgeFiles" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Return="ignore" />
     <!-- 旧离线 MSI 会移除后台文件，先保留未登记的副本供在线安装失败时恢复。 -->
@@ -150,6 +163,9 @@
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
+      <?ifdef DesktopEnabled?>
+      <Custom Action="CloseDesktop" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <?endif?>
       <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND REINSTALL AND NOT REMOVE" />

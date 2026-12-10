@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { verifyDesktopPayload } from "./build-desktop.mjs";
 
 const run = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,6 +34,13 @@ export async function prepareOnlinePayload(projectRoot, runtimeDirectory, stagin
   if (sourceMarker.binarySha256 !== nativeSha256) throw new Error("Windows 系统辅助程序的文件校验失败，停止打包。");
   await cp(join(projectRoot, "installer", "uninstall.ps1"), join(staging, "uninstall.ps1"));
   const metadata = { packaging: "msi-online", installerVersion: options["installer-version"], sourceCommit: options["source-commit"], nodeVersion, nodeArchiveSha256: nodeSha256, nativeSourceSha256: helperSource, nativeSha256 };
+  if (options.desktop) {
+    const source = resolve(options.desktop);
+    const manifest = await verifyDesktopPayload(projectRoot, source, options["source-commit"]);
+    await cp(source, join(staging, "desktop"), { recursive: true });
+    await verifyDesktopPayload(projectRoot, join(staging, "desktop"), options["source-commit"]);
+    metadata.desktop = { rid: manifest.rid, sourceCommit: manifest.sourceCommit, manifestSha256: digest(await readFile(join(staging, "desktop", "desktop-build.json"))) };
+  }
   await writeFile(join(staging, "install-source.json"), JSON.stringify(metadata, null, 2));
   return metadata;
 }
@@ -91,7 +99,7 @@ async function main() {
     const { fragment, files } = await payloadFragment(staging);
     const fragmentPath = join(work, "NodePayload.wxs"); await writeFile(fragmentPath, fragment);
     await mkdir(dirname(destination), { recursive: true });
-    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
+    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, ...(options.desktop ? ["-d", "DesktopEnabled=1"] : []), "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
     console.log(JSON.stringify({ file: destination, msiSha256: digest(await readFile(destination)), files, ...metadata }, null, 2));
   } finally { await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
 }

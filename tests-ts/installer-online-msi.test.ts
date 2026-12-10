@@ -197,3 +197,21 @@ test("升级备份复制失败会清除本次不完整备份，保留原载荷�
     assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
   } finally { await f.close(); }
 });
+
+test("在线 MSI 显式纳入并复核独立桌面完整载荷", async () => {
+  const { prepareOnlinePayload } = await load(); const f = await fixture();
+  try {
+    const desktop = join(f.directory, "desktop"); await mkdir(desktop);
+    await mkdir(join(f.project, "desktop", "AgentBridge.Desktop"), { recursive: true });
+    await writeFile(join(f.project, "desktop", "AgentBridge.Desktop", "Program.cs"), "桌面源码");
+    const names = ["AgentBridge.Desktop.exe", "AgentBridge.Desktop.dll", "AgentBridge.Desktop.deps.json", "AgentBridge.Desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+    for (const name of names) await writeFile(join(desktop, name), name);
+    const manifest = { protocolVersion: 1, rid: "win-x64", sourceCommit: f.options["source-commit"], sourceFiles: { "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: Object.fromEntries(names.map(name => [name, digest(name)])) };
+    await writeFile(join(desktop, "desktop-build.json"), JSON.stringify(manifest));
+    const metadata = await prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, desktop });
+    assert.equal(metadata.desktop.sourceCommit, f.options["source-commit"]);
+    assert.equal(await readFile(join(f.staging, "desktop", "coreclr.dll"), "utf8"), "coreclr.dll");
+    await writeFile(join(desktop, "AgentBridge.Desktop.exe"), "不一致的桌面程序");
+    await assert.rejects(prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, desktop }), /校验/);
+  } finally { await f.close(); }
+});

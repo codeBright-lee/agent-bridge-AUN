@@ -1,0 +1,68 @@
+// 独立发布 Avalonia 管理器，并为 MSI 保存可核对的源码及文件清单。
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const hash = data => createHash("sha256").update(data).digest("hex");
+const required = ["AgentBridge.Desktop.exe", "AgentBridge.Desktop.dll", "AgentBridge.Desktop.deps.json", "AgentBridge.Desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+function safePath(base, name) {
+  if (typeof name !== "string" || !name || name.includes("\\") || isAbsolute(name) || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("桌面清单存在无效路径。");
+  return join(base, name);
+}
+async function filesAt(directory, filter = () => true, prefix = "", ignoreBuild = false) {
+  const result = {};
+  for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (item.isSymbolicLink()) throw new Error("桌面载荷不接受目录链接。");
+    const name = prefix + item.name;
+    if (item.isDirectory()) {
+      if (!ignoreBuild || !["bin", "obj"].includes(item.name)) Object.assign(result, await filesAt(join(directory, item.name), filter, name + "/", ignoreBuild));
+    } else if (filter(name)) result[name] = hash(await readFile(join(directory, item.name)));
+  }
+  return result;
+}
+export async function sourceSnapshot(project) {
+  const folder = "desktop/AgentBridge.Desktop/";
+  const entries = await filesAt(join(project, folder), () => true, "", true);
+  return Object.fromEntries(Object.entries(entries).map(([name, digest]) => [folder + name, digest]));
+}
+export async function verifyDesktopPayload(project, directory, sourceCommit) {
+  const manifest = JSON.parse(await readFile(join(directory, "desktop-build.json"), "utf8"));
+  if (manifest.protocolVersion !== 1 || manifest.rid !== "win-x64") throw new Error("桌面载荷版本或平台不支持。");
+  if (manifest.sourceCommit !== sourceCommit) throw new Error("桌面载荷与本次源码提交不一致。");
+  if (!manifest.files || !manifest.sourceFiles) throw new Error("桌面构建清单缺失。");
+  for (const name of Object.keys(manifest.files)) safePath(directory, name);
+  for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
+  if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少自包含运行文件。");
+  const source = await sourceSnapshot(project);
+  if (JSON.stringify(source) !== JSON.stringify(manifest.sourceFiles)) throw new Error("桌面源码已改变，请重新发布管理器。");
+  const actual = await filesAt(directory, name => name !== "desktop-build.json");
+  if (Object.keys(actual).sort().join("\n") !== Object.keys(manifest.files).sort().join("\n")) throw new Error("桌面文件与构建清单不一致。");
+  for (const [name, digest] of Object.entries(actual)) if (manifest.files[name] !== digest) throw new Error(`桌面文件校验失败：${name}`);
+  return manifest;
+}
+async function main() {
+  const options = Object.fromEntries(process.argv.slice(2).flatMap((arg, i, args) => arg.startsWith("--") ? [[arg.slice(2), args[i + 1]]] : []));
+  const rid = options.rid ?? "win-x64";
+  if (rid !== "win-x64") throw new Error("首版仅交付 win-x64；Mac 发布需完成平台适配及真机验收。");
+  const commit = (await run("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
+  const dirty = (await run("git", ["status", "--porcelain", "--", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs"], { cwd: root })).stdout.trim();
+  if (dirty) throw new Error("请先提交桌面源码，再发布可追溯的管理器。");
+  const destination = resolve(options.output ?? join(root, "desktop", "artifacts", rid));
+  await mkdir(destination, { recursive: true });
+  if ((await readdir(destination)).length) throw new Error("桌面发布目录必须为空，避免混入旧运行文件。");
+  const dotnet = options.dotnet ?? "dotnet";
+  const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
+  if (result.stdout) process.stdout.write(result.stdout);
+  const files = await filesAt(destination);
+  const sizes = await Promise.all(Object.keys(files).map(async name => (await lstat(join(destination, name))).size));
+  const manifest = { protocolVersion: 1, rid, sourceCommit: commit, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
+  await writeFile(join(destination, "desktop-build.json"), JSON.stringify(manifest, null, 2));
+  await verifyDesktopPayload(root, destination, commit);
+  console.log(JSON.stringify({ directory: destination, files: Object.keys(files).length, bytes: manifest.bytes, sourceCommit: commit }));
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
