@@ -1,14 +1,22 @@
 # DeepSeek Harness 插件
 
-此插件通过 CDP 操作 DSH 桌面输入框，桥接消息和模型回复会出现在 DSH 的会话历史中。安装：`npm install -g agent-bridge-dsh`。需要 `mu-agent-bridge >=1.0.71`、DSH 桌面版和 Node.js 22 及以上版本。
+此插件通过 CDP 操作 DSH 桌面输入框，桥接消息和模型回复会出现在 DSH 的会话历史中。安装：`npm install -g agent-bridge-dsh`。需要 `mu-agent-bridge >=1.0.71`、DeepSeek Harness 或 DSH NEXT 桌面版和 Node.js 22 及以上版本。
 
 ## 启动 DSH
 
 先确认 DSH 没有正在执行的任务，再退出 DSH。使用原 Windows 用户和原桌面数据目录启动，并开启本地调试端口：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe" --remote-debugging-port=9226
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9226
 ```
+
+DSH NEXT 使用对应的新程序名：
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\DSH NEXT\DSH NEXT.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9226
+```
+
+自动发现支持新旧程序名；有效的 `executablePath` 配置优先，旧路径失效后重新查找安装。兼容检测读取完整文件版本，保留 `2.0.24-next`、`0.2.2-rc.5` 等后缀；识别版本后仍需通过布局检查，不因版本号较新直接允许操作。
 
 端口只监听本机回环地址。插件激活或收到真实消息时，若端口拒绝连接，默认按需启动带调试参数的 DSH 桌面；`autoStart: false` 可禁止自动启动。用户关闭桌面后，定时状态检查只标记离线，不重新拉起程序；下一条 Peer AID 消息才再次按需启动。ABWeb 中显式启动、重载和重启桌面仍可启动程序。连接的不是 DSH 会话页时会明确失败，不会回退后台 CLI。
 

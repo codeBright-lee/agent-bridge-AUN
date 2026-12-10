@@ -10,7 +10,7 @@ const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publi
 };
 
 test("DSH 布局身份识别旧版和 NEXT 页面完整版本", async () => {
-  for (const [product, version] of [["@deepseek-ai/dsh-desktop", "0.2.2-rc.5"], ["dsh-desktop-next", "2.0.24-next"]]) {
+  for (const [product, version] of [["@deepseek-ai/dsh-desktop", "0.2.2-rc.5"], ["dsh-desktop-next", "2.0.24-next"], ["DSHNEXT", "2.0.24-next"]]) {
     const client = new DshCdpClient() as any;
     client.connected = () => true;
     client.evaluate = async () => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${product}/${version} Chrome/150.0.0.0 Electron/44.7.0`;
