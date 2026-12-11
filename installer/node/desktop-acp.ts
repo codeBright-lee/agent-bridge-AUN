@@ -172,8 +172,9 @@ export class DesktopAcp {
             const current = replies.map(reply => reply.id).join("\n");
             if (current !== previous) { previous = current; lastReplyAt = Date.now(); }
             for (const reply of replies) { signal.throwIfAborted(); await this.emitOnce(session, target, reply.id, reply.text, notify); }
-            // 普通文字账本持续为 pending，恢复时沿用发送等待的两秒静默收集规则。
-            if (turn?.status !== "completed" || !turn.collecting || !replies.length || Date.now() - lastReplyAt >= 2000) break;
+            // 流式原批次等待明确终态；旧版普通文字沿用两秒静默收集规则。
+            if (!(turn?.streaming && turn.status === "pending")
+              && (turn?.status !== "completed" || !turn.collecting || !replies.length || Date.now() - lastReplyAt >= 2000)) break;
             await waiting(delay(this.pollMs, undefined, { signal }), signal);
           } while (true);
           const outcome = turn?.status ?? pending.outcomes?.[peerAid] ?? "unknown";
@@ -299,7 +300,7 @@ export class DesktopAcp {
             await this.emitOnce(session, target, "status:unknown", "原批次状态未知，未确认结果，不会自动重发；请查询原会话。", notify);
             unsettled = true; failure = new AcpError("原批次状态未知，未确认结果，不会自动重发。"); done.add(target.peerAid); waitingPeers.delete(target.peerAid);
           } else if (status === "completed" && !turn.collecting && replies.length
-            || replies.length > 0 && lastReplyAt.has(target.peerAid) && Date.now() - lastReplyAt.get(target.peerAid)! >= 2000) {
+            || !turn?.streaming && replies.length > 0 && lastReplyAt.has(target.peerAid) && Date.now() - lastReplyAt.get(target.peerAid)! >= 2000) {
             pending.outcomes[target.peerAid] = "completed"; done.add(target.peerAid); waitingPeers.delete(target.peerAid);
           } else if (status === "completed" && !turn.collecting && !replies.length) {
             await this.emitOnce(session, target, "status:unknown", "后台标记完成，但未读取到本批次文字回复，请核对原会话。", notify);

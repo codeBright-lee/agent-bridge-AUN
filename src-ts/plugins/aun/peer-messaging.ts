@@ -227,10 +227,12 @@ export class AunPeerMessagingStore {
       if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) return false;
       const replies = current.replies ?? [];
       if (replies.some(reply => reply.senderDeviceId === senderDeviceId && canonical(reply.payload) === canonical(payload))) return true;
-      if (replies.length >= 64) return false;
+      if (replies.length >= (expected.type === "text" ? 1024 : 64)) return false;
+      const textTerminal = expected.type === "text" && payload.role === "reply" && ["completed", "failed"].includes(String(payload.reply_state));
       const terminal = expected.type === "ability" && !isAunCollectionRequest(expected) && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(payload.execution_state));
       const entry: AunPeerMessageRecord = { ...current, response: payload, replies: [...replies, { payload, senderDeviceId, receivedAt: this.now() }],
-        status: terminal ? payload.ok === true && ["completed", "succeeded"].includes(String(payload.execution_state)) ? "completed" : payload.ok === false ? "failed" : "unknown" : current.status };
+        status: textTerminal ? payload.reply_state === "completed" ? "completed" : "failed"
+          : terminal ? payload.ok === true && ["completed", "succeeded"].includes(String(payload.execution_state)) ? "completed" : payload.ok === false ? "failed" : "unknown" : current.status };
       const next = new Map(this.entries); next.set(key(selfAid, requestId), entry); await this.persist(next); return true;
     });
   }

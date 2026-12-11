@@ -1220,7 +1220,7 @@ test("Codex 长任务尚未完成时正文已经回到原话题，提问和最�
     const topic = (await f.options(await f.token())).data[0].value;
     running = f.raw({ type: "text", text: "继续", thread_id: topic });
     await entered.promise;
-    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.text && item.payload.thread_id === topic).map(item => item.payload.text);
     assert.deepEqual(texts(), ["第一段", "请选择：1 或 2"]);
     release.resolve(); await running;
     assert.deepEqual(texts(), ["第一段", "请选择：1 或 2", "\n最终结果"]);
@@ -1871,10 +1871,10 @@ for (const status of ["completed", "failed"] as const) test(`原生工具${statu
     assert.ok(cards.every(item => item.encrypt && item.to === owner && item.payload.thread_id === topic && item.payload.call_id === tool.callId && item.payload.terminal === false));
     assert.ok(cards.every(item => item.payload.arguments === tool.arguments));
     assert.equal(cards[1].payload.ok, status === "completed");
-    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整"]);
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text" && item.payload.text).map(item => item.payload.text), ["完整"]);
     assert.ok(f.sent.findIndex(item => item.payload?.text === "完整") < f.sent.findIndex(item => item.payload?.type === "tool_call"));
     release.resolve(); await running;
-    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整", "正文"]);
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text" && item.payload.text).map(item => item.payload.text), ["完整", "正文"]);
   } finally { release.resolve(); await running; await f.close(); }
 });
 
@@ -2029,13 +2029,15 @@ for (const pluginId of ["dsh", "doubao", "workbuddy", "qwenwork"]) test(`${plugi
   let running: Promise<void> | undefined;
   try {
     const topic = (await f.options(await f.token())).data[0].value;
-    running = f.raw({ type: "text", text: "验证共用回传", thread_id: topic });
+    running = f.raw({ type: "text", text: "验证共用回传", thread_id: topic, request_id: "stream-contract-" + pluginId });
     await entered.promise;
     for (let i = 0; i < 200 && !f.sent.some(item => item.payload?.text === "第一段"); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.text && item.payload.thread_id === topic).map(item => item.payload.text);
     assert.deepEqual(texts(), ["第一段"]);
     release.resolve(); await running;
     assert.deepEqual(texts(), ["第一段", "最终回复"]);
+    assert.equal(f.sent.filter(item => item.payload?.reply_state === "completed").length, 1);
+    assert.equal(f.sent.find(item => item.payload?.text === "第一段")?.payload.reply_state, "streaming");
     assert.equal(f.abilityCalls.filter(item => item.path === "agent/task/run").length, 1);
     assert.ok(f.sent.filter(item => item.payload?.type === "text").every(item => item.encrypt && item.to === owner));
   } finally { release.resolve(); await running; await f.close(); }

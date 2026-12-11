@@ -86,7 +86,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.91", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.92", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -231,7 +231,7 @@ export class AunPlugin implements Plugin {
   private readonly collaborationServices = new Map<string, { service: AunCollaborationService; context: PluginContext; store: object; messages: object; connection: object; manager: object }>();
   private readonly collaborationCalls = new AsyncLocalStorage<{ readContext: () => Readonly<CollaborationSessionSnapshot>; signal?: AbortSignal }>();
   private readonly collaborationConnections = new WeakMap<object, string>();
-  private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown }>();
+  private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown; replyState?: "streaming" }>();
   private abilityAuditUnavailable = false;
   private bridgeBindings?: BridgeBindingStore;
   private bridgeBindingUnavailable = false;
@@ -3210,6 +3210,7 @@ export class AunPlugin implements Plugin {
         }
         stage = "AUN 回复投递";
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, signal, guard);
+        await output.completed();
         notifyStatus("completed");
       } finally { clearInterval(progressTimer); await output.close(); }
     } catch (error) {
@@ -3222,7 +3223,7 @@ export class AunPlugin implements Plugin {
       }
       const text = taskFailureText(stage, error, "原生话题执行失败");
       context.logger.warn("AUN 新话题原生任务失败", { aid, peer: message.peerId, threadId: topic.threadId, stage, error: safeError(errorDetails(error)) });
-      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard); }
+      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard, "failed"); }
       catch (replyError) { context.logger.warn("AUN 新话题失败回执未送达", { aid, stage, error: safeError(errorDetails(replyError)) }); }
       notifyStatus("error", text, error);
     }
@@ -3237,6 +3238,8 @@ export class AunPlugin implements Plugin {
     let delivery = Promise.resolve();
     const forwarded = new Set<string>();
     const sendTool = this.toolCallOutput(aid, message, topic, guard);
+    const streaming = <T>(work: () => Promise<T>) => this.replyContext.run({ aid, peer: message.peerId,
+      requestId: this.replyContext.getStore()?.requestId, replyState: "streaming" }, work);
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
     const flushPendingDelta = async (): Promise<void> => {
       clearTimer();
@@ -3246,7 +3249,7 @@ export class AunPlugin implements Plugin {
         delivery = delivery.then(async () => {
           if (failure) return;
           signal.throwIfAborted(); await guard();
-          await this.sendNativeThreadResult(aid, message, topic, { sessionId: sessionId ?? "", text }, signal, guard);
+          await streaming(() => this.sendNativeThreadResult(aid, message, topic, { sessionId: sessionId ?? "", text }, signal, guard));
           sentText += text;
           this.context?.logger.info("AUN 原生任务增量已回传", { aid, peer: message.peerId, threadId: topic.threadId, sessionId, chars: text.length });
         }).catch(error => { failure = error; });
@@ -3274,7 +3277,7 @@ export class AunPlugin implements Plugin {
         }
         await flushPendingDelta();
         await guard(); signal.throwIfAborted();
-        await this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard);
+        await streaming(() => this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard));
         forwarded.add(text);
       },
       finish: async (result: NativeTaskResult): Promise<NativeTaskResult> => {
@@ -3284,6 +3287,13 @@ export class AunPlugin implements Plugin {
         if (sentText && !result.text.startsWith(sentText)) throw new Error("流式正文已被目标改写，未重复回传完整结果");
         const text = result.text.slice(sentText.length);
         return { ...result, text: forwarded.has(text) ? "" : text };
+      },
+      completed: async () => {
+        const reply = this.replyContext.getStore();
+        if (reply?.aid === aid && reply.peer === message.peerId && typeof reply.requestId === "string") {
+          await guard(); signal.throwIfAborted();
+          await this.sendText(aid, message.peerId, "", topic.threadId, true, undefined, undefined, guard, "completed");
+        }
       },
       close: async () => { stopped = true; clearTimer(); await delivery; },
     };
@@ -3437,6 +3447,7 @@ export class AunPlugin implements Plugin {
         stage = "AUN 回复投递";
         await guard();
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
+        await output.completed();
         notifyStatus("completed");
       } finally { clearInterval(progressTimer); await output.close(); }
     });
@@ -3456,7 +3467,7 @@ export class AunPlugin implements Plugin {
       failureCause = error;
       this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
       const text = failureText = taskFailureText(stage, error, "原生话题执行失败");
-      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard); }
+      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard, "failed"); }
       catch (replyError) { deliveryFailed = true; this.context?.logger.warn("AUN 原生话题错误回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
     } finally {
       if (failed || deliveryFailed) notifyStatus("error", failureText, failureCause);
@@ -4607,8 +4618,8 @@ export class AunPlugin implements Plugin {
       timestamp: Date.now(), time: new Date().toISOString(), msgType: type, content });
   }
 
-  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown", topic?: ThreadRecord, guard?: () => Promise<void>): Promise<void> {
-    const payload: Record<string, unknown> = { type: "text", text, ...(format ? { format } : {}) };
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown", topic?: ThreadRecord, guard?: () => Promise<void>, replyState?: "completed" | "failed"): Promise<void> {
+    const payload: Record<string, unknown> = { type: "text", text, ...(format ? { format } : {}), ...(replyState ? { reply_state: replyState } : {}) };
     const wire = threadId?.startsWith("main:") ? wireThread(aid, peerId, threadId) : threadId;
     if (wire) payload.thread_id = wire;
     const params = { to: peerId, payload, encrypt: true };
@@ -4630,7 +4641,8 @@ export class AunPlugin implements Plugin {
       // 主动派活走独立请求端口；此入口的聊天内容均为回执或同步，不能反向触发任务。
       const reply = this.replyContext.getStore();
       const requestId = reply?.aid === aid && reply.peer === params.to && typeof reply.requestId === "string" ? reply.requestId : undefined;
-      params = { ...params, payload: { ...body, role: "reply", ...(requestId ? { request_id: requestId } : {}) } };
+      params = { ...params, payload: { ...body, role: "reply", ...(requestId ? { request_id: requestId } : {}),
+        ...(body.reply_state === undefined && reply?.replyState ? { reply_state: reply.replyState } : {}) } };
     }
     const connection = this.clients.get(aid);
     if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));

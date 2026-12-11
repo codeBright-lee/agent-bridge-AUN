@@ -456,3 +456,67 @@ test("ACP 后台始终不可用时仍按无进展上限结束，保留原批次"
   const saved = require("node:fs").readFileSync(join(service.root, sessionId + ".json"), "utf8");
   assert.ok(JSON.parse(saved).pending);
 }));
+
+test("ACP 已声明流式任务静默超过两秒仍等待明确结束，不丢最终回复", async () => fixture(async (_service, api, context, Type) => {
+  const chat = new DesktopChat(api, context);
+  let submitted = false, release!: () => void, ended = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let complete = false;
+  const service = new Type({ run: async (operation: string, input: any) => {
+    const result = await chat.run(operation, input);
+    if (operation === "chat-send") submitted = true;
+    if (operation === "chat-read" && submitted) {
+      const turn = result.messages.find((m: any) => m.role === "user");
+      turn.status = complete ? "completed" : "pending"; turn.streaming = !complete; turn.collecting = !complete;
+      result.messages.push({ id: turn.id + ":first", role: "assistant", text: "开始协作", timestamp: Date.now() });
+      if (complete) result.messages.push({ id: turn.id + ":last", role: "assistant", text: "目标真实结果", timestamp: Date.now() });
+    }
+    return result;
+  } }, context, peer, { pollMs: 20, maxWaitMs: 5000 });
+  api.mode = "pending";
+  const { sessionId } = await call(service, "session/new"), notices: any[] = [];
+  const running = call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "等待完整协作" }] }, n => notices.push(n)).finally(() => { ended = true; release(); });
+  try {
+    await new Promise(resolve => setTimeout(resolve, 2250));
+    assert.equal(ended, false, "中间正文后的两秒静默不能冒充任务结束");
+    complete = true; await running;
+    assert.deepEqual(notices.map(n => n.params.update.content.text), ["开始协作", "目标真实结果"]);
+    assert.equal(api.sent.length, 1);
+  } finally { complete = true; await Promise.race([gate, running]); }
+}));
+
+test("ACP 恢复流式原批次持续查询至终态，不重发也不漏最终正文", async () => fixture(async (service, api, context, Type) => {
+  const { sessionId } = await call(service, "session/new");
+  api.mode = "unknown";
+  await assert.rejects(call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "恢复流式任务" }] }), /未知/);
+  const original = api.command.bind(api); let reads = 0;
+  api.command = async <T>(argv: string[]): Promise<T> => {
+    const result: any = await original(argv);
+    if (argv[0] === "message" && argv[1] === "query") {
+      const record = result.data.record; record.status = ++reads >= 3 ? "completed" : "pending";
+      record.replies = [{ payload: { type: "text", text: "中间正文", reply_state: "streaming", thread_id: record.payload.thread_id, request_id: record.requestId } },
+        ...(record.status === "completed" ? [{ payload: { type: "text", text: "最终正文", thread_id: record.payload.thread_id, request_id: record.requestId } }] : [])];
+    }
+    return result;
+  };
+  const restarted = new Type(new DesktopChat(api, context), context, peer, { pollMs: 5 });
+  const notices: any[] = [];
+  await call(restarted, "session/load", { sessionId }, message => notices.push(message));
+  assert.equal(reads, 3); assert.equal(api.sent.length, 1);
+  assert.deepEqual(notices.map(n => n.params.update.content.text), ["中间正文", "最终正文"]);
+}));
+
+test("ACP 流式账本变成未知时不能用已有中间正文冒充完成", async () => fixture(async (service, api) => {
+  const original = api.command.bind(api);
+  api.command = async <T>(argv: string[]): Promise<T> => {
+    const result: any = await original(argv);
+    if (argv[0] === "message" && argv[1] === "query") {
+      const record = result.data.record; record.status = "unknown";
+      record.replies = [{ payload: { type: "text", text: "未完成的中间正文", reply_state: "streaming", thread_id: record.payload.thread_id, request_id: record.requestId } }];
+    }
+    return result;
+  };
+  const { sessionId } = await call(service, "session/new");
+  await assert.rejects(call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "原批次超期" }] }), /未知/);
+  assert.equal(api.sent.length, 1);
+}));
