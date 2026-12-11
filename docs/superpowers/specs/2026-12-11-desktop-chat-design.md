@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-Avalonia 继续作为独立托盘界面，不加载 ABWeb。JSON 报错已在 `.246` 修复并验证，详见 `docs/validation/2026-12-11-desktop-json-fix.md`。后续新增巡检与共享的操作说明见 `docs/desktop-service.md`，真机验收另行记录。
+Avalonia 继续作为独立托盘界面，不加载 ABWeb。JSON 报错已在 `.246` 修复并验证，详见 `docs/validation/2026-12-11-desktop-json-fix.md`。巡检与共享使用说明见 `docs/desktop-service.md`；已完成的服务端真实链路、便携交付和待人工验收的手机场景见 `docs/validation/2026-12-11-desktop-service.md`。
 
 ## 最小 Windows 界面
 
