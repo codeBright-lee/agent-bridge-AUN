@@ -1,0 +1,236 @@
+{
+  "package": "agent-bridge-aun",
+  "previousVersion": "1.0.108",
+  "version": "1.0.109",
+  "sourceCommit": "7b45b5afe91ab9ec4c7d1941a622e42c8d01ba19",
+  "integrity": "sha512-JT4uEWxaVoR21LvPv+dX4xzIwPSeZ+wKMIZhgqf5LHYEvkrTjS524Bc+0tAG5NVK1aSTi0MS2QMLXcVe7NPuVg==",
+  "sha256": "6c63d4513d439c3e226a0533ffe05a9191750207cbd6eff8fff477454d46b390",
+  "registry": {
+    "version": "1.0.109",
+    "integrity": "sha512-JT4uEWxaVoR21LvPv+dX4xzIwPSeZ+wKMIZhgqf5LHYEvkrTjS524Bc+0tAG5NVK1aSTi0MS2QMLXcVe7NPuVg==",
+    "tarballMatched": true,
+    "isolatedInstallFilesMatched": 104
+  },
+  "tests": {
+    "total": 3319,
+    "passed": 3284,
+    "failed": 0,
+    "skipped": 35,
+    "skipReason": "Linux 环境不支持的 Windows 路径、进程与 PowerShell 工具验证；未执行攻击性测试"
+  },
+  "host246": {
+    "sourceCommit": "7b45b5afe91ab9ec4c7d1941a622e42c8d01ba19",
+    "ok": true,
+    "events": [
+      {
+        "phase": "start",
+        "pid": 21844,
+        "version": "1.0.108",
+        "plugins": [
+          {
+            "id": "abweb",
+            "status": "ready",
+            "version": "1.0.33"
+          },
+          {
+            "id": "aun",
+            "status": "ready",
+            "version": "1.0.89"
+          },
+          {
+            "id": "manager",
+            "status": "ready",
+            "version": "1.0.7"
+          }
+        ]
+      },
+      {
+        "phase": "updater",
+        "level": "info",
+        "message": "发现 后台新版本，开始自动升级"
+      },
+      {
+        "phase": "stop",
+        "pid": 21844
+      },
+      {
+        "phase": "start",
+        "pid": 6424,
+        "version": "1.0.109",
+        "plugins": [
+          {
+            "id": "aun",
+            "status": "ready",
+            "version": "1.0.89",
+            "managed": true
+          },
+          {
+            "id": "abweb",
+            "status": "ready",
+            "version": "1.0.33",
+            "managed": true
+          },
+          {
+            "id": "manager",
+            "status": "ready",
+            "version": "1.0.7",
+            "managed": true
+          }
+        ]
+      },
+      {
+        "phase": "stop",
+        "pid": 6424
+      },
+      {
+        "phase": "updater",
+        "level": "error",
+        "message": "后台自动升级失败，已恢复旧版本"
+      },
+      {
+        "phase": "start",
+        "pid": 27800,
+        "version": "1.0.108",
+        "plugins": [
+          {
+            "id": "abweb",
+            "status": "ready",
+            "version": "1.0.33"
+          },
+          {
+            "id": "aun",
+            "status": "ready",
+            "version": "1.0.89"
+          },
+          {
+            "id": "manager",
+            "status": "ready",
+            "version": "1.0.7"
+          }
+        ]
+      },
+      {
+        "phase": "updater",
+        "level": "info",
+        "message": "发现 后台新版本，开始自动升级"
+      },
+      {
+        "phase": "stop",
+        "pid": 27800
+      },
+      {
+        "phase": "start",
+        "pid": 25504,
+        "version": "1.0.109",
+        "plugins": [
+          {
+            "id": "abweb",
+            "status": "ready",
+            "version": "1.0.33",
+            "managed": true
+          },
+          {
+            "id": "aun",
+            "status": "ready",
+            "version": "1.0.89",
+            "managed": true
+          },
+          {
+            "id": "manager",
+            "status": "ready",
+            "version": "1.0.7",
+            "managed": true
+          }
+        ]
+      },
+      {
+        "phase": "updater",
+        "level": "info",
+        "message": "后台自动升级成功"
+      },
+      {
+        "phase": "stop",
+        "pid": 25504
+      },
+      {
+        "phase": "start",
+        "pid": 20684,
+        "version": "1.0.109",
+        "plugins": [
+          {
+            "id": "abweb",
+            "status": "ready",
+            "version": "1.0.33",
+            "managed": true
+          },
+          {
+            "id": "aun",
+            "status": "ready",
+            "version": "1.0.89",
+            "managed": true
+          },
+          {
+            "id": "manager",
+            "status": "ready",
+            "version": "1.0.7",
+            "managed": true
+          }
+        ]
+      },
+      {
+        "phase": "stop",
+        "pid": 20684
+      },
+      {
+        "phase": "start",
+        "pid": 29412,
+        "version": "1.0.109",
+        "plugins": []
+      },
+      {
+        "phase": "fresh-default-plugins",
+        "message": "从 npm 安装默认插件 agent-bridge-auncore。"
+      },
+      {
+        "phase": "fresh-default-plugins",
+        "message": "从 npm 安装默认插件 agent-bridge-abweb。"
+      },
+      {
+        "phase": "fresh-default-plugins",
+        "message": "从 npm 安装默认插件 agent-bridge-manager。"
+      },
+      {
+        "phase": "stop",
+        "pid": 29412
+      }
+    ],
+    "startedAt": "2026-12-11T09:26:34.480Z",
+    "rollbackVerified": true,
+    "upgradeVerified": true,
+    "bundledPluginsMigrated": true,
+    "restartVerified": true,
+    "installedFilesMatched": 104,
+    "freshDefaultPluginsVerified": true,
+    "freshPlugins": [
+      {
+        "id": "aun",
+        "version": "1.0.90",
+        "status": "ready"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.33",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.7",
+        "status": "ready"
+      }
+    ],
+    "onlinePid": 11084,
+    "onlineUnchanged": true,
+    "finishedAt": "2026-12-11T09:28:23.662Z"
+  },
+  "dshRelease": "暂缓；用户报告新的原生任务完成识别与共用增量回传故障，继续修复后验收发布"
+}
