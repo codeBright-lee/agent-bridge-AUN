@@ -628,6 +628,58 @@ test("DSH 生成中切换桌面后按原轮次回传回复，不重发也不切�
   } finally { client.close(); }
 });
 
+test("DSH 模型流失败记录原任务诊断，不重发且不记录用户正文", async () => {
+  class FailureSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") {
+        this.state.taskError = "本轮运行失败 DeepSeek Messages stream ended before message_stop";
+      }
+    }
+  }
+  let socket!: FailureSocket;
+  const logs: unknown[] = [];
+  const failure = { sequence: 4, time: "2026-12-11T04:26:33.620Z", turn: 7, step: 5, code: "STREAM_CLOSED", provider: "deepseek-account", model: "deepseek-flash", streamEvents: 1 };
+  const client = new DshCdpClient({ timeoutMs: 2000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FailureSocket()) as unknown as WebSocket,
+    readTaskState: async (_id, _after, task) => task ? { sequence: 5, task: { turn: 7, sequence: 2, text: "", end: "error", failure } } : { sequence: 1 },
+    onTaskFailure: diagnostic => logs.push(diagnostic),
+  });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "不应出现在诊断中的正文" }), /STREAM_CLOSED/);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+    assert.deepEqual(logs, [{ sessionId: "dsh-session-1", ...failure }]);
+    assert.ok(!JSON.stringify(logs).includes("不应出现在诊断中的正文"));
+  } finally { client.close(); }
+});
+
+test("DSH 诊断读取或记录失败时保留原错误，不重发任务", async () => {
+  class FailureSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") this.state.taskError = "本轮运行失败 STREAM_CLOSED";
+    }
+  }
+  let socket!: FailureSocket;
+  const logs: unknown[] = [];
+  const client = new DshCdpClient({ timeoutMs: 2000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FailureSocket()) as unknown as WebSocket,
+    readTaskState: async (_id, _after, task) => { if (task) throw new Error("不应输出的读取错误细节"); return { sequence: 1 }; },
+    onTaskFailure: diagnostic => { logs.push(diagnostic); throw new Error("诊断回调失败"); },
+  });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "原始任务" }), /DSH 桌面任务失败：[\s\S]*STREAM_CLOSED/);
+    assert.deepEqual(logs, [{ sessionId: "dsh-session-1", diagnosticReadError: "原任务日志读取失败" }]);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
+});
+
 test("DSH 切换后原任务被取消时明确报错，不采用其他会话的成功回复", async () => {
   let socket!: FakeWebSocket;
   const client = new DshCdpClient({

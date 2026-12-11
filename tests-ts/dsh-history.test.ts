@@ -23,6 +23,29 @@ async function fixture() {
 
 const event = (seq: number, type: string, data: unknown, time = "2026-10-21T02:00:00.000Z") => ({ seq, type, time: Date.parse(time), data });
 
+test("DSH 失败诊断保留模型、错误码和上游请求编号，排除正文及凭据", async () => {
+  const f = await fixture();
+  try {
+    await f.session("failure-diagnostics", [
+      event(0, "request/header", { header: { config: { provider: "deepseek-account", model: "deepseek-flash", apiKey: "不应输出的凭据" } } }),
+      event(1, "turn/start", { turn: 7 }),
+      event(2, "user/message", { content: [{ type: "text", text: "不应输出的用户正文" }] }),
+      event(3, "assistant/attempt", { turn: 7, step: 5, stream: [{ type: "chunk", chunk: { type: "finish", reason: { kind: "error", failure: { code: "STREAM_CLOSED", message: "DeepSeek Messages stream ended before message_stop" } } } }] }),
+      event(4, "assistant/attempt", { turn: 7, step: 6, stream: [{ type: "chunk", chunk: { type: "finish", reason: { kind: "error", failure: { code: "SERVER", status: 503, message: "Service is too busy. (request_id: 58c98d13-3c1e-405b-85b4-111ef6e66af4)" } } } }] }),
+      event(5, "turn/end", { turn: 7, reason: { kind: "error" } }),
+    ]);
+    const diagnostics = await f.provider.readFailureDiagnostics("session-failure-diagnostics");
+    assert.deepEqual(diagnostics.map(item => [item.turn, item.step, item.code, item.httpStatus, item.provider, item.model, item.streamEvents]), [
+      [7, 5, "STREAM_CLOSED", undefined, "deepseek-account", "deepseek-flash", 1],
+      [7, 6, "SERVER", 503, "deepseek-account", "deepseek-flash", 1],
+    ]);
+    assert.equal(diagnostics[1].upstreamRequestId, "58c98d13-3c1e-405b-85b4-111ef6e66af4");
+    assert.ok(!JSON.stringify(diagnostics).includes("不应输出"));
+    const state = await f.provider.readTaskState("session-failure-diagnostics", -1, "不应输出的用户正文");
+    assert.equal(state.task?.failure?.code, "SERVER");
+  } finally { await f.close(); }
+});
+
 test("DSH 只以本轮实际上传的文件引用匹配后台任务，兼容空格和相对路径", async () => {
   const f = await fixture();
   try {

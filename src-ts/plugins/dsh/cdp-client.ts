@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
 import { readPresentedFiles } from "../../dsh-agent";
-import type { DshTaskState } from "./session-history";
+import type { DshFailureDiagnostic, DshTaskState } from "./session-history";
 import type { SessionHistoryTurn } from "../../session-history";
 import { mabDshQuestion } from "./native-question";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
@@ -40,6 +40,7 @@ export interface DshCdpOptions {
   webSocketFactory?: (url: string) => WebSocket;
   readDeliveryState?(sessionId: string): Promise<DshDeliveryState>;
   readTaskState?(sessionId: string, after: number, task: string, inputPaths?: readonly string[]): Promise<DshTaskState>;
+  onTaskFailure?(diagnostic: { sessionId: string; diagnosticReadError?: string } & Partial<DshFailureDiagnostic>): void;
 }
 
 type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; taskError: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[]; sendEnabled: boolean; attachmentError: string };
@@ -343,6 +344,13 @@ export class DshCdpClient implements DshDesktopClient {
     if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
     return response;
   }
+  private taskFailure(sessionId: string, message: string, failure?: DshFailureDiagnostic, readError?: string): Error {
+    const diagnostic = { sessionId, ...(failure ?? { diagnosticReadError: readError || "原任务日志未包含结构化失败记录" }) };
+    // 诊断失败不能覆盖原模型错误，更不能重新发送任务。
+    try { this.options.onTaskFailure?.(diagnostic); } catch { /* 保留原错误 */ }
+    const detail = failure ? `；${failure.code}，Provider=${failure.provider ?? "未记录"}，Model=${failure.model ?? "未记录"}，turn=${failure.turn}，step=${failure.step}${failure.httpStatus ? `，HTTP=${failure.httpStatus}` : ""}` : "";
+    return new Error(`${message}${detail}；任务已提交，未重发（会话 ${sessionId}）`);
+  }
   private async completeNative(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("DSH 消息内容不能为空");
     request.signal?.throwIfAborted();
@@ -438,7 +446,7 @@ export class DshCdpClient implements DshDesktopClient {
           if (persisted && persisted.sequence !== lastSequence) { lastSequence = persisted.sequence; deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs); }
           const result = persisted?.task;
           if (result?.end) {
-            if (result.end !== "completed") throw new Error(`DSH 原任务结束状态为 ${result.end}，未重发（会话 ${before.sessionId}）`);
+            if (result.end !== "completed") throw this.taskFailure(before.sessionId, `DSH 原任务结束状态为 ${result.end}`, result.failure);
             const delivery = request.attachmentOutput && deliveryBefore ? await this.readDeliveryState(before.sessionId) : undefined;
             const presented = delivery?.presented.filter(item => item.sequence > result.sequence && item.sequence <= result.endSequence!) ?? [];
             const attachments = delivery ? await this.readAttachments(delivery.cwd, presented, request.attachments) : [];
@@ -454,7 +462,10 @@ export class DshCdpClient implements DshDesktopClient {
           continue;
         }
         if (state.taskError && (state.turnCount > turnCount || pendingQuestion && state.taskError !== before.taskError)) {
-          throw new Error(`DSH 桌面任务失败：${state.taskError}；任务已提交，未重发（会话 ${before.sessionId}）`);
+          let failure: DshFailureDiagnostic | undefined;
+          try { failure = taskBefore ? (await this.options.readTaskState?.(before.sessionId, taskBefore.sequence, task, inputPaths))?.task?.failure : undefined; }
+          catch { lastReadError = "原任务日志读取失败"; }
+          throw this.taskFailure(before.sessionId, `DSH 桌面任务失败：${state.taskError}`, failure, lastReadError);
         }
         const question = await this.question(before.sessionId);
         if (question && question.key !== pendingQuestion?.key) return { text: question.text, sessionId: before.sessionId };
