@@ -70,7 +70,8 @@ async function requestJson(port: number, path: string, options: ClientOptions, p
         catch { reject(new CliError("后台响应不是有效 JSON")); }
       });
     });
-    const timer = setTimeout(() => req.destroy(new CliError("连接后台超时；请检查 daemon 状态")), options.timeoutMs ?? 10_000);
+    const timeoutMessage = body === undefined ? "连接后台超时；请检查 daemon 状态" : "等待后台命令结果超时；命令可能已执行，请核对原请求结果，不要重复提交";
+    const timer = setTimeout(() => req.destroy(new CliError(timeoutMessage)), options.timeoutMs ?? 10_000);
     req.on("close", () => clearTimeout(timer));
     req.on("error", (error) => reject(error instanceof CliError ? error : new CliError(`后台无法访问；请先执行 aba start：${error.message}`)));
     req.end(body);
@@ -136,7 +137,9 @@ export async function runPluginCommand(id: string, args: string[], port: number,
     }
     const prompt = manifest.commands.find((command) => command.name === argv[0])?.secretPrompt;
     const secret = prompt ? await (options.readSecret ?? readSecret)(prompt) : undefined;
-    const executed = await requestJson(port, path, options, { protocolVersion: 1, argv, ...(secret === undefined ? {} : { secret }) });
+    // 消息命令可等待回包 30 秒，外层还须留出 SDK 投递和账本读写时间。
+    const executionOptions = id === "aun" && argv[0] === "message" ? { ...options, timeoutMs: options.timeoutMs ?? 60_000 } : options;
+    const executed = await requestJson(port, path, executionOptions, { protocolVersion: 1, argv, ...(secret === undefined ? {} : { secret }) });
     const result = executed.value;
     if (!object(result) || typeof result.ok !== "boolean" || typeof result.message !== "string"
       || (executed.status >= 200 && executed.status < 300 ? !result.ok : result.ok)
