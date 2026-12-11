@@ -229,5 +229,31 @@
       "status": "ok",
       "plugins": 17
     }
+  },
+  "liveFinalDeployment": {
+    "ok": true,
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.111",
+        "filesMatched": 104
+      },
+      {
+        "name": "agent-bridge-auncore",
+        "version": "1.0.92",
+        "filesMatched": 55
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.50",
+        "filesMatched": 23
+      }
+    ],
+    "pid": 18784,
+    "bindingCount": 11,
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    }
   }
 }
