@@ -27,10 +27,12 @@ public partial class MainWindow : Window
     public MainWindow(BridgeLocation location)
     {
         InitializeComponent(); this.location = location; client = new CliClient(location);
+        InitializeServices();
         Opened += async (_, _) => await RefreshAsync();
         refresh.Tick += async (_, _) =>
         {
-            if (DateTime.UtcNow - lastCheck > TimeSpan.FromSeconds(taskId is not null ? 3 : IsVisible ? 8 : 30)) await RefreshAsync();
+            if (!busy && DateTime.UtcNow - lastCheck > TimeSpan.FromSeconds(taskId is not null ? 3 : IsVisible ? 8 : 30)) await RefreshAsync();
+            await RefreshServicesIfNeededAsync();
         };
         refresh.Start();
     }
@@ -48,6 +50,7 @@ public partial class MainWindow : Window
     {
         PrepareButton.IsEnabled = enabled; InitializeButton.IsEnabled = enabled;
         ConnectButton.IsEnabled = enabled; CancelButton.IsEnabled = taskId is not null;
+        UpdateServiceActions();
     }
 
     public Task RefreshAsync() => ExecuteAsync(async () =>

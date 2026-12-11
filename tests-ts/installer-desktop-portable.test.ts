@@ -148,3 +148,13 @@ test("便携包不能借用上级目录依赖通过加载核验", async () => {
     await assert.rejects(prepareDesktopPortable(f.project, f.options), /无法加载/);
   } finally { await f.close(); }
 });
+
+test("指定手机组件时先核验完整来源，不能交付不完整的共享后台", async () => {
+  const { prepareDesktopPortable } = await load(), f = await fixture();
+  try {
+    const mobile = join(f.directory, "mobile");
+    await mkdir(mobile); await writeFile(join(mobile, "provenance.json"), "{}");
+    await assert.rejects(prepareDesktopPortable(f.project, { ...f.options, mobile }), /手机组件/);
+    assert.equal((await readdir(f.directory)).includes("output"), false);
+  } finally { await f.close(); }
+});

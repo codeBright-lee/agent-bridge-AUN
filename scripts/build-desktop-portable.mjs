@@ -6,12 +6,13 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { verifyDesktopPayload } from "./build-desktop.mjs";
+import { verifyDesktopMobile } from "./build-desktop-mobile.mjs";
 
 const run = promisify(execFile);
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = value => createHash("sha256").update(value).digest("hex");
 const required = ["desktop/AgentBridge.Desktop.exe", "desktop/desktop-build.json", "node/entry.js", "node/desktop.js", "runtime/node.exe", "windows-host.exe", "windows-host.exe.json", "install-source.json"];
-const sourcePaths = ["installer/node", "installer/WindowsHost.cpp", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs", "scripts/build-desktop-portable.mjs", "tsconfig.json", "tsconfig.installer.json", "package.json", "package-lock.json"];
+const sourcePaths = ["installer/node", "installer/WindowsHost.cpp", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs", "scripts/build-desktop-portable.mjs", "scripts/build-desktop-mobile.mjs", "scripts/desktop-mobile.lock.json", "tsconfig.json", "tsconfig.installer.json", "package.json", "package-lock.json"];
 
 function safePath(directory, name) {
   if (typeof name !== "string" || !name || isAbsolute(name) || name.includes("\\") || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("便携清单存在无效路径。");
@@ -96,6 +97,10 @@ export async function verifyDesktopPortable(project, directory, sourceCommit) {
   for (const [name, digest] of Object.entries(actual)) if (manifest.files[name] !== digest) throw new Error("便携文件校验失败：" + name);
   await verifyDesktopPayload(project, join(directory, "desktop"), commit);
   await verifyNative(project, directory);
+  if (manifest.mobile) {
+    const mobile = await verifyDesktopMobile(join(directory, "mobile"));
+    if (mobile.sourceCommit !== manifest.mobile.sourceCommit || mobile.manifestSha256 !== manifest.mobile.manifestSha256) throw new Error("手机组件来源与便携包清单不一致。");
+  } else if (Object.keys(actual).some(name => name.startsWith("mobile/"))) throw new Error("便携包手机组件来源未记录。");
   await verifyNodeModules(directory, Object.keys(actual).filter(name => name.startsWith("node/") && name.endsWith(".js")));
   return manifest;
 }
@@ -105,8 +110,10 @@ export async function prepareDesktopPortable(project, options) {
   for (const name of ["desktop", "runtime", "native-helper", "dependencies", "output"]) if (typeof options[name] !== "string" || !options[name]) throw new Error("请提供 --desktop、--runtime、--native-helper、--dependencies 和 --output。");
   const commit = await currentCommit(project, options["source-commit"]);
   const desktop = resolve(options.desktop), runtime = resolve(options.runtime), dependencies = resolve(options.dependencies), output = resolve(options.output), native = resolve(options["native-helper"]);
+  const mobile = options.mobile === undefined ? undefined : resolve(options.mobile);
+  const mobileMarker = mobile ? await verifyDesktopMobile(mobile) : undefined;
   for (const [directory, label] of [[desktop, "桌面"], [runtime, "运行时"], [dependencies, "依赖"]]) await normalDirectory(directory, label);
-  for (const input of [desktop, runtime, dependencies, join(project, "dist", "installer", "node")]) {
+  for (const input of [desktop, runtime, dependencies, ...(mobile ? [mobile] : []), join(project, "dist", "installer", "node")]) {
     const inside = relative(input, output);
     if (inside === "" || !inside.startsWith("..") && !isAbsolute(inside)) throw new Error("便携输出目录不能位于输入目录中。");
   }
@@ -129,6 +136,7 @@ export async function prepareDesktopPortable(project, options) {
   await cp(desktop, join(output, "desktop"), { recursive: true });
   await cp(runtime, join(output, "runtime"), { recursive: true });
   await cp(dependencies, join(output, "node_modules"), { recursive: true });
+  if (mobile) await cp(mobile, join(output, "mobile"), { recursive: true });
   await cp(compiled, join(output, "node"), { recursive: true, filter: async source => source.endsWith(".js") || (await lstat(source)).isDirectory() });
   await cp(native, join(output, "windows-host.exe"));
   await cp(native + ".json", join(output, "windows-host.exe.json"));
@@ -138,7 +146,7 @@ export async function prepareDesktopPortable(project, options) {
   for (const [base, expected] of [["desktop", desktopFiles], ["runtime", runtimeFiles], ["node_modules", dependencyFiles], ["node", cliFiles]]) {
     for (const [name, digest] of Object.entries(expected)) if (files[base + "/" + name] !== digest) throw new Error("便携复制校验失败：" + base + "/" + name);
   }
-  const manifest = { protocolVersion: 1, rid: "win-x64", sourceCommit: commit, cliSourceSha256: fingerprint(sourceFiles), cliSourceFiles: sourceFiles, files };
+  const manifest = { protocolVersion: 1, rid: "win-x64", sourceCommit: commit, cliSourceSha256: fingerprint(sourceFiles), cliSourceFiles: sourceFiles, ...(mobileMarker ? { mobile: { sourceCommit: mobileMarker.sourceCommit, manifestSha256: mobileMarker.manifestSha256 } } : {}), files };
   await writeFile(join(output, "portable-build.json"), JSON.stringify(manifest, null, 2));
   await verifyDesktopPortable(project, output, commit);
   return manifest;
@@ -148,7 +156,7 @@ async function main() {
   const options = {};
   for (let index = 2; index < process.argv.length; index += 2) {
     const name = process.argv[index];
-    if (!/^--(?:desktop|runtime|native-helper|dependencies|output|source-commit)$/.test(name) || !process.argv[index + 1] || process.argv[index + 1].startsWith("--") || options[name.slice(2)] !== undefined) throw new Error("参数无效：请按 --desktop、--runtime、--native-helper、--dependencies、--output、--source-commit 指定输入。");
+    if (!/^--(?:desktop|runtime|native-helper|dependencies|mobile|output|source-commit)$/.test(name) || !process.argv[index + 1] || process.argv[index + 1].startsWith("--") || options[name.slice(2)] !== undefined) throw new Error("参数无效：请按 --desktop、--runtime、--native-helper、--dependencies、--mobile、--output、--source-commit 指定输入。");
     options[name.slice(2)] = process.argv[index + 1];
   }
   const manifest = await prepareDesktopPortable(projectRoot, options);

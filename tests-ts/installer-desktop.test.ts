@@ -329,3 +329,23 @@ test("私有锁准备失败清理本次目录并允许重试，空锁目录可�
     assert.deepEqual(await readdir(tasks.root), []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("桌面手机共享离线状态使用同一版本化 CLI，校验参数后不触碰外部环境", async () => {
+  const result = await cli("network-status", "{}");
+  const response = JSON.parse(result.stdout);
+  assert.equal(result.code, 0); assert.equal(response.ok, true);
+  assert.equal(response.data.running, false); assert.equal(response.data.installed, false);
+  const invalid = await cli("network-revoke", '{"peerAid":"bad"}');
+  assert.match(JSON.parse(invalid.stdout).message, /AID|参数/);
+});
+
+test("巡检状态与配置可离线使用，定时巡检离线不创建运行记录", async () => {
+  const result = JSON.parse((await cli("inspection-status", "{}")).stdout);
+  assert.equal(result.ok, true); assert.equal(result.data.enabled, false);
+  assert.equal(result.data.time, "10:00"); assert.equal(result.data.running, false);
+  const invalid = JSON.parse((await cli("inspection-configure", '{"enabled":true,"time":"25:00"}')).stdout);
+  assert.equal(invalid.ok, false); assert.match(invalid.message, /HH:mm/);
+  const tick = JSON.parse((await cli("inspection-tick", "{}")).stdout);
+  assert.equal(tick.ok, true); assert.equal(tick.data.running, false); assert.equal(tick.data.report, undefined);
+});

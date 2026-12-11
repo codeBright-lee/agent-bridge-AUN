@@ -44,6 +44,42 @@
           <WrapPanel><Button Content="启动后台" Click="StartClicked" Margin="0,0,10,8" /><Button Content="停止后台" Click="StopClicked" Margin="0,0,10,8" /><Button Content="重启后台" Click="RestartClicked" Margin="0,0,10,8" /></WrapPanel>
           <CheckBox x:Name="AutoStart" Content="登录时启动后台和管理器" Click="AutostartClicked" />
           <WrapPanel><Button Content="打开日志位置" Click="LogsClicked" Margin="0,0,10,8" /><Button Content="在浏览器打开 ABWeb" Click="WebClicked" Margin="0,0,10,8" /></WrapPanel>
+          <Border Height="1" Background="#20000000" Margin="0,8" />
+          <TextBlock Text="手机共享网络" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Text="开启共享后，使用 T3 Code 手机端扫码，在手机上选择已绑定的 Agent 聊天。会话按 Agent 分别保存。" Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock x:Name="NetworkStatus" Text="尚未读取共享状态。" TextWrapping="Wrap" />
+          <WrapPanel>
+            <Button x:Name="NetworkStartButton" Content="开启手机共享" Click="NetworkStartClicked" Margin="0,0,10,8" />
+            <Button x:Name="NetworkStopButton" Content="关闭手机共享" Click="NetworkStopClicked" Margin="0,0,10,8" IsEnabled="False" />
+            <Button x:Name="NetworkQrButton" Content="生成扫码凭证" Click="NetworkQrClicked" Margin="0,0,10,8" IsEnabled="False" />
+            <Button Content="刷新共享状态" Click="NetworkRefreshClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <TextBlock x:Name="NetworkDetails" Text="共享环境与现有 T3 Code 的配置、会话分别保存。" TextWrapping="Wrap" />
+          <StackPanel x:Name="NetworkQrPanel" IsVisible="False" Spacing="8" HorizontalAlignment="Left">
+            <Border Background="White" Padding="8" CornerRadius="8"><Image x:Name="NetworkQrImage" Width="280" Height="280" /></Border>
+            <TextBlock x:Name="NetworkQrExpiry" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Text="已授权手机" FontWeight="SemiBold" />
+          <StackPanel x:Name="NetworkPeers" Spacing="8"><TextBlock Text="尚无授权手机。" Opacity="0.65" /></StackPanel>
+          <TextBlock Text="关闭共享会断开手机连接；桌面后台继续运行。" Opacity="0.65" TextWrapping="Wrap" />
+          <Border Height="1" Background="#20000000" Margin="0,8" />
+          <TextBlock Text="每日聊天巡检" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Text="向每个已绑定 Agent 分别发送一道简单题，核对回复并保存巡检记录；巡检在后台独立执行。" Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock Text="每日定时巡检需要托盘管理器保持运行；退出管理器会暂停定时调度，已启动的后台巡检仍会继续。" Opacity="0.7" TextWrapping="Wrap" />
+          <WrapPanel>
+            <CheckBox x:Name="InspectionEnabled" Content="启用每日巡检" Click="InspectionEnabledClicked" Margin="0,0,18,8" />
+            <TextBlock Text="每天（本机时间）" VerticalAlignment="Center" Margin="0,0,8,8" />
+            <TextBox x:Name="InspectionTime" Text="10:00" Watermark="HH:mm" Width="90" MaxLength="5" TextChanged="InspectionTimeChanged" Margin="0,0,10,8" />
+            <Button x:Name="InspectionSaveButton" Content="保存巡检设置" Click="InspectionSaveClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <WrapPanel>
+            <Button x:Name="InspectionRunButton" Content="立即巡检" Click="InspectionRunClicked" Margin="0,0,10,8" />
+            <Button x:Name="InspectionRefreshButton" Content="刷新结果" Click="InspectionRefreshClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <TextBlock x:Name="InspectionStatus" Text="尚未读取巡检状态。" TextWrapping="Wrap" />
+          <TextBlock x:Name="InspectionRoot" Text="记录位置：尚未读取" TextWrapping="Wrap" Opacity="0.7" />
+          <StackPanel x:Name="InspectionResults" Spacing="10"><TextBlock Text="尚无巡检记录。" Opacity="0.65" /></StackPanel>
+          <Border Height="1" Background="#20000000" Margin="0,8" />
           <TextBlock Text="运行详情" FontWeight="SemiBold" /><TextBox x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100" />
           <TextBlock Text="当前操作" FontWeight="SemiBold" /><TextBox x:Name="ProgressText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="130" />
           <Button x:Name="CancelButton" Content="请求取消当前任务" Click="CancelClicked" HorizontalAlignment="Left" IsEnabled="False" />

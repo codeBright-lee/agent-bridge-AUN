@@ -6,6 +6,9 @@ import { aidPattern, Api, BridgeApi, isValidOnboardingProgress, Journal, officeI
 import { installNpmBackend, npmInstallOptions } from "./npm-install";
 import { WindowsBridge } from "./windows";
 import { DesktopTasks, Task } from "./desktop-tasks";
+import { DesktopChat, validateChatInput } from "./desktop-chat";
+import { DesktopNetwork, validateNetworkInput } from "./desktop-network";
+import { DesktopInspection, validateInspectionInput } from "./desktop-inspection";
 
 export interface DesktopAgent { id: string; label: string; detected: boolean; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; error?: string; }
 export interface DesktopInput extends SetupOptions { noAutostart?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
@@ -13,6 +16,9 @@ const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千�
 const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 export function validateDesktopInput(operation: string, value: unknown): Record<string, any> {
+  if (operation.startsWith("chat-")) return validateChatInput(operation, value);
+  if (operation.startsWith("network-")) return validateNetworkInput(operation, value);
+  if (operation.startsWith("inspection-")) return validateInspectionInput(operation, value);
   if (!operations.includes(operation)) throw new Error("未知桌面维护操作：" + operation);
   if (!object(value)) throw new Error("输入必须是 JSON 对象。");
   const allowed = operation === "onboard" ? ["bridgeAid", "ownerAid", "agents", "noDesktopRestart"] : operation === "setup" ? ["noAutostart"] : ["task", "cancel"].includes(operation) ? ["taskId"] : operation === "autostart" ? ["enabled"] : [];
@@ -136,6 +142,23 @@ export class DesktopMaintenance {
   }
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateDesktopInput(operation, raw);
+    if (operation.startsWith("chat-")) {
+      const api = await this.api(); if (!api) throw new Error("后台未运行，请先启动后台再聊天。");
+      return new DesktopChat(api, this.context).run(operation, input);
+    }
+    if (operation.startsWith("network-")) {
+      let api: BridgeApi | undefined;
+      if (operation === "network-start") api = await this.api();
+      return new DesktopNetwork(api, this.context).run(operation, input);
+    }
+    if (operation.startsWith("inspection-")) {
+      let api: BridgeApi | undefined;
+      if (["inspection-run", "inspection-tick"].includes(operation)) {
+        try { api = await this.api(); } catch (error) { this.log.error(error); }
+      }
+      const chat = api ? new DesktopChat(api, this.context) : { run: async () => { throw new Error("后台未运行，请先启动后台再执行巡检。"); } };
+      return new DesktopInspection(chat, this.context).run(operation, input);
+    }
     if (operation === "status") return this.status();
     if (operation === "scan") { let api: Api | undefined; try { api = await this.api(); } catch (error) { this.log.error(error); } return { agents: await this.scan(api) }; }
     if (operation === "task") return { task: await this.tasks.get(input.taskId) };

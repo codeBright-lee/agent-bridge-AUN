@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import test from "node:test";
+import { Api, paths } from "../installer/node/common";
+import { DesktopChat } from "../installer/node/desktop-chat";
+
+const load = () => require("../installer/node/desktop-inspection") as any;
+const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
+
+class InspectionApi implements Api {
+  online = true;
+  sent: any[] = [];
+  queries = 0;
+  replies = new Map<string, "correct" | "wrong" | "unknown" | "pending" | "progress">();
+  threads = new Map<string, any>();
+  records = new Map<string, any>();
+  async request<T>(path: string): Promise<T> {
+    if (!this.online) throw new Error("后台未运行");
+    if (path === "/api/health") return { status: "ok" } as T;
+    assert.equal(path, "/api/plugins/aun/identities");
+    return { bindings: { "bridge.agentid.cn": "manager", "doubao.agentid.cn": "doubao", "dsh.agentid.cn": "dsh" } } as T;
+  }
+  async command<T>(argv: string[]): Promise<T> {
+    const option = (name: string) => argv[argv.indexOf("--" + name) + 1];
+    assert.equal(option("self"), "bridge.agentid.cn");
+    if (argv[0] === "thread") {
+      if (argv[1] === "list") return { data: { threads: [], hasMore: false } } as T;
+      if (argv[1] === "create") {
+        const thread = { threadId: "thread-" + randomUUID(), peer: argv[2], name: option("name"), createdAt: Date.now() };
+        this.threads.set(thread.threadId, thread); return { data: thread } as T;
+      }
+      const thread = this.threads.get(argv[2]); assert.ok(thread);
+      return { data: { ...thread, messages: [{ msgId: "无凭证历史", from: thread.peer, to: "bridge.agentid.cn", timestamp: Date.now(), content: "不能采纳的话题历史" }] } } as T;
+    }
+    if (argv[1] === "send") {
+      const record = { requestId: randomUUID(), selfAid: option("self"), peerAid: option("to"), status: "pending", createdAt: Date.now(), payload: { type: "text", text: option("text"), thread_id: option("thread") } };
+      this.sent.push(record); this.records.set(record.requestId, record);
+      assert.equal(option("wait"), "0");
+      if (this.replies.get(record.peerAid) === "unknown") throw new Error("发送结果未知");
+      return { data: { record } } as T;
+    }
+    this.queries++;
+    assert.equal(argv[1], "query");
+    const record = this.records.get(argv[2]); assert.ok(record);
+    const expression = record.payload.text.match(/(\d+)\s*\+\s*(\d+)/), code = record.payload.text.match(/ACC-[A-Fa-f0-9]+/)?.[0];
+    assert.ok(expression); assert.ok(code);
+    const expected = `${code} ${Number(expression[1]) + Number(expression[2])}`;
+    const mode = this.replies.get(record.peerAid) ?? "correct";
+    const texts = mode === "progress" ? this.queries === 1 ? ["还在计算，请稍候。"] : ["还在计算，请稍候。", expected]
+      : mode === "pending" ? [] : [mode === "wrong" ? "算错了：43\n原始错误答案" : expected];
+    return { data: { record: { ...record, replies: mode === "pending" ? [] : [
+      { payload: { type: "text", text: "其它话题", thread_id: "thread-" + randomUUID(), request_id: record.requestId }, receivedAt: Date.now() },
+      ...texts.map(text => ({ payload: { type: "text", text, thread_id: record.payload.thread_id, request_id: record.requestId }, receivedAt: Date.now() })),
+    ] } } } as T;
+  }
+}
+
+async function fixture(work: (service: any, api: InspectionApi, context: any, options: any, ids: string[], Type: any) => Promise<void>) {
+  const { DesktopInspection } = load();
+  const root = await mkdtemp(join(process.env.TMPDIR ?? "/tmp", "desktop-inspection-"));
+  try {
+    const context = paths(join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const api = new InspectionApi(), ids: string[] = [];
+    const options = { launch: async (id: string) => { ids.push(id); }, pollMs: 2, quietMs: 6, timeoutMs: 120, now: () => new Date(2026, 11, 11, 10, 1).getTime() };
+    await work(new DesktopInspection(new DesktopChat(api, context), context, options), api, context, options, ids, DesktopInspection);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+test("每日巡检为两名 Agent 分别出题建话题，一对一错均保留原始结果", async () => fixture(async (service, api, _context, _options, ids) => {
+  api.replies.set("dsh.agentid.cn", "wrong");
+  const initial = await service.run("inspection-status", {});
+  assert.equal(initial.enabled, false); assert.equal(initial.time, "10:00"); assert.equal(initial.running, false);
+  const started = await service.run("inspection-run", {});
+  assert.equal(started.running, true); assert.equal(ids.length, 1); assert.equal(started.report.runId, ids[0]);
+  await assert.rejects(service.run("inspection-run", {}), /运行|批次/);
+  await service.work(ids[0]);
+  const result = await service.run("inspection-status", {}), report = result.report;
+  assert.equal(result.running, false); assert.ok(report.finishedAt);
+  assert.equal(report.agents.length, 2); assert.equal(api.sent.length, 2);
+  assert.notEqual(report.agents[0].batchId, report.agents[1].batchId);
+  assert.notEqual(report.agents[0].threadId, report.agents[1].threadId);
+  assert.equal(report.agents[0].status, "passed"); assert.equal(report.agents[0].reply, report.agents[0].expected);
+  assert.equal(report.agents[1].status, "wrong"); assert.equal(report.agents[1].reply, "算错了：43\n原始错误答案");
+  for (const agent of report.agents) {
+    const expression = agent.question.match(/(\d+)\s*\+\s*(\d+)/), code = agent.question.match(/ACC-[A-Fa-f0-9]+/)?.[0];
+    assert.ok(expression); assert.ok(code);
+    assert.equal(agent.expected, `${code} ${Number(expression[1]) + Number(expression[2])}`);
+    assert.match(agent.question, /只回复|不要调用.*工具/);
+    const saved = JSON.parse(await readFile(join(service.root, "runs", ids[0], digest(agent.aid), "result.json"), "utf8"));
+    assert.equal(saved.status, agent.status); assert.equal(saved.reply, agent.reply);
+  }
+  assert.ok(api.queries >= 2);
+}));
+
+test("巡检收集同批次过程与最终回复，安静窗口后按最新内容判定", async () => fixture(async (service, api, _context, _options, ids) => {
+  api.replies.set("doubao.agentid.cn", "progress");
+  const started = await service.run("inspection-run", {}); await service.work(ids[0]);
+  const agent = (await service.run("inspection-status", {})).report.agents[0];
+  assert.equal(agent.status, "passed"); assert.equal(agent.reply, agent.expected);
+  const original = JSON.parse(await readFile(join(service.root, "runs", ids[0], digest(agent.aid), "result.json"), "utf8"));
+  assert.deepEqual(original.replies, ["还在计算，请稍候。", agent.expected]);
+  assert.equal(started.running, true);
+}));
+
+test("未知投递与确定等待超时分别记录，重新领取和当日 tick 均不重发", async () => fixture(async (service, api, _context, _options, ids) => {
+  api.replies.set("doubao.agentid.cn", "unknown"); api.replies.set("dsh.agentid.cn", "pending");
+  await service.run("inspection-configure", { enabled: true, time: "10:00" });
+  await service.run("inspection-tick", {}); await service.work(ids[0]);
+  const report = (await service.run("inspection-status", {})).report;
+  assert.equal(report.agents[0].status, "unknown"); assert.equal(report.agents[1].status, "timeout", JSON.stringify(report.agents[1]));
+  assert.equal(api.sent.length, 2);
+  await assert.rejects(service.work(ids[0]), /状态|执行|领取/);
+  await service.run("inspection-tick", {});
+  assert.equal(ids.length, 1); assert.equal(api.sent.length, 2);
+}));
+
+test("同日并发 tick 跨实例只启动一次，后台未运行和未到时间不占当日名额", async () => fixture(async (service, api, context, options, ids, Type) => {
+  await service.run("inspection-configure", { enabled: true, time: "11:00" });
+  await service.run("inspection-tick", {}); assert.equal(ids.length, 0);
+  await service.run("inspection-configure", { enabled: true, time: "10:00" });
+  api.online = false;
+  await service.run("inspection-tick", {}); assert.equal(ids.length, 0);
+  api.online = true;
+  await Promise.all(Array.from({ length: 6 }, (_, index) => new Type(index % 2 ? api : new DesktopChat(api, context), context, options).run("inspection-tick", {})));
+  assert.equal(ids.length, 1);
+  await service.work(ids[0]); await service.run("inspection-tick", {}); assert.equal(ids.length, 1);
+}));
+
+test("巡检输入及编号严格校验，安装目录切换保留配置和当日记录", async () => fixture(async (service, api, context, options, ids, Type) => {
+  const { validateInspectionInput } = load();
+  for (const [operation, input] of [["inspection-status", { root: "/tmp" }], ["inspection-configure", { enabled: "yes", time: "10:00" }], ["inspection-configure", { enabled: true, time: "24:00" }], ["inspection-run", { aid: "outside.agentid.cn" }], ["inspection-tick", []], ["other", {}]]) {
+    assert.throws(() => validateInspectionInput(operation, input), /参数|时间|操作/);
+  }
+  await assert.rejects(service.work("../outside"), /编号/);
+  await service.run("inspection-configure", { enabled: true, time: "09:30" });
+  await service.run("inspection-tick", {}); await service.work(ids[0]);
+  const nextContext = { ...context, install: join(context.install, "新版"), node: join(context.install, "新版/runtime/node.exe") };
+  const next = new Type(new DesktopChat(api, nextContext), nextContext, options);
+  const saved = await next.run("inspection-status", {});
+  assert.equal(saved.root, service.root); assert.equal(saved.enabled, true); assert.equal(saved.time, "09:30"); assert.equal(saved.report.runId, ids[0]);
+  await next.run("inspection-tick", {}); assert.equal(ids.length, 1);
+  assert.ok((await readdir(join(saved.root, "runs"))).includes(ids[0]));
+}));
+
+test("巡检后台 worker 校验本机健康地址，状态显示限制输出且完整原文仍在磁盘", async () => fixture(async (service, _api, context, _options, ids) => {
+  const { inspectionWorker } = load();
+  await service.run("inspection-run", {});
+  await assert.rejects(inspectionWorker(context, "../outside"), /编号/);
+  await mkdir(context.state, { recursive: true });
+  await writeFile(join(context.state, "daemon-address.json"), JSON.stringify({ host: "example.invalid", port: 1234 }));
+  await assert.rejects(inspectionWorker(context, ids[0]), /本机/);
+  await service.work(ids[0]);
+  const reportFile = join(service.root, "runs", ids[0], "report.json"), report = JSON.parse(await readFile(reportFile, "utf8"));
+  report.agents[0].reply = "很长的原始回复".repeat(100000);
+  await writeFile(reportFile, JSON.stringify(report));
+  const status = await service.run("inspection-status", {});
+  assert.equal(status.report.truncated, true); assert.ok(Buffer.byteLength(JSON.stringify(status)) < 768 * 1024);
+  assert.equal(JSON.parse(await readFile(reportFile, "utf8")).agents[0].reply, report.agents[0].reply);
+}));
+
+test("默认巡检启动独立子进程，调用结束后仍完成健康检查、发送和收集", async () => fixture(async (_service, api, initialContext, _options, _ids, Type) => {
+  const server = createServer(async (request, response) => {
+    try {
+      let result;
+      if (request.url === "/api/plugins/aun/commands") {
+        const chunks = []; for await (const chunk of request) chunks.push(chunk);
+        result = { ok: true, ...await api.command<any>(JSON.parse(Buffer.concat(chunks).toString()).argv) };
+      } else result = await api.request(request.url!);
+      response.setHeader("content-type", "application/json"); response.end(JSON.stringify(result));
+    } catch (error) { response.statusCode = 500; response.end(JSON.stringify({ error: String(error) })); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address(); assert.ok(address && typeof address !== "string");
+    const context = { ...initialContext, node: process.execPath };
+    await mkdir(context.state, { recursive: true }); await mkdir(join(context.install, "node"), { recursive: true });
+    await writeFile(join(context.state, "daemon-address.json"), JSON.stringify({ host: "127.0.0.1", port: address.port }));
+    await writeFile(join(context.install, "node/desktop-inspection.js"), `require(${JSON.stringify(require.resolve("../installer/node/desktop-inspection"))}).desktopInspectionMain(${JSON.stringify(context)}).catch(error=>{console.error(error);process.exitCode=1;});`);
+    const launched = await new Type(new DesktopChat(api, context), context).run("inspection-run", {});
+    assert.equal(launched.running, true);
+    const reader = new Type(new DesktopChat(api, context), context), deadline = Date.now() + 10_000;
+    let status;
+    do { await delay(20); status = await reader.run("inspection-status", {}); } while (status.running && Date.now() < deadline);
+    assert.equal(status.running, false); assert.equal(api.sent.length, 2);
+    assert.deepEqual(status.report.agents.map((agent: any) => agent.status), ["passed", "passed"]);
+  } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+}));
