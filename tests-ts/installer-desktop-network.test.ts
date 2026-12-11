@@ -73,6 +73,7 @@ async function fixture(work: (service: any, state: any) => Promise<void>) {
   await mkdir(join(context.install, "node"), { recursive: true }); await writeFile(join(context.install, "node", "desktop-acp.js"), "");
   let alive = true;
   const service = new DesktopNetwork(api, context, {
+    alive() { return alive; },
     async stamp() { return alive ? "测试进程凭证" : undefined; },
     async terminate() { alive = false; },
     async execute(_file: string, args: string[]) { commands.push(args); return args.includes("issue") ? JSON.stringify({ token: "test-admin-token", sessionId: "本次管理会话" }) : ""; },
@@ -298,4 +299,19 @@ test("共享默认启动复用独立 Windows 任务启动器，保留专属日�
     assert.equal(spec.cwd, options.cwd); assert.deepEqual(spec.env, options.env);
     assert.equal(spec.logPath, join(actual.data, "server-stderr.log"));
   } finally { processModule.launchDesktopProcess = original; }
+}));
+
+
+test("旧安装仍占用同一共享环境时明确报告，禁止重启覆盖凭证或伪装停止", async () => fixture(async (service, state) => {
+  await service.run("network-start", {});
+  const owner = await readFile(service.ownerFile, "utf8");
+  service.io.stamp = async () => undefined;
+  const status = await service.run("network-status", {});
+  assert.equal(status.state, "error"); assert.equal(status.running, false);
+  assert.match(status.error, /其它安装|旧版/);
+  await assert.rejects(service.run("network-start", {}), /其它安装|旧版/);
+  await assert.rejects(service.run("network-stop", {}), /其它安装|旧版/);
+  assert.equal(state.launches.length, 1);
+  assert.equal(await readFile(service.ownerFile, "utf8"), owner);
+  assert.equal(state.settings.aunNetwork.enabled, true);
 }));

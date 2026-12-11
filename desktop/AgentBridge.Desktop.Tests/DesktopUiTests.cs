@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Reflection;
 using System.Text.Json.Nodes;
 
@@ -74,6 +75,13 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
                 }
             });
             var window = Window();
+            Check(window.Title?.Contains("1.0.128") == true, "窗口标题显示实际桌面版本");
+            await Click(window, "AboutClicked");
+            var about = (Window?)Field(window, "aboutWindow");
+            Check(about is not null && about.IsVisible, "主窗口关于入口打开版本窗口");
+            var aboutText = string.Join("\n", about!.GetVisualDescendants().OfType<SelectableTextBlock>().Select(item => item.Text));
+            Check(aboutText.Contains("1.0.128") && aboutText.Contains(window.GetType().Assembly.GetName().Name!) && aboutText.Contains(root), "关于显示程序集真实版本、程序名和安装路径");
+            about!.Close();
             await window.RefreshAsync(); await window.ScanAsync();
             var selected = Control<StackPanel>(window, "AgentRows").Children.OfType<StackPanel>().Select(row => row.Children.OfType<CheckBox>().First()).ToArray();
             Check(selected[0].IsChecked == true, "已关联但未发现程序仍显示勾选");
@@ -155,7 +163,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             before = Calls("onboard").Length;
             await afterSetup.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "后台准备完成自动继续身份初始化");
-            Check(window.Title == "Agent Bridge 桌面", "统一用户可见桌面名称");
+            Check(window.Title == "Agent Bridge 桌面 1.0.128", "统一用户可见桌面名称");
             passed += await DesktopFriendsUiTests.VerifyAsync(node);
         }
         finally

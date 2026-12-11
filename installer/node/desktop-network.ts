@@ -35,6 +35,7 @@ interface NetworkIO {
   execute(file: string, args: string[]): Promise<string>;
   launch(file: string, args: string[], options: any): Promise<number>;
   stamp(pid: number): Promise<string | undefined>;
+  alive(pid: number): boolean;
   terminate(pid: number): Promise<void>;
 }
 export function validateNetworkInput(operation: string, input: unknown): Record<string, any> {
@@ -74,6 +75,7 @@ export class DesktopNetwork {
         return launched.pid;
       },
       stamp: pid => this.processStamp(pid),
+      alive: pid => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } },
       terminate: async pid => { process.kill(pid, "SIGTERM"); },
       ...io,
     };
@@ -184,9 +186,14 @@ export class DesktopNetwork {
     if (!object(settings?.aunNetwork) || !Array.isArray(settings.aunNetwork.allowedPeers)) throw new Error("手机共享设置响应无效。");
     return { installed: this.available(), available: this.available(), logPath: join(this.data, "server-stderr.log"), running: true, enabled: settings.aunNetwork.enabled === true, hostAid: settings.aunNetwork.aid, allowedPeers: settings.aunNetwork.allowedPeers, state: config?.aunNetworkStatus?.state ?? "error", deviceId: config?.aunNetworkStatus?.deviceId, error: config?.aunNetworkStatus?.error, environmentId: descriptor.environmentId, label: descriptor.label };
   }
+  async assertUnoccupied() {
+    const existing = await this.runtime();
+    if (existing && this.io.alive(existing.pid)) throw new Error("同一手机共享环境仍由其它安装或旧版进程占用，请先退出旧版的手机共享；未覆盖进程凭证或启动第二个服务。");
+  }
   async offline() {
+    const occupied = await this.assertUnoccupied().then(() => undefined, error => error.message as string);
     const intent = await readJson<IdentityIntent | undefined>(this.identityFile, undefined);
-    return { installed: this.available(), available: this.available(), logPath: join(this.data, "server-stderr.log"), running: false, enabled: false, hostAid: intent?.hostAid, allowedPeers: [] as string[], state: "disabled", ...(this.available() ? {} : { error: "手机共享运行组件尚未安装，请修复或升级桌面安装包。" }) };
+    return { installed: this.available(), available: this.available(), logPath: join(this.data, "server-stderr.log"), running: false, enabled: false, hostAid: intent?.hostAid, allowedPeers: [] as string[], state: occupied ? "error" : "disabled", ...(occupied ? { error: occupied } : this.available() ? {} : { error: "手机共享运行组件尚未安装，请修复或升级桌面安装包。" }) };
   }
   async identity(hostAid?: string) {
     if (!this.api) throw new Error("后台未运行，无法核验共享身份。");
@@ -262,8 +269,7 @@ export class DesktopNetwork {
   }
   async startProcess(): Promise<Runtime> {
     const active = await this.ownedRuntime(); if (active) return active;
-    const existing = await this.runtime();
-    if (existing && await this.io.stamp(existing.pid)) throw new Error("存在未由本工程持有凭证的共享进程，未接管。");
+    await this.assertUnoccupied();
     const settingsFile = join(this.data, "userdata", "settings.json"), settings = await readJson<any>(settingsFile, {});
     if (!object(settings)) throw new Error("手机共享设置文件无效，已保留原文件。");
     await saveJson(settingsFile, { ...settings, ...restrictedProviders(settings) });
@@ -326,6 +332,7 @@ export class DesktopNetwork {
       if (!this.available()) throw new Error("手机共享运行组件尚未安装，请修复或升级桌面安装包。");
       if (operation === "network-start") {
         if (!existsSync(join(this.context.install, "node", "desktop-acp.js"))) throw new Error("手机聊天适配组件尚未安装。");
+        if (!await this.ownedRuntime()) await this.assertUnoccupied();
         const identity = await this.identity(input.hostAid), runtime = await this.startProcess();
         return this.authenticated(runtime, async token => {
           await this.configureProviders(runtime, token, identity.bindings);
@@ -335,7 +342,7 @@ export class DesktopNetwork {
         });
       }
       const runtime = await this.ownedRuntime();
-      if (!runtime) { if (operation === "network-stop") return this.offline(); throw new Error("手机共享服务未运行，请先开启共享。"); }
+      if (!runtime) { if (operation === "network-stop") { await this.assertUnoccupied(); return this.offline(); } throw new Error("手机共享服务未运行，请先开启共享。"); }
       if (operation === "network-stop") {
         await this.authenticated(runtime, async token => {
           const settings = await this.rpc(runtime, token, "server.getSettings", {});

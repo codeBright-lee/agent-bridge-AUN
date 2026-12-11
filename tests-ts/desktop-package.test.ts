@@ -15,7 +15,9 @@ async function fixture() {
   await writeFile(join(project, source), "桌面源码");
   const files = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
   for (const name of Object.keys(files)) await writeFile(join(payload, name), name);
-  const manifest: any = { protocolVersion: 1, rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { [source]: hash("桌面源码") }, files };
+  const csproj = "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", projectText = "<Project><Version>1.0.128</Version></Project>";
+  await writeFile(join(project, csproj), projectText);
+  const manifest: any = { version: "1.0.128", protocolVersion: 1, rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { [csproj]: hash(projectText), [source]: hash("桌面源码") }, files };
   const save = () => writeFile(join(payload, "desktop-build.json"), JSON.stringify(manifest)); await save();
   return { directory, project, payload, manifest, save, close: () => rm(directory, { recursive: true, force: true }) };
 }
@@ -50,4 +52,19 @@ test("桌面输出名与插件一致，项目及命名空间保留原标识", as
   const project = await readFile("desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", "utf8");
   assert.match(project, /<AssemblyName>agent-bridge-desktop<\/AssemblyName>/);
   assert.match(project, /<RootNamespace>AgentBridge.Desktop<\/RootNamespace>/);
+});
+
+
+test("桌面构建清单的版本必须与源码中的桌面版本一致", async () => {
+  const { verifyDesktopPayload } = await load(), f = await fixture();
+  try {
+    const name = "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", source = "<Project><PropertyGroup><Version>1.0.128</Version></PropertyGroup></Project>";
+    await writeFile(join(f.project, name), source);
+    f.manifest.sourceFiles[name] = hash(source);
+    f.manifest.sourceFiles = Object.fromEntries(Object.entries(f.manifest.sourceFiles).sort(([a], [b]) => a.localeCompare(b)));
+    f.manifest.version = "1.0.127"; await f.save();
+    await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /版本/);
+    f.manifest.version = "1.0.128"; await f.save();
+    assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).version, "1.0.128");
+  } finally { await f.close(); }
 });

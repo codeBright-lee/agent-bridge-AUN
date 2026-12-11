@@ -117,7 +117,7 @@ export async function prepareDesktopPortable(project, options) {
     const inside = relative(input, output);
     if (inside === "" || !inside.startsWith("..") && !isAbsolute(inside)) throw new Error("便携输出目录不能位于输入目录中。");
   }
-  await verifyDesktopPayload(project, desktop, commit);
+  const desktopMarker = await verifyDesktopPayload(project, desktop, commit);
   const nativeMarker = JSON.parse(await readFile(native + ".json", "utf8"));
   if (nativeMarker.sourceSha256 !== hash(await readFile(join(project, "installer", "WindowsHost.cpp")))
     || nativeMarker.binarySha256 !== hash(await readFile(native))) throw new Error("系统辅助程序源码或文件校验失败。");
@@ -140,8 +140,7 @@ export async function prepareDesktopPortable(project, options) {
   await cp(compiled, join(output, "node"), { recursive: true, filter: async source => source.endsWith(".js") || (await lstat(source)).isDirectory() });
   await cp(native, join(output, "windows-host.exe"));
   await cp(native + ".json", join(output, "windows-host.exe.json"));
-  const packageInfo = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
-  await writeFile(join(output, "install-source.json"), JSON.stringify({ packaging: "desktop-portable", installerVersion: packageInfo.version, sourceCommit: commit, nativeSourceSha256: nativeMarker.sourceSha256, nativeSha256: nativeMarker.binarySha256 }, null, 2));
+  await writeFile(join(output, "install-source.json"), JSON.stringify({ packaging: "desktop-portable", installerVersion: desktopMarker.version, sourceCommit: commit, nativeSourceSha256: nativeMarker.sourceSha256, nativeSha256: nativeMarker.binarySha256 }, null, 2));
   const files = await snapshot(output);
   for (const [base, expected] of [["desktop", desktopFiles], ["runtime", runtimeFiles], ["node_modules", dependencyFiles], ["node", cliFiles]]) {
     for (const [name, digest] of Object.entries(expected)) if (files[base + "/" + name] !== digest) throw new Error("便携复制校验失败：" + base + "/" + name);

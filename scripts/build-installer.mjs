@@ -43,7 +43,8 @@ export async function prepareOnlinePayload(projectRoot, runtimeDirectory, stagin
   if (portable) {
     if (portableManifest.files["windows-host.exe"] !== nativeSha256 || digest(await readFile(join(portable, "windows-host.exe.json"))) !== digest(await readFile(resolve(options["native-helper"]) + ".json"))) throw new Error("便携包与 MSI 指定的系统辅助程序不一致。");
     for (const name of ["desktop", "node_modules", "mobile", "windows-host.exe.json"]) await cp(join(portable, name), join(staging, name), { recursive: true });
-    await verifyDesktopPayload(projectRoot, join(staging, "desktop"), options["source-commit"]);
+    const desktop = await verifyDesktopPayload(projectRoot, join(staging, "desktop"), options["source-commit"]);
+    if (desktop.version !== options["installer-version"]) throw new Error("MSI 版本必须与桌面版本一致。");
     await verifyDesktopMobile(join(staging, "mobile"));
     for (const [name, expected] of Object.entries(portableManifest.files)) {
       if (["desktop/", "node/", "node_modules/", "mobile/"].some(prefix => name.startsWith(prefix)) || name === "windows-host.exe.json") {

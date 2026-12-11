@@ -113,6 +113,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             notification.Show();
             await Click(notification.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "查看申请"), window);
             Check(opened && !notification.IsVisible, "通知查看按钮打开申请并关闭轻量提示");
+            passed += await WindowsTrayTests.VerifyAsync(window);
         }
         finally { window.Close(); Directory.Delete(root, true); }
         return passed;

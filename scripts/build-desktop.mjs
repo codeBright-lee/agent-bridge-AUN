@@ -30,9 +30,16 @@ export async function sourceSnapshot(project) {
   const entries = await filesAt(join(project, folder), () => true, "", true);
   return Object.fromEntries(Object.entries(entries).map(([name, digest]) => [folder + name, digest]));
 }
+export async function desktopVersion(project) {
+  const source = await readFile(join(project, "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"), "utf8");
+  const version = source.match(/<Version>(\d+\.\d+\.\d+)<\/Version>/)?.[1];
+  if (!version) throw new Error("桌面项目未指定有效版本。");
+  return version;
+}
 export async function verifyDesktopPayload(project, directory, sourceCommit) {
   const manifest = JSON.parse(await readFile(join(directory, "desktop-build.json"), "utf8"));
   if (manifest.protocolVersion !== 1 || manifest.rid !== "win-x64") throw new Error("桌面载荷版本或平台不支持。");
+  if (manifest.version !== await desktopVersion(project)) throw new Error("桌面载荷版本与源码不一致。");
   if (manifest.sourceCommit !== sourceCommit) throw new Error("桌面载荷与本次源码提交不一致。");
   if (!manifest.files || !manifest.sourceFiles) throw new Error("桌面构建清单缺失。");
   for (const name of Object.keys(manifest.files)) safePath(directory, name);
@@ -60,7 +67,7 @@ async function main() {
   if (result.stdout) process.stdout.write(result.stdout);
   const files = await filesAt(destination);
   const sizes = await Promise.all(Object.keys(files).map(async name => (await lstat(join(destination, name))).size));
-  const manifest = { protocolVersion: 1, rid, sourceCommit: commit, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
+  const manifest = { protocolVersion: 1, rid, version: await desktopVersion(root), sourceCommit: commit, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
   await writeFile(join(destination, "desktop-build.json"), JSON.stringify(manifest, null, 2));
   await verifyDesktopPayload(root, destination, commit);
   console.log(JSON.stringify({ directory: destination, files: Object.keys(files).length, bytes: manifest.bytes, sourceCommit: commit }));

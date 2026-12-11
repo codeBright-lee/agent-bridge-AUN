@@ -26,7 +26,7 @@ public partial class MainWindow : Window
 
     public MainWindow(BridgeLocation location)
     {
-        InitializeComponent(); this.location = location; client = new CliClient(location);
+        InitializeComponent(); Title += " " + DesktopVersion; VersionText.Text = "版本 " + DesktopVersion; this.location = location; client = new CliClient(location);
         InitializeIdentityUi();
         InitializeServices();
         InitializeFriends();

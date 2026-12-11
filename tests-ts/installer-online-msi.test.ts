@@ -54,6 +54,8 @@ async function portableFixture() {
   await writeFile(join(mobile, "provenance.json"), JSON.stringify({ protocolVersion: 1, rid: lock.rid, sourceCommit: lock.sourceCommit, manifestSha256: digest(JSON.stringify(lock)), files: Object.fromEntries(Object.entries(mobileFiles).map(([name, value]) => [name, digest(value)])) }));
   await mkdir(join(f.project, "installer/node")); await mkdir(join(f.project, "desktop/AgentBridge.Desktop"), { recursive: true });
   await writeFile(join(f.project, "desktop/AgentBridge.Desktop/Program.cs"), "桌面源码");
+  const desktopProject = "<Project><Version>1.0.113</Version></Project>";
+  await writeFile(join(f.project, "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"), desktopProject);
   await writeFile(join(f.project, "package.json"), '{"version":"1.0.113"}'); await writeFile(join(f.project, ".gitignore"), "dist/\n");
   for (const name of ["entry", "desktop"]) {
     await writeFile(join(f.project, "installer/node", name + ".ts"), "export {};");
@@ -72,7 +74,7 @@ async function portableFixture() {
   await mkdir(desktop);
   const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
   for (const name of names) await writeFile(join(desktop, name), name);
-  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ protocolVersion: 1, rid: "win-x64", sourceCommit: f.options["source-commit"], sourceFiles: { "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: Object.fromEntries(names.map(name => [name, digest(name)])) }));
+  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ version: "1.0.113", protocolVersion: 1, rid: "win-x64", sourceCommit: f.options["source-commit"], sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(desktopProject), "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: Object.fromEntries(names.map(name => [name, digest(name)])) }));
   const importer = new Function("url", "return import(url)") as (url: string) => Promise<any>;
   const builder = await importer(pathToFileURL(join(scripts, "build-desktop-portable.mjs")).href);
   await builder.prepareDesktopPortable(f.project, { desktop, runtime: f.runtime, dependencies, mobile, output: portable, "native-helper": f.native, "source-commit": f.options["source-commit"] });
@@ -298,4 +300,12 @@ test("MSI 两种快捷方式独立默认勾选并支持静默关闭，卸载清�
   assert.match(wrapper, /\$DesktopPath/); assert.match(wrapper, /'--desktop', \$DesktopPath/);
   assert.match(wrapper, /\$WixPath/); assert.match(wrapper, /'--wix', \$WixPath/);
   assert.match(wrapper, /'--desktop-portable', \$DesktopPortablePath/);
+});
+
+
+test("MSI 版本不得与内含桌面版本不一致", async () => {
+  const f = await portableFixture();
+  try {
+    await assert.rejects(f.installer.prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, "installer-version": "1.0.127", "desktop-portable": f.portable }), /版本/);
+  } finally { await f.close(); }
 });

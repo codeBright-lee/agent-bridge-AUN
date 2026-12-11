@@ -17,6 +17,7 @@ async function fixture() {
   const native = join(directory, "windows-host.exe");
   const files: Record<string, string> = {
     "desktop/AgentBridge.Desktop/Program.cs": "桌面源码",
+    "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": "<Project><Version>1.0.126</Version></Project>",
     "installer/node/entry.ts": "export {};",
     "installer/node/desktop.ts": "export {};",
     "installer/node/nested/future.ts": "export {};",
@@ -37,7 +38,7 @@ async function fixture() {
   await mkdir(desktop);
   const desktopFiles = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, digest(name)]));
   for (const name of Object.keys(desktopFiles)) await writeFile(join(desktop, name), name);
-  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ protocolVersion: 1, rid: "win-x64", sourceCommit: commit, sourceFiles: { "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: desktopFiles }));
+  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ version: "1.0.126", protocolVersion: 1, rid: "win-x64", sourceCommit: commit, sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(files["desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"]), "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: desktopFiles }));
   await mkdir(join(runtime, "node_modules/npm/bin"), { recursive: true });
   await writeFile(join(runtime, "node.exe"), "Windows Node.js");
   await writeFile(join(runtime, "node_modules/npm/bin/npm-cli.js"), "npm 配套");
