@@ -123,7 +123,7 @@ export class DesktopChat {
     let outcome: Outcome, received: any;
     try {
       await this.current(thread);
-      const record = (await this.api.command<any>(["message", "send", "--self", turn.selfAid, "--to", turn.peerAid, "--thread", turn.threadId, "--text", turn.text, "--encrypt", "yes", "--wait", "0", "--ttl", "180"])).data?.record;
+      const record = (await this.api.command<any>(["message", "send", "--self", turn.selfAid, "--to", turn.peerAid, "--thread", turn.threadId, "--text", turn.text, "--encrypt", "yes", "--wait", "0", "--ttl", "3600"])).data?.record;
       received = record;
       this.verifyRecord(record, turn); await this.current(thread);
       outcome = this.outcome(record, turn);

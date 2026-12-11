@@ -288,7 +288,7 @@ test("ACP 多目标取消只停止查询并保留原批次，恢复同正文绝�
   assert.equal(api.sent.length, 2);
 }));
 
-test("ACP 单组查询有总时限，每个无回复目标明确超时且不覆盖原批次", async () => fixture(async (_service, api, context, Type) => {
+test("ACP 单组查询有无进展时限，每个无回复目标明确超时且不覆盖原批次", async () => fixture(async (_service, api, context, Type) => {
   const service = new Type(new DesktopChat(api, context), context, [peer, peer2], { pollMs: 1, maxWaitMs: 80 });
   const { sessionId } = await call(service, "session/new"), notices: any[] = [];
   api.mode = "pending";
@@ -300,6 +300,69 @@ test("ACP 单组查询有总时限，每个无回复目标明确超时且不覆�
   const single = new Type(new DesktopChat(api, context), context, peer, { pollMs: 1, maxWaitMs: 80 });
   const one = await call(single, "session/new");
   await assert.rejects(call(single, "session/prompt", { sessionId: one.sessionId, prompt: [{ type: "text", text: "单目标也有上限" }] }), /超时/);
+}));
+
+test("ACP 新增流式回包续期，生成总时长可超过无进展窗口", async () => fixture(async (_service, api, context, Type) => {
+  const chat = new DesktopChat(api, context);
+  let sentAt = 0;
+  const service = new Type({ run: async (operation: string, input: any) => {
+    const result = await chat.run(operation, input);
+    if (operation === "chat-send") sentAt = Date.now();
+    if (operation === "chat-read" && sentAt) {
+      const turn = result.messages.find((message: any) => message.role === "user");
+      const step = Math.min(4, Math.floor((Date.now() - sentAt) / 70));
+      turn.status = step === 4 ? "completed" : "pending";
+      turn.collecting = step !== 4;
+      for (let index = 1; index <= step; index++) result.messages.push({
+        id: turn.id + ":stream-" + index, role: "assistant", text: "生成进展 " + index, timestamp: sentAt + index * 70,
+      });
+    }
+    return result;
+  } }, context, peer, { pollMs: 5, maxWaitMs: 180 });
+  api.mode = "pending";
+  const { sessionId } = await call(service, "session/new"), notices: any[] = [];
+  await call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "等待流式生成" }] }, message => notices.push(message));
+  assert.deepEqual(notices.map(message => message.params.update.content.text), ["生成进展 1", "生成进展 2", "生成进展 3", "生成进展 4"]);
+  assert.equal(api.sent.length, 1);
+  assert.ok(Date.now() - sentAt >= 280);
+}));
+
+test("ACP 重复快照不续期，停滞时保留批次且不重复推送", async () => fixture(async (_service, api, context, Type) => {
+  const service = new Type(new DesktopChat(api, context), context, peer, { pollMs: 5, maxWaitMs: 100 });
+  api.mode = "plain";
+  const { sessionId } = await call(service, "session/new"), notices: any[] = [];
+  await assert.rejects(call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "同一回复不算新进展" }] }, message => notices.push(message)), /连续.*未收到新增回复/);
+  assert.equal(notices.filter(message => message.params.update.content.text === "回复：同一回复不算新进展").length, 1);
+  assert.equal(api.sent.length, 1);
+  api.mode = "pending";
+  await assert.rejects(call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "不能覆盖旧任务" }] }), /未完成|未知/);
+  assert.equal(api.sent.length, 1);
+}));
+
+test("ACP 默认首结果等待接受图片任务约 200 秒后的回包", { timeout: 10000 }, async t => fixture(async (_service, api, context, Type) => {
+  const chat = new DesktopChat(api, context);
+  let submitted = false, readStarted!: () => void, releaseReply!: () => void;
+  const started = new Promise<void>(resolve => { readStarted = resolve; });
+  const gate = new Promise<void>(resolve => { releaseReply = resolve; });
+  const service = new Type({ run: async (operation: string, input: any) => {
+    if (operation === "chat-read" && submitted) { readStarted(); await gate; }
+    const result = await chat.run(operation, input);
+    if (operation === "chat-send") submitted = true;
+    return result;
+  } }, context, peer);
+  const { sessionId } = await call(service, "session/new"), notices: any[] = [];
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const running = call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "慢速图片任务" }] }, message => notices.push(message))
+    .then((result: any) => ({ result, error: undefined }), (error: unknown) => ({ result: undefined, error }));
+  await started;
+  t.mock.timers.tick(199815);
+  await new Promise(setImmediate);
+  releaseReply();
+  const outcome = await running;
+  assert.equal(outcome.error, undefined);
+  assert.deepEqual(outcome.result, { stopReason: "end_turn" });
+  assert.deepEqual(notices.map(message => message.params.update.content.text), ["回复：慢速图片任务"]);
+  assert.equal(api.sent.length, 1);
 }));
 
 test("ACP 普通text后静默两秒结束原始pending账本的查询", async () => fixture(async (_service, api, context, Type) => {

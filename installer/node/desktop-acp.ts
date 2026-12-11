@@ -60,7 +60,7 @@ export class DesktopAcp {
     this.root = join(context.user, "desktop-acp", digest(context.state).slice(0, 24));
     this.pollMs = options.pollMs ?? 1000;
     if (!Number.isFinite(this.pollMs) || this.pollMs < 1) throw new Error("ACP 查询间隔无效。");
-    this.maxWaitMs = Math.min(options.maxWaitMs ?? 180_000, 180_000);
+    this.maxWaitMs = Math.min(options.maxWaitMs ?? 600_000, 600_000);
     if (!Number.isFinite(this.maxWaitMs) || this.maxWaitMs < 1) throw new Error("ACP 等待时限无效。");
     this.stderr = options.stderr ?? (text => { process.stderr.write(text + "\n"); });
   }
@@ -209,7 +209,8 @@ export class DesktopAcp {
     this.active.set(sessionId, controller);
     let session: Session | undefined, createdPending = false, submitted = false;
     const waitingPeers = new Set(selection.peerAids);
-    const timeout = new AcpError("回复查询超时，最多等待 180 秒；原批次保留，不会自动重发。", -32002);
+    const startedAt = Date.now(); let lastProgressAt = startedAt;
+    const timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复；原批次保留，不会自动重发。`, -32002);
     const timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
     try {
       session = await waiting(this.session(sessionId), signal);
@@ -246,6 +247,7 @@ export class DesktopAcp {
         await this.saveSession(session);
       }
       const pending = session.pending, batchId = pending.batchId;
+      this.stderr("ACP 等待回复 " + JSON.stringify({ sessionId, batchId, idleTimeoutMs: this.maxWaitMs, peerAids: selection.peerAids }));
       pending.outcomes ??= {}; pending.delivered ??= {};
       const done = new Set<string>(), lastReplyAt = new Map<string, number>();
       let unsettled = false, failure: AcpError | undefined;
@@ -268,7 +270,11 @@ export class DesktopAcp {
           for (const reply of replies) {
             signal.throwIfAborted();
             if (!pending.delivered[target.peerAid]?.includes(reply.id)) {
-              await this.emitOnce(session, target, reply.id, reply.text, notify); lastReplyAt.set(target.peerAid, Date.now());
+              await this.emitOnce(session, target, reply.id, reply.text, notify); signal.throwIfAborted();
+              lastProgressAt = Date.now(); lastReplyAt.set(target.peerAid, lastProgressAt);
+              // 只由本批次新增的已认证回包续期，重复轮询不能延长等待。
+              timer.refresh();
+              this.stderr("ACP 收到新增回复 " + JSON.stringify({ sessionId, batchId, peerAid: target.peerAid, elapsedMs: lastProgressAt - startedAt }));
             }
           }
           const status = turn?.status ?? pending.outcomes[target.peerAid] ?? "unknown";
@@ -298,6 +304,8 @@ export class DesktopAcp {
     } catch (error) {
       if (session && createdPending && !submitted) { delete session.pending; await this.saveSession(session); }
       if (signal.aborted && signal.reason === timeout && session?.pending) {
+        this.stderr("ACP 无新增回复超时 " + JSON.stringify({ sessionId, batchId: session.pending.batchId,
+          peerAids: [...waitingPeers], elapsedMs: Date.now() - startedAt, idleMs: Date.now() - lastProgressAt }));
         for (const peerAid of waitingPeers) {
           const target = this.sessionPeers(session).find(target => target.peerAid === peerAid)!;
           await this.emitOnce(session, target, "status:timeout", "等待回复超时；原批次保留，只查询，不会自动重发。", notify);

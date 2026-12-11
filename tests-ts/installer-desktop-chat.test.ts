@@ -32,6 +32,7 @@ class ChatApi implements Api {
     if (argv[1] === "send") {
       const data = { requestId: randomUUID(), selfAid: option("self"), peerAid: option("to"), status: "pending", payload: { type: "text", text: option("text"), thread_id: option("thread") }, createdAt: Date.now() };
       assert.equal(option("encrypt"), "yes"); assert.equal(option("wait"), "0");
+      assert.equal(option("ttl"), "3600", "图片等长任务不能在三分钟后被账本提前标为未知");
       this.sent.push(data); this.records.set(data.requestId, data);
       if (this.failure === data.peerAid) throw new BridgeApiError("发送状态未知", { ...data, status: "unknown" });
       return { data: { record: data } } as T;
