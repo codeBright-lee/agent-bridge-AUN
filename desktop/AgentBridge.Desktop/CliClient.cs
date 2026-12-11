@@ -30,6 +30,8 @@ public sealed class CliClient(BridgeLocation location)
             var exited = process.WaitForExitAsync(deadline.Token);
             await Task.WhenAll(output, errors, exited);
             var stdout = await output; var stderr = await errors;
+            if (string.IsNullOrWhiteSpace(stdout))
+                throw new InvalidOperationException($"维护 CLI 未返回结果（退出码 {process.ExitCode}），可能不支持桌面协议或配套不完整，请安装或修复配套的 Agent Bridge。{Shorten(stderr)}");
             JsonObject result;
             try { result = JsonNode.Parse(stdout) as JsonObject ?? throw new JsonException(); }
             catch (JsonException error) { throw new InvalidOperationException($"CLI 返回的 JSON 无效（退出码 {process.ExitCode}）：{Shorten(stderr.Length > 0 ? stderr : stdout)}", error); }
