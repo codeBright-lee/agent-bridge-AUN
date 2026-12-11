@@ -1,0 +1,421 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { Readable, Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
+import { aidPattern, BridgeApi, Paths, paths, readJson, saveJson } from "./common";
+import { DesktopChat, validateChatInput } from "./desktop-chat";
+
+const maxFrameBytes = 1024 * 1024;
+const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
+const models = { currentModelId: "default", availableModels: [{ modelId: "default", name: "已绑定桌面 Agent" }] };
+const cancelMessage = "已取消回复查询；后台 Agent 仍可能运行，请查询原会话核对，不会自动重发。";
+
+interface Session {
+  schemaVersion: 1 | 2;
+  sessionId: string;
+  selfAid: string;
+  peerAid?: string;
+  threadId?: string;
+  binding?: string;
+  bindingTime?: string;
+  managerTime?: string;
+  peers?: PeerSession[];
+  targets?: PeerSession[];
+  pending?: { batchId: string; textHash: string; peerAids?: string[]; outcomes?: Record<string, string>; delivered?: Record<string, string[]> };
+}
+interface PeerSession { peerAid: string; threadId: string; binding: string; bindingTime?: string; managerTime?: string; }
+type Notify = (message: { method: string; params: unknown }) => void;
+class AcpError extends Error {
+  constructor(message: string, readonly code = -32000) { super(message); }
+}
+
+/** 只取消适配器等待；DesktopChat 的管理员消息已发送后，不伪造 Agent 停止。 */
+async function waiting<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) { void work.catch(() => {}); throw signal.reason; }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(value => { signal.removeEventListener("abort", abort); resolve(value); },
+      error => { signal.removeEventListener("abort", abort); reject(error); });
+  });
+}
+
+export class DesktopAcp {
+  readonly root: string;
+  readonly peerAid: string | string[];
+  readonly peerAids: string[];
+  private readonly active = new Map<string, AbortController>();
+  private readonly pollMs: number;
+  private readonly maxWaitMs: number;
+  private readonly stderr: (text: string) => void;
+  constructor(readonly chat: Pick<DesktopChat, "run">, readonly context: Paths, peerAid: string | string[],
+    options: { pollMs?: number; maxWaitMs?: number; stderr?: (text: string) => void } = {}) {
+    this.peerAid = Array.isArray(peerAid) ? [...peerAid] : peerAid;
+    this.peerAids = (Array.isArray(peerAid) ? peerAid : [peerAid]).slice();
+    if (!this.peerAids.length || this.peerAids.length > 32 || this.peerAids.some(aid => typeof aid !== "string" || aid.length > 254 || !aidPattern.test(aid))) throw new Error("ACP 聊天目标 AID 无效，需为 1–32 个有效 Agent。");
+    if (new Set(this.peerAids).size !== this.peerAids.length) throw new Error("ACP 聊天目标 AID 重复。");
+    this.root = join(context.user, "desktop-acp", digest(context.state).slice(0, 24));
+    this.pollMs = options.pollMs ?? 1000;
+    if (!Number.isFinite(this.pollMs) || this.pollMs < 1) throw new Error("ACP 查询间隔无效。");
+    this.maxWaitMs = Math.min(options.maxWaitMs ?? 180_000, 180_000);
+    if (!Number.isFinite(this.maxWaitMs) || this.maxWaitMs < 1) throw new Error("ACP 等待时限无效。");
+    this.stderr = options.stderr ?? (text => { process.stderr.write(text + "\n"); });
+  }
+  private id(value: unknown): string {
+    if (typeof value !== "string" || !uuidPattern.test(value)) throw new AcpError("ACP 会话编号无效。", -32602);
+    return value;
+  }
+  private file(sessionId: string) { return join(this.root, this.id(sessionId) + ".json"); }
+  private sessionPeers(session: Session): PeerSession[] { return session.targets ?? []; }
+  private async saveSession(session: Session): Promise<void> {
+    const targets = this.sessionPeers(session);
+    if (targets.length === 1) {
+      const target = targets[0];
+      const saved = { schemaVersion: 1, sessionId: session.sessionId, selfAid: session.selfAid, ...target,
+        ...(session.pending ? { pending: session.pending } : {}) };
+      await saveJson(this.file(session.sessionId), saved); return;
+    }
+    await saveJson(this.file(session.sessionId), { schemaVersion: 2, sessionId: session.sessionId, selfAid: session.selfAid,
+      peers: targets, ...(session.pending ? { pending: session.pending } : {}) });
+  }
+  private async session(sessionId: string): Promise<Session> {
+    const file = this.file(sessionId);
+    let saved: any;
+    try {
+      if ((await stat(file)).size > maxFrameBytes) throw new Error("会话映射超过 1 MiB。");
+      saved = JSON.parse(await readFile(file, "utf8"));
+    } catch (error) { throw new AcpError("无法读取 ACP 会话映射，请核对原会话：" + String(error)); }
+    if (!object(saved) || ![1, 2].includes(saved.schemaVersion) || saved.sessionId !== sessionId
+      || typeof saved.selfAid !== "string" || !aidPattern.test(saved.selfAid)) {
+      throw new AcpError("ACP 会话映射与当前 Agent 关联不一致，未恢复。");
+    }
+    const targets: PeerSession[] = saved.schemaVersion === 1
+      ? [{ peerAid: saved.peerAid, threadId: saved.threadId, binding: saved.binding, bindingTime: saved.bindingTime, managerTime: saved.managerTime }]
+      : Array.isArray(saved.peers) ? saved.peers : [];
+    if (!targets.length || targets.length > 32 || targets.some(target => !object(target)
+      || typeof target.peerAid !== "string" || !aidPattern.test(target.peerAid) || target.peerAid === saved.selfAid
+      || typeof target.binding !== "string" || !target.binding || target.binding === "manager"
+      || [target.bindingTime, target.managerTime].some(value => value !== undefined && typeof value !== "string"))) {
+      throw new AcpError("ACP 会话目标或绑定快照无效，未恢复。");
+    }
+    const targetAids = targets.map(target => target.peerAid);
+    if (new Set(targetAids).size !== targetAids.length || targetAids.slice().sort().join("\n") !== this.peerAids.slice().sort().join("\n"))
+      throw new AcpError("ACP 会话映射与当前 Agent 目标组关联不一致，未恢复。");
+    for (const target of targets) validateChatInput("chat-read", { peerAid: target.peerAid, threadId: target.threadId });
+    if (saved.pending !== undefined) {
+      const pending = saved.pending, selected = pending?.peerAids ?? (targets.length === 1 ? [targets[0].peerAid] : undefined);
+      if (!object(pending) || !uuidPattern.test(pending.batchId) || !/^[a-f0-9]{64}$/.test(pending.textHash)
+        || !Array.isArray(selected) || !selected.length || selected.some(aid => !targetAids.includes(aid))
+        || new Set(selected).size !== selected.length || pending.outcomes !== undefined && (!object(pending.outcomes)
+          || Object.entries(pending.outcomes).some(([aid, outcome]) => !selected.includes(aid) || !["pending", "unknown", "completed", "failed"].includes(String(outcome))))
+        || pending.delivered !== undefined && (!object(pending.delivered)
+          || Object.entries(pending.delivered).some(([aid, ids]) => !selected.includes(aid) || !Array.isArray(ids) || ids.some(id => typeof id !== "string")))) {
+        throw new AcpError("ACP 原批次核对凭证无效，未恢复。");
+      }
+      pending.peerAids = selected;
+    }
+    return { schemaVersion: targets.length === 1 ? 1 : 2, sessionId, selfAid: saved.selfAid, targets, ...(saved.pending ? { pending: saved.pending } : {}) };
+  }
+  private async read(session: Session, target: PeerSession): Promise<any> {
+    const result = await this.chat.run("chat-read", { peerAid: target.peerAid, threadId: target.threadId });
+    if (!object(result) || !object(result.thread) || !Array.isArray(result.messages)
+      || result.thread.selfAid !== session.selfAid || result.thread.peerAid !== target.peerAid || result.thread.threadId !== target.threadId
+      || result.thread.binding !== target.binding || result.thread.bindingTime !== target.bindingTime || result.thread.managerTime !== target.managerTime) {
+      throw new AcpError("ACP 会话身份或 Agent 关联已改变，未采用聊天结果。");
+    }
+    return result;
+  }
+  private messages(read: any, batchId: string): any[] {
+    return read.messages.filter((message: any) => object(message) && message.role === "assistant"
+      && typeof message.id === "string" && message.id.startsWith(batchId + ":") && typeof message.text === "string" && message.text.length > 0);
+  }
+  private emit(sessionId: string, peerAid: string, text: string, notify: Notify): void {
+    const tagged = this.peerAids.length > 1 ? `[${peerAid}] ${text}` : text;
+    notify({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: tagged } } } });
+  }
+  private async load(sessionId: string, notify: Notify) {
+    if (this.active.has(sessionId)) throw new AcpError("该 ACP 会话正在等待回复，不能同时恢复。");
+    const session = await this.session(sessionId);
+    if (!session.pending) for (const target of this.sessionPeers(session)) await this.read(session, target);
+    await this.reconcile(session, notify, AbortSignal.timeout(this.maxWaitMs));
+    return { models };
+  }
+  private async reconcile(session: Session, notify: Notify, signal: AbortSignal): Promise<void> {
+    if (session.pending) {
+      let settled = true;
+      const pending = session.pending, selected = pending.peerAids ?? [this.sessionPeers(session)[0].peerAid];
+      for (const peerAid of selected) {
+        const target = this.sessionPeers(session).find(item => item.peerAid === peerAid)!;
+        const started = Date.now();
+        try {
+          let read: any, turn: any, replies: any[], previous = "", lastReplyAt = Date.now();
+          do {
+            read = await waiting(this.read(session, target), signal); signal.throwIfAborted();
+            turn = read.messages.find((message: any) => message.id === pending.batchId && message.role === "user");
+            replies = this.messages(read, pending.batchId);
+            const current = replies.map(reply => reply.id).join("\n");
+            if (current !== previous) { previous = current; lastReplyAt = Date.now(); }
+            for (const reply of replies) { signal.throwIfAborted(); await this.emitOnce(session, target, reply.id, reply.text, notify); }
+            // 普通文字账本持续为 pending，恢复时沿用发送等待的两秒静默收集规则。
+            if (turn?.status !== "completed" || !turn.collecting || !replies.length || Date.now() - lastReplyAt >= 2000) break;
+            await waiting(delay(this.pollMs, undefined, { signal }), signal);
+          } while (true);
+          const outcome = turn?.status ?? pending.outcomes?.[peerAid] ?? "unknown";
+          if (outcome === "failed") await this.emitOnce(session, target, "status:failed", "发送失败：" + (turn?.error ?? "请核对此会话。"), notify);
+          else if (outcome === "unknown") { settled = false; await this.emitOnce(session, target, "status:unknown", "原批次状态未知，不会重发；请继续查询原会话。", notify); }
+          else if (outcome !== "completed" || !replies.length) settled = false;
+          pending.outcomes ??= {}; pending.outcomes[peerAid] = outcome;
+          this.stderr("ACP 原批次核对 " + JSON.stringify({ sessionId: session.sessionId, batchId: pending.batchId, peerAid,
+            status: outcome, replyCount: replies.length, collecting: Boolean(turn?.collecting), elapsedMs: Date.now() - started }));
+        } catch (error) {
+          if (signal.aborted || this.peerAids.length === 1) throw error;
+          settled = false;
+          await this.emitOnce(session, target, "status:unknown", "原批次无法核对，不会重发：" + String(error), notify);
+        }
+      }
+      if (settled) delete session.pending;
+      await this.saveSession(session);
+    }
+  }
+  private async emitOnce(session: Session, target: PeerSession, id: string, text: string, notify: Notify): Promise<void> {
+    const pending = session.pending;
+    if (!pending) return;
+    pending.delivered ??= {};
+    const delivered = pending.delivered[target.peerAid] ??= [];
+    if (delivered.includes(id)) return;
+    this.emit(session.sessionId, target.peerAid, text, notify);
+    delivered.push(id); await this.saveSession(session);
+  }
+  private selection(text: string): { text: string; peerAids: string[] } {
+    if (this.peerAids.length < 2 || !/^\/to(?:[ \t]|$)/.test(text)) return { text, peerAids: this.peerAids.slice() };
+    const newline = text.indexOf("\n");
+    if (newline < 0) throw new AcpError("/to 需在首行列出组内 Agent，下一行填写正文。", -32602);
+    const selected = text.slice(3, newline).trim().split(",").map(aid => aid.trim());
+    if (!selected.length || selected.some(aid => !this.peerAids.includes(aid)) || new Set(selected).size !== selected.length)
+      throw new AcpError("/to 只能选择本组内不重复的 Agent 目标。", -32602);
+    return { text: text.slice(newline + 1), peerAids: this.peerAids.filter(aid => selected.includes(aid)) };
+  }
+  private async prompt(sessionId: string, blocks: unknown, notify: Notify): Promise<{ stopReason: "end_turn" }> {
+    if (!Array.isArray(blocks) || !blocks.length || blocks.some(block => !object(block) || block.type !== "text" || typeof block.text !== "string")) {
+      throw new AcpError("ACP 仅支持文本正文，不支持图片、附件或资源块。", -32602);
+    }
+    const selection = this.selection(blocks.map(block => block.text).join("\n")), text = selection.text;
+    if (!text.trim() || text.includes("\0") || Buffer.byteLength(text) > 16384) throw new AcpError("ACP 文本正文需为 1–16384 字节。", -32602);
+    if (this.active.has(sessionId)) throw new AcpError("该 ACP 会话正在等待回复，不接受并发消息。");
+    const controller = new AbortController(), signal = controller.signal;
+    this.active.set(sessionId, controller);
+    let session: Session | undefined, createdPending = false, submitted = false;
+    const waitingPeers = new Set(selection.peerAids);
+    const timeout = new AcpError("回复查询超时，最多等待 180 秒；原批次保留，不会自动重发。", -32002);
+    const timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
+    try {
+      session = await waiting(this.session(sessionId), signal);
+      const targets = this.sessionPeers(session).filter(target => selection.peerAids.includes(target.peerAid));
+      if (session.pending && (session.pending.textHash !== digest(text)
+        || (session.pending.peerAids ?? [targets[0].peerAid]).slice().sort().join("\n") !== selection.peerAids.slice().sort().join("\n"))) {
+        await this.reconcile(session, notify, signal);
+        signal.throwIfAborted();
+        if (session.pending) throw new AcpError("原批次未完成核对，状态可能未知；已查询原会话，不能覆盖原正文或选择，不会发送新消息。");
+      }
+      if (!session.pending) {
+        const ready: PeerSession[] = [], initialOutcomes: Record<string, string> = {};
+        for (const target of targets) {
+          try { await waiting(this.read(session, target), signal); ready.push(target); }
+          catch (error) {
+            if (signal.aborted || this.peerAids.length === 1) throw error;
+            initialOutcomes[target.peerAid] = "failed";
+          }
+        }
+        session.pending = { batchId: randomUUID(), textHash: digest(text), peerAids: selection.peerAids, outcomes: initialOutcomes, delivered: {} };
+        createdPending = true; await this.saveSession(session); signal.throwIfAborted(); submitted = true;
+        try {
+          const sent = ready.length ? await waiting(this.chat.run("chat-send", { batchId: session.pending.batchId, text,
+            targets: ready.map(target => ({ peerAid: target.peerAid, threadId: target.threadId })) }), signal) : { results: [] };
+          for (const target of ready) {
+            const result = sent?.results?.find((item: any) => item.peerAid === target.peerAid && item.threadId === target.threadId);
+            const status = result && ["pending", "completed", "failed", "unknown"].includes(result.status) ? result.status : "unknown";
+            session.pending.outcomes![target.peerAid] = status;
+          }
+        } catch (error) {
+          if (signal.aborted) throw error;
+          for (const target of ready) session.pending.outcomes![target.peerAid] = "unknown";
+        }
+        await this.saveSession(session);
+      }
+      const pending = session.pending, batchId = pending.batchId;
+      pending.outcomes ??= {}; pending.delivered ??= {};
+      const done = new Set<string>(), lastReplyAt = new Map<string, number>();
+      let unsettled = false, failure: AcpError | undefined;
+      while (done.size < targets.length) {
+        signal.throwIfAborted();
+        for (const target of targets) {
+          if (done.has(target.peerAid)) continue;
+          signal.throwIfAborted();
+          let read: any;
+          try { read = await waiting(this.read(session, target), signal); }
+          catch (error) {
+            if (signal.aborted) throw error;
+            pending.outcomes[target.peerAid] = "unknown"; unsettled = true;
+            await this.emitOnce(session, target, "status:unknown", "读取结果失败，原批次保留且不会重发：" + String(error), notify);
+            done.add(target.peerAid); waitingPeers.delete(target.peerAid); failure = new AcpError("原批次状态未知，未确认结果，不会自动重发。"); continue;
+          }
+          const turn = read.messages.find((message: any) => message.id === batchId && message.role === "user");
+          const replies = this.messages(read, batchId);
+          if (replies.length && !lastReplyAt.has(target.peerAid)) lastReplyAt.set(target.peerAid, Date.now());
+          for (const reply of replies) {
+            signal.throwIfAborted();
+            if (!pending.delivered[target.peerAid]?.includes(reply.id)) {
+              await this.emitOnce(session, target, reply.id, reply.text, notify); lastReplyAt.set(target.peerAid, Date.now());
+            }
+          }
+          const status = turn?.status ?? pending.outcomes[target.peerAid] ?? "unknown";
+          pending.outcomes[target.peerAid] = ["pending", "completed", "failed", "unknown"].includes(status) ? status : "unknown";
+          if (status === "failed") {
+            await this.emitOnce(session, target, "status:failed", "发送失败：" + (turn?.error ?? "请核对此会话。"), notify);
+            failure = new AcpError("后台聊天失败，请核对原会话。"); done.add(target.peerAid); waitingPeers.delete(target.peerAid);
+          } else if (status === "unknown" || !turn || !["pending", "completed"].includes(status)) {
+            await this.emitOnce(session, target, "status:unknown", "原批次状态未知，未确认结果，不会自动重发；请查询原会话。", notify);
+            unsettled = true; failure = new AcpError("原批次状态未知，未确认结果，不会自动重发。"); done.add(target.peerAid); waitingPeers.delete(target.peerAid);
+          } else if (status === "completed" && !turn.collecting && replies.length
+            || replies.length > 0 && lastReplyAt.has(target.peerAid) && Date.now() - lastReplyAt.get(target.peerAid)! >= 2000) {
+            pending.outcomes[target.peerAid] = "completed"; done.add(target.peerAid); waitingPeers.delete(target.peerAid);
+          } else if (status === "completed" && !turn.collecting && !replies.length) {
+            await this.emitOnce(session, target, "status:unknown", "后台标记完成，但未读取到本批次文字回复，请核对原会话。", notify);
+            unsettled = true; failure = new AcpError("后台标记完成，但未读取到本批次文字回复，请核对原会话。"); done.add(target.peerAid); waitingPeers.delete(target.peerAid);
+          }
+          await this.saveSession(session);
+        }
+        if (done.size === targets.length) break;
+        await waiting(delay(this.pollMs, undefined, { signal }), signal);
+      }
+      if (!unsettled) delete session.pending;
+      await this.saveSession(session);
+      if (this.peerAids.length === 1 && failure) throw failure;
+      return { stopReason: "end_turn" };
+    } catch (error) {
+      if (session && createdPending && !submitted) { delete session.pending; await this.saveSession(session); }
+      if (signal.aborted && signal.reason === timeout && session?.pending) {
+        for (const peerAid of waitingPeers) {
+          const target = this.sessionPeers(session).find(target => target.peerAid === peerAid)!;
+          await this.emitOnce(session, target, "status:timeout", "等待回复超时；原批次保留，只查询，不会自动重发。", notify);
+        }
+        await this.saveSession(session);
+        if (this.peerAids.length > 1) return { stopReason: "end_turn" };
+      }
+      if (signal.aborted) throw signal.reason;
+      throw error;
+    } finally { clearTimeout(timer); this.active.delete(sessionId); }
+  }
+  async request(method: string, raw: unknown = {}, notify: Notify = () => {}): Promise<any> {
+    if (!object(raw)) throw new AcpError("ACP 参数必须是对象。", -32602);
+    if (method === "initialize") {
+      // 新版客户端可协商降级，响应明确选择本适配器支持的协议 1。
+      if (!Number.isSafeInteger(raw.protocolVersion) || raw.protocolVersion < 1) throw new AcpError("ACP 协议编号无效。", -32602);
+      return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: false } },
+        authMethods: [], agentInfo: { name: "agent-bridge-desktop", version: "1", title: "Agent Bridge 桌面聊天" } };
+    }
+    if (method === "session/new") {
+      const listed = await this.chat.run("chat-list", {});
+      if (!object(listed) || !aidPattern.test(listed.bridgeAid) || !Array.isArray(listed.agents)
+        || this.peerAids.some(aid => aid === listed.bridgeAid || !listed.agents.some((agent: any) => agent?.aid === aid)))
+        throw new AcpError("ACP 目标必须是当前已绑定 Agent，不能选择管理员。");
+      const targets: PeerSession[] = [];
+      for (const peerAid of this.peerAids) {
+        const created = await this.chat.run("chat-create", { peerAid, name: "T3 手机聊天 " + randomUUID().slice(0, 8) }), thread = created?.thread;
+        validateChatInput("chat-read", { peerAid: thread?.peerAid, threadId: thread?.threadId });
+        if (!object(thread) || created.bridgeAid !== thread.selfAid || thread.selfAid !== listed.bridgeAid || thread.peerAid !== peerAid
+          || typeof thread.binding !== "string" || !thread.binding || thread.binding === "manager"
+          || [thread.bindingTime, thread.managerTime].some(value => value !== undefined && typeof value !== "string"))
+          throw new AcpError("后台返回的聊天身份或关联无效。");
+        targets.push({ peerAid, threadId: thread.threadId, binding: thread.binding,
+          ...(thread.bindingTime === undefined ? {} : { bindingTime: thread.bindingTime }),
+          ...(thread.managerTime === undefined ? {} : { managerTime: thread.managerTime }) });
+      }
+      const session: Session = { schemaVersion: targets.length === 1 ? 1 : 2, sessionId: randomUUID(), selfAid: listed.bridgeAid, targets };
+      await this.saveSession(session); return { sessionId: session.sessionId, models };
+    }
+    if (method === "session/load") return this.load(this.id(raw.sessionId), notify);
+    if (method === "session/prompt") return this.prompt(this.id(raw.sessionId), raw.prompt, notify);
+    if (method === "session/cancel") {
+      const sessionId = this.id(raw.sessionId), active = this.active.get(sessionId);
+      if (active) { this.stderr(cancelMessage); active.abort(new AcpError(cancelMessage, -32001)); }
+      return {};
+    }
+    if (method === "session/set_model") {
+      const sessionId = this.id(raw.sessionId);
+      if (raw.modelId !== "default") throw new AcpError("该桌面 Agent 仅支持默认模型。", -32602);
+      const session = await this.session(sessionId);
+      for (const target of this.sessionPeers(session)) await this.read(session, target);
+      return {};
+    }
+    throw new AcpError("不支持的 ACP 方法：" + method, -32601);
+  }
+  close(): void {
+    for (const [sessionId, active] of this.active) {
+      this.stderr("ACP 输入已关闭，会话 " + sessionId + "：" + cancelMessage);
+      active.abort(new AcpError(cancelMessage, -32001));
+    }
+  }
+}
+
+/** 保留并发读取以处理 session/cancel；每条输入独立限长，不累计整个长连接。 */
+export async function runDesktopAcp(service: DesktopAcp, input: Readable = process.stdin, output: Writable = process.stdout): Promise<void> {
+  const tasks = new Set<Promise<void>>();
+  const send = (message: unknown) => { output.write(JSON.stringify({ jsonrpc: "2.0", ...message as object }) + "\n"); };
+  const error = (id: unknown, code: number, message: string) => send({ id, error: { code, message } });
+  const dispatch = (line: string) => {
+    if (!line.trim()) return;
+    let request: any;
+    try { request = JSON.parse(line); } catch { error(null, -32700, "ACP 输入不是有效 JSON。"); return; }
+    const hasId = object(request) && Object.hasOwn(request, "id");
+    if (!object(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string"
+      || hasId && !(request.id === null || typeof request.id === "string" || typeof request.id === "number" && Number.isFinite(request.id))) {
+      error(null, -32600, "ACP 请求信封无效。"); return;
+    }
+    const task = (async () => {
+      try {
+        const result = await service.request(request.method, Object.hasOwn(request, "params") ? request.params : {}, message => send(message));
+        if (hasId) send({ id: request.id, result });
+      } catch (failure) {
+        if (hasId) error(request.id, failure instanceof AcpError ? failure.code : -32000, failure instanceof Error ? failure.message : String(failure));
+      }
+    })();
+    tasks.add(task); void task.finally(() => tasks.delete(task));
+  };
+  let parts: Buffer[] = [], length = 0, dropping = false;
+  try {
+    for await (const chunk of input) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      let start = 0;
+      while (start < buffer.length) {
+        const newline = buffer.indexOf(10, start), end = newline === -1 ? buffer.length : newline;
+        const part = buffer.subarray(start, end);
+        if (!dropping) {
+          length += part.length;
+          if (length > maxFrameBytes) { error(null, -32700, "ACP 单条输入不得超过 1 MiB。"); dropping = true; parts = []; }
+          else parts.push(part);
+        }
+        if (newline === -1) break;
+        if (!dropping) dispatch(Buffer.concat(parts, length).toString("utf8"));
+        parts = []; length = 0; dropping = false; start = newline + 1;
+      }
+    }
+    if (!dropping && length) dispatch(Buffer.concat(parts, length).toString("utf8"));
+  } finally { service.close(); await Promise.all(tasks); }
+}
+
+export async function desktopAcpMain(context: Paths = paths(), argv = process.argv.slice(2)): Promise<void> {
+  if (argv.length !== 2 || !["--peer", "--peers"].includes(argv[0]) || typeof argv[1] !== "string") throw new Error("用法：node desktop-acp.js --peer <Agent AID> 或 --peers <逗号分隔的 Agent AID>");
+  const selected = argv[0] === "--peers" ? argv[1].split(",").map(aid => aid.trim()) : [argv[1]];
+  if (!selected.length || selected.length > 32 || selected.some(aid => !aidPattern.test(aid) || aid.length > 254) || new Set(selected).size !== selected.length) throw new Error("ACP 需指定 1–32 个不重复的有效 Agent AID。");
+  const address = await readJson<any>(join(context.state, "daemon-address.json"));
+  if (!object(address) || address.host !== undefined && !["127.0.0.1", "localhost", "::1", "0.0.0.0", "::"].includes(address.host)) throw new Error("后台状态文件未指向本机服务。");
+  const api = new BridgeApi(address.port);
+  const health = await api.request<any>("/api/health", "GET", undefined, 3000);
+  if (health.status !== "ok") throw new Error("本机后台健康检查未通过。");
+  await runDesktopAcp(new DesktopAcp(new DesktopChat(api, context), context, selected.length === 1 ? selected[0] : selected));
+}
+if (require.main === module) void desktopAcpMain().catch(error => { process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n"); process.exitCode = 1; });
