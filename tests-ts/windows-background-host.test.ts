@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+import * as common from "../installer/node/common";
+import { WindowsBridge } from "../installer/node/windows";
+
+const helper = process.env.MAB_INSTALLER_NATIVE_HELPER ?? resolve("installer/native/windows-host.exe");
+
+test("Windows 计划任务宿主使用 GUI 子系统，启动时不分配终端", async () => {
+  const binary = await readFile(helper);
+  const pe = binary.readUInt32LE(0x3c);
+  assert.equal(binary.toString("ascii", pe, pe + 4), "PE\0\0");
+  assert.equal(binary.readUInt16LE(pe + 24 + 68), 2, "宿主必须在入口执行前就不创建控制台");
+});
+
+test("登录任务从原生无窗口宿主启动，并继续接受旧版任务迁移", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ab-hidden-task-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const context = common.paths(root, { USERPROFILE: root, LOCALAPPDATA: root, TMPDIR: root });
+  let actual: string | undefined;
+  class TaskBridge extends WindowsBridge {
+    async taskXml(name = "aba") { return name === "aba" ? actual : undefined; }
+    async changeTasks(commands: string[][]) { actual = await readFile(commands[0][commands[0].indexOf("/XML") + 1], "utf16le"); }
+  }
+  t.mock.method(common, "run", async () => "S-1-5-21-1001");
+  const bridge = new TaskBridge(context, new common.Journal(context));
+  await bridge.registerTask();
+  assert.ok(actual);
+  assert.ok(actual.includes(`<Command>${context.host}</Command>`));
+  assert.ok(actual.includes("run-hidden &quot;"));
+  assert.doesNotThrow(() => bridge.assertTask(actual!));
+  const legacy = `<Task><Exec><Command>${context.node}</Command><Arguments>"${join(context.install, "node", "entry.js")}" daemon</Arguments></Exec></Task>`;
+  assert.doesNotThrow(() => bridge.assertTask(legacy));
+  assert.throws(() => bridge.assertTask(actual!.replace("entry.js", "other.js")), /未修改或删除/);
+});
+
+test("无窗口宿主保留中文参数、工作目录和退出码，子进程没有控制台", { skip: process.platform !== "win32" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "ab-hidden-native-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const receipt = join(root, "结果.json"), probe = join(root, "中文 测试.cjs");
+  const arg = '空格 中文 "引号" 尾部\\';
+  await writeFile(probe, `
+const cp = require('node:child_process');
+const check = 'Add-Type -TypeDefinition \'using System; using System.Runtime.InteropServices; public class ConsoleProbe { [DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid); [DllImport("kernel32.dll")] public static extern bool FreeConsole(); }\'; [ConsoleProbe]::FreeConsole() | Out-Null; if([ConsoleProbe]::AttachConsole(' + process.pid + ')){"1"}else{"0"}';
+const consoles = cp.execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',check], { windowsHide:true, encoding:'utf8' }).trim();
+require('node:fs').writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ args:process.argv.slice(2), cwd:process.cwd(), consoles }));
+process.exitCode = 7;
+`);
+  await assert.rejects(promisify(execFile)(helper, ["run-hidden", process.execPath, probe, arg], { cwd: root, windowsHide: true }), (error: any) => error.code === 7);
+  assert.deepEqual(JSON.parse(await readFile(receipt, "utf8")), { args: [arg], cwd: root, consoles: "0" });
+});
+
+test("PowerShell 卸载继续识别无窗口宿主启动的本工程后台", { skip: process.platform !== "win32" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "ab-hidden-uninstall-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const install = join(root, "mu-agent-bridge"), cli = join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js");
+  await mkdir(join(cli, ".."), { recursive: true }); await writeFile(cli, "");
+  const quote = (value: string) => "'" + value.replace(/'/g, "''") + "'";
+  const command = `"${join(install, "windows-host.exe")}" run-hidden "${join(install, "runtime", "node.exe")}" "${join(install, "node", "entry.js")}" daemon`;
+  const script = `. ${quote(resolve("installer/uninstall.ps1"))} -LibraryOnly; $actual=Get-MabCli ${quote(command)}; if($actual -ne ${quote(cli)}){throw '卸载未识别无窗口启动任务'}`;
+  await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { env: { ...process.env, LOCALAPPDATA: root }, windowsHide: true });
+});

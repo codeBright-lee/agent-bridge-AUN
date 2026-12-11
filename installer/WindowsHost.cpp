@@ -73,6 +73,15 @@ std::wstring quote(const std::wstring& value) {
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2) return 87;
     std::wstring action = argv[1];
+    if (action == L"run-hidden" && argc >= 3) {
+        std::wstring command;
+        for (int i = 2; i < argc; i++) { if (i > 2) command += L" "; command += quote(argv[i]); }
+        STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.dwFlags = STARTF_USESHOWWINDOW; startup.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(argv[2], command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) return (int)GetLastError();
+        WaitForSingleObject(process.hProcess, INFINITE); DWORD code = 1; GetExitCodeProcess(process.hProcess, &code);
+        CloseHandle(process.hProcess); CloseHandle(process.hThread); return (int)code;
+    }
     if (action == L"path-add" && argc == 3) {
         HKEY key = nullptr;
         if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Environment", 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) return 5;
@@ -175,4 +184,11 @@ int wmain(int argc, wchar_t** argv) {
         WaitForSingleObject(info.hProcess, INFINITE); DWORD code = 1; GetExitCodeProcess(info.hProcess, &code); CloseHandle(info.hProcess); return (int)code;
     }
     return 87;
+}
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
+    int argc = 0;
+    auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return (int)GetLastError();
+    int code = wmain(argc, argv); LocalFree(argv); return code;
 }

@@ -1,4 +1,5 @@
 {
-  "sourceSha256": "dd2071715c0523fc84b4083a2ec4f14f6956932eead334cd1c920ed7755ea32c",
-  "binarySha256": "03dedc62d045c980974dec76220b9e0bd5694375d267291a518c9f64c0f23dfa"
+  "sourceSha256": "a075631448b19fa1c8f314c3dfa131b549d27ccf2da0682085d507e355ef4a86",
+  "binarySha256": "6a96c315f38464a0e348e1f9ed1d5bfcff828d1ad04e56fd1394c47b48d9c543",
+  "compiler": "/tmp/aba-install-20261208/toolchain/root/usr/bin/x86_64-w64-mingw32-g++-posix"
 }
