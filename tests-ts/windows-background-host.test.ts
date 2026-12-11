@@ -43,7 +43,7 @@ test("无窗口宿主保留中文参数、工作目录和退出码，子进程�
   t.after(() => rm(root, { recursive: true, force: true }));
   const receipt = join(root, "结果.json"), probe = join(root, "中文 测试.cjs");
   const arg = '空格 中文 "引号" 尾部\\';
-  await writeFile(probe, `
+  await writeFile(probe, String.raw`
 const cp = require('node:child_process');
 const check = 'Add-Type -TypeDefinition \'using System; using System.Runtime.InteropServices; public class ConsoleProbe { [DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid); [DllImport("kernel32.dll")] public static extern bool FreeConsole(); }\'; [ConsoleProbe]::FreeConsole() | Out-Null; if([ConsoleProbe]::AttachConsole(' + process.pid + ')){"1"}else{"0"}';
 const consoles = cp.execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',check], { windowsHide:true, encoding:'utf8' }).trim();
