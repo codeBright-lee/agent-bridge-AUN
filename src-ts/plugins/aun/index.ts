@@ -86,7 +86,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.90", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.91", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3191,18 +3191,18 @@ export class AunPlugin implements Plugin {
       if (taskText.length > 20_000) throw new AunThreadError("INVALID_ARGS", "原生话题正文不能超过 20,000 个字符");
       if (current.nativeTask && (current.nativeTask.agentPlugin !== agentPlugin || current.nativeTask.association !== association)) throw new AunThreadError("INVALID_STATE", "话题原生任务的身份关联已变化，请新建话题");
       const progressTimer = this.startNativeTaskStatus(notifyStatus);
+      const output = this.nativeTaskOutput(aid, message, topic, signal, guard);
       try {
-        const output = this.nativeTaskOutput(aid, message, topic, signal, guard);
         let result: NativeTaskResult;
         if (current.nativeTask && current.nativeTask.state !== "unstarted") {
           stage = "恢复原生任务";
           if (current.nativeTask.state !== "ready" || !current.nativeTask.sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题创建或首轮执行状态未知，未重复创建或发送；请在桌面核对后新建话题");
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(current, false);
-          result = output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, signal, guard, startGuard, output.onMessage, attachments));
+          result = await output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, signal, guard, startGuard, output.onMessage, attachments));
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
-          result = output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
+          result = await output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } }, false);
@@ -3211,7 +3211,7 @@ export class AunPlugin implements Plugin {
         stage = "AUN 回复投递";
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, signal, guard);
         notifyStatus("completed");
-      } finally { clearInterval(progressTimer); }
+      } finally { clearInterval(progressTimer); await output.close(); }
     } catch (error) {
       if (signal.aborted || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return true;
       if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
@@ -3231,20 +3231,35 @@ export class AunPlugin implements Plugin {
 
   private nativeTaskOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, signal: AbortSignal, guard: () => Promise<void>) {
     let sessionId = topic.nativeTask?.sessionId ?? topic.agentSessionId;
-    let streamedText = "";
-    let pendingDelta = "";
+    let sentText = "", pendingDelta = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false, failure: unknown;
+    let delivery = Promise.resolve();
     const forwarded = new Set<string>();
     const sendTool = this.toolCallOutput(aid, message, topic, guard);
+    const clearTimer = () => { clearTimeout(timer); timer = undefined; };
     const flushPendingDelta = async (): Promise<void> => {
-      if (!pendingDelta) return;
-      const text = pendingDelta;
-      pendingDelta = "";
-      await this.sendNativeThreadResult(aid, message, topic, { sessionId: sessionId ?? "", text }, signal, guard);
+      clearTimer();
+      if (pendingDelta.trim()) {
+        const text = pendingDelta;
+        pendingDelta = "";
+        delivery = delivery.then(async () => {
+          if (failure) return;
+          signal.throwIfAborted(); await guard();
+          await this.sendNativeThreadResult(aid, message, topic, { sessionId: sessionId ?? "", text }, signal, guard);
+          sentText += text;
+          this.context?.logger.info("AUN 原生任务增量已回传", { aid, peer: message.peerId, threadId: topic.threadId, sessionId, chars: text.length });
+        }).catch(error => { failure = error; });
+      }
+      await delivery;
+      if (failure) throw failure;
     };
     return {
       selected: (id: string) => { sessionId = id; },
       onMessage: async (text: string, options?: Parameters<NonNullable<AgentRequest["onMessage"]>>[1]) => {
         signal.throwIfAborted();
+        if (stopped) throw new Error("原生任务输出已结束，不能继续回传");
+        if (failure) throw failure;
         if (options?.toolCall) {
           await flushPendingDelta();
           sendTool(options.toolCall);
@@ -3252,21 +3267,25 @@ export class AunPlugin implements Plugin {
         }
         if (!text || !options?.delta && (!text.trim() || forwarded.has(text))) return;
         if (options?.delta) {
-          streamedText += text;
           pendingDelta += text;
+          // 各桌面共用有界批次，不能把已经到达的正文一直留到任务结束。
+          if (!timer) { timer = setTimeout(() => { void flushPendingDelta().catch(() => undefined); }, 1000); timer.unref(); }
           return;
         }
-        // 交互提示必须即时回传，此前的正文先合成一条消息。
         await flushPendingDelta();
         await guard(); signal.throwIfAborted();
         await this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard);
         forwarded.add(text);
       },
-      finish: (result: NativeTaskResult): NativeTaskResult => {
-        const sentText = streamedText.slice(0, streamedText.length - pendingDelta.length);
+      finish: async (result: NativeTaskResult): Promise<NativeTaskResult> => {
+        stopped = true; clearTimer();
+        await delivery;
+        if (failure) throw failure;
         if (sentText && !result.text.startsWith(sentText)) throw new Error("流式正文已被目标改写，未重复回传完整结果");
-        return { ...result, text: result.text.slice(sentText.length) };
+        const text = result.text.slice(sentText.length);
+        return { ...result, text: forwarded.has(text) ? "" : text };
       },
+      close: async () => { stopped = true; clearTimer(); await delivery; },
     };
   }
 
@@ -3410,16 +3429,16 @@ export class AunPlugin implements Plugin {
       await this.threads!.append(topic, { msgId: message.messageId || inboundId, dir: "in", from: message.peerId, to: aid,
         timestamp: Date.now(), time: new Date().toISOString(), msgType: attachments.length ? "attachment" : "text", content: message.text });
       const progressTimer = this.startNativeTaskStatus(notifyStatus);
+      const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
       try {
-        const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
         stage = "恢复及执行原生任务";
         if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(topic, false);
-        const result = output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
+        const result = await output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
         stage = "AUN 回复投递";
         await guard();
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
         notifyStatus("completed");
-      } finally { clearInterval(progressTimer); }
+      } finally { clearInterval(progressTimer); await output.close(); }
     });
     this.pendingMessages.set(sourceKey, current);
     this.pendingThreadSessions.set(sourceKey, topic.sessionId);

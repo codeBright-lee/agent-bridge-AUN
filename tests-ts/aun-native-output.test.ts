@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { AunPlugin } from "../src-ts/plugins/aun";
+
+function fixture(guard = async () => {}) {
+  const plugin = new AunPlugin() as any;
+  const controller = new AbortController();
+  const sent: string[] = [];
+  plugin.sendNativeThreadResult = async (_aid: string, _message: unknown, _topic: unknown, result: { text: string }) => { await guard(); sent.push(result.text); };
+  plugin.sendText = async (_aid: string, _peer: string, text: string) => { await guard(); sent.push(text); };
+  const output = plugin.nativeTaskOutput("self.agentid.cn", { peerId: "peer.agentid.cn", threadId: "thread-original" },
+    { threadId: "thread-original", nativeTask: { sessionId: "native-original" } }, controller.signal, guard);
+  return { output, sent, controller };
+}
+
+test("AUN 共用输出层在任务尚未结束时交付增量，最终仅发送剩余正文", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  try {
+    await f.output.onMessage("第一段", { delta: true });
+    assert.deepEqual(f.sent, []);
+    t.mock.timers.tick(1000); await setImmediate();
+    assert.deepEqual(f.sent, ["第一段"]);
+    await f.output.onMessage("最终段", { delta: true });
+    assert.deepEqual(await f.output.finish({ sessionId: "native-original", text: "第一段最终段" }), { sessionId: "native-original", text: "最终段" });
+  } finally { await f.output.close?.(); }
+});
+
+test("AUN 已即时转发完整回复时最终结果去重", async () => {
+  const f = fixture();
+  try {
+    await f.output.onMessage("最终回复");
+    await f.output.onMessage("最终回复");
+    assert.deepEqual(f.sent, ["最终回复"]);
+    assert.equal((await f.output.finish({ sessionId: "native-original", text: "最终回复" })).text, "");
+  } finally { await f.output.close?.(); }
+});
+
+test("AUN 任务结束或取消后不再由定时器投递旧增量", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  await f.output.onMessage("未投递旧正文", { delta: true });
+  f.controller.abort(); await f.output.close?.();
+  t.mock.timers.tick(1000); await setImmediate();
+  assert.deepEqual(f.sent, []);
+});
+
+test("AUN 增量投递失败后不重试，最终结果报告原投递错误", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let attempts = 0;
+  const f = fixture(async () => { attempts++; throw new Error("原话题已退役"); });
+  try {
+    await f.output.onMessage("第一段", { delta: true });
+    t.mock.timers.tick(1000); await setImmediate();
+    await assert.rejects(async () => f.output.finish({ sessionId: "native-original", text: "第一段" }), /原话题已退役/);
+    assert.equal(attempts, 1);
+  } finally { await f.output.close?.(); }
+});

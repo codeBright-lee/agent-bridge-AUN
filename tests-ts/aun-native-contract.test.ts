@@ -2020,3 +2020,23 @@ test("普通 Codex 同步在权限及映射失效后不发送旧线程内容", a
     assert.ok(!f.sent.some(item => item.payload?.text === "不能送到旧话题"));
   } finally { await f.close(); }
 });
+
+for (const pluginId of ["dsh", "doubao", "workbuddy", "qwenwork"]) test(`${pluginId} 原生话题复用 AUN 增量管理，结束前回原话题且只调用一次`, async () => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture({ pluginId, runText: "第一段最终回复", runStream: async onMessage => {
+    await onMessage!("第一段", { delta: true }); entered.resolve(); await release.promise;
+  } });
+  let running: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    running = f.raw({ type: "text", text: "验证共用回传", thread_id: topic });
+    await entered.promise;
+    for (let i = 0; i < 200 && !f.sent.some(item => item.payload?.text === "第一段"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    assert.deepEqual(texts(), ["第一段"]);
+    release.resolve(); await running;
+    assert.deepEqual(texts(), ["第一段", "最终回复"]);
+    assert.equal(f.abilityCalls.filter(item => item.path === "agent/task/run").length, 1);
+    assert.ok(f.sent.filter(item => item.payload?.type === "text").every(item => item.encrypt && item.to === owner));
+  } finally { release.resolve(); await running; await f.close(); }
+});

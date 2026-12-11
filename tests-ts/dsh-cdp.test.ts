@@ -1112,3 +1112,55 @@ test("DSH 只读当前任务正文，排除推理与工具，身份变化或生�
     assert.equal(socket.sent.some(item => /click\(|Input\./.test(JSON.stringify(item))), false);
   } finally { f.client.close(); }
 });
+
+test("DSH 同一会话页面缺少结束标记时按原生完成记录回传，不等待超时", async () => {
+  class MissingTailSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") this.state.turnCount = 0;
+    }
+  }
+  let socket!: MissingTailSocket;
+  const messages: string[] = [];
+  const client = new DshCdpClient({ timeoutMs: 1800,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new MissingTailSocket()) as unknown as WebSocket,
+    readTaskState: async (sessionId, after, task) => {
+      assert.equal(sessionId, "dsh-session-1");
+      if (!task) return { sequence: 10 };
+      assert.equal(after, 10); assert.equal(task, "原请求调用豆包");
+      return { sequence: 14, task: { turn: 1, sequence: 11, text: "豆包已经回复", end: "completed", endSequence: 14 } };
+    },
+  });
+  try {
+    await client.connect(); socket.state.turnCount = 0;
+    assert.deepEqual(await client.complete({ task: "原请求调用豆包", onMessage: async text => { messages.push(text); } }), { text: "豆包已经回复" });
+    assert.deepEqual(messages, ["豆包已经回复"]);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
+});
+
+test("DSH 原生同轮新增正文立即通知通道，重复快照不重复回传", async () => {
+  let socket!: FakeWebSocket, reads = 0;
+  const messages: string[] = [];
+  const client = new DshCdpClient({ timeoutMs: 4000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readTaskState: async (_session, _after, task) => {
+      if (!task) return { sequence: 10 };
+      reads++;
+      if (reads === 3) assert.deepEqual(messages, ["正在调用豆包"]);
+      return { sequence: 11 + reads, task: { turn: 2, sequence: 11, text: reads < 3 ? "正在调用豆包" : "豆包已返回结果", ...(reads >= 3 ? { end: "completed", endSequence: 14 } : {}) } };
+    },
+  });
+  try {
+    await client.connect(); socket.state.busy = false;
+    // 页面标记一直显示运行中，完成依据必须来自原请求对应的原生轮次。
+    const running = client.complete({ task: "验证回传", onMessage: async text => { messages.push(text); } });
+    socket.state.busy = true;
+    assert.deepEqual(await running, { text: "豆包已返回结果" });
+    assert.deepEqual(messages, ["正在调用豆包", "豆包已返回结果"]);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
+});

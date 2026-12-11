@@ -41,6 +41,7 @@ export interface DshCdpOptions {
   readDeliveryState?(sessionId: string): Promise<DshDeliveryState>;
   readTaskState?(sessionId: string, after: number, task: string, inputPaths?: readonly string[]): Promise<DshTaskState>;
   onTaskFailure?(diagnostic: { sessionId: string; diagnosticReadError?: string } & Partial<DshFailureDiagnostic>): void;
+  onTaskCompleted?(result: { sessionId: string; turn: number; endSequence?: number; replyChars: number }): void;
 }
 
 type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; taskError: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[]; sendEnabled: boolean; attachmentError: string };
@@ -434,27 +435,38 @@ export class DshCdpClient implements DshDesktopClient {
       let detached = false;
       let lastSequence = taskBefore?.sequence;
       let lastReadError = "";
+      const forwarded = new Set<string>();
       while (true) {
         request.signal?.throwIfAborted();
         await sleep(600);
         const state = await this.state();
         detached ||= state.sessionId !== before.sessionId;
-        if (detached && taskBefore && this.options.readTaskState) {
+        // 原生日志按会话、提交前游标和原文匹配本轮，同一页面也不能只靠结束标记。
+        if (taskBefore && this.options.readTaskState) {
           let persisted: DshTaskState | undefined;
           try { persisted = await this.options.readTaskState(before.sessionId, taskBefore.sequence, task, inputPaths); lastReadError = ""; }
           catch (error) { lastReadError = error instanceof Error ? error.message : String(error); }
           if (persisted && persisted.sequence !== lastSequence) { lastSequence = persisted.sequence; deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs); }
           const result = persisted?.task;
+          if (result?.text && request.onMessage && !forwarded.has(result.text) && (!result.end || result.end === "completed")) {
+            await request.onMessage(result.text);
+            forwarded.add(result.text);
+          }
           if (result?.end) {
             if (result.end !== "completed") throw this.taskFailure(before.sessionId, `DSH 原任务结束状态为 ${result.end}`, result.failure);
             const delivery = request.attachmentOutput && deliveryBefore ? await this.readDeliveryState(before.sessionId) : undefined;
             const presented = delivery?.presented.filter(item => item.sequence > result.sequence && item.sequence <= result.endSequence!) ?? [];
             const attachments = delivery ? await this.readAttachments(delivery.cwd, presented, request.attachments) : [];
             if (!result.text && !attachments.length) throw new Error("DSH 原任务完成但没有可确认的回复内容");
+            this.options.onTaskCompleted?.({ sessionId: before.sessionId, turn: result.turn, endSequence: result.endSequence, replyChars: result.text.length });
             return { text: result.text, ...(attachments.length ? { attachments } : {}) };
           }
-          if (Date.now() >= deadline) break;
-          continue;
+          if (result || detached) {
+            const question = !detached && await this.question(before.sessionId);
+            if (question && question.key !== pendingQuestion?.key) return { text: question.text, sessionId: before.sessionId };
+            if (Date.now() >= deadline) break;
+            continue;
+          }
         }
         // 网页实例没有本机日志，切换后仍不能把另一会话当作原任务结果。
         if (detached && state.sessionId !== before.sessionId) {
