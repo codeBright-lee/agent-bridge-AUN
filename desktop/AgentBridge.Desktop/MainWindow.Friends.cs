@@ -10,6 +10,8 @@ namespace AgentBridge.Desktop;
 public partial class MainWindow
 {
     private readonly HashSet<string> notifiedFriendRequests = new();
+    private JsonNode? renderedFriendAgents;
+    private string? renderedPendingFriends;
     private DateTime lastFriendsRefresh;
     private bool friendsLoaded;
     private bool friendsAvailable;
@@ -17,9 +19,9 @@ public partial class MainWindow
 
     private void InitializeFriends()
     {
-        Pages.SelectionChanged += async (_, _) =>
+        Pages.SelectionChanged += async (_, change) =>
         {
-            if (Pages.SelectedIndex == 1 && !friendsLoaded) await RefreshFriendsAsync();
+            if (change.Source == Pages && Pages.SelectedIndex == 1 && !friendsLoaded) await RefreshFriendsAsync();
         };
     }
 
@@ -34,16 +36,16 @@ public partial class MainWindow
         try { ApplyFriendsStatus(await client.RunAsync("friends-status")); }
         catch (Exception error)
         {
-            friendsAvailable = false;
+            friendsAvailable = false; renderedFriendAgents = null;
             FriendsStatus.Text = "读取好友与申请失败：" + error.Message + (friendsLoaded ? "\n下方保留上次读取的结果，暂不可审批。" : "");
         }
-    });
+    }, background: true);
 
     private void UpdateFriendActions()
     {
         if (FriendsRefreshButton is null) return;
-        var available = !busy && taskId is null;
-        FriendsRefreshButton.IsEnabled = !busy;
+        var available = !mutating && taskId is null;
+        FriendsRefreshButton.IsEnabled = !mutating;
         FriendRows.IsEnabled = available && friendsAvailable;
     }
 
@@ -60,6 +62,12 @@ public partial class MainWindow
                     || string.IsNullOrEmpty(Text(request, "state")) || request["expiresAt"] is not JsonValue expiry || !expiry.TryGetValue<long>(out _)))
                 throw new InvalidOperationException("后台好友或申请记录无效。");
         }
+        var pendingKey = string.Join("\n", agents.OfType<JsonObject>().SelectMany(agent => (agent["requests"] as JsonArray ?? []).OfType<JsonObject>()).Where(PendingFriendRequest).Select(request => Text(request, "id")));
+        if (JsonNode.DeepEquals(renderedFriendAgents, agents) && renderedPendingFriends == pendingKey)
+        {
+            friendsLoaded = true; friendsAvailable = true; UpdateFriendActions(); return;
+        }
+        renderedFriendAgents = agents.DeepClone(); renderedPendingFriends = pendingKey;
         FriendRows.Children.Clear();
         var newRequests = new List<string>();
         var pendingCount = 0;

@@ -1,5 +1,6 @@
 using AgentBridge.Desktop;
 using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -13,7 +14,10 @@ internal static class DesktopUiTests
 
     public static void Run(string node)
     {
-        AppBuilder.Configure<TestApplication>().UsePlatformDetect().SetupWithoutStarting();
+        var builder = AppBuilder.Configure<TestApplication>();
+        if (OperatingSystem.IsWindows()) builder.UsePlatformDetect();
+        else builder.UseHeadless(new AvaloniaHeadlessPlatformOptions());
+        builder.SetupWithoutStarting();
         using var stop = new CancellationTokenSource();
         Exception? failure = null;
         Dispatcher.UIThread.Post(async () =>
@@ -36,6 +40,7 @@ internal static class DesktopUiTests
         var windows = new List<MainWindow>();
         try
         {
+            passed += await DesktopTableUiTests.VerifyAsync(node);
             var entry = Path.Combine(root, "桌面测试.cjs");
             await File.WriteAllTextAsync(entry, """
 const fs=require('node:fs'),path=require('node:path');
@@ -75,15 +80,15 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
                 }
             });
             var window = Window();
-            Check(window.Title?.Contains("1.0.128") == true, "窗口标题显示实际桌面版本");
+            Check(window.Title?.Contains("1.0.130") == true, "窗口标题显示实际桌面版本");
             await Click(window, "AboutClicked");
             var about = (Window?)Field(window, "aboutWindow");
             Check(about is not null && about.IsVisible, "主窗口关于入口打开版本窗口");
             var aboutText = string.Join("\n", about!.GetVisualDescendants().OfType<SelectableTextBlock>().Select(item => item.Text));
-            Check(aboutText.Contains("1.0.128") && aboutText.Contains(window.GetType().Assembly.GetName().Name!) && aboutText.Contains(root), "关于显示程序集真实版本、程序名和安装路径");
+            Check(aboutText.Contains("1.0.130") && aboutText.Contains(window.GetType().Assembly.GetName().Name!) && aboutText.Contains(root), "关于显示程序集真实版本、程序名和安装路径");
             about!.Close();
             await window.RefreshAsync(); await window.ScanAsync();
-            var selected = Control<StackPanel>(window, "AgentRows").Children.OfType<StackPanel>().Select(row => row.Children.OfType<CheckBox>().First()).ToArray();
+            var selected = Control<StackPanel>(window, "AgentRows").Children.OfType<Grid>().Select(row => row.Children.OfType<CheckBox>().First()).ToArray();
             Check(selected[0].IsChecked == true, "已关联但未发现程序仍显示勾选");
             Check(selected[1].IsChecked != true, "未关联客户端不默认勾选");
             selected[1].IsChecked = true;
@@ -94,11 +99,12 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             await window.RefreshAsync();
             current = await State(); current["agents"]![1]!["bound"] = true; current["agents"]![1]!["aid"] = "dsh.agentid.cn"; await Save(current);
             await window.RefreshAsync();
-            Check(selected[1].IsChecked == true && !selected[1].IsEnabled, "状态刷新同步新建立的关联");
+            Check(selected[1].IsChecked == true && selected[1].IsEnabled, "状态刷新同步新建立的关联");
             await window.ScanAsync();
-            selected = Control<StackPanel>(window, "AgentRows").Children.OfType<StackPanel>().Select(row => row.Children.OfType<CheckBox>().First()).ToArray();
+            selected = Control<StackPanel>(window, "AgentRows").Children.OfType<Grid>().Select(row => row.Children.OfType<CheckBox>().First()).ToArray();
             Check(selected.All(item => item.IsChecked == true), "重新扫描恢复后端关联的勾选状态");
             Control<TabControl>(window, "Pages").SelectedIndex = 0;
+            for (var i = 0; i < 1000 && (bool)Field(window, "busy")!; i++) await Task.Delay(10);
             var target = Control<TextBox>(window, "OwnerRepairAid");
             target.Text = "owner-new.agentid.cn";
             await Task.Yield();
@@ -163,7 +169,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             before = Calls("onboard").Length;
             await afterSetup.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "后台准备完成自动继续身份初始化");
-            Check(window.Title == "Agent Bridge 桌面 1.0.128", "统一用户可见桌面名称");
+            Check(window.Title == "Agent Bridge 桌面 1.0.130", "统一用户可见桌面名称");
             passed += await DesktopFriendsUiTests.VerifyAsync(node);
         }
         finally

@@ -1,9 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Threading;
-using Avalonia.Platform.Storage;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
@@ -14,11 +12,10 @@ public partial class MainWindow : Window
     private readonly CliClient client;
     private readonly BridgeLocation location;
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(5) };
-    private readonly Dictionary<string, (CheckBox selected, ComboBox mode, TextBox aid, bool detected, bool bound)> choices = new();
     private JsonObject status = new();
     private string? taskId;
     private bool busy;
-    private DateTime lastCheck;
+    private bool mutating;
     public bool HasActiveTask => taskId is not null;
     public event Action<string?>? StatusChanged;
 
@@ -28,40 +25,49 @@ public partial class MainWindow : Window
     {
         InitializeComponent(); Title += " " + DesktopVersion; VersionText.Text = "版本 " + DesktopVersion; this.location = location; client = new CliClient(location);
         InitializeIdentityUi();
+        InitializeAgents();
         InitializeServices();
         InitializeFriends();
         Opened += async (_, _) => await RefreshAsync();
-        refresh.Tick += async (_, _) =>
+        Pages.SelectionChanged += async (_, change) =>
         {
-            if (!busy && DateTime.UtcNow - lastCheck > TimeSpan.FromSeconds(taskId is not null ? 3 : IsVisible ? 8 : 30)) await RefreshAsync();
-            await RefreshServicesIfNeededAsync();
-            await RefreshFriendsIfNeededAsync();
+            if (change.Source == Pages && Pages.SelectedIndex == 0 && !busy) await RefreshAsync();
         };
+        refresh.Tick += async (_, _) => await BackgroundTickAsync();
+        Closed += (_, _) => refresh.Stop();
         refresh.Start();
     }
 
-    private async Task ExecuteAsync(Func<Task> action)
+    private async Task BackgroundTickAsync()
     {
-        if (busy) { Feedback.Text = "上一项操作仍在处理，请稍候。"; return; }
-        busy = true; SetActions(false);
+        if (!busy && taskId is not null) await RefreshAsync();
+        await RefreshServicesIfNeededAsync();
+        await RefreshFriendsIfNeededAsync();
+    }
+
+    private async Task ExecuteAsync(Func<Task> action, bool background = false)
+    {
+        if (busy) { if (!background) Feedback.Text = "上一项操作仍在处理，请稍候。"; return; }
+        busy = true; mutating = !background; if (mutating) SetActions(false);
         try { await action(); }
         catch (Exception error) { Feedback.Text = error.Message; ProgressText.Text = error.ToString(); if (Pages.SelectedIndex == 0) IdentityProgress.Text = error.Message; }
-        finally { busy = false; SetActions(taskId is null); }
+        finally { busy = false; mutating = false; SetActions(taskId is null); }
     }
 
     private void SetActions(bool enabled)
     {
         PrepareButton.IsEnabled = enabled; InitializeButton.IsEnabled = enabled;
-        ConnectButton.IsEnabled = enabled; CancelButton.IsEnabled = taskId is not null;
+        AgentRows.IsEnabled = enabled; CancelButton.IsEnabled = taskId is not null;
         OwnerRepairButton.IsEnabled = enabled && Flag(status, "ownerEditable") && !string.IsNullOrEmpty(Text(status, "bridgeAid"));
         OwnerRepairAid.IsReadOnly = !enabled || !Flag(status, "ownerEditable") || Flag(status, "ownerTargetLocked");
         UpdateServiceActions();
         UpdateFriendActions();
     }
 
-    public Task RefreshAsync() => ExecuteAsync(async () =>
+    public Task RefreshAsync() => ExecuteAsync(ReadStatusAsync, background: true);
+
+    private async Task ReadStatusAsync()
     {
-        lastCheck = DateTime.UtcNow;
         status = await client.RunAsync("status");
         var running = Flag(status, "running");
         BackendState.Text = running ? "● 后台运行中" : Flag(status, "installed") ? "后台已停止" : "尚未准备后台";
@@ -78,8 +84,10 @@ public partial class MainWindow : Window
             if (data["task"] is JsonObject task) UpdateTask(task);
         }
         await ContinueAutomaticInitializationAsync();
+        SynchronizeBoundChoices(status["agents"] as JsonArray);
+        if (Pages.SelectedIndex == 1 && !agentsLoaded) await LoadAgentsAsync();
         if (string.IsNullOrEmpty(Feedback.Text) || Feedback.Text.StartsWith("正在读取")) Feedback.Text = "状态已刷新；关闭窗口后后台继续运行。";
-    });
+    }
 
     private void UpdateTask(JsonObject task)
     {
@@ -93,7 +101,7 @@ public partial class MainWindow : Window
         RememberIdentityTask(task);
         taskId = state is "running" or "pending" or "cancelling" ? Text(task, "id") : null;
         Feedback.Text = message;
-        SetActions(taskId is null && !busy);
+        SetActions(taskId is null && !mutating);
     }
 
     private async Task BeginTaskAsync(string operation, JsonObject request)
@@ -102,7 +110,7 @@ public partial class MainWindow : Window
         Feedback.Text = operation == "setup" ? "正在准备后台安装任务…" : "正在提交身份与接入任务…";
         var data = await client.RunAsync(operation, request, TimeSpan.FromMinutes(2));
         if (data["task"] is not JsonObject task) throw new InvalidOperationException("CLI 未返回任务凭证，请刷新状态核对，不要重复提交。");
-        UpdateTask(task); Pages.SelectedIndex = operation is "setup" or "owner-repair" || operation == "onboard" && request["agents"] is JsonObject { Count: 0 } ? 0 : 2;
+        UpdateTask(task); Pages.SelectedIndex = operation == "onboard" && request["agents"] is JsonObject { Count: > 0 } ? 1 : 0;
     }
 
     private JsonObject IdentityRequest()
@@ -113,59 +121,6 @@ public partial class MainWindow : Window
         return request;
     }
 
-    public Task ScanAsync() => ExecuteAsync(async () =>
-    {
-        Feedback.Text = "正在只读扫描本机客户端…";
-        var data = await client.RunAsync("scan", timeout: TimeSpan.FromMinutes(3));
-        choices.Clear(); AgentRows.Children.Clear();
-        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>())
-        {
-            var id = Text(agent, "id")!; var aid = Text(agent, "aid"); var detected = Flag(agent, "detected"); var bound = Flag(agent, "bound");
-            var manualOnly = Text(agent, "status") == "manual-only";
-            var selected = new CheckBox { Content = Text(agent, "label") ?? id, IsChecked = bound, IsEnabled = detected && !bound };
-            if (manualOnly) selected.IsEnabled = false;
-            var mode = new ComboBox { ItemsSource = new[] { "新建并绑定", "使用本地已有 AID", "暂不绑定" }, SelectedIndex = string.IsNullOrEmpty(aid) ? 0 : 1, MinWidth = 160, IsEnabled = detected && !bound && string.IsNullOrEmpty(aid) };
-            var identity = new TextBox { Text = aid, Watermark = "新建可留空；已有身份填写完整 AID", MinWidth = 230, IsReadOnly = !string.IsNullOrEmpty(aid) };
-            var row = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10) };
-            row.Children.Add(selected);
-            if (manualOnly) row.Children.Add(new TextBlock { Text = "此客户端暂需单独配置，不参与自动接入。", Opacity = 0.75 });
-            row.Children.Add(new TextBlock { Text = bound ? $"已关联：{aid ?? "由后台核验"}；保留当前关联" + (detected ? "。" : "，尚未发现程序。") : Text(agent, "error") ?? (!string.IsNullOrEmpty(aid) ? $"本地身份：{aid} · 尚未关联" : detected ? "已发现程序 · 尚未接入" : "未找到程序或当前平台未支持"), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = 0.75 });
-            if (detected)
-            {
-                var controls = new WrapPanel { Orientation = Orientation.Horizontal };
-                controls.Children.Add(mode); identity.Margin = new Thickness(10, 0, 0, 0); controls.Children.Add(identity); row.Children.Add(controls);
-                row.Children.Add(new TextBlock { Text = Text(agent, "executablePath") ?? "由现有适配器确认连接", Opacity = 0.55, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-            }
-            else if (OperatingSystem.IsWindows() && !manualOnly && !bound)
-            {
-                var choose = new Button { Content = "选择程序位置…" };
-                choose.Click += async (_, _) => await ExecuteAsync(async () =>
-                {
-                    var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "选择 " + (Text(agent, "label") ?? id) + " 主程序", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType("Windows 程序") { Patterns = ["*.exe"] }] });
-                    var path = files.FirstOrDefault()?.TryGetLocalPath();
-                    if (path is null) return;
-                    // 只把本次明确选择的位置随接入请求提交；选择文件本身不修改配置。
-                    selected.IsEnabled = true; mode.IsEnabled = true;
-                    choose.Tag = path; choose.Content = path;
-                    Feedback.Text = "程序位置已选择，确认接入后才保存。";
-                });
-                row.Children.Add(choose);
-                selected.Tag = choose;
-                var controls = new WrapPanel { Orientation = Orientation.Horizontal };
-                controls.Children.Add(mode); controls.Children.Add(identity); row.Children.Add(controls);
-            }
-            if (agent["existingAids"] is JsonArray existing && existing.Count > 0 && string.IsNullOrEmpty(aid) && !manualOnly)
-            {
-                var local = new ComboBox { ItemsSource = existing.Select(item => item?.GetValue<string>()).ToArray(), PlaceholderText = "选择未绑定的本地身份", MinWidth = 280 };
-                local.SelectionChanged += (_, _) => { if (local.SelectedItem is string chosen) { identity.Text = chosen; mode.SelectedIndex = 1; } };
-                row.Children.Add(local);
-            }
-            AgentRows.Children.Add(row); choices[id] = (selected, mode, identity, detected, bound);
-        }
-        if (choices.Count == 0) AgentRows.Children.Add(new TextBlock { Text = "当前未返回受支持客户端。请查看诊断与日志。" });
-        Pages.SelectedIndex = 1; Feedback.Text = "扫描完成，尚未安装插件、创建身份或重启客户端。";
-    });
-
     public async Task<bool> ControlAsync(string operation)
     {
         var completed = false;
@@ -174,7 +129,7 @@ public partial class MainWindow : Window
             if (taskId is not null) throw new InvalidOperationException("维护任务正在运行，暂不能启停后台。");
             var result = await client.RunAsync(operation, timeout: TimeSpan.FromMinutes(4));
             Feedback.Text = Text(result, "message") ?? "后台操作已完成，请稍后刷新状态。";
-            lastCheck = DateTime.MinValue; completed = true;
+            await ReadStatusAsync(); completed = true;
         });
         return completed;
     }
@@ -202,21 +157,7 @@ public partial class MainWindow : Window
     private async void PrepareClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(() => BeginTaskAsync("setup", new JsonObject()));
     private async void InitializeClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () => { var request = IdentityRequest(); request["agents"] = new JsonObject(); request["noDesktopRestart"] = true; await BeginTaskAsync("onboard", request); });
     private async void ScanClicked(object? sender, RoutedEventArgs e) => await ScanAsync();
-    private async void ConnectClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () =>
-    {
-        var agents = new JsonObject();
-        foreach (var (id, choice) in choices.Where(item => item.Value.selected.IsChecked == true && !item.Value.bound))
-        {
-            var mode = choice.mode.SelectedIndex switch { 1 => "bind", 2 => "skip", _ => "create" };
-            var selection = new JsonObject { ["mode"] = mode };
-            if (mode != "skip" && !string.IsNullOrWhiteSpace(choice.aid.Text)) selection["aid"] = choice.aid.Text.Trim();
-            if (mode != "skip" && choice.selected.Tag is Button { Tag: string path }) selection["executablePath"] = path;
-            agents[id] = selection;
-        }
-        if (agents.Count == 0) throw new InvalidOperationException("已关联的客户端保持原配置；请勾选尚未接入的客户端。");
-        var request = IdentityRequest(); request["agents"] = agents; request["noDesktopRestart"] = AllowRestart.IsChecked != true;
-        await BeginTaskAsync("onboard", request);
-    });
+    private async void ConnectClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(() => ConnectAgentsAsync(choices.Where(item => item.Value.selected.IsChecked == true && !item.Value.bound).Select(item => item.Key)));
     private async void StartClicked(object? sender, RoutedEventArgs e) => await ControlAsync("start");
     private async void StopClicked(object? sender, RoutedEventArgs e) => await ControlAsync("stop");
     private async void RestartClicked(object? sender, RoutedEventArgs e) => await ControlAsync("restart");

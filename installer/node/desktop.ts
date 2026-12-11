@@ -15,7 +15,7 @@ import { DesktopFriends, validateFriendsInput } from "./desktop-friends";
 export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; error?: string; }
 export interface DesktopInput extends SetupOptions { noAutostart?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
 const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千问", doubao: "豆包", dsh: "DeepSeek Harness", chatgpt: "ChatGPT（Codex）", zcode: "ZCode", hermes: "Hermes", "dsh-chrome": "DSH Chrome", "feishu-desktop": "飞书桌面" };
-const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart"];
+const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 export function validateDesktopInput(operation: string, value: unknown): Record<string, any> {
   if (operation.startsWith("chat-")) return validateChatInput(operation, value);
@@ -23,6 +23,13 @@ export function validateDesktopInput(operation: string, value: unknown): Record<
   if (operation.startsWith("inspection-")) return validateInspectionInput(operation, value);
   if (operation.startsWith("friends-")) return validateFriendsInput(operation, value);
   if (operation === "owner-repair") return validateOwnerInput(value);
+  if (operation === "agent-unbind") {
+    if (!object(value) || Object.keys(value).some(key => !["pluginId", "aids"].includes(key))
+      || typeof value.pluginId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.pluginId) || value.pluginId === "manager"
+      || !Array.isArray(value.aids) || value.aids.length === 0 || value.aids.length > 100 || new Set(value.aids).size !== value.aids.length
+      || value.aids.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid))) throw new Error("解除关联参数无效。");
+    return value;
+  }
   if (!operations.includes(operation)) throw new Error("未知桌面维护操作：" + operation);
   if (!object(value)) throw new Error("输入必须是 JSON 对象。");
   const allowed = operation === "onboard" ? ["bridgeAid", "ownerAid", "agents", "noDesktopRestart"] : operation === "setup" ? ["noAutostart"] : ["task", "cancel"].includes(operation) ? ["taskId"] : operation === "autostart" ? ["enabled"] : [];
@@ -191,6 +198,17 @@ export class DesktopMaintenance {
     if (operation === "scan") { let api: Api | undefined; try { api = await this.api(); } catch (error) { this.log.error(error); } return { agents: await this.scan(api) }; }
     if (operation === "task") return { task: await this.tasks.get(input.taskId) };
     if (this.platform !== "win32") throw new Error("桌面维护修改操作目前仅支持 Windows。");
+    if (operation === "agent-unbind") return this.tasks.exclusive(async () => {
+      const api = await this.api(); if (!api) throw new Error("后台未运行，无法解除关联。");
+      const identities = await api.request<any>("/api/plugins/aun/identities");
+      if (!object(identities.bindings)) throw new Error("后台关联列表无效。");
+      const current = Object.keys(identities.bindings).filter(aid => identities.bindings[aid] === input.pluginId).sort();
+      if (JSON.stringify(current) !== JSON.stringify([...input.aids].sort())) throw new Error("客户端关联已变化，请刷新后再操作。");
+      for (const aid of input.aids) await api.request("/api/plugins/aun/unbind", "POST", { aid });
+      const verified = await api.request<any>("/api/plugins/aun/identities");
+      if (!object(verified.bindings) || input.aids.some((aid: string) => verified.bindings[aid])) throw new Error("解除关联回读不一致，请刷新核对。");
+      return { pluginId: input.pluginId, aids: input.aids };
+    });
     if (operation === "cancel") return { task: await this.tasks.cancel(input.taskId) };
     if (["setup", "onboard", "owner-repair"].includes(operation)) {
       if (operation !== "setup" && !await this.api()) throw new Error("后台未运行，请先安装或启动后台。");

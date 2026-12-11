@@ -90,28 +90,6 @@ public partial class MainWindow
         if (Text(task, "operation") == "owner-repair" && Text(task, "status") == "completed") ownerRepairDirty = false;
     }
 
-    private void SynchronizeBoundChoices(JsonArray? agents)
-    {
-        foreach (var agent in (agents ?? []).OfType<JsonObject>())
-        {
-            var id = Text(agent, "id");
-            if (id is null || !choices.TryGetValue(id, out var choice) || agent["bound"] is not JsonValue) continue;
-            var bound = Flag(agent, "bound");
-            if (bound || choice.bound) choice.selected.IsChecked = bound;
-            choice.selected.IsEnabled = !bound && (choice.detected || choice.selected.Tag is Button { Tag: string });
-            if (bound)
-            {
-                choice.aid.Text = Text(agent, "aid"); choice.aid.IsReadOnly = true; choice.mode.SelectedIndex = 1; choice.mode.IsEnabled = false;
-            }
-            else if (choice.bound)
-            {
-                choice.aid.IsReadOnly = false; choice.aid.Text = Text(agent, "aid");
-                choice.mode.IsEnabled = choice.selected.IsEnabled; choice.mode.SelectedIndex = string.IsNullOrEmpty(choice.aid.Text) ? 0 : 1;
-            }
-            choices[id] = (choice.selected, choice.mode, choice.aid, choice.detected, bound);
-        }
-    }
-
     private async Task ContinueAutomaticInitializationAsync()
     {
         if (!Flag(status, "installed") || !Flag(status, "running") || !string.IsNullOrEmpty(Text(status, "bridgeAid"))

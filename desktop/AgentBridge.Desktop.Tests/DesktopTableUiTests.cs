@@ -1,0 +1,111 @@
+using AgentBridge.Desktop;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using System.Reflection;
+using System.Text.Json.Nodes;
+
+internal static class DesktopTableUiTests
+{
+    public static async Task<int> VerifyAsync(string node)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "bridge-table-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        var previous = Environment.GetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR");
+        Environment.SetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR", root);
+        MainWindow? window = null;
+        var passed = 0;
+        void Check(bool condition, string name) { if (!condition) throw new Exception(name); passed++; }
+        try
+        {
+            var entry = Path.Combine(root, "fixture.cjs");
+            await File.WriteAllTextAsync(entry, """
+const fs=require('node:fs'),path=require('node:path');
+const file=path.join(__dirname,'state.json'),calls=path.join(__dirname,'calls.jsonl');
+const state=JSON.parse(fs.readFileSync(file,'utf8')),op=process.argv.at(-1),input=JSON.parse(fs.readFileSync(0,'utf8'));
+fs.appendFileSync(calls,JSON.stringify({op,input})+'\n');
+let data={};
+if(op==='status')data={installed:true,running:true,bindingsAvailable:true,bridgeAid:'bridge.agentid.cn',ownerAid:'bridge.agentid.cn',agents:state.agents,task:state.task};
+if(op==='scan')data={agents:state.agents};
+if(op==='agent-unbind'){
+ if(state.fail){console.log(JSON.stringify({protocolVersion:1,ok:false,message:'解除关联失败，请核对'}));return;}
+ state.agents[0].bound=false;data={pluginId:input.pluginId,aids:input.aids};
+}
+if(op==='network-revoke'){state.peers=(state.peers??['phone-one.agentid.cn','phone-two.agentid.cn']).filter(aid=>aid!==input.peerAid);data={available:true,running:true,enabled:true,state:'ready',allowedPeers:state.peers};}
+if(op==='onboard'){state.task={id:'11111111-1111-4111-8111-111111111111',operation:'onboard',status:'running',steps:[]};data={task:state.task};}
+if(op==='task')data={task:state.task};
+fs.writeFileSync(file,JSON.stringify(state));
+console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
+""");
+            var stateFile = Path.Combine(root, "state.json");
+            var state = new JsonObject { ["agents"] = new JsonArray
+            {
+                new JsonObject { ["id"] = "doubao", ["label"] = "豆包", ["bound"] = true, ["detected"] = true, ["aid"] = "doubao.agentid.cn", ["aids"] = new JsonArray("doubao.agentid.cn") },
+                new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true }
+            }};
+            async Task Save() => await File.WriteAllTextAsync(stateFile, state.ToJsonString());
+            int Calls(string op) => File.ReadAllLines(Path.Combine(root, "calls.jsonl")).Count(line => JsonNode.Parse(line)?["op"]?.GetValue<string>() == op);
+            await Save();
+            window = new MainWindow(new BridgeLocation(root, node, entry));
+            ((DispatcherTimer)Field(window, "refresh")!).Stop();
+            await window.RefreshAsync();
+            var reading = window.RefreshAsync();
+            var remainedEnabled = Control<Button>(window, "PrepareButton").IsEnabled;
+            await reading;
+            Check(remainedEnabled, "只读状态查询期间不禁用整页按钮，避免周期性灰闪");
+            var network = new JsonObject { ["available"] = true, ["running"] = true, ["enabled"] = true, ["state"] = "ready", ["allowedPeers"] = new JsonArray("phone-one.agentid.cn", "phone-two.agentid.cn") };
+            Invoke(window, "ApplyNetworkStatus", network);
+            var peers = Control<StackPanel>(window, "NetworkPeers");
+            Check(peers.Children.OfType<Grid>().Count() == 2, "多个授权手机分别显示列表行");
+            var firstPeer = peers.Children[0];
+            Invoke(window, "ApplyNetworkStatus", network.DeepClone().AsObject());
+            Check(ReferenceEquals(firstPeer, peers.Children[0]), "授权内容未变化时保留原列表控件");
+            Check(Control<TextBlock>(window, "NetworkPeersSummary").Text?.Contains("2") == true, "显示授权手机数量与可继续添加说明");
+            peers.Children.OfType<Grid>().First().Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
+            Check(peers.Children.OfType<Grid>().Count() == 1 && peers.Children.OfType<Grid>().Single().Children.OfType<SelectableTextBlock>().Single().Text == "phone-two.agentid.cn", "撤销一台手机保留另一台授权");
+            var inspection = new JsonObject { ["report"] = new JsonObject { ["runId"] = "sample", ["agents"] = new JsonArray() } };
+            Invoke(window, "ApplyInspectionStatus", inspection, false);
+            var reports = Control<StackPanel>(window, "InspectionResults"); var firstReport = reports.Children[0];
+            Invoke(window, "ApplyInspectionStatus", inspection.DeepClone().AsObject(), false);
+            Check(ReferenceEquals(firstReport, reports.Children[0]), "巡检结果不变时不重建控件");
+            var friends = new JsonObject { ["agents"] = new JsonArray(new JsonObject
+            {
+                ["aid"] = "doubao.agentid.cn", ["ownerAid"] = "bridge.agentid.cn", ["allowedAids"] = new JsonArray(), ["deniedAids"] = new JsonArray(), ["requests"] = new JsonArray()
+            }) };
+            Invoke(window, "ApplyFriendsStatus", friends);
+            var rows = Control<StackPanel>(window, "FriendRows"); var firstFriend = rows.Children[0];
+            Invoke(window, "ApplyFriendsStatus", friends.DeepClone().AsObject());
+            Check(ReferenceEquals(firstFriend, rows.Children[0]), "好友通知检测结果不变时不重建列表");
+            await window.ScanAsync();
+            var agentRows = Control<StackPanel>(window, "AgentRows");
+            Check(agentRows.Children.OfType<Grid>().Count() == 2 && window.FindControl<Grid>("AgentTableHeader") is not null, "桌面 Agent 使用有表头的逐行表格");
+            var selected = agentRows.Children.OfType<Grid>().Select(row => row.Children.OfType<CheckBox>().Single()).ToArray();
+            Check(selected[0].IsChecked == true && selected[0].IsEnabled && selected[1].IsChecked != true, "已关联勾选保持可操作，未关联不勾选");
+            state["fail"] = true; await Save();
+            selected[0].IsChecked = false; selected[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
+            Check(selected[0].IsChecked == true && Calls("agent-unbind") == 1, "解除失败恢复后端真实勾选状态");
+            state["fail"] = false; await Save();
+            selected[0].IsChecked = false; selected[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
+            Check(selected[0].IsChecked == false && selected[0].IsEnabled && Calls("agent-unbind") == 2, "取消勾选可以解除关联");
+            selected[0].IsChecked = true; selected[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
+            Check(Calls("onboard") == 1 && Control<TabControl>(window, "Pages").SelectedIndex == 1, "重新勾选提交接入并留在关联表格");
+            state = JsonNode.Parse(await File.ReadAllTextAsync(stateFile))!.AsObject();
+            state["agents"]![0]!["bound"] = true; state["task"]!["status"] = "completed"; await Save(); await window.RefreshAsync();
+            Set(window, "lastFriendsRefresh", DateTime.UtcNow); Set(window, "lastInspectionTick", DateTime.UtcNow); Set(window, "lastServiceRefresh", DateTime.UtcNow);
+            var before = Calls("status");
+            await (Task)Invoke(window, "BackgroundTickAsync")!;
+            Check(Calls("status") == before, "空闲时钟不轮询和刷新整页状态");
+            return passed;
+        }
+        finally { window?.Close(); Environment.SetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR", previous); Directory.Delete(root, true); }
+    }
+    private static T Control<T>(MainWindow window, string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception("缺少控件：" + name);
+    private static object? Field(object target, string name) => target.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(target);
+    private static void Set(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(target, value);
+    private static object? Invoke(object target, string name, params object[] args) => target.GetType().GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(target, args);
+    private static async Task WaitAsync(MainWindow window)
+    {
+        for (var i = 0; i < 1000 && (bool)Field(window, "busy")!; i++) await Task.Delay(10);
+        if ((bool)Field(window, "busy")!) throw new Exception("表格操作超时。");
+    }
+}
