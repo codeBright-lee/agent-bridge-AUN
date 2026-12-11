@@ -68,3 +68,7 @@ DSH 中的 PowerShell 调用执行了 `aba aun message send ... --wait 30000 --f
 ## 范围
 
 没有改 `.225` 环境、DSH、WorkBuddy、AUN 后台、身份绑定或授权策略。没有发布 npm。DSH 的 `DeepSeek Messages stream ended before message_stop` 仍是独立待查问题；本次没有上游模型服务请求证据，不能把它归因或修复为 Agent Bridge CLI 问题。
+
+## 后续核查
+
+同日继续只读核对原始 DSH v4 模型调用记录，已确认两次 STREAM_CLOSED，随后同一 deepseek-account / deepseek-flash 明确返回服务繁忙 HTTP 503。新增本工程诊断及 `.246` 真机结果见 [DSH 模型流故障核查与诊断补充](2026-12-11-dsh-stream-diagnostics.md)。该证据补齐后，可确定故障发生在 DSH 模型响应流阶段；前两次 HTTP 响应细节未被历史日志保存，不能以之后的 503 倒推。
