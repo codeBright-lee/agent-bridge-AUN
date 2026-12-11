@@ -24,7 +24,9 @@ async function fixture(work: (context: any, spec: any, commands: any[], dependen
         const definition = commands.find(item => item[0] === "/Create"); assert.ok(definition);
         const xml = (await readFile(definition[definition.indexOf("/XML") + 1])).toString("utf16le");
         const argument = xml.match(/<Arguments>(.*?)<\/Arguments>/)![1].replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-        const runner = argument.slice(1, -1);
+        assert.ok(xml.includes('<Command>' + context.host.replace(/&/g, '&amp;') + '</Command>'), '计划任务必须使用 GUI 无窗口宿主');
+        assert.ok(argument.startsWith('run-hidden "' + context.node + '" "'), 'Node 必须由宿主以无控制台方式启动');
+        const runner = argument.slice(('run-hidden "' + context.node + '" "').length, -1);
         const child = spawn(process.execPath, [runner], { detached: true, stdio: "ignore" });
         await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); }); child.unref();
         return "";
