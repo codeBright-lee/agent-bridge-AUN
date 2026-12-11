@@ -43,15 +43,15 @@ test("无窗口宿主保留中文参数、工作目录和退出码，子进程�
   t.after(() => rm(root, { recursive: true, force: true }));
   const receipt = join(root, "结果.json"), probe = join(root, "中文 测试.cjs");
   const arg = '空格 中文 "引号" 尾部\\';
-  await writeFile(probe, String.raw`
-const cp = require('node:child_process');
-const check = 'Add-Type -TypeDefinition \'using System; using System.Runtime.InteropServices; public class ConsoleProbe { [DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid); [DllImport("kernel32.dll")] public static extern bool FreeConsole(); }\'; [ConsoleProbe]::FreeConsole() | Out-Null; if([ConsoleProbe]::AttachConsole(' + process.pid + ')){"1"}else{"0"}';
-const consoles = cp.execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',check], { windowsHide:true, encoding:'utf8' }).trim();
-require('node:fs').writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ args:process.argv.slice(2), cwd:process.cwd(), consoles }));
+  await writeFile(probe, `
+require('node:fs').writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ args:process.argv.slice(2), cwd:process.cwd() }));
 process.exitCode = 7;
 `);
   await assert.rejects(promisify(execFile)(helper, ["run-hidden", process.execPath, probe, arg], { cwd: root, windowsHide: true }), (error: any) => error.code === 7);
-  assert.deepEqual(JSON.parse(await readFile(receipt, "utf8")), { args: [arg], cwd: root, consoles: "0" });
+  assert.deepEqual(JSON.parse(await readFile(receipt, "utf8")), { args: [arg], cwd: root });
+  const script = `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ConsoleProbe { [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); }'; [IO.File]::WriteAllText('${receipt.replace(/'/g, "''")}', [ConsoleProbe]::GetConsoleWindow().ToInt64().ToString())`;
+  await promisify(execFile)(helper, ["run-hidden", join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true });
+  assert.equal(await readFile(receipt, "utf8"), "0");
 });
 
 test("PowerShell 卸载继续识别无窗口宿主启动的本工程后台", { skip: process.platform !== "win32" }, async t => {
