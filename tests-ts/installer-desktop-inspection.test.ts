@@ -205,10 +205,53 @@ new DesktopInspection(chat,${JSON.stringify(context)}).work(process.argv[3]).cat
   do { await delay(30); status = await service.run("inspection-status", {}); } while (status.running && Date.now() < deadline);
   assert.equal(status.running, false); assert.equal(status.report.runId, started.report.runId);
   assert.equal(status.report.agents[0].status, "unknown"); assert.match(status.report.error, /23/);
-  const workerRecord = JSON.parse(await readFile(join(service.root, "runs", started.report.runId, "worker.json"), "utf8"));
-  assert.equal(JSON.parse(await readFile(workerRecord.exitPath, "utf8")).code, 23);
-  assert.match(await readFile(workerRecord.logPath, "utf8"), /明确故障/);
+  const directory = join(service.root, "runs", started.report.runId);
+  assert.equal(JSON.parse(await readFile(join(directory, "desktop-process-" + started.report.runId, "exit.json"), "utf8")).code, 23);
+  assert.match(await readFile(join(directory, "worker-stderr.log"), "utf8"), /明确故障/);
   const previous = JSON.stringify(status.report);
   assert.equal(JSON.stringify((await service.run("inspection-tick", {})).report), previous);
   assert.equal(api.sent.length, 0);
+}));
+
+test("启动器返回后的诊断存储故障不释放活跃批次锁或允许重复巡检", async () => fixture(async (_service, api, context, _options, _ids, Type) => {
+  const common = require("../installer/node/common"), processModule = require("../installer/node/desktop-process");
+  const saveJson = common.saveJson, launchProcess = processModule.launchDesktopProcess;
+  const service = new Type(new DesktopChat(api, context), context, { pollMs: 2, quietMs: 6, timeoutMs: 1000 });
+  let enteredHistory!: () => void, releaseHistory!: () => void;
+  const historyEntered = new Promise<void>(resolve => { enteredHistory = resolve; });
+  const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
+  let sentTwice!: () => void;
+  const bothSent = new Promise<void>(resolve => { sentTwice = resolve; });
+  const originalCommand = api.command.bind(api), workers: Promise<unknown>[] = [];
+  let launchCount = 0;
+  api.replies.set("doubao.agentid.cn", "pending"); api.replies.set("dsh.agentid.cn", "pending");
+  api.command = async <T>(argv: string[]): Promise<T> => {
+    if (argv[0] === "thread" && argv[1] === "history") { enteredHistory(); await historyGate; }
+    const result = await originalCommand<T>(argv);
+    if (api.sent.length === 2) sentTwice();
+    return result;
+  };
+  common.saveJson = async (file: string, value: unknown) => {
+    if (file.endsWith("worker.json")) throw Object.assign(new Error("模拟诊断元数据写入失败"), { code: "EIO" });
+    return saveJson(file, value);
+  };
+  processModule.launchDesktopProcess = async (_context: unknown, spec: any) => {
+    launchCount++;
+    const receiptPath = join(spec.directory, "desktop-process-" + spec.id, "started.json");
+    await saveJson(receiptPath, { id: spec.id, pid: process.pid, startedAt: Date.now() });
+    workers.push(service.work(spec.id).catch((error: unknown) => error));
+    await Promise.all([historyEntered, bothSent]);
+    return { pid: process.pid, logPath: spec.logPath, receiptPath, exitPath: join(spec.directory, "desktop-process-" + spec.id, "exit.json") };
+  };
+  try {
+    const first = await service.run("inspection-run", {});
+    await assert.rejects(service.run("inspection-run", {}), /运行|批次/);
+    assert.equal(first.running, true);
+    assert.equal(launchCount, 1); assert.equal(api.sent.length, 2);
+    const receipt = join(service.root, "runs", first.report.runId, "desktop-process-" + first.report.runId, "started.json");
+    assert.equal(JSON.parse(await readFile(receipt, "utf8")).pid, process.pid);
+  } finally {
+    api.replies.clear(); releaseHistory(); common.saveJson = saveJson; processModule.launchDesktopProcess = launchProcess;
+    await Promise.all(workers);
+  }
 }));

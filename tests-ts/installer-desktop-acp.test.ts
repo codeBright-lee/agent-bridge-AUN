@@ -321,3 +321,12 @@ test("ACP 接受新版客户端协商并明确选择协议 1，拒绝无效协�
     await assert.rejects(service.request("initialize", { protocolVersion }), /协议/);
   }
 }));
+
+
+test("ACP 每个持久会话使用唯一聊天话题名", async () => fixture(async (service, api) => {
+  const first = await call(service, "session/new"), second = await call(service, "session/new");
+  assert.notEqual(first.sessionId, second.sessionId);
+  assert.equal(api.threads.size, 2);
+  const names = [...api.threads.values()].map(thread => thread.name);
+  assert.equal(new Set(names).size, 2);
+}));

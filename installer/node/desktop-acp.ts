@@ -306,7 +306,7 @@ export class DesktopAcp {
         throw new AcpError("ACP 目标必须是当前已绑定 Agent，不能选择管理员。");
       const targets: PeerSession[] = [];
       for (const peerAid of this.peerAids) {
-        const created = await this.chat.run("chat-create", { peerAid, name: "T3 手机聊天" }), thread = created?.thread;
+        const created = await this.chat.run("chat-create", { peerAid, name: "T3 手机聊天 " + randomUUID().slice(0, 8) }), thread = created?.thread;
         validateChatInput("chat-read", { peerAid: thread?.peerAid, threadId: thread?.threadId });
         if (!object(thread) || created.bridgeAid !== thread.selfAid || thread.selfAid !== listed.bridgeAid || thread.peerAid !== peerAid
           || typeof thread.binding !== "string" || !thread.binding || thread.binding === "manager"

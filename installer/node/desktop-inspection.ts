@@ -98,8 +98,9 @@ export class DesktopInspection {
     const report = await this.report(task.id);
     if (task.status !== "running" && report.finishedAt === undefined) {
       report.finishedAt = this.now(); report.error = task.error ?? "巡检工作进程已退出；原批次保留，不会自动重发。";
-      if (task.status === "failed" && await this.read(join(this.directory(task.id), "worker.json"), undefined)) {
-        const exitPath = join(this.directory(task.id), "desktop-process-" + task.id, "exit.json");
+      const processDirectory = join(this.directory(task.id), "desktop-process-" + task.id);
+      if (task.status === "failed" && await this.read(join(processDirectory, "started.json"), undefined)) {
+        const exitPath = join(processDirectory, "exit.json");
         let ended: any;
         for (let attempt = 0; attempt < 5; attempt++) {
           ended = await this.read(exitPath, undefined); if (ended) break; await delay(20);
@@ -132,13 +133,12 @@ export class DesktopInspection {
   private async launch(id: string): Promise<void> {
     await this.save({ runId: id, startedAt: this.now(), agents: [] });
     if (this.options.launch) return this.options.launch(id);
-    const worker = await launchDesktopProcess(this.context, {
+    await launchDesktopProcess(this.context, {
       id, directory: this.directory(id), executable: this.context.node,
       args: [join(this.context.install, "node", "desktop-inspection.js"), "--run", id], cwd: this.context.install,
       env: { USERPROFILE: this.context.home, LOCALAPPDATA: this.context.local, TMPDIR: this.context.temp, AGENT_BRIDGE_STATE_DIR: this.context.state },
       logPath: join(this.directory(id), "worker-stderr.log"),
     });
-    await saveJson(join(this.directory(id), "worker.json"), worker);
   }
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateInspectionInput(operation, raw);
