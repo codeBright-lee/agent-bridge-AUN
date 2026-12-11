@@ -12,7 +12,7 @@ const toolchain = process.env.MINGW_TOOLCHAIN_ROOT;
 const compiler = process.env.MINGW_CXX ?? (toolchain ? join(toolchain, "bin", "x86_64-w64-mingw32-g++-posix") : "x86_64-w64-mingw32-g++");
 const source = join(root, "installer", "WindowsHost.cpp");
 await mkdir(dirname(output), { recursive: true });
-const args = [...(toolchain ? ["-B", join(toolchain, "bin") + "/"] : []), "-std=c++17", "-Os", "-s", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-static", "-static-libgcc", "-static-libstdc++", "-municode", "-finput-charset=UTF-8", "-fexec-charset=UTF-8", source, "-o", output, "-lshell32", "-ladvapi32"];
+const args = [...(toolchain ? ["-B", join(toolchain, "bin") + "/"] : []), "-std=c++17", "-Os", "-s", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-static", "-static-libgcc", "-static-libstdc++", "-municode", "-mwindows", "-finput-charset=UTF-8", "-fexec-charset=UTF-8", source, "-o", output, "-lshell32", "-ladvapi32"];
 const result = await promisify(execFile)(compiler, args, { timeout: 120_000 });
 if (result.stderr) process.stderr.write(result.stderr);
 await writeFile(output + ".json", JSON.stringify({ sourceSha256: createHash("sha256").update(await readFile(source)).digest("hex"), binarySha256: createHash("sha256").update(await readFile(output)).digest("hex"), compiler }, null, 2));

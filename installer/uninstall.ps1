@@ -18,6 +18,7 @@ function Get-MabCli {
     param([string]$CommandLine)
     $tokens = @([regex]::Matches($CommandLine, '"([^"]*)"|(\S+)') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
     if ($tokens.Count -lt 3) { return }
+    if ($tokens.Count -eq 5 -and $tokens[1] -eq 'run-hidden' -and [IO.Path]::GetFullPath($tokens[0]) -ieq (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\windows-host.exe')) { $tokens = @($tokens[2..4]) }
     if ([IO.Path]::GetFileName($tokens[0]) -ine 'node.exe') { return }
     if ($tokens[2] -eq 'daemon') {
         $install = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge'
