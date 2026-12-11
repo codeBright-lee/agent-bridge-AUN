@@ -189,3 +189,26 @@ test("默认巡检启动独立子进程，调用结束后仍完成健康检查�
     assert.deepEqual(status.report.agents.map((agent: any) => agent.status), ["passed", "passed"]);
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }));
+
+test("巡检工作进程中途退出保留诊断和未知结果，当日不补发且旧结论不改写", async () => fixture(async (_service, api, initialContext, options, _ids, Type) => {
+  const context = { ...initialContext, node: process.execPath }, service = new Type(api, context, { now: options.now });
+  await mkdir(join(context.install, "node"), { recursive: true });
+  const source = require.resolve("../installer/node/desktop-inspection");
+  const worker = `const {DesktopInspection}=require(${JSON.stringify(source)});const crypto=require('node:crypto');
+const chat={run:async(operation,input)=>{if(operation==='chat-list')return {agents:[{aid:'doubao.agentid.cn',label:'豆包'}]};if(operation==='chat-create')return {thread:{peerAid:input.peerAid,threadId:'thread-'+crypto.randomUUID()}};if(operation==='chat-send')return {results:input.targets.map(t=>({...t,status:'pending'}))};return new Promise(()=>{});}};
+setTimeout(()=>{console.error('巡检工作进程明确故障');process.exit(23);},200);
+new DesktopInspection(chat,${JSON.stringify(context)}).work(process.argv[3]).catch(error=>{console.error(error);process.exitCode=1;});`;
+  await writeFile(join(context.install, "node/desktop-inspection.js"), worker);
+  await service.run("inspection-configure", { enabled: true, time: "10:00" });
+  const started = await service.run("inspection-run", {}), deadline = Date.now() + 5000;
+  let status;
+  do { await delay(30); status = await service.run("inspection-status", {}); } while (status.running && Date.now() < deadline);
+  assert.equal(status.running, false); assert.equal(status.report.runId, started.report.runId);
+  assert.equal(status.report.agents[0].status, "unknown"); assert.match(status.report.error, /23/);
+  const workerRecord = JSON.parse(await readFile(join(service.root, "runs", started.report.runId, "worker.json"), "utf8"));
+  assert.equal(JSON.parse(await readFile(workerRecord.exitPath, "utf8")).code, 23);
+  assert.match(await readFile(workerRecord.logPath, "utf8"), /明确故障/);
+  const previous = JSON.stringify(status.report);
+  assert.equal(JSON.stringify((await service.run("inspection-tick", {})).report), previous);
+  assert.equal(api.sent.length, 0);
+}));

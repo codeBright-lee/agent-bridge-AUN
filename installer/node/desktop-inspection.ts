@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { aidPattern, Api, BridgeApi, Journal, Paths, paths, readJson, saveJson } from "./common";
 import { DesktopChat, validateChatInput } from "./desktop-chat";
 import { DesktopTasks } from "./desktop-tasks";
+import { launchDesktopProcess } from "./desktop-process";
 
 type InspectionState = "passed" | "wrong" | "timeout" | "unknown" | "pending" | "error";
 interface InspectionAgent {
@@ -98,6 +98,16 @@ export class DesktopInspection {
     const report = await this.report(task.id);
     if (task.status !== "running" && report.finishedAt === undefined) {
       report.finishedAt = this.now(); report.error = task.error ?? "巡检工作进程已退出；原批次保留，不会自动重发。";
+      if (task.status === "failed" && await this.read(join(this.directory(task.id), "worker.json"), undefined)) {
+        const exitPath = join(this.directory(task.id), "desktop-process-" + task.id, "exit.json");
+        let ended: any;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          ended = await this.read(exitPath, undefined); if (ended) break; await delay(20);
+        }
+        report.error = ended ? `巡检工作进程已退出（退出码 ${ended.code ?? "未知"}${ended.signal ? "，信号 " + ended.signal : ""}）；原批次保留，不会自动重发。`
+          : "巡检工作进程已退出且未保存退出回执；原批次保留，不会自动重发。";
+        report.error += "诊断：" + join(this.directory(task.id), "worker-stderr.log");
+      }
       for (const agent of report.agents) if (agent.status === "pending") { agent.status = "unknown"; agent.error = report.error; }
       await this.save(report);
     }
@@ -122,13 +132,13 @@ export class DesktopInspection {
   private async launch(id: string): Promise<void> {
     await this.save({ runId: id, startedAt: this.now(), agents: [] });
     if (this.options.launch) return this.options.launch(id);
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(this.context.node, [join(this.context.install, "node", "desktop-inspection.js"), "--run", id], {
-        detached: true, windowsHide: true, stdio: "ignore", cwd: this.context.install,
-        env: { ...process.env, USERPROFILE: this.context.home, LOCALAPPDATA: this.context.local, TMPDIR: this.context.temp, AGENT_BRIDGE_STATE_DIR: this.context.state },
-      });
-      child.once("error", reject); child.once("spawn", () => { child.unref(); resolve(); });
+    const worker = await launchDesktopProcess(this.context, {
+      id, directory: this.directory(id), executable: this.context.node,
+      args: [join(this.context.install, "node", "desktop-inspection.js"), "--run", id], cwd: this.context.install,
+      env: { USERPROFILE: this.context.home, LOCALAPPDATA: this.context.local, TMPDIR: this.context.temp, AGENT_BRIDGE_STATE_DIR: this.context.state },
+      logPath: join(this.directory(id), "worker-stderr.log"),
     });
+    await saveJson(join(this.directory(id), "worker.json"), worker);
   }
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateInspectionInput(operation, raw);

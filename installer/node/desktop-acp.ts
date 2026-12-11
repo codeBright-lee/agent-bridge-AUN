@@ -294,7 +294,8 @@ export class DesktopAcp {
   async request(method: string, raw: unknown = {}, notify: Notify = () => {}): Promise<any> {
     if (!object(raw)) throw new AcpError("ACP 参数必须是对象。", -32602);
     if (method === "initialize") {
-      if (raw.protocolVersion !== 1) throw new AcpError("仅支持 ACP 协议版本 1。", -32602);
+      // 新版客户端可协商降级，响应明确选择本适配器支持的协议 1。
+      if (!Number.isSafeInteger(raw.protocolVersion) || raw.protocolVersion < 1) throw new AcpError("ACP 协议编号无效。", -32602);
       return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: false } },
         authMethods: [], agentInfo: { name: "agent-bridge-desktop", version: "1", title: "Agent Bridge 桌面聊天" } };
     }

@@ -278,3 +278,24 @@ test("管理员未唯一配置或 Agent 超过上限时不创建共享身份", a
   await assert.rejects(service.run("network-start", {}), /32/);
   assert.equal(state.api.created.length, 0);
 }));
+
+
+test("共享默认启动复用独立 Windows 任务启动器，保留专属日志和后台环境", async () => fixture(async (service, state) => {
+  const processModule = require("../installer/node/desktop-process");
+  const original = processModule.launchDesktopProcess, calls: any[] = [];
+  processModule.launchDesktopProcess = async (context: any, spec: any) => { calls.push({ context, spec }); return { pid: 43210, logPath: spec.logPath, taskName: "本轮独立任务" }; };
+  try {
+    const { DesktopNetwork } = require("../installer/node/desktop-network");
+    const actual = new DesktopNetwork(state.api, state.context);
+    const args = [actual.server, "--base-dir", actual.data];
+    const options = { cwd: join(actual.data, "workspace"), detached: true, env: { AGENT_BRIDGE_STATE_DIR: state.context.state, T3CODE_HOME: actual.data } };
+    assert.equal(await actual.io.launch(actual.node, args, options), 43210);
+    assert.equal(calls.length, 1);
+    const { context, spec } = calls[0];
+    assert.equal(context, state.context); assert.match(spec.id, /^[a-f0-9-]{36}$/);
+    assert.equal(spec.directory, join(actual.data, "processes"));
+    assert.equal(spec.executable, actual.node); assert.deepEqual(spec.args, args);
+    assert.equal(spec.cwd, options.cwd); assert.deepEqual(spec.env, options.env);
+    assert.equal(spec.logPath, join(actual.data, "server-stderr.log"));
+  } finally { processModule.launchDesktopProcess = original; }
+}));

@@ -312,3 +312,12 @@ test("ACP 普通text后静默两秒结束原始pending账本的查询", async ()
   await call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "静默结束后继续" }] });
   assert.equal(api.sent.length, 4);
 }));
+
+
+test("ACP 接受新版客户端协商并明确选择协议 1，拒绝无效协议编号", async () => fixture(async (service) => {
+  const result = await service.request("initialize", { protocolVersion: 2 });
+  assert.equal(result.protocolVersion, 1); assert.equal(result.agentCapabilities.loadSession, true);
+  for (const protocolVersion of [undefined, 0, -1, "2", 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(service.request("initialize", { protocolVersion }), /协议/);
+  }
+}));

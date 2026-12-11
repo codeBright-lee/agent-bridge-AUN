@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
-import { execFile, spawn } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { aidPattern, Api, BridgeApiError, Journal, Paths, readJson, saveJson, systemExe } from "./common";
 import { createServer } from "node:net";
 import { DesktopTasks } from "./desktop-tasks";
+import { launchDesktopProcess } from "./desktop-process";
 const { WebSocket } = require("ws");
 const qrcode = require("qrcode");
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -66,14 +67,11 @@ export class DesktopNetwork {
         catch { throw new Error("T3 本地管理命令失败，请检查手机共享运行组件。"); }
       },
       launch: async (file, args, options) => {
-        const log = await open(join(this.data, "server-stderr.log"), "a", 0o600);
-        try {
-          // T3 会把一次性配对 URL 打到标准输出，因此只保留标准错误诊断。
-          const child = spawn(file, args, { ...options, shell: false, windowsHide: true, stdio: ["ignore", "ignore", log.fd] });
-          await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
-          if (!child.pid) throw new Error("手机共享进程未取得有效 PID。");
-          child.unref(); return child.pid;
-        } finally { await log.close(); }
+        const id = randomUUID();
+        const logPath = join(this.data, "server-stderr.log");
+        const launched = await launchDesktopProcess(this.context, { id, directory: join(this.data, "processes"), executable: file, args,
+          cwd: options.cwd, env: options.env ?? {}, logPath });
+        return launched.pid;
       },
       stamp: pid => this.processStamp(pid),
       terminate: async pid => { process.kill(pid, "SIGTERM"); },
@@ -278,7 +276,7 @@ export class DesktopNetwork {
     });
     // 原版 CLI 不接受端口 0，由系统分配回环端口后交给 T3；竞争占用会使启动检查失败。
     const args = [this.server, "--base-dir", this.data, "--host", "127.0.0.1", "--port", String(port), "--no-browser", "--auto-bootstrap-project-from-cwd"];
-    const pid = await this.io.launch(this.node, args, { cwd, detached: true, env: { ...process.env, AGENT_BRIDGE_STATE_DIR: this.context.state, T3CODE_NO_BROWSER: "true", T3CODE_HOME: this.data } });
+    const pid = await this.io.launch(this.node, args, { cwd, detached: true, env: { USERPROFILE: this.context.home, LOCALAPPDATA: this.context.local, AGENT_BRIDGE_STATE_DIR: this.context.state, T3CODE_NO_BROWSER: "true", T3CODE_HOME: this.data } });
     const stamp = await this.io.stamp(pid); if (!stamp) throw new Error("手机共享进程启动后无法核验凭证。");
     const owner: Owner = { pid, stamp }; await saveJson(this.ownerFile, owner);
     for (let count = 0; count < 150; count++) {
