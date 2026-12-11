@@ -38,6 +38,22 @@ test("手机组件保留固定入口、许可和逐文件摘要，来源可重�
   } finally { await f.close(); }
 });
 
+test("手机组件含中文路径时，英文构建的来源摘要在中文系统仍能重验", async () => {
+  const { prepareDesktopMobile } = await load(), f = await fixture();
+  try {
+    const files = { "package.json": '{"name":"demo","version":"1.0.0"}', "index.js": "module.exports={};", "中文.txt": "中文说明", "阿文.txt": "另一份说明" };
+    for (const [name, value] of Object.entries(files)) await writeFile(join(f.t3, "node_modules/demo", name), value);
+    f.manifest.packages["demo@1.0.0"].sourceSha256 = hash(JSON.stringify(Object.fromEntries(Object.entries(files)
+      .map(([name, value]) => [name, hash(value)]).sort(([a], [b]) => a.localeCompare(b, "en-US")))));
+    await prepareDesktopMobile(f, f.manifest);
+    const manifestPath = join(f.directory, "lock.json"); await writeFile(manifestPath, JSON.stringify(f.manifest));
+    const script = "import {readFile} from 'node:fs/promises';const {verifyDesktopMobile}=await import(process.argv[1]);await verifyDesktopMobile(process.argv[2],JSON.parse(await readFile(process.argv[3],'utf8')));";
+    for (const locale of ["en_US.UTF-8", "zh_CN.UTF-8"]) execFileSync(process.execPath,
+      ["--input-type=module", "-e", script, pathToFileURL(resolve("scripts/build-desktop-mobile.mjs")).href, join(f.output, "mobile"), manifestPath],
+      { env: { ...process.env, LANG: locale, LC_ALL: locale }, stdio: "pipe" });
+  } finally { await f.close(); }
+});
+
 test("手机组件拒绝缺入口、错误 Node 和错误源码来源", async () => {
   const { prepareDesktopMobile } = await load();
   for (const mutation of ["entry", "node", "source", "dependency"]) {

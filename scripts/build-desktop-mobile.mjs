@@ -10,7 +10,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const defaultLock = new URL("./desktop-mobile.lock.json", import.meta.url);
 const hash = value => createHash("sha256").update(value).digest("hex");
-const fingerprint = files => hash(JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)))));
+// 固定清单按英文排序生成，摘要不得受构建机系统语言影响。
+const fingerprint = files => hash(JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b, "en-US")))));
 function safePath(root, name) {
   if (typeof name !== "string" || !name || isAbsolute(name) || name.includes("\\") || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("手机组件清单路径无效。");
   return join(root, name);
