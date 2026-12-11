@@ -35,7 +35,7 @@ async function fixture() {
   await writeFile(join(project, "dist/installer/node/nested/future.js"), "module.exports={future:true};");
   await writeFile(join(project, "dist/installer/node/entry.js.map"), "调试文件不能进入交付");
   await mkdir(desktop);
-  const desktopFiles = Object.fromEntries(["AgentBridge.Desktop.exe", "AgentBridge.Desktop.dll", "AgentBridge.Desktop.deps.json", "AgentBridge.Desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, digest(name)]));
+  const desktopFiles = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, digest(name)]));
   for (const name of Object.keys(desktopFiles)) await writeFile(join(desktop, name), name);
   await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ protocolVersion: 1, rid: "win-x64", sourceCommit: commit, sourceFiles: { "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: desktopFiles }));
   await mkdir(join(runtime, "node_modules/npm/bin"), { recursive: true });
@@ -62,7 +62,7 @@ test("便携包包含完整配套与未来 CLI 模块，并核对源码和逐文
     assert.equal(await readFile(join(f.output, "node/nested/future.js"), "utf8"), "module.exports={future:true};");
     assert.equal(await readFile(join(f.output, "runtime/node_modules/npm/bin/npm-cli.js"), "utf8"), "npm 配套");
     assert.equal(manifest.files["node/entry.js.map"], undefined);
-    for (const name of ["desktop/AgentBridge.Desktop.exe", "node/entry.js", "node/desktop.js", "runtime/node.exe", "windows-host.exe", "windows-host.exe.json", "node_modules/ws/index.js", "node_modules/qrcode/index.js", "install-source.json"]) assert.ok(manifest.files[name], name);
+    for (const name of ["desktop/agent-bridge-desktop.exe", "node/entry.js", "node/desktop.js", "runtime/node.exe", "windows-host.exe", "windows-host.exe.json", "node_modules/ws/index.js", "node_modules/qrcode/index.js", "install-source.json"]) assert.ok(manifest.files[name], name);
     assert.equal((await verifyDesktopPortable(f.project, f.output, f.commit)).cliSourceSha256, manifest.cliSourceSha256);
     await assert.rejects(verifyDesktopPortable(f.project, f.output, "f".repeat(40)), /提交/);
   } finally { await f.close(); }

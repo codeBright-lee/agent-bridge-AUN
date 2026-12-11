@@ -13,6 +13,7 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 
 class InspectionApi implements Api {
   online = true;
+  bindings: Record<string, string> = { "bridge.agentid.cn": "manager", "doubao.agentid.cn": "doubao", "dsh.agentid.cn": "dsh" };
   sent: any[] = [];
   queries = 0;
   replies = new Map<string, "correct" | "wrong" | "unknown" | "pending" | "progress">();
@@ -22,7 +23,7 @@ class InspectionApi implements Api {
     if (!this.online) throw new Error("后台未运行");
     if (path === "/api/health") return { status: "ok" } as T;
     assert.equal(path, "/api/plugins/aun/identities");
-    return { bindings: { "bridge.agentid.cn": "manager", "doubao.agentid.cn": "doubao", "dsh.agentid.cn": "dsh" } } as T;
+    return { bindings: this.bindings } as T;
   }
   async command<T>(argv: string[]): Promise<T> {
     const option = (name: string) => argv[argv.indexOf("--" + name) + 1];
@@ -96,7 +97,26 @@ test("每日巡检为两名 Agent 分别出题建话题，一对一错均保留�
   assert.ok(api.queries >= 2);
 }));
 
-test("巡检收集同批次过程与最终回复，安静窗口后按最新内容判定", async () => fixture(async (service, api, _context, _options, ids) => {
+test("巡检只检测当前关联，旧安装记录及已发现但未关联客户端不发送", async () => fixture(async (service, api, context, _options, ids) => {
+  delete api.bindings["dsh.agentid.cn"];
+  await mkdir(context.state, { recursive: true });
+  await writeFile(join(context.state, "installer-onboarding.json"), JSON.stringify({ schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "bridge.agentid.cn", completed: true, agents: { dsh: { aid: "dsh.agentid.cn", status: "bound" }, workbuddy: { aid: "old.agentid.cn", status: "bound" } } }));
+  await service.run("inspection-run", {}); await service.work(ids[0]);
+  const report = (await service.run("inspection-status", {})).report;
+  assert.deepEqual(report.agents.map((agent: any) => agent.aid), ["doubao.agentid.cn"]);
+  assert.deepEqual(api.sent.map(record => record.peerAid), ["doubao.agentid.cn"]);
+}));
+
+test("巡检运行前已解除的关联不会收到消息", async () => fixture(async (service, api, _context, _options, ids) => {
+  await service.run("inspection-run", {});
+  api.bindings = { "bridge.agentid.cn": "manager" };
+  await service.work(ids[0]);
+  assert.equal(api.sent.length, 0);
+  assert.deepEqual((await service.run("inspection-status", {})).report.agents, []);
+}));
+
+test("巡检收集同批次过程与最终回复，安静窗口后按最新内容判定", async () => fixture(async (_service, api, context, options, ids, Type) => {
+  const service = new Type(new DesktopChat(api, context), context, { ...options, quietMs: 100, timeoutMs: 2000 });
   api.replies.set("doubao.agentid.cn", "progress");
   const started = await service.run("inspection-run", {}); await service.work(ids[0]);
   const agent = (await service.run("inspection-status", {})).report.agents[0];
@@ -187,6 +207,10 @@ test("默认巡检启动独立子进程，调用结束后仍完成健康检查�
     do { await delay(20); status = await reader.run("inspection-status", {}); } while (status.running && Date.now() < deadline);
     assert.equal(status.running, false); assert.equal(api.sent.length, 2);
     assert.deepEqual(status.report.agents.map((agent: any) => agent.status), ["passed", "passed"]);
+    const exit = join(reader.root, "runs", launched.report.runId, "desktop-process-" + launched.report.runId, "exit.json");
+    let finished;
+    do { try { finished = JSON.parse(await readFile(exit, "utf8")); } catch {} if (!finished) await delay(20); } while (!finished && Date.now() < deadline);
+    assert.equal(finished?.code, 0, "任务完成后还需等待独立 runner 保存退出回执，才能清理目录");
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }));
 

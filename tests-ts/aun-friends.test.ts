@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { AunFriends, type FriendBinding, type FriendPort } from "../src-ts/plugins/aun/friends";
+import { AunMenu } from "../src-ts/plugins/aun/menu";
+
+const aid = "qwen.agentid.cn", second = "doubao.agentid.cn", manager = "bridge.agentid.cn", peer = "outside.agentid.cn";
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "aun-friends-"));
+  let binding: FriendBinding = { aid, pluginId: "qwen", ownerAid: manager, relationVersion: 2, association: "qwen@1", canApprove: true };
+  let sendsFail = false, persistent = true, sendHook: (() => Promise<void>) | undefined, bindingHook: (() => Promise<void>) | undefined;
+  const sent: Array<{ from: string; to: string; payload: any; params: any }> = [];
+  const menu = new AunMenu(root, { target: target => target === aid ? "qwen@1" : "doubao@1", baseagent: target => target === aid ? "qwen" : "doubao", owner: async () => binding.ownerAid,
+    directory: async () => { throw new Error("名录暂不可读"); }, send: async () => ({ status: "delivered" }), allowFrom: () => "", log() {} });
+  await menu.load();
+  const port: FriendPort = { agents: () => [{ aid, pluginId: "qwen" }, { aid: second, pluginId: "doubao" }],
+    binding: async target => { await bindingHook?.(); return { ...binding, aid: target, pluginId: target === aid ? "qwen" : "doubao", association: target === aid ? binding.association : "doubao@1" }; },
+    peerOwner: async target => target === "internal.agentid.cn" ? manager : "other.agentid.cn",
+    menu, async send(from, to, payload, params) { if (sendsFail) throw new Error("回执网络中断"); sent.push({ from, to, payload, params }); await sendHook?.(); return { status: "delivered", delivery_mode: "store", ...(persistent ? { storage: "persistent", persistent_seq: 1 } : {}) }; }, log() {} };
+  let friends = new AunFriends(root, port); await friends.load();
+  const invite = (id = "invite-1", applicant = peer) => { const now = Date.now(); return { type: "friend.invite.v1", schema_version: 1, invite_id: id, applicant_aid: applicant, target_aid: aid,
+    created_at_ms: now, expires_at_ms: now + 3 * 86400000, introduction: "希望添加你为好友" }; };
+  const capture = async (payload: any, raw: Record<string, unknown> = {}) => friends.capture(aid, { from: payload.applicant_aid ?? peer, to: aid, message_id: `message-${payload.invite_id ?? "other"}`, encrypted: true, payload, ...raw });
+  return { root, menu, sent, invite, capture, get friends() { return friends; },
+    setBinding(value: Partial<FriendBinding>) { binding = { ...binding, ...value }; }, setSendFailure(value: boolean) { sendsFail = value; }, setPersistent(value: boolean) { persistent = value; },
+    setSendHook(value?: () => Promise<void>) { sendHook = value; }, setBindingHook(value?: () => Promise<void>) { bindingHook = value; },
+    async restart() { await friends.close(); friends = new AunFriends(root, port); await friends.load(); },
+    async close() { await friends.close(); await rm(root, { recursive: true, force: true }); } };
+}
+
+test("好友收据先可靠保存再异步核验，外部申请只改选中 Agent 白名单并由真实 Owner 发结果", async () => {
+  const f = await fixture();
+  try {
+    assert.equal(await f.capture(f.invite()), true);
+    const disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.equal(disk.inbox.length, 1);
+    await f.friends.flush();
+    let list = await f.friends.list(); const request = list.agents[0].requests[0]; assert.equal(request.peer, peer); assert.equal(request.state, "pending");
+    assert.deepEqual(list.agents[0].allowedAids, []); assert.equal(list.agents[0].allowAllContacts, true, "旧开放策略如实保留");
+    assert.equal(f.sent[0].from, aid); assert.equal(f.sent[0].to, manager); assert.equal(f.sent[0].payload.type, "friend.request.v1");
+    await f.friends.decide(aid, request.id, "approve"); list = await f.friends.list();
+    assert.deepEqual(list.agents[0].allowedAids, [peer]); assert.deepEqual(list.agents[1].allowedAids, []);
+    const result = f.sent.find(item => item.payload.type === "friend.invite.result.v1")!;
+    assert.equal(result.from, manager); assert.equal(result.payload.responder_aid, manager); assert.equal(result.payload.relation_version, 2); assert.equal(result.payload.status, "accepted");
+    assert.equal(result.params.encrypt, true); assert.equal(result.params.ttl, 0); assert.equal(result.params.message_class, "control");
+    await f.friends.decide(aid, request.id, "approve"); assert.equal(f.sent.filter(item => item.payload.type === "friend.invite.result.v1").length, 1);
+    await assert.rejects(f.friends.decide(aid, request.id, "reject"));
+  } finally { await f.close(); }
+});
+
+test("并发恢复只发送一次，同步归属核验不会阻塞另一条收据保存", async () => {
+  const f = await fixture(); let release!: () => void;
+  try {
+    let entered!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+    f.setBindingHook(async () => { entered(); await blocked; });
+    await f.capture(f.invite()); await started;
+    const secondCapture = f.capture(f.invite("invite-2"));
+    const captured = await Promise.race([secondCapture.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 80))]);
+    release(); await secondCapture; f.setBindingHook(); await f.friends.flush();
+    assert.equal(captured, true, "后台网络核验期间仍须先保存下一条 SDK 收据");
+    f.setSendFailure(true); await f.capture(f.invite("invite-retry")); await f.friends.flush();
+    const before = f.sent.length; f.setSendFailure(false);
+    const sending = new Promise<void>(resolve => { entered = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    f.setSendHook(async () => { entered(); await waiting; });
+    const first = f.friends.flush(); await sending; const secondFlush = f.friends.flush(); release();
+    await Promise.all([first, secondFlush]); assert.equal(f.sent.length - before, 1, "一个 outbox 同时只能有一个发送者");
+  } finally { release?.(); await f.close(); }
+});
+
+test("二维码补充凭据保持原邀请内容并转交 Owner，不能作为自动允许依据", async () => {
+  const f = await fixture();
+  try {
+    const invite = f.invite("invite-proof", "internal.agentid.cn"), proof = { version: 1, token: "a".repeat(43) };
+    const payload = { type: "friend.invite.proof.v1", schema_version: 1, proof_id: "proof-1", invite, qr_proof: proof };
+    await f.capture(payload, { from: invite.applicant_aid }); await f.friends.flush();
+    const request = (await f.friends.list()).agents[0].requests[0]; assert.equal(request.state, "pending");
+    const forwarded = f.sent[0].payload; assert.deepEqual(forwarded.invite, invite); assert.equal(forwarded.proof_id, payload.proof_id); assert.deepEqual(forwarded.qr_proof, proof);
+  } finally { await f.close(); }
+});
+
+test("列表与已保存审批不等待通知网络完成", async () => {
+  const f = await fixture(); let release!: () => void;
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    const waiting = new Promise<void>(resolve => { release = resolve; }); f.setSendHook(() => waiting);
+    const decision = f.friends.decide(aid, request.id, "approve");
+    const decided = await Promise.race([decision.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 100))]);
+    const listing = f.friends.list();
+    const listed = await Promise.race([listing.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 100))]);
+    release(); await decision; await listing; await f.friends.flush();
+    assert.equal(decided, true); assert.equal(listed, true);
+  } finally { release?.(); await f.close(); }
+});
+
+test("时钟超过一分钟偏差时不创建可批准申请，批准期间时钟回拨也不写名单", async () => {
+  const f = await fixture(), actualNow = Date.now;
+  try {
+    const future = f.invite("future"); future.created_at_ms += 120_000; future.expires_at_ms += 120_000;
+    await f.capture(future); await f.friends.flush(); assert.equal((await f.friends.list()).agents[0].requests.length, 0);
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    Date.now = () => actualNow() - 120_000;
+    await assert.rejects(f.friends.decide(aid, request.id, "approve"), { code: "FRIEND_CLOCK_UNAVAILABLE" });
+    Date.now = actualNow; assert.deepEqual((await f.friends.list()).agents[0].allowedAids, []);
+  } finally { Date.now = actualNow; await f.close(); }
+});
+
+test("不完整的已保存申请必须明确报错，不能恢复成可批准申请", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); await f.friends.close();
+    const path = join(f.root, "friends.json"), state = JSON.parse(await readFile(path, "utf8")); delete state.requests[0].invite.expires_at_ms;
+    await writeFile(path, JSON.stringify(state)); await assert.rejects(f.restart(), { code: "FRIEND_STORE_INVALID" });
+  } finally { await f.close(); }
+});
+
+test("缺少必要字段的结果待办不能发送，也不能标为完成", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    f.setSendFailure(true); await f.friends.decide(aid, request.id, "approve"); await f.friends.close();
+    const path = join(f.root, "friends.json"), state = JSON.parse(await readFile(path, "utf8"));
+    delete state.outbox.find((item: any) => item.payload.type === "friend.invite.result.v1").payload.decided_at_ms;
+    await writeFile(path, JSON.stringify(state));
+    await assert.rejects(f.restart(), { code: "FRIEND_STORE_INVALID" });
+  } finally { await f.close(); }
+});
+
+test("归属变化后批准好友不会继承旧 Owner 的历史开放行为", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); let request = (await f.friends.list()).agents[0].requests[0];
+    await f.friends.decide(aid, request.id, "approve"); await f.friends.flush(); assert.equal(await f.menu.allowsChat(aid, "unrelated.agentid.cn"), true);
+    f.setBinding({ ownerAid: "new-owner.agentid.cn", relationVersion: 3 });
+    await f.capture(f.invite("invite-new-owner")); await f.friends.flush(); request = (await f.friends.list()).agents[0].requests.find(item => item.state === "pending")!;
+    await f.friends.decide(aid, request.id, "approve"); await f.friends.flush();
+    assert.equal(await f.menu.allowsChat(aid, "unrelated.agentid.cn"), false); assert.equal(await f.menu.allowsChat(aid, peer), true);
+    assert.equal((await f.friends.list()).agents[0].allowAllContacts, false);
+  } finally { await f.close(); }
+});
+
+test("有效期内保存决定后跨过到期时间，白名单提交与重启恢复仍使用原决定时间", async () => {
+  const f = await fixture(), actualNow = Date.now, now = actualNow(), expiry = now + 1000;
+  let clock = now;
+  Date.now = () => clock;
+  try {
+    const invite = f.invite("expiry-commit"); invite.created_at_ms = expiry - 3 * 86400000; invite.expires_at_ms = expiry;
+    await f.capture(invite); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    const approve = f.menu.approveFriend.bind(f.menu);
+    f.menu.approveFriend = async (...args) => { await approve(...args); clock = expiry + 1; throw new Error("白名单提交后响应中断"); };
+    await assert.rejects(f.friends.decide(aid, request.id, "approve"));
+    await f.friends.close(); assert.deepEqual(f.menu.friendSnapshot(aid, manager, "qwen@1").allowedAids, [peer]);
+    f.menu.approveFriend = approve; await f.restart(); await f.friends.flush();
+    const result = await f.friends.decide(aid, request.id, "approve"); assert.equal(result.state, "approved");
+    const notifications = f.sent.filter(item => item.payload.type === "friend.invite.result.v1"); assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].payload.decided_at_ms, now); assert.ok(notifications[0].payload.decided_at_ms < expiry);
+    const disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.equal(disk.requests[0].state, "approved"); assert.equal(disk.requests[0].decidedAt, now);
+  } finally { Date.now = actualNow; await f.close(); }
+});
+
+test("好友重复邀请不创建第二个申请，收据重启恢复并保存固定决定和回执", async () => {
+  const f = await fixture();
+  try {
+    const invite = f.invite(); await f.capture(invite); await f.capture(invite); await f.restart(); await f.friends.flush();
+    const request = (await f.friends.list()).agents[0].requests[0]; assert.equal((await f.friends.list()).agents[0].requests.length, 1);
+    f.setSendFailure(true); await f.friends.decide(aid, request.id, "approve");
+    assert.equal((await f.friends.list()).agents[0].requests[0].state, "approved");
+    await f.restart(); f.setSendFailure(false); await f.friends.flush();
+    assert.equal(f.sent.filter(item => item.payload.type === "friend.invite.result.v1").length, 1);
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, [peer]);
+  } finally { await f.close(); }
+});
+
+test("Owner 不在本机时仅转交，归属或绑定版本变化不能批准旧申请", async () => {
+  const f = await fixture();
+  try {
+    f.setBinding({ canApprove: false }); await f.capture(f.invite()); await f.friends.flush();
+    const request = (await f.friends.list()).agents[0].requests[0]; await assert.rejects(f.friends.decide(aid, request.id, "approve"));
+    f.setBinding({ canApprove: true, relationVersion: 3 }); await assert.rejects(f.friends.decide(aid, request.id, "approve"));
+    f.setBinding({ relationVersion: 2, association: "qwen@2" }); await assert.rejects(f.friends.decide(aid, request.id, "approve"));
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, []);
+  } finally { await f.close(); }
+});
+
+test("拒绝只关闭本次邀请，同 Owner 无需新增待审且不生成永久显式名单", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    await f.friends.decide(aid, request.id, "reject"); assert.deepEqual((await f.friends.list()).agents[0].allowedAids, []);
+    await f.capture(f.invite("invite-internal", "internal.agentid.cn")); await f.friends.flush();
+    const list = await f.friends.list(); assert.equal(list.agents[0].requests.filter(item => item.state === "pending").length, 0);
+    assert.deepEqual(list.agents[0].allowedAids, []);
+  } finally { await f.close(); }
+});
+
+test("非持久回执不能消掉结果 outbox，无法保存收据时必须让 SDK 收到失败", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    f.setPersistent(false); await f.friends.decide(aid, request.id, "approve");
+    let disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.ok(disk.outbox.some((item: any) => item.payload.type === "friend.invite.result.v1" && !item.sent));
+    f.setPersistent(true); await f.friends.flush(); disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.ok(disk.outbox.every((item: any) => item.sent));
+    await rm(join(f.root, "friends.json")); await writeFile(join(f.root, "friends.json"), "冲突目录不参与本测试");
+    await rm(f.root, { recursive: true, force: true }); await writeFile(f.root, "不可用的状态目录");
+    await assert.rejects(f.capture(f.invite("invite-write-failure")));
+  } finally { await f.friends.close(); await rm(f.root, { recursive: true, force: true }); }
+});

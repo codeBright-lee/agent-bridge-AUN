@@ -24,8 +24,8 @@ internal static class DesktopAutostart
 
     private static string Command()
     {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("无法确认管理器运行位置。");
-        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("开发模式不登记登录启动，请使用发布后的管理器。");
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("无法确认桌面运行位置。");
+        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("开发模式不登记登录启动，请使用发布后的桌面。");
         if (Environment.GetCommandLineArgs().Any(arg => arg is "--install-root" or "--node" or "--entry") || Environment.GetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR") is not null)
             throw new InvalidOperationException("自定义安装路径或隔离状态下不登记登录启动，请使用标准安装入口。");
         return $"\"{executable}\" --tray";
@@ -33,7 +33,7 @@ internal static class DesktopAutostart
 
     public static void Set(bool enabled)
     {
-        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("当前平台的管理器登录启动尚未适配。");
+        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("当前平台的桌面登录启动尚未适配。");
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         if (enabled)
         {

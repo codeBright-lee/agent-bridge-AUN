@@ -6,8 +6,10 @@ import { SetupStep, Wizard } from "./automatic";
 import { Journal, Paths, readJson, run, saveJson, systemExe } from "./common";
 import { WindowsBridge } from "./windows";
 
-export interface Task { id: string; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; }
-interface RecordFile { task: Task; operation: "setup" | "onboard"; pid?: number; createdAt: number; processCreated?: string; processCommand?: string; }
+export interface Task { id: string; operation?: DesktopOperation; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; }
+const operations = ["setup", "onboard", "owner-repair"] as const;
+export type DesktopOperation = typeof operations[number];
+interface RecordFile { task: Task; operation: DesktopOperation; pid?: number; createdAt: number; processCreated?: string; processCommand?: string; }
 interface Lock { taskId: string; ownerId: string; pid: number; createdAt: number; processCreated?: string; processCommand?: string; }
 const xml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!);
 const alive = (pid: number) => { if (!Number.isSafeInteger(pid) || pid < 1) return false; try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
@@ -25,7 +27,9 @@ export class DesktopTasks {
   directory(id: string): string { DesktopTasks.assertId(id); return join(this.root, id); }
   private async record(id: string): Promise<RecordFile> {
     const value = await readJson<RecordFile>(join(this.directory(id), "status.json"));
-    if (value?.task?.id !== id || !["running", "completed", "failed", "cancelled"].includes(value.task.status) || !Array.isArray(value.task.steps) || !Number.isFinite(value.createdAt)) throw new Error("桌面任务记录无效。");
+    if (value?.task?.id !== id || !["running", "completed", "failed", "cancelled"].includes(value.task.status) || !Array.isArray(value.task.steps) || !operations.includes(value.operation) || !Number.isFinite(value.createdAt)) throw new Error("桌面任务记录无效。");
+    if (value.task.operation !== undefined && value.task.operation !== value.operation) throw new Error("桌面任务操作记录不一致。");
+    value.task.operation = value.operation;
     return value;
   }
   private async readLock(): Promise<Lock | undefined> {
@@ -126,9 +130,10 @@ export class DesktopTasks {
     await writeFile(join(this.directory(id), "cancel"), "取消", "utf8");
     return { ...task, message: "已请求取消，等待当前步骤到达安全边界；原后台与身份进度保留。" };
   }
-  async start(operation: "setup" | "onboard", input: unknown): Promise<Task> {
+  async start(operation: DesktopOperation, input: unknown): Promise<Task> {
+    if (!operations.includes(operation)) throw new Error("不支持的桌面任务操作。");
     const id = randomUUID(); await this.lock(id);
-    const directory = this.directory(id), task: Task = { id, status: "running", message: "等待独立 Windows 任务开始。", steps: [] };
+    const directory = this.directory(id), task: Task = { id, operation, status: "running", message: "等待独立 Windows 任务开始。", steps: [] };
     try {
       await mkdir(directory, { recursive: true });
       await saveJson(join(directory, "input.json"), { operation, input });
@@ -164,9 +169,9 @@ export class DesktopTasks {
     try { await run(systemExe("schtasks.exe"), ["/Run", "/TN", name]); }
     catch (error) { await bridge.changeTasks([["/Delete", "/TN", name, "/F"]]).catch(failure => this.log.error(failure)); throw error; }
   }
-  async work(id: string, operation: (operation: "setup" | "onboard", input: any, wizard: Wizard) => Promise<unknown>): Promise<void> {
+  async work(id: string, operation: (operation: DesktopOperation, input: any, wizard: Wizard) => Promise<unknown>): Promise<void> {
     const directory = this.directory(id), record = await this.record(id), request = await readJson<any>(join(directory, "input.json"));
-    if (record.task.status !== "running" || !["setup", "onboard"].includes(request.operation) || request.operation !== record.operation) throw new Error("桌面任务状态与输入不一致，未执行。");
+    if (record.task.status !== "running" || !operations.includes(request.operation) || request.operation !== record.operation) throw new Error("桌面任务状态与输入不一致，未执行。");
     const lock = await this.readLock();
     if (lock?.taskId !== id) throw new Error("桌面任务不持有维护锁，未执行。");
     if (record.pid !== undefined && await this.ownerAlive(record)) throw new Error("桌面任务已有工作进程，未重复执行。");

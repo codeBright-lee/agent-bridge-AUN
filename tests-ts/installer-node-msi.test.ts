@@ -15,7 +15,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   const install = join(process.env.LOCALAPPDATA, name);
   const marker = join(root, "operations.jsonl");
   const encode = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
-  const wxs = (await readFile("installer/Product.wxs", "utf8")).replaceAll("mu-agent-bridge", name).replaceAll("28B171A4-6783-4AE7-ABCB-5A88BB740C83", randomUUID()).replaceAll("CA8D644B-5E40-4DB8-A234-45DC0CCCD140", randomUUID()).replaceAll('Name="agent-bridge-aun"', `Name="${name}"`).replaceAll('Name="agent-bridge-aun 安装维护"', `Name="${name} 安装维护"`);
+  const wxs = (await readFile("installer/Product.wxs", "utf8")).replaceAll("mu-agent-bridge", name).replaceAll("28B171A4-6783-4AE7-ABCB-5A88BB740C83", randomUUID()).replaceAll("CA8D644B-5E40-4DB8-A234-45DC0CCCD140", randomUUID()).replaceAll("5FB0E91E-7400-43B8-8602-5827BEDA15D1", randomUUID()).replaceAll("2FE64AB9-18F0-4334-9A58-912B39A11D7E", randomUUID()).replaceAll('ProductName="agent-bridge-aun"', `ProductName="${name}"`).replaceAll('Name="agent-bridge-aun 安装维护"', `Name="${name} 安装维护"`);
   await writeFile(join(root, "Product.wxs"), wxs);
   await cp(process.execPath, join(root, "node.exe"));
   await writeFile(join(root, "entry.js"), `require('node:fs').appendFileSync(${JSON.stringify(marker)},JSON.stringify(process.argv.slice(2))+'\\n');`);

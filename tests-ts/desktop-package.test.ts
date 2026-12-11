@@ -13,7 +13,7 @@ async function fixture() {
   await mkdir(join(project, "desktop", "AgentBridge.Desktop"), { recursive: true }); await mkdir(payload);
   const source = "desktop/AgentBridge.Desktop/Program.cs";
   await writeFile(join(project, source), "桌面源码");
-  const files = Object.fromEntries(["AgentBridge.Desktop.exe", "AgentBridge.Desktop.dll", "AgentBridge.Desktop.deps.json", "AgentBridge.Desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
+  const files = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
   for (const name of Object.keys(files)) await writeFile(join(payload, name), name);
   const manifest: any = { protocolVersion: 1, rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { [source]: hash("桌面源码") }, files };
   const save = () => writeFile(join(payload, "desktop-build.json"), JSON.stringify(manifest)); await save();
@@ -44,4 +44,10 @@ test("桌面载荷拒绝缺失运行时、清单外文件和越界路径", async
     await rm(join(f.payload, "unexpected.exe")); f.manifest.files["../outside"] = hash("outside"); await f.save();
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /路径/);
   } finally { await f.close(); }
+});
+
+test("桌面输出名与插件一致，项目及命名空间保留原标识", async () => {
+  const project = await readFile("desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", "utf8");
+  assert.match(project, /<AssemblyName>agent-bridge-desktop<\/AssemblyName>/);
+  assert.match(project, /<RootNamespace>AgentBridge.Desktop<\/RootNamespace>/);
 });

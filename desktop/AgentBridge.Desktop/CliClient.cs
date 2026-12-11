@@ -44,7 +44,7 @@ public sealed class CliClient(BridgeLocation location)
         {
             // 只结束查询子进程；持久任务的取消使用独立 cancel 命令。
             Terminate(process);
-            throw new InvalidOperationException(cancellationToken.IsCancellationRequested ? "CLI 调用已取消。" : "CLI 调用超时；独立任务仍可从管理器查询。");
+            throw new InvalidOperationException(cancellationToken.IsCancellationRequested ? "CLI 调用已取消。" : "CLI 调用超时；独立任务仍可从桌面查询。");
         }
         finally { Terminate(process); }
     }

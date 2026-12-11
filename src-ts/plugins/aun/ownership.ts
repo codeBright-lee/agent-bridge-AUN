@@ -31,6 +31,7 @@ export interface AunOwnershipTask {
 export interface AunOwnershipClient {
   checkOwnershipConsensus?(aid?: string, force?: boolean): Promise<AunOwnershipSnapshot>;
   bindOwneraid?(ownerAid: string): Promise<AunOwnershipTask>;
+  transferSubaid?(subAid: string, newOwnerAid: string): Promise<AunOwnershipTask>;
   acceptOwnershipRequest?(operationId: string): Promise<AunOwnershipTask>;
   bindLocalSubaid?(subClient: AunOwnershipClient): Promise<AunOwnershipTask>;
 }

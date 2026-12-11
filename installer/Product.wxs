@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="agent-bridge-aun" Manufacturer="agent-bridge-aun" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 agent-bridge-aun。" />
+  <?ifdef DesktopEnabled?>
+  <?define ProductName="Agent Bridge 桌面"?>
+  <?else?>
+  <?define ProductName="agent-bridge-aun"?>
+  <?endif?>
+  <Package Name="$(var.ProductName)" Manufacturer="agent-bridge-aun" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 $(var.ProductName)。" />
     <MediaTemplate EmbedCab="yes" />
+    <!-- 静默安装使用 1 创建、0 跳过；交互安装可分别取消两个选项。 -->
+    <Property Id="BRIDGE_CREATE_STARTMENU" Value="1" Secure="yes" />
+    <Property Id="BRIDGE_CREATE_DESKTOP" Value="1" Secure="yes" />
     <Property Id="BRIDGE_REMOVE_DATA" Secure="yes" />
     <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
     <Property Id="MsiLogging" Value="voicewarmup" />
@@ -12,22 +20,38 @@
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
         <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
           <?ifdef DesktopEnabled?>
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Agent Bridge 管理器" Target="[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe" />
-          <?else?>
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
+          <RemoveFile Id="RemoveLegacyStartMenu" Name="Agent Bridge 管理器.lnk" Directory="ProgramMenuFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyDesktop" Name="Agent Bridge 管理器.lnk" Directory="DesktopFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyDesktopManagerMenu" Name="Agent Bridge 桌面管理器.lnk" Directory="ProgramMenuFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyDesktopManagerDesktop" Name="Agent Bridge 桌面管理器.lnk" Directory="DesktopFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyMaintenance" Name="agent-bridge-aun 安装维护.lnk" Directory="ProgramMenuFolder" On="both" />
           <?endif?>
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="ProductCode" Type="string" Value="[ProductCode]" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
         </Component>
+        <Component Id="StartMenuShortcut" Guid="5FB0E91E-7400-43B8-8602-5827BEDA15D1" Condition="BRIDGE_CREATE_STARTMENU=&quot;1&quot;">
+          <?ifdef DesktopEnabled?>
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Agent Bridge 桌面" Target="[INSTALLFOLDER]desktop\agent-bridge-desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+          <?else?>
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
+          <?endif?>
+          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+        <?ifdef DesktopEnabled?>
+        <Component Id="DesktopShortcut" Guid="2FE64AB9-18F0-4334-9A58-912B39A11D7E" Condition="BRIDGE_CREATE_DESKTOP=&quot;1&quot;">
+          <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Agent Bridge 桌面" Target="[INSTALLFOLDER]desktop\agent-bridge-desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+        <?endif?>
       </Directory>
     </StandardDirectory>
     <?ifdef DesktopEnabled?>
-    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot;" Return="asyncNoWait" />
-    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot;" Return="asyncNoWait" />
-    <CustomAction Id="CloseDesktop" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot; --close-for-update" Return="ignore" />
-    <CustomAction Id="RemoveDesktopLogin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\AgentBridge.Desktop.exe&quot; --remove-login-start" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="CloseDesktop" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --close-for-update" Return="ignore" />
+    <CustomAction Id="RemoveDesktopLogin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --remove-login-start" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?else?>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
@@ -48,9 +72,13 @@
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
       <Property Id="DefaultUIFont" Value="Normal" />
-      <Dialog Id="InstallWelcomeDlg" Width="390" Height="240" Title="Bridge 安装">
-        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="安装后打开向导，分三步完成：1. 联网下载后台；2. 初始化管理员；3. 绑定桌面 Agent。请保持网络连接，已有配置和关联会保留。" />
+      <Dialog Id="InstallWelcomeDlg" Width="390" Height="240" Title="$(var.ProductName) 安装">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 $(var.ProductName)" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="70" Text="安装后打开向导，分三步完成：1. 联网下载后台；2. 初始化管理员；3. 绑定桌面 Agent。请保持网络连接，已有配置和关联会保留。" />
+        <Control Id="CreateStartMenu" Type="CheckBox" X="22" Y="143" Width="345" Height="20" Property="BRIDGE_CREATE_STARTMENU" CheckBoxValue="1" Text="创建开始菜单快捷方式" />
+        <?ifdef DesktopEnabled?>
+        <Control Id="CreateDesktop" Type="CheckBox" X="22" Y="169" Width="345" Height="20" Property="BRIDGE_CREATE_DESKTOP" CheckBoxValue="1" Text="创建桌面快捷方式" />
+        <?endif?>
         <Control Id="Install" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="安装">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -58,9 +86,13 @@
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
       </Dialog>
-      <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="Bridge 升级">
-        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="升级安装工具后打开在线向导，联网下载最新后台，并沿用管理员和桌面 Agent 关联。个人数据会保留，请保持网络连接。" />
+      <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="$(var.ProductName) 升级">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 $(var.ProductName)" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="70" Text="升级安装工具后打开在线向导，联网下载最新后台，并沿用管理员和桌面 Agent 关联。个人数据会保留，请保持网络连接。" />
+        <Control Id="CreateStartMenu" Type="CheckBox" X="22" Y="143" Width="345" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_STARTMENU" Text="创建开始菜单快捷方式" />
+        <?ifdef DesktopEnabled?>
+        <Control Id="CreateDesktop" Type="CheckBox" X="22" Y="169" Width="345" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_DESKTOP" Text="创建桌面快捷方式" />
+        <?endif?>
         <Control Id="Upgrade" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="升级">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -130,7 +162,11 @@
         </Control>
       </Dialog>
       <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
+        <?ifdef DesktopEnabled?>
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="Agent Bridge 桌面已安装。请在桌面程序中完成后台下载、管理员初始化和桌面 Agent 绑定。可从选中的快捷方式打开，也可直接运行安装目录中的 desktop\agent-bridge-desktop.exe。" />
+        <?else?>
         <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装工具已就绪。安装或修复后，请在浏览器向导中完成后台下载、管理员初始化和桌面 Agent 绑定。以后可从开始菜单打开“agent-bridge-aun 安装维护”。" />
+        <?endif?>
         <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="完成">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -173,8 +209,12 @@
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
-    <Feature Id="Main" Title="agent-bridge-aun" Level="1">
+    <Feature Id="Main" Title="$(var.ProductName)" Level="1">
       <ComponentRef Id="Launcher" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <?ifdef DesktopEnabled?>
+      <ComponentRef Id="DesktopShortcut" />
+      <?endif?>
       <ComponentGroupRef Id="NodePayload" />
     </Feature>
   </Package>

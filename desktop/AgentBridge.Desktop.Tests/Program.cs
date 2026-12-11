@@ -1,6 +1,12 @@
 using AgentBridge.Desktop;
 using System.Text.Json.Nodes;
 
+if (args.Contains("--ui"))
+{
+    DesktopUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"));
+    return;
+}
+
 var directory = Path.Combine(Path.GetTempPath(), "bridge-cli-" + Guid.NewGuid());
 Directory.CreateDirectory(directory);
 var fixture = Path.Combine(directory, "中文 CLI.cjs");
@@ -45,7 +51,7 @@ try
     var packaged = Path.Combine(directory, "解压安装");
     Directory.CreateDirectory(Path.Combine(packaged, "node")); Directory.CreateDirectory(Path.Combine(packaged, "desktop"));
     await File.WriteAllTextAsync(Path.Combine(packaged, "node", "entry.js"), "");
-    Check(BridgeLocation.Resolve([], Path.Combine(packaged, "desktop")).InstallRoot == packaged, "优先使用本管理器相邻维护入口");
+    Check(BridgeLocation.Resolve([], Path.Combine(packaged, "desktop")).InstallRoot == packaged, "优先使用本桌面相邻维护入口");
     Check(BridgeLocation.Resolve(["--install-root", directory], Path.Combine(packaged, "desktop")).InstallRoot == directory, "显式路径仍优先于相邻入口");
     var flattened = Path.Combine(directory, "扁平安装");
     Directory.CreateDirectory(Path.Combine(flattened, "node")); Directory.CreateDirectory(Path.Combine(flattened, "runtime"));
@@ -53,7 +59,7 @@ try
     var flatNode = Path.Combine(flattened, "runtime", OperatingSystem.IsWindows() ? "node.exe" : "node");
     await File.WriteAllTextAsync(flatNode, "");
     var flatLocation = BridgeLocation.Resolve([], flattened);
-    Check(flatLocation.InstallRoot == flattened && flatLocation.Available && flatLocation.Node == flatNode, "使用管理器同目录的完整维护配套");
+    Check(flatLocation.InstallRoot == flattened && flatLocation.Available && flatLocation.Node == flatNode, "使用桌面同目录的完整维护配套");
     Check(BridgeLocation.Resolve(["--install-root", directory], flattened).InstallRoot == directory, "显式路径优先于同目录配套");
     Check(BridgeLocation.Resolve(["--install-root", packaged], flattened).InstallRoot == packaged, "显式指定标准安装时不使用扁平配套");
     Directory.CreateDirectory(Path.Combine(flattened, "desktop"));
@@ -66,7 +72,7 @@ try
         Check(primary.IsPrimary && !secondary.IsPrimary && isolated.IsPrimary, "同作用域单实例及不同作用域隔离");
         var shown = new TaskCompletionSource(); var closed = new TaskCompletionSource();
         var listener = primary.ListenAsync(close => { if (close) closed.TrySetResult(); else shown.TrySetResult(); });
-        Check(await secondary.NotifyAsync() == Environment.ProcessId, "返回当前管理器进程凭证");
+        Check(await secondary.NotifyAsync() == Environment.ProcessId, "返回当前桌面进程凭证");
         await shown.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await secondary.NotifyAsync(true);
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));

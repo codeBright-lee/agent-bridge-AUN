@@ -1,4 +1,4 @@
-# Agent Bridge 独立桌面管理器
+# Agent Bridge 独立桌面
 
 使用 Avalonia 11.3.23 与 C#/.NET 10。界面不加载 ABWeb，也不内嵌浏览器。Windows 首版通过随安装包提供的 Node.js 调用既有安装维护业务；外部 ABWeb 入口始终在系统浏览器打开。
 
@@ -8,6 +8,7 @@
 
 ```sh
 dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release
+dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release -- --ui
 dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录>
 ```
 
@@ -15,7 +16,19 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 窗口提供桥接身份、桌面 Agent、诊断与设置三个页面。扫描只查询客户端和既有关联；勾选客户端并点击确认后才进行安装或绑定。允许重启默认不勾选，接入任务包含现有安全测试消息。已有成功关联不能在此直接改绑。手选程序位置也需确认后才保存。
 
-关闭窗口收起到托盘。托盘提供后台启停、扫描、复制 AID、日志和登录启动设置，以及“仅退出管理器”和“停止后台并退出”。长任务由维护 CLI 独立执行，管理器退出不会结束任务；重新打开后回读进度。取消会请求执行器在安全阶段停止，不强杀正在切换安装的进程。
+已关联的 Agent 自动勾选，即使未找到客户端程序也保留显示；已关联项目不会重复作为新建或绑定任务提交。未关联项目默认不勾选，刷新和重新扫描会同步后台实际关联。
+
+全新后台运行后，由后端明确返回 `needsInitialization:true` 时自动初始化管理员；请求仅包含空 `agents` 与 `noDesktopRestart:true`。后台准备任务完成后沿用同一流程。已有身份或初始化进度不自动修改。桌面在提交前保存本地意图凭证；刷新、重新打开或 CLI 回执丢失后仅查询原任务，不自动重复提交。UI 测试需要可用的桌面显示环境；Linux 可设置 `DISPLAY`。
+
+第 1 页显示实时 Owner、归属状态和修复进度。`ownerEditable:true` 时可提交目标 Owner；已有修复记录或外部 Owner 时由 `ownerTargetLocked:true` 锁定原目标，只能继续查询同一归属操作。通知状态、操作凭证和确认结果均显示在该页，重新打开可恢复原任务；不会因为已有外部声明但尚未形成共识而改发其他目标。
+
+第 2 页“好友与申请”按已绑定的 Agent 身份显示真实 Owner、显式好友白名单和申请，不依赖扫描是否发现可执行程序。同 Owner 内部联系人沿用独立的自动准入策略，不写入显式白名单。仅未过期的待处理申请提供同意和拒绝；桌面具备该 Agent 的审批权限时才能提交，每次审批仅作用于对应 Agent。无审批权限时提示由真实 Owner 客户端处理。名单读取失败会保留旧结果并禁用审批，刷新成功后恢复。
+
+单个 Agent 归属未知或尚未连接时单独显示错误卡片，不将未核验策略显示成空白名单，也不影响其他 Agent 的正常名单和审批。
+
+桌面保持运行时每 15 秒查询好友待办，收起主窗口后仍继续。新申请通过不抢焦点的轻量窗口提示，可点击“查看申请”打开第 2 页；主窗口打开时新申请也只提示一次，同一申请 ID 在本次桌面会话中不重复提示，重启后仍待处理的申请可能再次提示。界面不提供聊天窗口。
+
+关闭窗口收起到托盘。托盘提供后台启停、扫描、复制 AID、日志和登录启动设置，以及“仅退出桌面”和“停止后台并退出”。长任务由维护 CLI 独立执行，桌面退出不会结束任务；重新打开后回读进度。取消会请求执行器在安全阶段停止，不强杀正在切换安装的进程。
 
 ## 自包含构建
 
@@ -23,12 +36,13 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 ```sh
 node scripts/build-desktop.mjs --dotnet <dotnet路径> --rid win-x64 --output <空输出目录>
-node scripts/build-installer.mjs --source-commit <当前完整提交> --installer-version <新MSI版本> --native-helper <windows-host.exe> --desktop <桌面发布目录>
+node scripts/build-desktop-portable.mjs --desktop <桌面发布目录> --runtime <Windows Node目录> --native-helper <windows-host.exe> --dependencies <维护依赖node_modules目录> --mobile <手机共享载荷目录> --output <空便携目录>
+node scripts/build-installer.mjs --source-commit <当前完整提交> --installer-version <新MSI版本> --native-helper <windows-host.exe> --desktop-portable <完整便携目录>
 ```
 
-MSI 需要 Windows、WiX 和既有辅助程序。`--desktop` 为显式选项，不传时保留原在线安装向导路径。有桌面载荷时，开始菜单与安装配置入口打开此管理器；MSI 的修复与卸载仍保留。桌面发布目录含 .NET 运行时，无需用户额外安装 .NET。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
+MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含维护依赖和手机共享服务端的 `--desktop-portable`，裸 `--desktop` 会被拒绝；不提供桌面载荷时保留原在线安装向导路径。开始菜单与安装配置入口打开桌面；安装和升级可分别选择创建开始菜单、桌面快捷方式，默认均勾选，静默安装以 `BRIDGE_CREATE_STARTMENU=0|1`、`BRIDGE_CREATE_DESKTOP=0|1` 控制。MSI 保留修复与卸载，升级清理本工程旧“管理器”入口。二进制为 `agent-bridge-desktop.exe`，发布目录含 .NET 运行时，无需用户额外安装 .NET。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
 
-`--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的管理器请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
+`--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的桌面请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
 
 ## 维护协议
 
@@ -36,14 +50,17 @@ MSI 需要 Windows、WiX 和既有辅助程序。`--desktop` 为显式选项，�
 
 | 操作 | 输入 | 返回或行为 |
 | --- | --- | --- |
-| `status` | `{}` | `installed`、`running`、`bridgeAid`、`ownerAid`、`agents`、`task`、`autostart`、`autostartAvailable`、`logPath`、`webUrl`、`error`、`supported` |
-| `scan` | `{}` | `agents` 数组，包含 `id`、`label`、`detected`，以及可选 `executablePath`、`aid`、`status`、`existingAids`、`error`；只读扫描 |
+| `status` | `{}` | `installed`、`running`、`bridgeAid`、`ownerAid`、`ownerEditable`、`ownerTargetLocked`、`ownerRepair`、`ownershipStatus`、`needsInitialization`、`bindingsAvailable`、`agents`、`task`、`autostart`、`autostartAvailable`、`logPath`、`webUrl`、`error`、`supported` |
+| `scan` | `{}` | `agents` 数组，包含 `id`、`label`、`detected`、`bound`，以及可选 `executablePath`、`aid`、`aids`、`status`、`existingAids`、`error`；`bound` 表示当前实际关联，只读扫描 |
 | `setup` | `{ "noAutostart": false }`，字段可省略 | 启动独立后台准备任务，返回 `task` |
 | `onboard` | 管理员、Owner、显式客户端选择和重启许可 | 启动独立初始化/接入任务，返回 `task` |
+| `owner-repair` | `{ "ownerAid": "目标完整AID" }` | 启动或恢复管理员 Owner 修复任务，返回 `task`；已有记录沿用原目标和操作凭证 |
+| `friends-status` | `{}` | `agents` 数组，按已绑定身份返回 `aid`、`pluginId`、可选 `label`、`ownerAid`、`canApprove`、`allowInternalContacts`、`allowExternalContacts`、`allowAllContacts`、`allowedAids`、`deniedAids`、`requests`；单个 Agent 核验失败时返回 `error` 并省略未核验字段 |
+| `friends-decide` | `{ "aid": "目标Agent完整AID", "requestId": "申请凭证", "decision": "approve" }`，拒绝为 `reject` | 由对应 Agent 的真实 Owner 同意或拒绝，返回与 `friends-status` 相同的最新结果 |
 | `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
 | `cancel` | `{ "taskId": "任务凭证" }` | 请求执行器安全停止，返回最新 `task` |
 | `start`、`stop`、`restart` | `{}` | 通过既有维护逻辑启停后台，返回状态 |
-| `autostart` | `{ "enabled": true }` | 核验并修改本工程后台登录任务，返回回读值；管理器自身登录入口由 C# 同步设置 |
+| `autostart` | `{ "enabled": true }` | 核验并修改本工程后台登录任务，返回回读值；桌面自身登录入口由 C# 同步设置 |
 
 `onboard` 示例：
 
@@ -53,7 +70,9 @@ MSI 需要 Windows、WiX 和既有辅助程序。`--desktop` 为显式选项，�
 
 管理员和 Owner 可省略，沿用原配置或按既有规则创建。`agents` 与 `noDesktopRestart` 必须明确传入；空 `agents` 只初始化管理员。客户端 `mode` 支持 `create`、`bind`、`skip`；`bind` 必须给出本地已有 `aid`，手选程序可附 `executablePath`。未选客户端不参与安装、身份创建、重启和测试消息。
 
-任务包含 `id`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。任务记录保存在 `%LOCALAPPDATA%\mu-agent-bridge\desktop-runs\<作用域>`，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
+好友申请包含 `id`、`peer`、`state`、`createdAt`、`expiresAt`，时间为 Unix 毫秒。仅 `state:"pending"` 且尚未过期时允许审批；`canApprove:false` 时桌面只显示申请和真实 Owner。`allowedAids` 表示对应 Agent 的显式白名单，内部自动准入策略不展开为人工好友记录。
+
+任务包含 `id`、`operation`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。Owner 修复的操作凭证与通知状态通过步骤详情和 `ownerRepair` 记录回读。任务记录保存在 `%LOCALAPPDATA%\mu-agent-bridge\desktop-runs\<作用域>`，自动初始化意图保存在状态目录的 `desktop-ui` 子目录，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
 
 ## 兼容性与资源口径
 

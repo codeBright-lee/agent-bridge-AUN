@@ -1,4 +1,4 @@
-// 独立发布 Avalonia 管理器，并为 MSI 保存可核对的源码及文件清单。
+// 独立发布 Avalonia 桌面程序，并为 MSI 保存可核对的源码及文件清单。
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = data => createHash("sha256").update(data).digest("hex");
-const required = ["AgentBridge.Desktop.exe", "AgentBridge.Desktop.dll", "AgentBridge.Desktop.deps.json", "AgentBridge.Desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+const required = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
 function safePath(base, name) {
   if (typeof name !== "string" || !name || name.includes("\\") || isAbsolute(name) || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("桌面清单存在无效路径。");
   return join(base, name);
@@ -39,7 +39,7 @@ export async function verifyDesktopPayload(project, directory, sourceCommit) {
   for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
   if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少自包含运行文件。");
   const source = await sourceSnapshot(project);
-  if (JSON.stringify(source) !== JSON.stringify(manifest.sourceFiles)) throw new Error("桌面源码已改变，请重新发布管理器。");
+  if (JSON.stringify(source) !== JSON.stringify(manifest.sourceFiles)) throw new Error("桌面源码已改变，请重新发布桌面程序。");
   const actual = await filesAt(directory, name => name !== "desktop-build.json");
   if (Object.keys(actual).sort().join("\n") !== Object.keys(manifest.files).sort().join("\n")) throw new Error("桌面文件与构建清单不一致。");
   for (const [name, digest] of Object.entries(actual)) if (manifest.files[name] !== digest) throw new Error(`桌面文件校验失败：${name}`);
@@ -51,7 +51,7 @@ async function main() {
   if (rid !== "win-x64") throw new Error("首版仅交付 win-x64；Mac 发布需完成平台适配及真机验收。");
   const commit = (await run("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
   const dirty = (await run("git", ["status", "--porcelain", "--", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs"], { cwd: root })).stdout.trim();
-  if (dirty) throw new Error("请先提交桌面源码，再发布可追溯的管理器。");
+  if (dirty) throw new Error("请先提交桌面源码，再发布可追溯的桌面程序。");
   const destination = resolve(options.output ?? join(root, "desktop", "artifacts", rid));
   await mkdir(destination, { recursive: true });
   if ((await readdir(destination)).length) throw new Error("桌面发布目录必须为空，避免混入旧运行文件。");

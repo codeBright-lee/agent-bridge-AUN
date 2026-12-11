@@ -11,7 +11,7 @@ import { verifyDesktopMobile } from "./build-desktop-mobile.mjs";
 const run = promisify(execFile);
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = value => createHash("sha256").update(value).digest("hex");
-const required = ["desktop/AgentBridge.Desktop.exe", "desktop/desktop-build.json", "node/entry.js", "node/desktop.js", "runtime/node.exe", "windows-host.exe", "windows-host.exe.json", "install-source.json"];
+const required = ["desktop/agent-bridge-desktop.exe", "desktop/desktop-build.json", "node/entry.js", "node/desktop.js", "runtime/node.exe", "windows-host.exe", "windows-host.exe.json", "install-source.json"];
 const sourcePaths = ["installer/node", "installer/WindowsHost.cpp", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs", "scripts/build-desktop-portable.mjs", "scripts/build-desktop-mobile.mjs", "scripts/desktop-mobile.lock.json", "tsconfig.json", "tsconfig.installer.json", "package.json", "package-lock.json"];
 
 function safePath(directory, name) {
@@ -51,7 +51,7 @@ async function validateRequired(directory) {
     if (!file?.isFile() || file.isSymbolicLink()) throw new Error("便携包缺少配套文件：" + name);
   }
 }
-async function verifyNodeModules(directory, modules) {
+export async function verifyNodeModules(directory, modules) {
   const code = `const Module = require('node:module');
 const { resolve, relative, isAbsolute, sep } = require('node:path');
 const root = process.argv[1], requireAt = Module.createRequire(resolve(root, 'node', 'entry.js'));
