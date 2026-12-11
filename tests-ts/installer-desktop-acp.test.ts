@@ -422,3 +422,37 @@ test("ACP 每个持久会话使用唯一聊天话题名", async () => fixture(as
   const names = [...api.threads.values()].map(thread => thread.name);
   assert.equal(new Set(names).size, 2);
 }));
+
+test("ACP 查询原批次遇到临时后台故障后继续读取，不重发业务", async () => fixture(async (_service, api, context, Type, logs) => {
+  const { BridgeApiError } = require("../installer/node/common");
+  const chat = new DesktopChat(api, context);
+  let submitted = false, failures = 0;
+  const service = new Type({ run: async (operation: string, input: any) => {
+    if (submitted && operation === "chat-read" && failures++ < 2) throw new BridgeApiError("后台身份接口暂不可用", undefined, { retryable: true });
+    const result = await chat.run(operation, input);
+    if (operation === "chat-send") submitted = true;
+    return result;
+  } }, context, peer, { pollMs: 1, maxWaitMs: 1000, stderr: (line: string) => logs.push(line) });
+  const { sessionId } = await call(service, "session/new"), notices: any[] = [];
+  await call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "临时故障恢复" }] }, message => notices.push(message));
+  assert.equal(api.sent.length, 1);
+  assert.deepEqual(notices.map(message => message.params.update.content.text), ["回复：临时故障恢复"]);
+  assert.ok(logs.some(line => line.includes("临时读取故障")));
+}));
+
+test("ACP 后台始终不可用时仍按无进展上限结束，保留原批次", async () => fixture(async (_service, api, context, Type) => {
+  const { BridgeApiError } = require("../installer/node/common");
+  const chat = new DesktopChat(api, context);
+  let submitted = false;
+  const service = new Type({ run: async (operation: string, input: any) => {
+    if (submitted && operation === "chat-read") throw new BridgeApiError("后台连接失败", undefined, { retryable: true });
+    const result = await chat.run(operation, input);
+    if (operation === "chat-send") submitted = true;
+    return result;
+  } }, context, peer, { pollMs: 1, maxWaitMs: 80 });
+  const { sessionId } = await call(service, "session/new");
+  await assert.rejects(call(service, "session/prompt", { sessionId, prompt: [{ type: "text", text: "查询中断" }] }), /连续.*未收到新增回复/);
+  assert.equal(api.sent.length, 1);
+  const saved = require("node:fs").readFileSync(join(service.root, sessionId + ".json"), "utf8");
+  assert.ok(JSON.parse(saved).pending);
+}));

@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { aidPattern, BridgeApi, Paths, paths, readJson, saveJson } from "./common";
+import { aidPattern, BridgeApi, BridgeApiError, Paths, paths, readJson, saveJson } from "./common";
 import { DesktopChat, validateChatInput } from "./desktop-chat";
 
 const maxFrameBytes = 1024 * 1024;
@@ -128,6 +128,19 @@ export class DesktopAcp {
     }
     return result;
   }
+  private async readWithRecovery(session: Session, target: PeerSession, signal: AbortSignal): Promise<any> {
+    let attempts = 0;
+    while (true) {
+      signal.throwIfAborted();
+      try { return await waiting(this.read(session, target), signal); }
+      catch (error) {
+        if (signal.aborted || !(error instanceof BridgeApiError) || !error.retryable) throw error;
+        // 仅重试原批次的只读核对；连接恢复不续期，也不绕过身份与绑定校验。
+        if (attempts++ === 0) this.stderr("ACP 临时读取故障，继续查询原批次 " + JSON.stringify({ sessionId: session.sessionId, peerAid: target.peerAid, batchId: session.pending?.batchId, error: error.message }));
+        await waiting(delay(this.pollMs, undefined, { signal }), signal);
+      }
+    }
+  }
   private messages(read: any, batchId: string): any[] {
     return read.messages.filter((message: any) => object(message) && message.role === "assistant"
       && typeof message.id === "string" && message.id.startsWith(batchId + ":") && typeof message.text === "string" && message.text.length > 0);
@@ -153,7 +166,7 @@ export class DesktopAcp {
         try {
           let read: any, turn: any, replies: any[], previous = "", lastReplyAt = Date.now();
           do {
-            read = await waiting(this.read(session, target), signal); signal.throwIfAborted();
+            read = await this.readWithRecovery(session, target, signal); signal.throwIfAborted();
             turn = read.messages.find((message: any) => message.id === pending.batchId && message.role === "user");
             replies = this.messages(read, pending.batchId);
             const current = replies.map(reply => reply.id).join("\n");
@@ -257,7 +270,7 @@ export class DesktopAcp {
           if (done.has(target.peerAid)) continue;
           signal.throwIfAborted();
           let read: any;
-          try { read = await waiting(this.read(session, target), signal); }
+          try { read = await this.readWithRecovery(session, target, signal); }
           catch (error) {
             if (signal.aborted) throw error;
             pending.outcomes[target.peerAid] = "unknown"; unsettled = true;

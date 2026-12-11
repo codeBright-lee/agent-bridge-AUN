@@ -131,7 +131,10 @@ export function systemExe(name: string): string { return join(process.env.System
 export async function open(context: Paths, value: string): Promise<void> { await run(context.host, ["open", value]); }
 export interface Api { request<T = any>(path: string, method?: string, body?: unknown, timeout?: number): Promise<T>; command<T = any>(argv: string[]): Promise<T>; }
 export class BridgeApiError extends Error {
-  constructor(message: string, readonly data: any, options?: ErrorOptions) { super(message, options); }
+  readonly retryable: boolean;
+  constructor(message: string, readonly data: any, options?: ErrorOptions & { retryable?: boolean }) {
+    super(message, options); this.retryable = options?.retryable === true;
+  }
 }
 export class BridgeApi implements Api {
   constructor(readonly port: number, readonly signal?: AbortSignal) { if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("后台端口无效"); }
@@ -143,10 +146,18 @@ export class BridgeApi implements Api {
       if (!response.ok) {
         let data: unknown;
         try { data = JSON.parse(text)?.data; } catch { /* 非 JSON 错误仍保留原始正文。 */ }
-        throw new BridgeApiError(`HTTP ${response.status} ${response.statusText}\n${text}`, data);
+        throw new BridgeApiError(`HTTP ${response.status} ${response.statusText}\n${text}`, data, { retryable: [404, 408, 429, 502, 503, 504].includes(response.status) });
       }
       return JSON.parse(text) as T;
-    } catch (error) { throw new BridgeApiError(`后台接口失败：${method} ${url}`, error instanceof BridgeApiError ? error.data : undefined, { cause: error }); }
+    } catch (error) {
+      const cause = error as Error & { cause?: { code?: string } };
+      const code = cause?.cause?.code;
+      const transient = error instanceof BridgeApiError ? error.retryable : ["AbortError", "TimeoutError"].includes(cause?.name)
+        || ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"].includes(code ?? "");
+      const detail = error instanceof BridgeApiError ? /^HTTP \d+[^\n]*/.exec(error.message)?.[0] : code ?? cause?.name;
+      throw new BridgeApiError(`后台接口失败：${method} ${url}${detail ? `（${detail}）` : ""}`, error instanceof BridgeApiError ? error.data : undefined,
+        { cause: error, retryable: transient && !this.signal?.aborted });
+    }
   }
   async command<T = any>(argv: string[]): Promise<T> {
     const result = await this.request<any>("/api/plugins/aun/commands", "POST", { protocolVersion: 1, argv });

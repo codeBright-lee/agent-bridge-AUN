@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-aun",
-  "version": "1.0.109",
+  "version": "1.0.110",
   "description": "常驻后台：将 AUN Agent 连接到本机桌面 AI 客户端的插件平台。",
   "main": "dist/src-ts/cli.js",
   "bin": {
