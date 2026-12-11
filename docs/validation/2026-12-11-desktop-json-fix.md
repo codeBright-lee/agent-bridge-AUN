@@ -17,4 +17,15 @@
 - TypeScript 编译通过；桌面维护、便携载荷、桌面载荷与在线 MSI 相关测试：33 项通过。
 - `git diff --check` 通过。
 
-真机交付与验收结果将在更新 `.246` 后补充。
+## .246 真机交付与验收
+
+- 构建源码提交：`478d017c34eebf8341b01ff56ed1c20aec169523`。
+- 归档 SHA256：`0577029a00655242bd5c3e41bea6856db1d902074d44ec7b039db28a8ac0ee2e`。
+- 新程序目录：`C:\Users\molian\AgentBridge-Desktop-478d017c`，共核验 555 个配套文件的 SHA256。
+- 实际桌面：`C:\Users\molian\Desktop`。原“Agent Bridge 桌面管理器”快捷方式已更新到新目录下的 `desktop\AgentBridge.Desktop.exe`。
+- 旧窗口通过自身 `--close-for-update` 正常退出，没有按进程名结束其它程序。
+- 新 CLI 的 `desktop status`、`desktop scan` 均返回退出码 0、`protocolVersion: 1`、`ok: true`；读取到原管理员与已有 Agent。
+- 在用户交互会话 2 实际启动桌面快捷方式，使用 Windows UI Automation 验证三个页面：身份显示原管理员和 Owner；诊断中的 CLI 路径指向新配套；重新扫描完成并显示 WorkBuddy，未出现“JSON 无效”或空 CLI 错误。验证结束保留窗口供用户查看。
+- 新界面进程 PID 为 11404；原后台 PID 11084 保持运行，没有升级或重启后台及桌面 Agent。
+- 已有 `aba` 登录任务指向原安装目录，便携程序保守地将其识别为未核验的自启入口，因此自启开关暂不可修改；状态、身份和扫描正常。没有改写该任务。
+- 本轮交付便携程序，不生成或交付新 MSI，不发布 npm。桌面已有 MSI 未更换。
