@@ -116,6 +116,7 @@ test("一键启动复用持久共享身份，注册每个当前 Agent 并隔离�
   assert.equal(instances.filter(entry => entry.config.commandArgs.includes("--peer")).length, 2);
   assert.deepEqual(state.settings.providerInstances.bridge_all.config.commandArgs, [join(state.context.install, "node", "desktop-acp.js"), "--peers", "doubao.agentid.cn,dsh.agentid.cn"]);
   const caller = JSON.parse(await readFile(join(launch.args[launch.args.indexOf("--base-dir") + 1], "agent-bridge.json"), "utf8"));
+  assert.deepEqual(caller.desktopFriends, { node: state.context.node, entry: join(state.context.install, "node", "entry.js"), installRoot: state.context.install, state: state.context.state, home: state.context.home, local: state.context.local });
   assert.equal(caller.aid, status.hostAid); assert.equal(caller.aunPath, "/tmp/agent-bridge-network-own-aun");
   await service.run("network-start", {}); assert.equal(state.api.created.length, 1); assert.equal(state.launches.length, 1);
   assert.ok(state.settings.providerInstances.retained); assert.ok(state.commands.filter((args: string[]) => args.includes("revoke")).length >= 2);

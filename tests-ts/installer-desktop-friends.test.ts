@@ -27,3 +27,36 @@ test("拒绝与归属变更失败不伪装成空白名单或已成功", async ()
   const invalid = new DesktopFriends({ command: async () => ({ data: {} }) } as any);
   await assert.rejects(invalid.run("friends-status", {}), /列表/);
 });
+
+
+test("手机审批核对原 Agent、Owner、申请人与版本，重试已完成决定不再次写名单", async () => {
+  const request = { id: "request-1", peer: "guest.agentid.cn", revision: "rev-1", state: "pending", expiresAt: Date.now() + 60000 };
+  const agent = { aid: "qwen.agentid.cn", ownerAid: "owner.agentid.cn", canApprove: true, requests: [request] };
+  const calls: string[][] = [];
+  const api: any = { command: async (args: string[]) => { calls.push(args); return { data: args[0] === "friends" && args[1] === "list" ? { agents: [agent] } : { state: "approved" } }; } };
+  const service = new DesktopFriends(api);
+  const input = { aid: agent.aid, ownerAid: agent.ownerAid, peerAid: request.peer, requestId: request.id, revision: request.revision, decision: "approve" };
+  await service.run("friends-mobile-decide", input);
+  assert.deepEqual(calls[1], ["friends", "approve", request.id, "--self", agent.aid, "--owner", agent.ownerAid, "--revision", request.revision]);
+  for (const changed of [{ ownerAid: "other.agentid.cn" }, { peerAid: "other.agentid.cn" }, { revision: "old-revision" }])
+    await assert.rejects(service.run("friends-mobile-decide", { ...input, ...changed }), /变化|匹配/);
+  request.state = "approved";
+  calls.length = 0;
+  await service.run("friends-mobile-decide", input);
+  assert.equal(calls.filter(args => args[1] === "approve").length, 0);
+});
+
+
+test("手机原决定在处理中版本变化后可幂等恢复，冲突决定仍由原账本拒绝", async () => {
+  const input = { aid: "qwen.agentid.cn", ownerAid: "owner.agentid.cn", peerAid: "guest.agentid.cn", requestId: "request-retry", revision: "original-revision", decision: "approve" };
+  const calls: string[][] = [];
+  const service = new DesktopFriends({ command: async (args: string[]) => {
+    calls.push(args);
+    if (args[1] === "list") return { data: { agents: [{ aid: input.aid, ownerAid: input.ownerAid, canApprove: true, requests: [{ id: input.requestId, peer: input.peerAid, state: "processing", revision: "processing-revision", expiresAt: Date.now() - 1 }] }] } };
+    if (args[1] === "reject") throw new Error("原申请已有不同决定");
+    return { data: { state: "approved" } };
+  } } as any);
+  assert.deepEqual(await service.run("friends-mobile-decide", input), { state: "approved" });
+  assert.equal(calls[1][8], input.revision);
+  await assert.rejects(service.run("friends-mobile-decide", { ...input, decision: "reject" }), /不同决定/);
+});

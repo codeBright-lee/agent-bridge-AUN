@@ -261,7 +261,7 @@ export class DesktopNetwork {
     const temporary = callerFile + "." + randomBytes(6).toString("hex") + ".new";
     try {
       const output = await open(temporary, "wx", 0o600);
-      try { await output.writeFile(JSON.stringify({ aid: intent.hostAid, aunPath, encryptionSeed: encryptionSeed || "evol" })); }
+      try { await output.writeFile(JSON.stringify({ aid: intent.hostAid, aunPath, encryptionSeed: encryptionSeed || "evol", desktopFriends: { node: this.context.node, entry: join(this.context.install, "node", "entry.js"), installRoot: this.context.install, state: this.context.state, home: this.context.home, local: this.context.local } })); }
       finally { await output.close(); }
       await rename(temporary, callerFile);
     } finally { await rm(temporary, { force: true }); }

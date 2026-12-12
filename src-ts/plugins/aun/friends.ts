@@ -297,13 +297,14 @@ export class AunFriends {
     this.result(next, saved, request.action === "approve" ? "accepted" : "rejected", Date.now()); await this.save(next);
     });
   }
-  async decide(aid: string, id: string, action: "approve" | "reject"): Promise<{ id: string; state: string; decisionId?: string }> {
+  async decide(aid: string, id: string, action: "approve" | "reject", expected?: { ownerAid: string; revision: string }): Promise<{ id: string; state: string; decisionId?: string }> {
     const original = this.state.requests.find(item => item.id === id && item.binding.aid === aid);
     if (!original) {
-      const binding = await this.port.binding(aid); if (!binding.canApprove) throw new FriendError("FRIEND_OWNER_REQUIRED", "只有目标 Agent 的本机真实管理员 Owner 可以审批");
+      const binding = await this.port.binding(aid); if (expected && (expected.ownerAid !== binding.ownerAid || expected.revision !== "legacy")) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "手机好友申请归属或版本已变化"); if (!binding.canApprove) throw new FriendError("FRIEND_OWNER_REQUIRED", "只有目标 Agent 的本机真实管理员 Owner 可以审批");
       await this.port.menu.decideAccessRequest(aid, id, binding.ownerAid, binding.association, action === "approve", async () => { await this.current(binding, true); });
       this.schedule(); return { id, state: action === "approve" ? "approved" : "rejected" };
     }
+    if (expected && expected.ownerAid !== original.binding.ownerAid) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "手机好友申请 Owner 已变化");
     if (original.state === "pending") {
       checkClock(original.invite);
       if (action === "approve" && original.expiresAt <= Date.now()) throw new FriendError("FRIEND_EXPIRED", "好友邀请已过期，不能批准白名单");
@@ -314,6 +315,7 @@ export class AunFriends {
       if (!request) throw new FriendError("FRIEND_UNAVAILABLE", "原好友申请已不可用");
       if (request.action && request.action !== action) throw new FriendError("FRIEND_CONFLICT", "原好友申请已有不同决定");
       if (request.state === "approved" || request.state === "rejected") return { id, state: request.state, decisionId: request.decisionId };
+      if (expected && request.state !== "processing" && request.revision !== expected.revision) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "手机好友申请版本已变化");
       if (request.state !== "processing") {
         const decidedAt = Date.now();
         if (request.state !== "pending" || request.expiresAt <= decidedAt) throw new FriendError("FRIEND_EXPIRED", "好友申请已过期或不再待审");

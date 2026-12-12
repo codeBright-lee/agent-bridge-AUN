@@ -206,3 +206,17 @@ test("非持久回执不能消掉结果 outbox，无法保存收据时必须让 
     await assert.rejects(f.capture(f.invite("invite-write-failure")));
   } finally { await f.friends.close(); await rm(f.root, { recursive: true, force: true }); }
 });
+
+
+test("手机审批在原写事务内复核 Owner 和申请版本，旧通知不改白名单", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush();
+    const request = (await f.friends.list()).agents[0].requests[0];
+    await assert.rejects(f.friends.decide(aid, request.id, "approve", { ownerAid: manager, revision: "old-revision" }));
+    await assert.rejects(f.friends.decide(aid, request.id, "approve", { ownerAid: "old-owner.agentid.cn", revision: request.revision! }));
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, []);
+    await f.friends.decide(aid, request.id, "approve", { ownerAid: manager, revision: request.revision! });
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, [peer]);
+  } finally { await f.close(); }
+});

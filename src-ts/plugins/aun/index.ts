@@ -2439,8 +2439,8 @@ export class AunPlugin implements Plugin {
     if (!this.friends) throw new AunCommandError("好友待办服务尚未就绪", 503, { code: "FRIEND_UNAVAILABLE" });
     try {
       if (args.length === 1 && args[0] === "list") return { message: "已读取各 Agent 好友白名单与待办", data: await this.friends.list() };
-      if (args.length === 4 && ["approve", "reject"].includes(args[0]) && args[2] === "--self" && aidPattern.test(args[3])) {
-        const data = await this.friends.decide(args[3], args[1], args[0] as "approve" | "reject");
+      if ([4, 8].includes(args.length) && (args.length === 4 || args[4] === "--owner" && aidPattern.test(args[5]) && args[6] === "--revision" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(args[7])) && ["approve", "reject"].includes(args[0]) && args[2] === "--self" && aidPattern.test(args[3])) {
+        const data = await this.friends.decide(args[3], args[1], args[0] as "approve" | "reject", args.length === 8 ? { ownerAid: args[5], revision: args[7] } : undefined);
         return { message: data.state === "approved" ? "该 Agent 好友白名单已保存并回读确认" : "该 Agent 好友申请已拒绝", data };
       }
       throw new FriendError("FRIEND_ARGUMENT_INVALID", "用法：aba aun friends list 或 approve|reject <申请ID> --self <Agent AID>");

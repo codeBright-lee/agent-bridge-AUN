@@ -141,3 +141,17 @@ test("重连后的实际重发重新核验关系，关系未变才以新传输 I
     } finally { await f.close(); }
   }
 });
+
+
+test("手机固定命令接收原 Owner 与版本，旧版本拒绝且原四参数审批仍兼容", async () => {
+  const f = await fixture();
+  try {
+    await f.invite();
+    const request = (await f.command()).body.data.agents[0].requests[0];
+    const args = ["approve", request.id, "--self", aid, "--owner", manager, "--revision"];
+    assert.equal((await f.command([...args, "old-revision"])).body.ok, false);
+    assert.deepEqual((await f.command()).body.data.agents[0].allowedAids, []);
+    assert.equal((await f.command([...args, request.revision])).body.data.state, "approved");
+    assert.equal((await f.command(["approve", request.id, "--self", aid])).body.data.state, "approved");
+  } finally { await f.close(); }
+});
