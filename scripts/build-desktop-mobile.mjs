@@ -122,7 +122,7 @@ export async function prepareDesktopMobile(options, suppliedLock) {
     provenance.push({ path, ...pkg });
   }
   const files = await snapshot(mobile);
-  const marker = { protocolVersion: 1, rid: lock.rid, scope: "仅用于本工程桥接 Agent 的文本聊天；未验收 T3 的 Cursor、浏览器、语音、PTY 和资源遥测扩展。", sourceCommit: commit, serverVersion: lock.serverVersion, cliVersion: lock.cliVersion, runtime: lock.runtime, manifestSha256: hash(JSON.stringify(lock)), dependencies: provenance, files };
+  const marker = { protocolVersion: 1, rid: lock.rid, scope: "仅用于本工程桥接 Agent 的文本聊天和好友审批；未验收 T3 的 Cursor、浏览器、语音、PTY 和资源遥测扩展。", sourceCommit: commit, serverVersion: lock.serverVersion, cliVersion: lock.cliVersion, runtime: lock.runtime, manifestSha256: hash(JSON.stringify(lock)), dependencies: provenance, files };
   await writeFile(join(mobile, "provenance.json"), JSON.stringify(marker, null, 2) + "\n");
   await verifyDesktopMobile(mobile, lock);
   return marker;
