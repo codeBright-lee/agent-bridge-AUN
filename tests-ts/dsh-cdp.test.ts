@@ -628,6 +628,58 @@ test("DSH 生成中切换桌面后按原轮次回传回复，不重发也不切�
   } finally { client.close(); }
 });
 
+test("DSH 模型流失败记录原任务诊断，不重发且不记录用户正文", async () => {
+  class FailureSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") {
+        this.state.taskError = "本轮运行失败 DeepSeek Messages stream ended before message_stop";
+      }
+    }
+  }
+  let socket!: FailureSocket;
+  const logs: unknown[] = [];
+  const failure = { sequence: 4, time: "2026-12-11T04:26:33.620Z", turn: 7, step: 5, code: "STREAM_CLOSED", provider: "deepseek-account", model: "deepseek-flash", streamEvents: 1 };
+  const client = new DshCdpClient({ timeoutMs: 2000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FailureSocket()) as unknown as WebSocket,
+    readTaskState: async (_id, _after, task) => task ? { sequence: 5, task: { turn: 7, sequence: 2, text: "", end: "error", failure } } : { sequence: 1 },
+    onTaskFailure: diagnostic => logs.push(diagnostic),
+  });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "不应出现在诊断中的正文" }), /STREAM_CLOSED/);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+    assert.deepEqual(logs, [{ sessionId: "dsh-session-1", ...failure }]);
+    assert.ok(!JSON.stringify(logs).includes("不应出现在诊断中的正文"));
+  } finally { client.close(); }
+});
+
+test("DSH 诊断读取或记录失败时保留原错误，不重发任务", async () => {
+  class FailureSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") this.state.taskError = "本轮运行失败 STREAM_CLOSED";
+    }
+  }
+  let socket!: FailureSocket;
+  const logs: unknown[] = [];
+  const client = new DshCdpClient({ timeoutMs: 2000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FailureSocket()) as unknown as WebSocket,
+    readTaskState: async (_id, _after, task) => { if (task) throw new Error("不应输出的读取错误细节"); return { sequence: 1 }; },
+    onTaskFailure: diagnostic => { logs.push(diagnostic); throw new Error("诊断回调失败"); },
+  });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "原始任务" }), /DSH 桌面任务失败：[\s\S]*STREAM_CLOSED/);
+    assert.deepEqual(logs, [{ sessionId: "dsh-session-1", diagnosticReadError: "原任务日志读取失败" }]);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
+});
+
 test("DSH 切换后原任务被取消时明确报错，不采用其他会话的成功回复", async () => {
   let socket!: FakeWebSocket;
   const client = new DshCdpClient({
@@ -1059,4 +1111,56 @@ test("DSH 只读当前任务正文，排除推理与工具，身份变化或生�
     await assert.rejects(read(), /变化|不一致/);
     assert.equal(socket.sent.some(item => /click\(|Input\./.test(JSON.stringify(item))), false);
   } finally { f.client.close(); }
+});
+
+test("DSH 同一会话页面缺少结束标记时按原生完成记录回传，不等待超时", async () => {
+  class MissingTailSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") this.state.turnCount = 0;
+    }
+  }
+  let socket!: MissingTailSocket;
+  const messages: string[] = [];
+  const client = new DshCdpClient({ timeoutMs: 1800,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new MissingTailSocket()) as unknown as WebSocket,
+    readTaskState: async (sessionId, after, task) => {
+      assert.equal(sessionId, "dsh-session-1");
+      if (!task) return { sequence: 10 };
+      assert.equal(after, 10); assert.equal(task, "原请求调用豆包");
+      return { sequence: 14, task: { turn: 1, sequence: 11, text: "豆包已经回复", end: "completed", endSequence: 14 } };
+    },
+  });
+  try {
+    await client.connect(); socket.state.turnCount = 0;
+    assert.deepEqual(await client.complete({ task: "原请求调用豆包", onMessage: async text => { messages.push(text); } }), { text: "豆包已经回复" });
+    assert.deepEqual(messages, ["豆包已经回复"]);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
+});
+
+test("DSH 原生同轮新增正文立即通知通道，重复快照不重复回传", async () => {
+  let socket!: FakeWebSocket, reads = 0;
+  const messages: string[] = [];
+  const client = new DshCdpClient({ timeoutMs: 4000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readTaskState: async (_session, _after, task) => {
+      if (!task) return { sequence: 10 };
+      reads++;
+      if (reads === 3) assert.deepEqual(messages, ["正在调用豆包"]);
+      return { sequence: 11 + reads, task: { turn: 2, sequence: 11, text: reads < 3 ? "正在调用豆包" : "豆包已返回结果", ...(reads >= 3 ? { end: "completed", endSequence: 14 } : {}) } };
+    },
+  });
+  try {
+    await client.connect(); socket.state.busy = false;
+    // 页面标记一直显示运行中，完成依据必须来自原请求对应的原生轮次。
+    const running = client.complete({ task: "验证回传", onMessage: async text => { messages.push(text); } });
+    socket.state.busy = true;
+    assert.deepEqual(await running, { text: "豆包已返回结果" });
+    assert.deepEqual(messages, ["正在调用豆包", "豆包已返回结果"]);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
 });

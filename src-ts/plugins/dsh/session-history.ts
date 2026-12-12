@@ -24,9 +24,13 @@ const KNOWN_EVENTS = new Set([
 
 interface HistoryOptions { sessionsRoot?: string; unavailableReason?(): string }
 interface FileEntry { path: string; id: string; mtime: number; generation: number; compressed: boolean }
-type TaskTurn = { turn: number; sequence: number; user: string; cwd?: string; text: string; end?: string; endSequence?: number };
+export interface DshFailureDiagnostic {
+  sequence: number; time: string; turn: number; step: number; code: string; streamEvents: number;
+  provider?: string; model?: string; httpStatus?: number; upstreamRequestId?: string;
+}
+type TaskTurn = { turn: number; sequence: number; user: string; cwd?: string; text: string; end?: string; endSequence?: number; failure?: DshFailureDiagnostic };
 export type DshTaskState = { sequence: number; task?: Omit<TaskTurn, "user" | "cwd"> };
-interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }>; tasks: TaskTurn[] }
+interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }>; tasks: TaskTurn[]; failures: DshFailureDiagnostic[] }
 const unsupported = (reason: string): SessionHistoryUnsupported => ({ supported: false, reason });
 const validTime = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && Number.isFinite(new Date(value).getTime());
 
@@ -132,6 +136,11 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
     return { cwd: parsed.cwd, sequence: parsed.sequence, presented: parsed.presented };
   }
 
+  /** 仅提取诊断白名单，不包含会话正文、推理、工具参数或认证信息。 */
+  async readFailureDiagnostics(sessionId: string): Promise<DshFailureDiagnostic[]> {
+    return (await this.readParsedSession(sessionId)).failures;
+  }
+
   async readTaskState(sessionId: string, after: number, text: string, inputPaths: readonly string[] = []): Promise<DshTaskState> {
     const parsed = await this.readParsedSession(sessionId);
     const normalize = (value: string) => value.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " ").trim();
@@ -225,7 +234,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
 
   private async readEntry(root: string, entry: FileEntry): Promise<ParsedSession> {
     const reasons: string[] = [];
-    const fail = (reason: string): ParsedSession => ({ session: { id: entry.id, title: entry.id }, turns: [], complete: false, reasons: [...new Set([...reasons, reason])], sequence: -1, presented: [], tasks: [] });
+    const fail = (reason: string): ParsedSession => ({ session: { id: entry.id, title: entry.id }, turns: [], complete: false, reasons: [...new Set([...reasons, reason])], sequence: -1, presented: [], tasks: [], failures: [] });
     try {
       if (!await this.inside(root, entry.path)) return fail("DSH 会话日志路径越界或为符号链接");
       const before = await lstat(entry.path);
@@ -250,6 +259,9 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
       const turns: SessionHistoryTurn[] = [];
       const presented: ParsedSession["presented"] = [];
       const tasks: TaskTurn[] = [];
+      const failures: DshFailureDiagnostic[] = [];
+      let provider: string | undefined, model: string | undefined;
+      const label = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value) ? value : undefined;
       let turn: number | undefined;
       let complete = true;
       let sequence = -1;
@@ -260,6 +272,27 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
         if (!event || event.seq !== index - 1 || typeof event.type !== "string" || !validTime(event.time) || typeof event.data !== "object" || event.data === null) return fail("DSH 会话事件序号、时间或结构无法验证");
         sequence = event.seq;
         if (!KNOWN_EVENTS.has(event.type) && event.ignorable !== true) { complete = false; reasons.push(`存在未知且不可安全忽略的 DSH 事件：${event.type}`); continue; }
+        if (event.type === "request/header") {
+          provider = label(event.data.header?.config?.provider); model = label(event.data.header?.config?.model);
+          continue;
+        }
+        if (event.type === "assistant/attempt") {
+          const { stream, turn: attemptTurn, step } = event.data;
+          if (!Array.isArray(stream) || !Number.isSafeInteger(attemptTurn) || attemptTurn < 1 || !Number.isSafeInteger(step) || step < 1) continue;
+          for (const item of stream) {
+            const chunk = item?.type === "chunk" ? item.chunk : undefined;
+            if (chunk?.type !== "finish" || chunk.reason?.kind !== "error") continue;
+            const failure = chunk.reason.failure, code = label(failure?.code);
+            if (!code) continue;
+            const httpStatus = Number.isInteger(failure.status) && failure.status >= 100 && failure.status <= 599 ? failure.status : undefined;
+            const upstreamRequestId = typeof failure.message === "string" ? /\brequest_id:\s*([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\b/i.exec(failure.message)?.[1] : undefined;
+            const diagnostic: DshFailureDiagnostic = { sequence, time: new Date(event.time).toISOString(), turn: attemptTurn, step, code, streamEvents: stream.length,
+              ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(httpStatus ? { httpStatus } : {}), ...(upstreamRequestId ? { upstreamRequestId } : {}) };
+            failures.push(diagnostic); if (failures.length > 100) failures.shift();
+            for (const task of tasks.filter(task => task.turn === attemptTurn && !task.end)) task.failure = diagnostic;
+          }
+          continue;
+        }
         if (event.type === "turn/start" || event.type === "turn/end") {
           if (!Number.isSafeInteger(event.data.turn) || event.data.turn < 1 || (event.type === "turn/end" && typeof event.data.reason?.kind !== "string")) {
             complete = false; reasons.push("DSH 轮次事件无法验证"); continue;
@@ -308,7 +341,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
         }
         if (message) turns.push({ id: `${entry.id}:${event.seq}`, role: event.type === "user/message" ? "user" : "assistant", text: message, time: new Date(event.time).toISOString() });
       }
-      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(cwd ? { cwd } : {}), sequence, presented, tasks };
+      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(cwd ? { cwd } : {}), sequence, presented, tasks, failures };
     } catch (error) {
       return fail(error instanceof Error && /maximum output length|larger than/.test(error.message) ? "DSH 解压日志超过读取上限" : "DSH 会话日志无法按官方 v4 格式完整解析");
     }

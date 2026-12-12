@@ -201,3 +201,31 @@ test("账本总字节预算超限时拒绝新发送并保留已有记录", async
     assert.equal((await store.query({ ...input, requestId: "task-one" })).status, "pending");
   } finally { await f.cleanup(); }
 });
+
+test("AUN 文字流中间回包保持 pending，明确结束后才完成且保留全部正文", async () => {
+  const f = await fixture();
+  const thread = "thread-stream-one", request = "stream-one";
+  try {
+    await f.store.send({ selfAid: input.selfAid, peerAid: input.peerAid, requestId: request, payload: { type: "text", text: "任务", thread_id: thread }, ttlSeconds: 60 }, async () => ({ status: "sent" }));
+    const reply = (text: string, reply_state: string) => event({ type: "text", role: "reply", text, thread_id: thread, request_id: request, reply_state });
+    assert.equal(await f.store.accept(input.selfAid, reply("开始处理", "streaming")), true);
+    assert.equal((await f.store.query({ selfAid: input.selfAid, peerAid: input.peerAid, requestId: request })).status, "pending");
+    assert.equal(await f.store.accept(input.selfAid, reply("", "completed")), true);
+    const result = await f.store.query({ selfAid: input.selfAid, peerAid: input.peerAid, requestId: request });
+    assert.equal(result.status, "completed");
+    assert.equal(result.replies?.length, 2);
+    assert.equal(result.replies?.[0].payload.text, "开始处理");
+  } finally { await f.cleanup(); }
+});
+
+test("AUN 长文字任务超过六十四段后仍保留正文及完成回执", async () => {
+  const f = await fixture();
+  try {
+    const requestId = "long-stream", thread_id = "long-topic";
+    await f.store.send({ selfAid: input.selfAid, peerAid: input.peerAid, requestId, payload: { type: "text", text: "长任务", thread_id }, ttlSeconds: 600 }, async () => ({ status: "sent" }));
+    for (let i = 0; i < 70; i++) assert.equal(await f.store.accept(input.selfAid, event({ type: "text", role: "reply", text: "第" + i + "段", thread_id, request_id: requestId, reply_state: "streaming" })), true);
+    assert.equal(await f.store.accept(input.selfAid, event({ type: "text", role: "reply", text: "", thread_id, request_id: requestId, reply_state: "completed" })), true);
+    const record = await f.store.query({ selfAid: input.selfAid, peerAid: input.peerAid, requestId });
+    assert.equal(record.status, "completed"); assert.equal(record.replies?.length, 71);
+  } finally { await f.cleanup(); }
+});

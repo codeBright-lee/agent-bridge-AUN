@@ -1404,3 +1404,26 @@ test("桌面续跑仍拒绝变更 AID、未绑定计划、失效关联和非显�
     } finally { await f.close(); }
   }
 });
+
+
+test("后台接口保留 HTTP 状态并区分临时故障、授权失败和无效响应", async () => {
+  const server = createServer((request, response) => {
+    const status = Number(request.url?.slice(1));
+    if (status === 0) { response.writeHead(200); response.end("不是 JSON"); return; }
+    response.writeHead(status); response.end(JSON.stringify({ error: "内部详情不得进入简短错误" }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address(); assert.ok(address && typeof address !== "string");
+    const api = new BridgeApi(address.port);
+    for (const status of [404, 503, 401, 403, 0]) {
+      await assert.rejects(api.request("/" + status), (error: unknown) => {
+        assert.ok(error instanceof BridgeApiError);
+        assert.equal(error.retryable, status === 404 || status === 503);
+        assert.doesNotMatch(error.message, /内部详情/);
+        if (status) assert.match(error.message, new RegExp("HTTP " + status));
+        return true;
+      });
+    }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});

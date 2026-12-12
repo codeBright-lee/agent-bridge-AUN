@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { aidPattern, BridgeApi, Paths, paths, readJson, saveJson } from "./common";
+import { aidPattern, BridgeApi, BridgeApiError, Paths, paths, readJson, saveJson } from "./common";
 import { DesktopChat, validateChatInput } from "./desktop-chat";
 
 const maxFrameBytes = 1024 * 1024;
@@ -60,7 +60,7 @@ export class DesktopAcp {
     this.root = join(context.user, "desktop-acp", digest(context.state).slice(0, 24));
     this.pollMs = options.pollMs ?? 1000;
     if (!Number.isFinite(this.pollMs) || this.pollMs < 1) throw new Error("ACP 查询间隔无效。");
-    this.maxWaitMs = Math.min(options.maxWaitMs ?? 180_000, 180_000);
+    this.maxWaitMs = Math.min(options.maxWaitMs ?? 600_000, 600_000);
     if (!Number.isFinite(this.maxWaitMs) || this.maxWaitMs < 1) throw new Error("ACP 等待时限无效。");
     this.stderr = options.stderr ?? (text => { process.stderr.write(text + "\n"); });
   }
@@ -128,6 +128,19 @@ export class DesktopAcp {
     }
     return result;
   }
+  private async readWithRecovery(session: Session, target: PeerSession, signal: AbortSignal): Promise<any> {
+    let attempts = 0;
+    while (true) {
+      signal.throwIfAborted();
+      try { return await waiting(this.read(session, target), signal); }
+      catch (error) {
+        if (signal.aborted || !(error instanceof BridgeApiError) || !error.retryable) throw error;
+        // 仅重试原批次的只读核对；连接恢复不续期，也不绕过身份与绑定校验。
+        if (attempts++ === 0) this.stderr("ACP 临时读取故障，继续查询原批次 " + JSON.stringify({ sessionId: session.sessionId, peerAid: target.peerAid, batchId: session.pending?.batchId, error: error.message }));
+        await waiting(delay(this.pollMs, undefined, { signal }), signal);
+      }
+    }
+  }
   private messages(read: any, batchId: string): any[] {
     return read.messages.filter((message: any) => object(message) && message.role === "assistant"
       && typeof message.id === "string" && message.id.startsWith(batchId + ":") && typeof message.text === "string" && message.text.length > 0);
@@ -140,21 +153,39 @@ export class DesktopAcp {
     if (this.active.has(sessionId)) throw new AcpError("该 ACP 会话正在等待回复，不能同时恢复。");
     const session = await this.session(sessionId);
     if (!session.pending) for (const target of this.sessionPeers(session)) await this.read(session, target);
+    await this.reconcile(session, notify, AbortSignal.timeout(this.maxWaitMs));
+    return { models };
+  }
+  private async reconcile(session: Session, notify: Notify, signal: AbortSignal): Promise<void> {
     if (session.pending) {
       let settled = true;
       const pending = session.pending, selected = pending.peerAids ?? [this.sessionPeers(session)[0].peerAid];
       for (const peerAid of selected) {
         const target = this.sessionPeers(session).find(item => item.peerAid === peerAid)!;
+        const started = Date.now();
         try {
-          const read = await this.read(session, target), turn = read.messages.find((message: any) => message.id === pending.batchId && message.role === "user");
-          const replies = this.messages(read, pending.batchId);
-          for (const reply of replies) await this.emitOnce(session, target, reply.id, reply.text, notify);
+          let read: any, turn: any, replies: any[], previous = "", lastReplyAt = Date.now();
+          do {
+            read = await this.readWithRecovery(session, target, signal); signal.throwIfAborted();
+            turn = read.messages.find((message: any) => message.id === pending.batchId && message.role === "user");
+            replies = this.messages(read, pending.batchId);
+            const current = replies.map(reply => reply.id).join("\n");
+            if (current !== previous) { previous = current; lastReplyAt = Date.now(); }
+            for (const reply of replies) { signal.throwIfAborted(); await this.emitOnce(session, target, reply.id, reply.text, notify); }
+            // 流式原批次等待明确终态；旧版普通文字沿用两秒静默收集规则。
+            if (!(turn?.streaming && turn.status === "pending")
+              && (turn?.status !== "completed" || !turn.collecting || !replies.length || Date.now() - lastReplyAt >= 2000)) break;
+            await waiting(delay(this.pollMs, undefined, { signal }), signal);
+          } while (true);
           const outcome = turn?.status ?? pending.outcomes?.[peerAid] ?? "unknown";
           if (outcome === "failed") await this.emitOnce(session, target, "status:failed", "发送失败：" + (turn?.error ?? "请核对此会话。"), notify);
           else if (outcome === "unknown") { settled = false; await this.emitOnce(session, target, "status:unknown", "原批次状态未知，不会重发；请继续查询原会话。", notify); }
-          else if (outcome !== "completed" || !replies.length || turn?.collecting && pending.outcomes?.[peerAid] !== "completed") settled = false;
+          else if (outcome !== "completed" || !replies.length) settled = false;
+          pending.outcomes ??= {}; pending.outcomes[peerAid] = outcome;
+          this.stderr("ACP 原批次核对 " + JSON.stringify({ sessionId: session.sessionId, batchId: pending.batchId, peerAid,
+            status: outcome, replyCount: replies.length, collecting: Boolean(turn?.collecting), elapsedMs: Date.now() - started }));
         } catch (error) {
-          if (this.peerAids.length === 1) throw error;
+          if (signal.aborted || this.peerAids.length === 1) throw error;
           settled = false;
           await this.emitOnce(session, target, "status:unknown", "原批次无法核对，不会重发：" + String(error), notify);
         }
@@ -162,7 +193,6 @@ export class DesktopAcp {
       if (settled) delete session.pending;
       await this.saveSession(session);
     }
-    return { models };
   }
   private async emitOnce(session: Session, target: PeerSession, id: string, text: string, notify: Notify): Promise<void> {
     const pending = session.pending;
@@ -193,14 +223,17 @@ export class DesktopAcp {
     this.active.set(sessionId, controller);
     let session: Session | undefined, createdPending = false, submitted = false;
     const waitingPeers = new Set(selection.peerAids);
-    const timeout = new AcpError("回复查询超时，最多等待 180 秒；原批次保留，不会自动重发。", -32002);
+    const startedAt = Date.now(); let lastProgressAt = startedAt;
+    const timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复；原批次保留，不会自动重发。`, -32002);
     const timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
     try {
       session = await waiting(this.session(sessionId), signal);
       const targets = this.sessionPeers(session).filter(target => selection.peerAids.includes(target.peerAid));
       if (session.pending && (session.pending.textHash !== digest(text)
         || (session.pending.peerAids ?? [targets[0].peerAid]).slice().sort().join("\n") !== selection.peerAids.slice().sort().join("\n"))) {
-        throw new AcpError("原批次未完成核对，状态可能未知；请先查询原会话，不能覆盖原正文或选择，不会发送新消息。");
+        await this.reconcile(session, notify, signal);
+        signal.throwIfAborted();
+        if (session.pending) throw new AcpError("原批次未完成核对，状态可能未知；已查询原会话，不能覆盖原正文或选择，不会发送新消息。");
       }
       if (!session.pending) {
         const ready: PeerSession[] = [], initialOutcomes: Record<string, string> = {};
@@ -228,6 +261,7 @@ export class DesktopAcp {
         await this.saveSession(session);
       }
       const pending = session.pending, batchId = pending.batchId;
+      this.stderr("ACP 等待回复 " + JSON.stringify({ sessionId, batchId, idleTimeoutMs: this.maxWaitMs, peerAids: selection.peerAids }));
       pending.outcomes ??= {}; pending.delivered ??= {};
       const done = new Set<string>(), lastReplyAt = new Map<string, number>();
       let unsettled = false, failure: AcpError | undefined;
@@ -237,7 +271,7 @@ export class DesktopAcp {
           if (done.has(target.peerAid)) continue;
           signal.throwIfAborted();
           let read: any;
-          try { read = await waiting(this.read(session, target), signal); }
+          try { read = await this.readWithRecovery(session, target, signal); }
           catch (error) {
             if (signal.aborted) throw error;
             pending.outcomes[target.peerAid] = "unknown"; unsettled = true;
@@ -250,7 +284,11 @@ export class DesktopAcp {
           for (const reply of replies) {
             signal.throwIfAborted();
             if (!pending.delivered[target.peerAid]?.includes(reply.id)) {
-              await this.emitOnce(session, target, reply.id, reply.text, notify); lastReplyAt.set(target.peerAid, Date.now());
+              await this.emitOnce(session, target, reply.id, reply.text, notify); signal.throwIfAborted();
+              lastProgressAt = Date.now(); lastReplyAt.set(target.peerAid, lastProgressAt);
+              // 只由本批次新增的已认证回包续期，重复轮询不能延长等待。
+              timer.refresh();
+              this.stderr("ACP 收到新增回复 " + JSON.stringify({ sessionId, batchId, peerAid: target.peerAid, elapsedMs: lastProgressAt - startedAt }));
             }
           }
           const status = turn?.status ?? pending.outcomes[target.peerAid] ?? "unknown";
@@ -262,7 +300,7 @@ export class DesktopAcp {
             await this.emitOnce(session, target, "status:unknown", "原批次状态未知，未确认结果，不会自动重发；请查询原会话。", notify);
             unsettled = true; failure = new AcpError("原批次状态未知，未确认结果，不会自动重发。"); done.add(target.peerAid); waitingPeers.delete(target.peerAid);
           } else if (status === "completed" && !turn.collecting && replies.length
-            || replies.length > 0 && lastReplyAt.has(target.peerAid) && Date.now() - lastReplyAt.get(target.peerAid)! >= 2000) {
+            || !turn?.streaming && replies.length > 0 && lastReplyAt.has(target.peerAid) && Date.now() - lastReplyAt.get(target.peerAid)! >= 2000) {
             pending.outcomes[target.peerAid] = "completed"; done.add(target.peerAid); waitingPeers.delete(target.peerAid);
           } else if (status === "completed" && !turn.collecting && !replies.length) {
             await this.emitOnce(session, target, "status:unknown", "后台标记完成，但未读取到本批次文字回复，请核对原会话。", notify);
@@ -280,6 +318,8 @@ export class DesktopAcp {
     } catch (error) {
       if (session && createdPending && !submitted) { delete session.pending; await this.saveSession(session); }
       if (signal.aborted && signal.reason === timeout && session?.pending) {
+        this.stderr("ACP 无新增回复超时 " + JSON.stringify({ sessionId, batchId: session.pending.batchId,
+          peerAids: [...waitingPeers], elapsedMs: Date.now() - startedAt, idleMs: Date.now() - lastProgressAt }));
         for (const peerAid of waitingPeers) {
           const target = this.sessionPeers(session).find(target => target.peerAid === peerAid)!;
           await this.emitOnce(session, target, "status:timeout", "等待回复超时；原批次保留，只查询，不会自动重发。", notify);

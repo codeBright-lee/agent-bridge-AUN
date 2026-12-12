@@ -13,7 +13,7 @@ interface Identity { selfAid: string; managerTime?: string; bindings: Record<str
 interface ChatThread { selfAid: string; peerAid: string; threadId: string; name: string; createdAt: number; binding: string; bindingTime?: string; managerTime?: string; }
 interface Turn { batchId: string; selfAid: string; peerAid: string; threadId: string; text: string; createdAt: number; }
 interface Outcome { status: string; requestId?: string; record?: any; error?: string; }
-export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; }
+export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; }
 
 export function validateChatInput(operation: string, input: unknown): Record<string, any> {
   const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId"], "chat-send": ["batchId", "text", "targets"] };
@@ -86,13 +86,14 @@ export class DesktopChat {
     const seen = new Set<string>();
     return replies.filter(reply => {
       const payload = reply?.payload;
-      if (payload?.type !== "text" || payload.thread_id !== turn.threadId || payload.request_id !== record.requestId || typeof payload.text !== "string" || seen.has(payload.text)) return false;
+      if (payload?.type !== "text" || payload.thread_id !== turn.threadId || payload.request_id !== record.requestId || typeof payload.text !== "string" || !payload.text || seen.has(payload.text)) return false;
       seen.add(payload.text); return true;
     });
   }
   private outcome(record: any, turn: Turn): Outcome {
-    // 文字账本允许持续收集回复，已有认证文字回复即完成本轮界面等待。
-    return { status: this.replies(record, turn).length ? "completed" : record.status, requestId: record.requestId, record };
+    // 明确声明流式的回包等待终态；旧版无状态文字继续采用静默收集规则。
+    const streaming = record.replies?.some((reply: any) => reply.payload?.reply_state === "streaming");
+    return { status: !streaming && record.status !== "failed" && this.replies(record, turn).length ? "completed" : record.status, requestId: record.requestId, record };
   }
   private async current(thread: ChatThread): Promise<void> {
     const identity = await this.identity();
@@ -123,7 +124,7 @@ export class DesktopChat {
     let outcome: Outcome, received: any;
     try {
       await this.current(thread);
-      const record = (await this.api.command<any>(["message", "send", "--self", turn.selfAid, "--to", turn.peerAid, "--thread", turn.threadId, "--text", turn.text, "--encrypt", "yes", "--wait", "0", "--ttl", "180"])).data?.record;
+      const record = (await this.api.command<any>(["message", "send", "--self", turn.selfAid, "--to", turn.peerAid, "--thread", turn.threadId, "--text", turn.text, "--encrypt", "yes", "--wait", "0", "--ttl", "3600"])).data?.record;
       received = record;
       this.verifyRecord(record, turn); await this.current(thread);
       outcome = this.outcome(record, turn);
@@ -157,7 +158,8 @@ export class DesktopChat {
       }
       if (outcome.record) { this.verifyRecord(outcome.record, turn); outcome = this.outcome(outcome.record, turn); }
       pending ||= ["pending", "unknown"].includes(outcome.status);
-      messages.push({ id: turn.batchId, role: "user", text: turn.text, timestamp: turn.createdAt, status: outcome.status, collecting: outcome.record?.status === "pending" && outcome.status === "completed", ...(outcome.error ? { error: outcome.error } : {}) });
+      messages.push({ id: turn.batchId, role: "user", text: turn.text, timestamp: turn.createdAt, status: outcome.status, collecting: outcome.record?.status === "pending" && outcome.status === "completed",
+        streaming: outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming"), ...(outcome.error ? { error: outcome.error } : {}) });
       for (const reply of this.replies(outcome.record, turn)) {
         messages.push({ id: turn.batchId + ":" + digest(reply.payload.text).slice(0, 12), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });
       }

@@ -19,7 +19,7 @@ import type { LayoutIdentity } from "../../desktop-layouts/profile";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.48",
+  version: "1.0.50",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -33,7 +33,7 @@ export interface DshPluginOptions { client?: DshDesktopClient; recoveryIntervalM
 type DshPluginContext = {
   config: Readonly<Record<string, unknown>>;
   dataDir?: string;
-  logger?: { info?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void };
+  logger?: { info?(message: string, fields?: Record<string, unknown>): void; warn?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void };
   http?: PluginContext["http"];
   runtime?: PluginContext["runtime"];
   signal?: AbortSignal;
@@ -151,6 +151,8 @@ export class DshPlugin {
       pageUrlPrefix: typeof context.config.pageUrlPrefix === "string" ? context.config.pageUrlPrefix : this.options.pageUrlPrefix,
       timeoutMs: typeof context.config.timeoutMs === "number" && context.config.timeoutMs > 0 ? context.config.timeoutMs : undefined,
       connectionTimeoutMs: typeof context.config.startupTimeoutMs === "number" && context.config.startupTimeoutMs > 0 ? context.config.startupTimeoutMs : undefined,
+      onTaskFailure: diagnostic => context.logger?.warn?.("DSH 模型调用失败诊断", diagnostic),
+      onTaskCompleted: result => context.logger?.info?.("DSH 原生轮次已完成，开始回传结果", result),
       ...(this.sessionHistory instanceof DshSessionHistoryProvider ? {
         readDeliveryState: (sessionId: string) => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId),
         readTaskState: (sessionId: string, after: number, task: string, inputPaths?: readonly string[]) => (this.sessionHistory as DshSessionHistoryProvider).readTaskState(sessionId, after, task, inputPaths),

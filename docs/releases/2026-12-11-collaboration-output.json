@@ -1,0 +1,259 @@
+{
+  "status": "published",
+  "verifiedAt": "2026-12-11T10:53:43.229215+00:00",
+  "sourceCommit": "ed95a7f7e70fad9316106b100e0ccaa8d3bde4b2",
+  "buildDirty": false,
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.111",
+      "sourceCommit": "ed95a7f7e70fad9316106b100e0ccaa8d3bde4b2",
+      "integrity": "sha512-lJTnNIJgpSNlULbGHbkxmqY2hsDMgstfsDiJD4E+mjoG8IWFv8gf+g7Ogm2Cv9I/ebVKjxPZoPsPvfv8sBw3wQ==",
+      "sha256": "63b910e9c8d31afbe0760e113080caba765efefc4a0493f96dd1f54ef966c387",
+      "previousVersion": "1.0.109",
+      "filesMatched": 104,
+      "registryVerified": true,
+      "registryInstallVerified": true,
+      "tag": "agent-bridge-aun@1.0.111"
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.92",
+      "sourceCommit": "ed95a7f7e70fad9316106b100e0ccaa8d3bde4b2",
+      "integrity": "sha512-Y1qkPtTwiI6dbZSjACWjeAHHQ1I/+mS7EA7dxAgg0QiOB3uKjXhGcyyZ7mSt7RY0GQUy9sgHwpOgyiZjZSlV4A==",
+      "sha256": "32b5aead9aec724df23ebdc2c3eb92571ac4e19dca8d7a17208e47867292fe63",
+      "previousVersion": "1.0.90",
+      "filesMatched": 55,
+      "registryVerified": true,
+      "registryInstallVerified": true,
+      "tag": "agent-bridge-auncore@1.0.92"
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.50",
+      "sourceCommit": "ed95a7f7e70fad9316106b100e0ccaa8d3bde4b2",
+      "integrity": "sha512-kD42zSt/yk82SD93OKJs/hyqXlZKlhT8Ct4VZdqDe/kDFH9nSjdO2NVOwwONhg5qzS9QWfw4mW1u5AE+aFa4gg==",
+      "sha256": "4211e1ad20ed97e23471b064e5e83bc2e9b7152005e13a087b0935aeb862a61d",
+      "previousVersion": "1.0.47",
+      "filesMatched": 23,
+      "registryVerified": true,
+      "registryInstallVerified": true,
+      "tag": "agent-bridge-dsh@1.0.50"
+    }
+  ],
+  "tests": {
+    "total": 3337,
+    "passed": 3302,
+    "failed": 0,
+    "skipped": 35,
+    "skipReason": "Linux 缺少 Windows 与 PowerShell 运行条件"
+  },
+  "matrix": [
+    {
+      "from": "dshfor246.agentid.cn",
+      "to": "doubao246.agentid.cn",
+      "marker": "aun-matrix-dsh-doubao-1211b",
+      "sessionId": "0b398dc0-829c-4615-a06e-3195c0a5567b",
+      "requestId": "task-a0bfa932-edb3-4f11-900a-df4e8cbe57f9",
+      "chunkElapsedMs": [
+        10068,
+        33252
+      ],
+      "ok": true
+    },
+    {
+      "from": "doubao246.agentid.cn",
+      "to": "qw246.agentid.cn",
+      "marker": "aun-matrix-doubao-qwen-1211c",
+      "sessionId": "63765a2f-012a-4a28-b4ef-3d465e634dff",
+      "requestId": "task-ecc23964-b9f9-4196-958f-19a9761909d9",
+      "chunkElapsedMs": [
+        62778
+      ],
+      "ok": true
+    },
+    {
+      "from": "doubao246.agentid.cn",
+      "to": "workbuddy246.agentid.cn",
+      "marker": "aun-matrix-doubao-workbuddy-1211c",
+      "sessionId": "89bee6a6-16c1-4a2e-9c8c-9e2e85d94f9c",
+      "requestId": "task-ff5c36e9-2335-47b6-ae45-a4e1d20055b6",
+      "chunkElapsedMs": [
+        49953
+      ],
+      "ok": true
+    }
+  ],
+  "readRecovery": {
+    "ok": true,
+    "sent": 1,
+    "transient": 1,
+    "sessionId": "4760e85b-0064-4886-ae9f-1531892ab5f2"
+  },
+  "coreValidation": {
+    "ok": true,
+    "upgradeVerified": true,
+    "restartVerified": true,
+    "rollbackVerified": true,
+    "freshDefaultPluginsVerified": true,
+    "installedFilesMatched": 104,
+    "onlinePid": 12520,
+    "onlineUnchanged": true
+  },
+  "adapterDeployment": {
+    "ok": true,
+    "version": "1.0.111",
+    "sourceCommit": "ed95a7f7e70fad9316106b100e0ccaa8d3bde4b2",
+    "files": {
+      "common.js": "0898e9366a96d313825f30f2b3c5f3bd6fc35e83d40ee92311700cfcb5787dcc",
+      "desktop-chat.js": "7b86f4394aa5c5c6b3bc7cf25b43c1ef12419f158ac820be01208294172fedf8",
+      "desktop-acp.js": "4f82c2d437ad5a1be0daa5c83d3e2db7aea1a39446222f3bd6c0e89bbf9ac162"
+    },
+    "agentCount": 10
+  },
+  "livePluginDeployment": {
+    "ok": true,
+    "startedAt": "2026-12-11T10:27:33.669Z",
+    "installed": [
+      {
+        "id": "aun",
+        "version": "1.0.92",
+        "status": "ready",
+        "filesMatched": 55
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.50",
+        "status": "ready",
+        "filesMatched": 23,
+        "reusedIdentical": true
+      }
+    ],
+    "daemonPid": 22424,
+    "bindingHash": "8bd5b2468173bbcb277e7a2dccf6d0d3bcfd4d3eead61b8ec86ce30114a10ccd",
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    }
+  },
+  "packageDiff": [
+    {
+      "name": "agent-bridge-aun",
+      "previous": "agent-bridge-aun-1.0.109.tgz",
+      "version": "1.0.111",
+      "added": [],
+      "removed": [],
+      "changed": [
+        "package/dist/agent-bridge-install/install-source.json",
+        "package/dist/agent-bridge-install/node/common.js",
+        "package/dist/agent-bridge-install/node/desktop-acp.js",
+        "package/dist/agent-bridge-install/node/desktop-chat.js",
+        "package/dist/skills/agent-bridge-install/scripts/install-source.json",
+        "package/dist/skills/agent-bridge-install/scripts/node/common.js",
+        "package/dist/skills/agent-bridge-install/scripts/node/desktop-acp.js",
+        "package/dist/skills/agent-bridge-install/scripts/node/desktop-chat.js",
+        "package/dist/src-ts/build-source.json",
+        "package/dist/src-ts/plugins/aun/peer-messaging.js",
+        "package/package.json"
+      ]
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "previous": "agent-bridge-auncore-1.0.90.tgz",
+      "version": "1.0.92",
+      "added": [],
+      "removed": [],
+      "changed": [
+        "package/dist/src-ts/plugins/aun/index.js",
+        "package/dist/src-ts/plugins/aun/peer-messaging.js",
+        "package/package.json",
+        "package/plugin.json"
+      ]
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "previous": "agent-bridge-dsh-1.0.47.tgz",
+      "version": "1.0.50",
+      "added": [
+        "package/dist/src-ts/desktop-layouts/controls.js"
+      ],
+      "removed": [],
+      "changed": [
+        "package/README.md",
+        "package/dist/src-ts/plugins/agent-task-ability.js",
+        "package/dist/src-ts/plugins/desktop-launch.js",
+        "package/dist/src-ts/plugins/desktop-runtime.js",
+        "package/dist/src-ts/plugins/dsh/cdp-client.js",
+        "package/dist/src-ts/plugins/dsh/index.js",
+        "package/dist/src-ts/plugins/dsh/session-history.js",
+        "package/package.json",
+        "package/plugin.json"
+      ]
+    }
+  ],
+  "temporaryCleanup": {
+    "ok": true,
+    "removed": [
+      {
+        "directory": "npm-release-20261211-artifacts",
+        "bytes": 1969193
+      },
+      {
+        "directory": "npm-release-20261211-core",
+        "bytes": 101087818
+      },
+      {
+        "directory": "npm-release-20261211-core111",
+        "bytes": 101102166
+      },
+      {
+        "directory": "npm-release-20261211-core111b",
+        "bytes": 101101540
+      },
+      {
+        "directory": "npm-release-20261211-output-core",
+        "bytes": 101097871
+      },
+      {
+        "directory": "output-release-20261211",
+        "bytes": 2367579
+      },
+      {
+        "directory": "output-release-20261211-final",
+        "bytes": 2409219
+      }
+    ],
+    "deferred": [],
+    "bytesRemoved": 411135386,
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    }
+  },
+  "liveFinalDeployment": {
+    "ok": true,
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.111",
+        "filesMatched": 104
+      },
+      {
+        "name": "agent-bridge-auncore",
+        "version": "1.0.92",
+        "filesMatched": 55
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.50",
+        "filesMatched": 23
+      }
+    ],
+    "pid": 18784,
+    "bindingCount": 11,
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    }
+  }
+}

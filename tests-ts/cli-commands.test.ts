@@ -381,6 +381,41 @@ test("拒绝超时和超出请求、响应大小上限的调用", async () => {
   } finally { await responseLimit.close(); }
 });
 
+test("AUN 消息等待超过十秒时仍返回原请求，不重复发送", async () => {
+  let posts = 0;
+  const reply = { ok: true, message: "消息已落账", data: { record: { requestId: "task-slow-reply", response: { text: "WorkBuddy 桥接 OK。" } } } };
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins") return json(response, { plugins: [{ ...plugin, id: "aun" }] });
+    if (request.method === "GET") return json(response, { ...commands, plugin: "aun" });
+    posts++;
+    setTimeout(() => json(response, reply), 10_250);
+  });
+  try {
+    const result = await runPluginCommand("aun", ["message", "send", "--self", "caller.agentid.cn", "--to", "workbuddy.agentid.cn", "--thread", "slow-reply", "--text", "连通性测试", "--wait", "30000", "--json"], server.port);
+    assert.equal(result.exitCode, 0, result.stdout);
+    assert.deepEqual(JSON.parse(result.stdout), reply);
+    assert.equal(posts, 1);
+  } finally { await server.close(); }
+});
+
+test("显式缩短 AUN 消息等待时提示结果未知，不误报后台离线或自动重发", async () => {
+  let posts = 0;
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins") return json(response, { plugins: [{ ...plugin, id: "aun" }] });
+    if (request.method === "GET") return json(response, { ...commands, plugin: "aun" });
+    posts++;
+    setTimeout(() => json(response, commandResponse), 150);
+  });
+  try {
+    const result = await runPluginCommand("aun", ["message", "send", "--json"], server.port, { timeoutMs: 40 });
+    assert.equal(result.exitCode, 1);
+    assert.match(JSON.parse(result.stdout).message, /等待后台命令结果超时/);
+    assert.match(JSON.parse(result.stdout).message, /可能已执行.*不要重复/);
+    assert.doesNotMatch(JSON.parse(result.stdout).message, /检查 daemon|aba start/);
+    assert.equal(posts, 1);
+  } finally { await server.close(); }
+});
+
 test("插件密钥通过隐藏输入和独立字段传递，不进入 argv 或输出", async () => {
   let payload: any;
   const server = await listen((request, response) => {
