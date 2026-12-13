@@ -1,0 +1,288 @@
+{
+  "源码提交": "59447112d5dc7ded7535f1eb841612ed9110ff22",
+  "测试主机": "192.168.31.193",
+  "版本": "1.0.132",
+  "本地专项测试": {
+    "tests": 301,
+    "pass": 279,
+    "fail": 0,
+    "skipped": 22
+  },
+  "桌面构建": {
+    "结果": "通过",
+    "警告": 0,
+    "错误": 0,
+    "文件数": 218
+  },
+  "首次安装失败原因": "PreserveBridgePayload 检出旧 bundle.json 为 1.0.108，实际后台为 1.0.111；错误1722导致1603。核验已安装后台104文件与正式包一致，备份并修复过期清单后重试成功。",
+  "验证结果": {
+    "first-attempt": {
+      "passed": false,
+      "version": "1.0.132",
+      "host": "DESKTOP-56VQH0B",
+      "user": "molian",
+      "startedAt": "2026-12-14T00:54:54.3022388+08:00",
+      "elevated": false,
+      "sourceCommit": "59447112d5dc7ded7535f1eb841612ed9110ff22",
+      "msiSha256": "2c6004ac2254daca71a15612c78176263c03ee2378e2da3cf8a6981e3676b97c",
+      "before": {
+        "health": "ok",
+        "pid": 10024,
+        "port": 26107,
+        "coreVersion": "1.0.111",
+        "bridgeAid": "bridge-a1b2c3.agentid.cn",
+        "ownerAid": "lihui7.agentid.cn",
+        "bindings": {
+          "bridge-a1b2c3.agentid.cn": "manager"
+        },
+        "createdAids": [
+          "bridge-a1b2c3.agentid.cn"
+        ]
+      },
+      "beforeConfigHashes": {
+        "installer-onboarding.json": "e81ca7aaeb42b404c9172cde64ee85e6549e478b725719a1cd41790390cf921a",
+        "aun\\config.json": "d51412f33fa816d870c9643a0ac7ec21a99673d3de300bd9ecd2e3d4be0f1de4"
+      },
+      "msiExitCode": 1603,
+      "error": "普通权限 MSI 安装失败：1603\r\n所在位置 C:\\Users\\molian\\agent-bridge-msi-install-193.ps1:43 字符: 35\r\n+ ... f($p.ExitCode -notin @(0,3010)){throw ('普通权限 MSI 安装失败：'+$p.ExitCode)}\r\n+                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : OperationStopped: (普通权限 MSI 安装失败：1603:String) [], RuntimeException\r\n    + FullyQualifiedErrorId : 普通权限 MSI 安装失败：1603\r\n \r\n",
+      "finishedAt": "2026-12-14T00:55:10.0857605+08:00"
+    },
+    "build-result": {
+      "passed": true,
+      "sourceCommit": "59447112d5dc7ded7535f1eb841612ed9110ff22",
+      "version": "1.0.132",
+      "msi": "C:\\Users\\molian\\agent-bridge-msi-1.0.132\\agent-bridge-desktop-1.0.132.msi",
+      "msiSha256": "2c6004ac2254daca71a15612c78176263c03ee2378e2da3cf8a6981e3676b97c",
+      "bytes": 115061803,
+      "windowsAutomaticTest": true
+    },
+    "final-result": {
+      "passed": true,
+      "at": "2026-12-14T01:03:21.0326720+08:00",
+      "elevated": false,
+      "process": [
+        {
+          "Id": 21152,
+          "SessionId": 3,
+          "MainWindowTitle": "Agent Bridge 桌面 1.0.132"
+        }
+      ],
+      "json": {
+        "status": {
+          "ok": true,
+          "protocolVersion": 1,
+          "bridgeAid": "bridge-a1b2c3.agentid.cn",
+          "ownerAid": "lihui7.agentid.cn",
+          "running": true,
+          "error": null
+        },
+        "scan": {
+          "ok": true,
+          "protocolVersion": 1,
+          "agents": [
+            {
+              "id": "workbuddy",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "qwenwork",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "doubao",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "dsh",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "dsh-chrome",
+              "bound": false,
+              "aid": null,
+              "status": "manual-only"
+            },
+            {
+              "id": "chatgpt",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "zcode",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "hermes",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "feishu-desktop",
+              "bound": false,
+              "aid": null,
+              "status": "manual-only"
+            }
+          ]
+        },
+        "inspection-status": {
+          "ok": true,
+          "protocolVersion": 1
+        },
+        "network-status": {
+          "ok": true,
+          "protocolVersion": 1
+        }
+      },
+      "fileVersion": "1.0.132+59447112d5dc7ded7535f1eb841612ed9110ff22",
+      "desktopErrorLog": {
+        "exists": false
+      },
+      "desktopMsi": [
+        {
+          "Name": "agent-bridge-desktop-1.0.132.msi",
+          "Length": 115061803
+        }
+      ],
+      "msiSha256": "2c6004ac2254daca71a15612c78176263c03ee2378e2da3cf8a6981e3676b97c"
+    },
+    "install-result": {
+      "passed": true,
+      "version": "1.0.132",
+      "host": "DESKTOP-56VQH0B",
+      "user": "molian",
+      "startedAt": "2026-12-14T00:59:09.9301197+08:00",
+      "elevated": false,
+      "sourceCommit": "59447112d5dc7ded7535f1eb841612ed9110ff22",
+      "msiSha256": "2c6004ac2254daca71a15612c78176263c03ee2378e2da3cf8a6981e3676b97c",
+      "before": {
+        "health": "ok",
+        "pid": 7320,
+        "port": 26107,
+        "coreVersion": "1.0.111",
+        "bridgeAid": "bridge-a1b2c3.agentid.cn",
+        "ownerAid": "lihui7.agentid.cn",
+        "bindings": {
+          "bridge-a1b2c3.agentid.cn": "manager"
+        },
+        "createdAids": [
+          "bridge-a1b2c3.agentid.cn"
+        ]
+      },
+      "beforeConfigHashes": {
+        "installer-onboarding.json": "e81ca7aaeb42b404c9172cde64ee85e6549e478b725719a1cd41790390cf921a",
+        "aun\\config.json": "d51412f33fa816d870c9643a0ac7ec21a99673d3de300bd9ecd2e3d4be0f1de4"
+      },
+      "msiExitCode": 0,
+      "verifiedPayloadFiles": 3331,
+      "shortcuts": [
+        {
+          "path": "C:\\Users\\molian\\Desktop\\Agent Bridge 桌面.lnk",
+          "target": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\desktop\\agent-bridge-desktop.exe"
+        },
+        {
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Agent Bridge 桌面.lnk",
+          "target": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\desktop\\agent-bridge-desktop.exe"
+        }
+      ],
+      "after": {
+        "health": "ok",
+        "pid": 19232,
+        "port": 26107,
+        "coreVersion": "1.0.111",
+        "bridgeAid": "bridge-a1b2c3.agentid.cn",
+        "ownerAid": "lihui7.agentid.cn",
+        "bindings": {
+          "bridge-a1b2c3.agentid.cn": "manager"
+        },
+        "createdAids": [
+          "bridge-a1b2c3.agentid.cn"
+        ]
+      },
+      "desktopJson": {
+        "ok": true,
+        "running": true,
+        "bridgeAid": "bridge-a1b2c3.agentid.cn",
+        "ownerAid": "lihui7.agentid.cn",
+        "error": null
+      },
+      "desktopProcess": [
+        {
+          "Id": 21152,
+          "SessionId": 3,
+          "MainWindowTitle": ""
+        }
+      ],
+      "shortAidVerified": true,
+      "finishedAt": "2026-12-14T01:02:01.4336912+08:00"
+    },
+    "delivery-result": {
+      "passed": true,
+      "desktop": "C:\\Users\\molian\\Desktop",
+      "msi": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.132.msi",
+      "msiSha256": "2c6004ac2254daca71a15612c78176263c03ee2378e2da3cf8a6981e3676b97c",
+      "removed": [
+        "1.0.126-Bridge桌面管理器.msi"
+      ],
+      "desktopMsi": [
+        {
+          "Name": "agent-bridge-desktop-1.0.132.msi",
+          "Length": 115061803
+        }
+      ]
+    },
+    "cleanup-result": {
+      "desktop": "C:\\Users\\molian\\Desktop",
+      "files": [
+        {
+          "FullName": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.132.msi",
+          "Length": 115061803
+        }
+      ],
+      "taskCleaned": true
+    },
+    "reconcile-result": {
+      "passed": true,
+      "installedFilesVerified": 104,
+      "beforeVersion": "1.0.108",
+      "afterVersion": "1.0.111",
+      "coreSourceCommit": "ed95a7f7e70fad9316106b100e0ccaa8d3bde4b2",
+      "tarballSha256": "63b910e9c8d31afbe0760e113080caba765efefc4a0493f96dd1f54ef966c387",
+      "originalBundle": "C:\\Users\\molian\\agent-bridge-msi-1.0.132\\bundle-before-reconcile.json",
+      "installerSourceCommit": "771269073454cdaa38026c6613bd03b6b98142b9"
+    },
+    "verify-result": {
+      "passed": true,
+      "msiSha256": "2c6004ac2254daca71a15612c78176263c03ee2378e2da3cf8a6981e3676b97c",
+      "sourceCommit": "59447112d5dc7ded7535f1eb841612ed9110ff22",
+      "version": "1.0.132",
+      "properties": {
+        "BRIDGE_CREATE_STARTMENU": "1",
+        "BRIDGE_CREATE_DESKTOP": "1",
+        "ProductCode": "{073A354B-F11A-471E-A59B-FFA83893A064}",
+        "ProductName": "Agent Bridge 桌面",
+        "ProductVersion": "1.0.132"
+      },
+      "payload": "C:\\Users\\molian\\agent-bridge-msi-1.0.132\\extracted\\LocalApp\\mu-agent-bridge",
+      "verifiedPortableFiles": 3331,
+      "verifiedDesktopFiles": 218
+    }
+  },
+  "验证范围限制": [
+    "本轮没有向真实 AUN 网络新注册身份；新名称规则通过真实安装后的生成函数验证。",
+    "没有清空 .193 的身份数据模拟全新电脑。",
+    "没有重测手机扫码、真实聊天或好友审批；.193 本轮只有原 Bridge 关联。",
+    "本轮只修复测试机过期清单，没有修改核心自动升级器的清单同步机制，没有发布 npm。"
+  ]
+}
