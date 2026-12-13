@@ -5,6 +5,12 @@ Add-Type -AssemblyName System.Windows.Forms
 if (-not $env:TMPDIR) { throw '测试必须设置 TMPDIR。' }
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'installer\automatic.ps1')
+foreach ($id in @('bridge', 'workbuddy', 'qwenwork', 'doubao', 'dsh', 'chatgpt', 'zcode', 'hermes', 'mobile')) {
+    $prefix = switch ($id) { 'workbuddy' { 'wb' } 'qwenwork' { 'qw' } default { $id + '-' } }
+    1..30 | ForEach-Object {
+        if ((New-AutomaticAgentAid $id) -cnotmatch ('^' + [regex]::Escape($prefix) + '[a-z0-9]{1,6}\.agentid\.cn$')) { throw "$id 的自动 AID 后缀超过六位或包含其它字符。" }
+    }
+}
 $automaticAgent = (Get-Command Initialize-AutomaticAgent).ScriptBlock
 $setupPath = Join-Path $root 'installer\setup.ps1'
 $tokens = $null; $errors = $null

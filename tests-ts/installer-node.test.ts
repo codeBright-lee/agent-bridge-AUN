@@ -282,6 +282,14 @@ test("默认 Bridge 使用六位随机后缀", () => {
   for (let i = 0; i < 30; i++) assert.match(newAgentAid("bridge"), /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
 });
 
+test("所有自动桌面身份与共享身份只在名称后添加最多六位字母数字", () => {
+  for (const id of ["bridge", "workbuddy", "qwenwork", "doubao", "dsh", "chatgpt", "zcode", "hermes", "mobile"]) {
+    const prefix = id === "workbuddy" ? "wb" : id === "qwenwork" ? "qw" : id + "-";
+    const pattern = new RegExp(`^${prefix}[a-z0-9]{1,6}\\.agentid\\.cn$`);
+    for (let index = 0; index < 30; index++) assert.match(newAgentAid(id), pattern);
+  }
+});
+
 test("生成的 Bridge AID 明确重名时换名重试且同步自身 Owner", async () => {
   const f = await fixture(), api = new FakeApi(); api.bridgeNameConflicts = 1;
   f.ui.identity = async initial => initial;
@@ -1077,9 +1085,9 @@ test("桌面表单等待期间出现的新关联在创建前再次检查并保�
   } finally { await f.close(); }
 });
 
-test("半创建身份续装先恢复原声明再等待共识，不在修复前卡住审批", async () => {
+test("旧长 AID 半创建身份续装保留名称，先恢复原声明再等待共识", async () => {
   const f = await fixture(), api = new FakeApi();
-  const aid = "qw12345.agentid.cn";
+  const aid = "qwenwork-123456abcdef.agentid.cn";
   api.owners.set("bridge.agentid.cn", "owner.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
   api.owners.set(aid, "bridge.agentid.cn");
   let repaired = false;

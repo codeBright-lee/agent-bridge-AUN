@@ -105,7 +105,7 @@ test("缺少 T3 交付运行时明确报告不可用，不伪造二维码", asyn
 test("一键启动复用持久共享身份，注册每个当前 Agent 并隔离工作目录", async () => fixture(async (service, state) => {
   const status = await service.run("network-start", {});
   assert.equal(status.running, true); assert.equal(status.enabled, true); assert.equal(status.state, "ready"); assert.equal(status.environmentId, "test-environment");
-  assert.match(status.hostAid, /^mobile-[a-f0-9]{12}\.agentid\.cn$/); assert.equal(state.api.created.length, 1);
+  assert.match(status.hostAid, /^mobile-[a-z0-9]{6}\.agentid\.cn$/); assert.equal(state.api.created.length, 1);
   assert.equal(state.launches.length, 1); const launch = state.launches[0];
   assert.ok(Number(launch.args[launch.args.indexOf("--port") + 1]) > 0); assert.ok(launch.args.includes("--no-browser")); assert.ok(launch.args.includes("--auto-bootstrap-project-from-cwd"));
   assert.equal(launch.options.env.AGENT_BRIDGE_STATE_DIR, state.context.state); assert.equal(launch.options.detached, true);
@@ -120,6 +120,16 @@ test("一键启动复用持久共享身份，注册每个当前 Agent 并隔离�
   assert.equal(caller.aid, status.hostAid); assert.equal(caller.aunPath, "/tmp/agent-bridge-network-own-aun");
   await service.run("network-start", {}); assert.equal(state.api.created.length, 1); assert.equal(state.launches.length, 1);
   assert.ok(state.settings.providerInstances.retained); assert.ok(state.commands.filter((args: string[]) => args.includes("revoke")).length >= 2);
+}));
+
+test("共享续装保留已生成的十二位后缀身份，不重新创建", async () => fixture(async (service, state) => {
+  const aid = "mobile-123456abcdef.agentid.cn";
+  state.api.aids.push(aid);
+  await mkdir(service.data, { recursive: true });
+  await writeFile(service.identityFile, JSON.stringify({ hostAid: aid, creation: "ready" }));
+  const status = await service.run("network-start", {});
+  assert.equal(status.hostAid, aid);
+  assert.equal(state.api.created.length, 0);
 }));
 
 test("独立环境在首次启动前明确禁用默认提供方，保留原有非提供方设置", async () => fixture(async (service, state) => {

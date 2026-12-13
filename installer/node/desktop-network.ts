@@ -8,6 +8,7 @@ import { aidPattern, Api, BridgeApiError, Journal, Paths, readJson, saveJson, sy
 import { createServer } from "node:net";
 import { DesktopTasks } from "./desktop-tasks";
 import { launchDesktopProcess } from "./desktop-process";
+import { newAgentAid } from "./automatic";
 const { WebSocket } = require("ws");
 const qrcode = require("qrcode");
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -211,7 +212,7 @@ export class DesktopNetwork {
     if (hostAid && saved && hostAid !== saved.hostAid) throw new Error("本环境已经选择独立共享 AID，请继续使用原身份。");
     let intent = saved;
     if (!intent) {
-      intent = { hostAid: hostAid ?? `mobile-${randomBytes(6).toString("hex")}.agentid.cn`, creation: hostAid ? "ready" : "pending" };
+      intent = { hostAid: hostAid ?? newAgentAid("mobile"), creation: hostAid ? "ready" : "pending" };
       if (hostAid && !listed.data.aids.includes(hostAid)) throw new Error("指定共享宿主不在本工程的本地 AID 列表中。");
       await saveJson(this.identityFile, intent);
     }
