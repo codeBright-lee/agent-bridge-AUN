@@ -3,7 +3,9 @@
 const fs = require("node:fs/promises"), path = require("node:path"), assert = require("node:assert/strict");
 const { createHash, randomUUID } = require("node:crypto");
 const root = path.resolve(process.argv[3] || "."), mode = process.argv[2];
-const install = path.join(process.env.LOCALAPPDATA, "mu-agent-bridge");
+const install = ["agent-bridge-aun", "mu-agent-bridge"].map(name => path.join(process.env.LOCALAPPDATA, name))
+  .find(directory => require("node:fs").existsSync(path.join(directory, "node/common.js")));
+assert.ok(install, "未找到桌面安装目录");
 const state = path.join(process.env.USERPROFILE, ".agent-bridge", "state");
 const live = path.join(state, "npm/agent-bridge-auncore/node_modules/agent-bridge-auncore");
 const prefix = path.resolve(live, "../..");
