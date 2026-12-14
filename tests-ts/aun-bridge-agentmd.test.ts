@@ -124,8 +124,13 @@ test("关联普通桌面插件不发布 Bridge 名片", async () => {
   } finally { await f.close(); }
 });
 
-test("已有用途名称和自定义桥接描述保持不变，不强制增加其他字段", () => {
+test("已有用途名称和自定义桥接描述保留，并幂等补齐默认回传要求", () => {
   const profile = { name: "246 桌面桥接", description: "246 的桌面桥接，仅处理本机获准任务" };
-  assert.deepEqual(bridgeAgentMdProfile(aid, profile), profile);
+  const updated = bridgeAgentMdProfile(aid, profile);
+  assert.equal(updated.name, profile.name);
+  assert.ok(updated.description.startsWith(profile.description));
+  assert.match(updated.description, /默认回传.*原会话/);
+  assert.match(updated.description, /不等待用户追问/);
+  assert.deepEqual(bridgeAgentMdProfile(aid, updated), updated);
   assert.deepEqual(bridgeAgentMdProfile(aid, { name: "我的开发机" }).name, "我的开发机（bridge246 桌面桥接）");
 });

@@ -231,7 +231,7 @@ export class AunPlugin implements Plugin {
   private readonly collaborationServices = new Map<string, { service: AunCollaborationService; context: PluginContext; store: object; messages: object; connection: object; manager: object }>();
   private readonly collaborationCalls = new AsyncLocalStorage<{ readContext: () => Readonly<CollaborationSessionSnapshot>; signal?: AbortSignal }>();
   private readonly collaborationConnections = new WeakMap<object, string>();
-  private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown; replyState?: "streaming" }>();
+  private readonly replyContext = new AsyncLocalStorage<{ aid: string; peer: unknown; requestId: unknown; messageId?: string; taskId?: string; replyState?: "streaming" }>();
   private abilityAuditUnavailable = false;
   private bridgeBindings?: BridgeBindingStore;
   private bridgeBindingUnavailable = false;
@@ -2800,8 +2800,13 @@ export class AunPlugin implements Plugin {
   };
 
   private onMessage(payload: unknown, aid: string): Promise<void> {
-    const raw = payload as { from?: unknown; envelope?: { from?: unknown }; payload?: { request_id?: unknown } } | undefined;
-    const pending = this.replyContext.run({ aid, peer: raw?.from ?? raw?.envelope?.from, requestId: raw?.payload?.request_id }, () => this.receiveMessage(payload, aid));
+    const raw = payload as { from?: unknown; message_id?: unknown; envelope?: { from?: unknown }; payload?: { request_id?: unknown; task_id?: unknown; text?: unknown } } | undefined;
+    const completeReply = typeof raw?.payload?.request_id === "string"
+      || this.bindings[aid] === "manager" && typeof raw?.payload?.text === "string" && /^\/abcall\s/.test(raw.payload.text);
+    const pending = this.replyContext.run({ aid, peer: raw?.from ?? raw?.envelope?.from, requestId: raw?.payload?.request_id,
+      ...(completeReply && typeof raw?.message_id === "string" ? { messageId: raw.message_id } : {}),
+      ...(completeReply && typeof raw?.payload?.task_id === "string" ? { taskId: raw.payload.task_id } : {}),
+    }, () => this.receiveMessage(payload, aid));
     this.inboundMessages.add(pending);
     return pending.finally(() => this.inboundMessages.delete(pending));
   }
@@ -3238,7 +3243,7 @@ export class AunPlugin implements Plugin {
     let delivery = Promise.resolve();
     const forwarded = new Set<string>();
     const sendTool = this.toolCallOutput(aid, message, topic, guard);
-    const streaming = <T>(work: () => Promise<T>) => this.replyContext.run({ aid, peer: message.peerId,
+    const streaming = <T>(work: () => Promise<T>) => this.replyContext.run({ ...this.replyContext.getStore(), aid, peer: message.peerId,
       requestId: this.replyContext.getStore()?.requestId, replyState: "streaming" }, work);
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
     const flushPendingDelta = async (): Promise<void> => {
@@ -4417,13 +4422,14 @@ export class AunPlugin implements Plugin {
     const currentBinding = () => Boolean(client && this.clients.get(aid)?.client === client && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
     const guard = async () => { if (!currentBinding()) throw new AunCommandError("AUN 身份关联已变化，旧消息不再转发或回传", 409); };
     if (!currentBinding()) return;
+    const completeReply = typeof this.replyContext.getStore()?.requestId === "string" || agentPlugin === "manager" && /^\/abcall\s/.test(message.text);
     let attachments = [] as import("../../agent").AgentAttachment[];
     let modelText = agentPlugin === "cc-tunnel" && message.attachments?.length && !message.text.trim() ? "请处理这些附件。" : message.text;
     let uploadedItems: readonly import("../../agent").AgentAttachment[] | undefined;
     let uploadedRefs: Array<Record<string, unknown>> | undefined;
     if (this.context?.pluginStatus(agentPlugin) !== "ready") {
       this.context?.logger.warn("AUN 关联 Agent 尚未就绪，消息未转发", { aid, agentPlugin, status: this.context?.pluginStatus(agentPlugin) });
-      try { await this.sendText(aid, message.peerId, `绑定的 Agent 插件 ${agentPlugin} 尚未就绪，消息未转发；AID 关联保持不变。`, message.threadId, false, undefined, topic, guard); }
+      try { await this.sendText(aid, message.peerId, `绑定的 Agent 插件 ${agentPlugin} 尚未就绪，消息未转发；AID 关联保持不变。`, message.threadId, false, undefined, topic, guard, completeReply ? "failed" : undefined); }
       catch (error) { this.context?.logger.warn("AUN Agent 未就绪提示发送失败", { aid, agentPlugin, error: safeError(error) }); }
       return;
     }
@@ -4442,7 +4448,7 @@ export class AunPlugin implements Plugin {
     } catch (error) {
       if (signal?.aborted) return;
       this.context?.logger.warn("AUN 附件接收失败", { ...trace, stage: "下载并保存入站附件", error: safeError(errorDetails(error)), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
-      try { await this.sendText(aid, message.peerId, `附件接收失败：下载或保存入站附件失败：${safeError(errorDetails(error))}`, message.threadId, false, undefined, topic, guard); } catch { /* 尽力反馈 */ }
+      try { await this.sendText(aid, message.peerId, `附件接收失败：下载或保存入站附件失败：${safeError(errorDetails(error))}`, message.threadId, false, undefined, topic, guard, completeReply ? "failed" : undefined); } catch { /* 尽力反馈 */ }
       return;
     }
     const messageSignal = signal;
@@ -4454,14 +4460,17 @@ export class AunPlugin implements Plugin {
     // WorkBuddy 无本地独立话题绑定时逐次分配执行来源，不能续接该对端上次的默认桌面任务。
     const isolatedWorkbuddyRequest = agentPlugin === "workbuddy" && (!topic || !isTopicId(topic.threadId))
       && (attachments.length > 0 || !newSessionCommand.test(message.text.trim()));
-    let pendingCodexText = "";
-    const sendReply = async (text: string, signal?: AbortSignal) => {
+    let pendingReplyText = "", replied = false, failed = false;
+    const pendingAttachments: Array<{ items: import("../../agent").AgentAttachment[]; text?: string }> = [];
+    let finalizingReply = false, lastAttachmentReply = false;
+    const sendReply = async (text: string, signal?: AbortSignal, state?: "completed" | "failed") => {
       await guard();
       messageSignal?.throwIfAborted();
       signal?.throwIfAborted();
       if (!text.trim()) return;
       try {
-        await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard);
+        await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard, state);
+        replied = true;
         this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
       } catch (error) {
         deliveryFailed = true;
@@ -4479,7 +4488,20 @@ export class AunPlugin implements Plugin {
         await guard();
         messageSignal?.throwIfAborted();
         signal?.throwIfAborted();
-        if (agentPlugin === "codex-tunnel") { pendingCodexText += text; return; }
+        // 委托结果在完整正文就绪后一次回传，避免对端把首个增量当作完成或被后续增量打断。
+        if (completeReply || agentPlugin === "codex-tunnel") {
+          if (completeReply && agentPlugin === "manager") {
+            let result: Record<string, unknown> | undefined;
+            try { result = JSON.parse(text); } catch { /* 普通桌面正文不按 JSON 解释。 */ }
+            if (result && typeof result.error === "string" && Array.isArray(result.instructions) && Array.isArray(result.commands)
+              && result.commands.some(command => command && typeof command === "object" && command.command === "/abcall")) {
+              failed = true;
+              failureText = result.error;
+            }
+          }
+          if (completeReply && Buffer.byteLength(JSON.stringify(pendingReplyText + text)) > 96 * 1024) throw new AgentOperationError("AUN_REPLY_TOO_LARGE", "汇总 AUN 任务结果", new Error("完整回复的 JSON 正文超过 96 KiB，请通过附件交付长正文"));
+          pendingReplyText += text; return;
+        }
         await sendReply(text, signal);
       },
       replyAttachments: async (items, text, signal) => {
@@ -4488,6 +4510,7 @@ export class AunPlugin implements Plugin {
         signal = messageSignal ? AbortSignal.any([messageSignal, ...(signal ? [signal] : [])]) : signal;
         signal?.throwIfAborted();
         if (!items.length) return;
+        if (completeReply && !finalizingReply) { pendingAttachments.push({ items, text }); return; }
         let sent = 0;
         let groupsCount = 0;
         let sending = false;
@@ -4508,9 +4531,13 @@ export class AunPlugin implements Plugin {
           }
           groupsCount = groups.size;
           const captionKind = (groupsCount === 1 ? groups.keys().next().value : undefined) ?? "attachment";
-          const payloadText = withAttachmentDownloadLinks(text || (captionKind === "image" ? "图片已生成。" : captionKind === "video" ? "视频已生成。" : captionKind === "file" ? "文件已生成。" : "附件已生成。"), captionKind, refs);
-          fallbackText = payloadText;
+          const payloadText = withAttachmentDownloadLinks((completeReply ? pendingReplyText : "") + (text || "") || (captionKind === "image" ? "图片已生成。" : captionKind === "video" ? "视频已生成。" : captionKind === "file" ? "文件已生成。" : "附件已生成。"), captionKind, refs);
           fallbackLinks = attachmentDownloadLinks(refs);
+          if (completeReply && Buffer.byteLength(JSON.stringify(payloadText)) > 112 * 1024) {
+            fallbackText = "附件已上传，完整正文超过回包预算。";
+            throw new AgentOperationError("AUN_REPLY_TOO_LARGE", "汇总 AUN 附件正文", new Error("完整附件正文超过回包预算，请通过附件交付长正文"));
+          }
+          fallbackText = payloadText;
           for (const [kind, group] of groups) {
             signal?.throwIfAborted();
             // AUN 网页可能隐藏附件卡片的正文；所有附件发完后只另发一次完整正文。
@@ -4529,9 +4556,11 @@ export class AunPlugin implements Plugin {
               try {
                 signal?.throwIfAborted();
                 const { attachments: _attachments, ...caption } = payload;
-                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText, format: "markdown" }, encrypt: true }, guard) as { status?: unknown } | undefined;
+                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText, format: "markdown", ...(completeReply ? { reply_state: lastAttachmentReply ? failed ? "failed" : "completed" : "streaming" } : {}) }, encrypt: true }, guard) as { status?: unknown } | undefined;
                 if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 附件正文发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
                 if (topic) await this.recordThreadSend(topic, result, "text", payloadText);
+                replied = true;
+                if (completeReply) pendingReplyText = "";
                 this.context?.logger.info("AUN 附件正文已发送", { ...trace, stage: "发送附件正文" });
               } catch (error) {
                 throw new AgentOperationError("AUN_ATTACHMENT_CAPTION_SEND_FAILED", "附件已发送，发送 AUN 附件正文（结果未确认，不自动重发）", error);
@@ -4545,7 +4574,7 @@ export class AunPlugin implements Plugin {
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
           failureText = `附件回传失败${progress}：${safeError(errorDetails(failure))}`;
           const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown", topic, guard); } catch { /* 尽力反馈 */ }
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown", topic, guard, completeReply ? "failed" : undefined); } catch { /* 尽力反馈 */ }
           throw failure;
         }
       },
@@ -4558,13 +4587,18 @@ export class AunPlugin implements Plugin {
     notifyStatus("started");
     const progressTimer = setInterval(() => notifyStatus("progress"), 15_000);
     progressTimer.unref();
-    let failed = false;
     try {
       this.context?.logger.info("AUN 开始调用 Agent", { ...trace, stage: "调用 Agent" });
       if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId)) return;
       await guard();
       await abortable(this.ingress!.publish(channelMessage), signal);
-      if (pendingCodexText) await sendReply(pendingCodexText, signal);
+      finalizingReply = true;
+      for (const [index, result] of pendingAttachments.entries()) {
+        lastAttachmentReply = index === pendingAttachments.length - 1;
+        await channelMessage.replyAttachments!(result.items, result.text, signal);
+      }
+      if (pendingReplyText.trim()) await sendReply(pendingReplyText, signal, completeReply ? failed ? "failed" : "completed" : undefined);
+      else if (completeReply && !replied) throw new Error("桌面 Agent 未返回文字或附件");
       this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
     }
     catch (error) {
@@ -4576,7 +4610,7 @@ export class AunPlugin implements Plugin {
       const action = deliveryFailed ? "回复回传失败" : message.attachments?.length ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
       failureText ??= taskFailureText(deliveryFailed ? "回传回复" : "执行 Agent 任务", error, action);
       if (!deliveryFailed) {
-        try { await sendReply(pendingCodexText ? `${pendingCodexText}\n\n${failureText}` : failureText, signal); }
+        try { await sendReply(pendingReplyText ? `${pendingReplyText}\n\n${failureText}` : failureText, signal, completeReply ? "failed" : undefined); }
         catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { ...trace, stage: "发送最终错误消息", error: safeError(errorDetails(replyError)) }); }
       }
     } finally {
@@ -4640,9 +4674,12 @@ export class AunPlugin implements Plugin {
     if (body && ["text", "image", "video", "file"].includes(String(body.type))) {
       // 主动派活走独立请求端口；此入口的聊天内容均为回执或同步，不能反向触发任务。
       const reply = this.replyContext.getStore();
-      const requestId = reply?.aid === aid && reply.peer === params.to && typeof reply.requestId === "string" ? reply.requestId : undefined;
+      const matchingReply = reply?.aid === aid && reply.peer === params.to ? reply : undefined;
+      const requestId = typeof matchingReply?.requestId === "string" ? matchingReply.requestId : undefined;
       params = { ...params, payload: { ...body, role: "reply", ...(requestId ? { request_id: requestId } : {}),
-        ...(body.reply_state === undefined && reply?.replyState ? { reply_state: reply.replyState } : {}) } };
+        ...(body.ref_message_id === undefined && matchingReply?.messageId ? { ref_message_id: matchingReply.messageId } : {}),
+        ...(body.task_id === undefined && matchingReply?.taskId ? { task_id: matchingReply.taskId } : {}),
+        ...(body.reply_state === undefined && matchingReply?.replyState ? { reply_state: matchingReply.replyState } : {}) } };
     }
     const connection = this.clients.get(aid);
     if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
