@@ -279,13 +279,15 @@ export class AunThreadService {
     }, guard);
   }
   /** 仅由调用方已确认没有创建或发送的失败路径恢复，不能用于超时或首轮结果未知。 */
-  async resetUnstartedNativeTask(record: ThreadRecord, guard: () => void | Promise<void>): Promise<void> {
+  async resetUnstartedNativeTask(record: ThreadRecord, expected: { agentPlugin: string; association: string }, guard: () => void | Promise<void>): Promise<void> {
     await this.store.transaction(file => {
       const current = file.records.find(r => key(r) === key(record));
       if (!current || current.deleted || current.sessionId !== record.sessionId || current.nativeProjection
-        || current.nativeTask?.state !== "unknown" || current.nativeTask.agentPlugin !== record.nativeTask?.agentPlugin
-        || current.nativeTask.association !== record.nativeTask.association) throw new AunThreadError("INVALID_STATE", "原生任务身份或状态已变化，未重置话题");
-      current.nativeTask = { ...current.nativeTask, state: "unstarted" };
+        || current.nativeTask?.state !== "unknown" || current.nativeTask.sessionId
+        || current.nativeTask.agentPlugin !== expected.agentPlugin || current.nativeTask.association !== expected.association) {
+        throw new AunThreadError("INVALID_STATE", "话题代次或原生任务关联已变化，不能恢复未开始状态");
+      }
+      current.nativeTask = { ...expected, state: "unstarted" };
     }, guard);
   }
   async rename(context: ThreadContext, ref: string, name: string, op?: ThreadOperation): Promise<ThreadRecord> {

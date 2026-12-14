@@ -29,7 +29,7 @@ try {
     await mkdir(temporary, { recursive: true });
     try { await run("msiextract", ["--directory", temporary, msi], { maxBuffer: 8 * 1024 * 1024 }); }
     catch (error) { throw new Error(`无法从 MSI 提取已验证载荷；请安装 msiextract 或传入 --payload：${error.message}`, { cause: error }); }
-    payloadRoot = join(temporary, "LocalApp", "mu-agent-bridge");
+    payloadRoot = join(temporary, "LocalApp", "agent-bridge-aun");
   } else {
     payloadRoot = join(temporary, "payload");
     await cp(resolve(options.payload), payloadRoot, { recursive: true });

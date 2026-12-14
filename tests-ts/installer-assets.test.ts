@@ -200,7 +200,7 @@ test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => 
   assert.match(automatic, /'create', \$entry.aid, '--owner', \$state.bridgeAid/);
   assert.match(automatic, /\$clientBindings = @\(\$currentBindings\.bindings\.psobject\.Properties \| Where-Object \{ \[string\]\$_.Value -eq \$id \}\)/);
   assert.match(automatic, /function New-AutomaticAgentAid/);
-  assert.match(automatic, /bridge-' \+ \(-join \(1\.\.6/);
+  assert.match(automatic, /\$Id \+ '-' \+ \(-join \(1\.\.6/);
   assert.match(automatic, /AID_NAME_TAKEN/);
   assert.match(setup, /\$failure\.Data\['AunData'\] = \$result\.data/);
   assert.match(automatic, /'workbuddy' \{ 'wb' \}/);

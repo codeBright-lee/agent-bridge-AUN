@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "41c65b4defe6fdf6cdcd1926d7055fc00796f50f",
+  "host": "DESKTOP-HANKUMD",
+  "address": "192.168.31.246",
+  "scope": "桌面本地测试候选；未发布 npm，未升级其它主机",
+  "localTests": {
+    "tests": 3464,
+    "passed": 3428,
+    "skipped": 36,
+    "failed": 0,
+    "targetedPassed": 120,
+    "cliPassed": 23,
+    "uiPassed": 49
+  },
+  "owner": {
+    "passed": true,
+    "cleanupErrors": [],
+    "scenarios": [
+      {
+        "kind": "self-owner",
+        "passed": true,
+        "notificationCount": 1,
+        "approvalCount": 1,
+        "operationId": "410529ca-977a-40b5-aa4b-a9450118fca1",
+        "finalStatus": "consensus"
+      }
+    ],
+    "skipped": [
+      {
+        "kind": "unbound",
+        "status": "skipped",
+        "reason": "锁定 SDK 0.5.47 的公开 AIDStore.register 要求 type=agent 必须提供 owner；无公开 ownerless 注册入口。未使用私有 API 伪造该历史状态。"
+      }
+    ]
+  },
+  "friends": {
+    "passed": true,
+    "sameOwnerAdmission": {
+      "targetAid": "friend-live-target-6fe3450536ec.agentid.cn",
+      "peerAid": "friend-live-other-6fe3450536ec.agentid.cn",
+      "ownerAid": "friend-live-manager-6fe3450536ec.agentid.cn",
+      "allowedByPolicy": true,
+      "chatSent": false
+    },
+    "approval": {
+      "inviteId": "friend-live-b81e1f96-967c-434c-a78e-7c34ec0ffe0a",
+      "messageId": "friend-live-message-77c6895f-0ba7-4935-9468-37a961a9582b",
+      "requestId": "d574bc419f33a1b415b52abb437b7d0d7bdc2d33a91fd656f1956c9fc798c803",
+      "decision": "approve",
+      "requestState": "approved",
+      "allowedAids": {
+        "target": [
+          "friend-live-retained-6fe3450536ec.agentid.cn",
+          "friend-live-caller-6fe3450536ec.agentid.cn"
+        ],
+        "otherManagedAgent": [
+          "friend-live-other-retained-6fe3450536ec.agentid.cn"
+        ]
+      },
+      "authenticatedEncryptedResult": {
+        "at": "2026-12-11T09:33:03.211Z",
+        "from": "friend-live-manager-6fe3450536ec.agentid.cn",
+        "to": "friend-live-caller-6fe3450536ec.agentid.cn",
+        "encrypted": true,
+        "invite_id": "friend-live-b81e1f96-967c-434c-a78e-7c34ec0ffe0a",
+        "applicant_aid": "friend-live-caller-6fe3450536ec.agentid.cn",
+        "target_aid": "friend-live-target-6fe3450536ec.agentid.cn",
+        "responder_aid": "friend-live-manager-6fe3450536ec.agentid.cn",
+        "status": "accepted",
+        "decision_id": "friend-decision-fd11c641-d1be-4e1c-9870-b56fc458d425",
+        "decided_at_ms": 1796981582687,
+        "relation_version": 1
+      }
+    },
+    "rejection": {
+      "inviteId": "friend-live-843472e4-ade6-407e-bb5d-0829951eb5c4",
+      "messageId": "friend-live-message-166922d0-5c1a-4d49-9e61-478423ed9abc",
+      "requestId": "188c4c88ac4074fb4b9d84c3542d2e05c3d03cac913167f2d745db45f07b3097",
+      "decision": "reject",
+      "requestState": "rejected",
+      "allowedAids": {
+        "target": [
+          "friend-live-retained-6fe3450536ec.agentid.cn"
+        ],
+        "otherManagedAgent": [
+          "friend-live-other-retained-6fe3450536ec.agentid.cn"
+        ]
+      },
+      "authenticatedEncryptedResult": {
+        "at": "2026-12-11T09:33:02.009Z",
+        "from": "friend-live-manager-6fe3450536ec.agentid.cn",
+        "to": "friend-live-caller-6fe3450536ec.agentid.cn",
+        "encrypted": true,
+        "invite_id": "friend-live-843472e4-ade6-407e-bb5d-0829951eb5c4",
+        "applicant_aid": "friend-live-caller-6fe3450536ec.agentid.cn",
+        "target_aid": "friend-live-target-6fe3450536ec.agentid.cn",
+        "responder_aid": "friend-live-manager-6fe3450536ec.agentid.cn",
+        "status": "rejected",
+        "decision_id": "friend-decision-bcef7ef3-0ac6-4462-a210-e0a32aacdbe8",
+        "decided_at_ms": 1796981581351,
+        "relation_version": 1
+      }
+    },
+    "restartRecovery": {
+      "targetAllowedAids": [
+        "friend-live-retained-6fe3450536ec.agentid.cn",
+        "friend-live-caller-6fe3450536ec.agentid.cn"
+      ],
+      "otherAllowedAids": [
+        "friend-live-other-retained-6fe3450536ec.agentid.cn"
+      ],
+      "targetRequests": [
+        {
+          "id": "188c4c88ac4074fb4b9d84c3542d2e05c3d03cac913167f2d745db45f07b3097",
+          "peer": "friend-live-caller-6fe3450536ec.agentid.cn",
+          "state": "rejected"
+        },
+        {
+          "id": "d574bc419f33a1b415b52abb437b7d0d7bdc2d33a91fd656f1956c9fc798c803",
+          "peer": "friend-live-caller-6fe3450536ec.agentid.cn",
+          "state": "approved"
+        }
+      ]
+    },
+    "cleanupErrors": [],
+    "build": {
+      "packageName": "agent-bridge-auncore",
+      "packageVersion": "1.0.90",
+      "sdkVersion": "0.5.47",
+      "node": "v24.24.0",
+      "pluginSha256": "51f3644ab474ab3ca9c8335fff698ff75e5c07f18584e82da12585937bdc8e7e",
+      "desktopFriendsSha256": "0b44f1c76334280bfdc57b0f1e6c4af97e615b73a6b496fc4843de2d2951d741",
+      "protocolSha256": "df6f63b3cb430d86ab0f83681071c539cd63a24ca58a862e51824399176d1f3a",
+      "scriptSha256": "b7b83ff122b9286d4b8efa58ed1a9c69ddbc62690a82b610895a2180dad9041d"
+    }
+  },
+  "msi": {
+    "msiVersion": "1.0.127",
+    "msiSha256": "70bc44167b94da11fda393adf51b5d90291aa7ada580b5109722b424126965c0",
+    "msiBytes": 115069993,
+    "verifiedFiles": 3331,
+    "runtimeFiles": 2447
+  },
+  "installed": {
+    "passed": true,
+    "msiExitCode": 0,
+    "after": {
+      "daemonPid": 22424,
+      "health": "ok",
+      "bindings": {
+        "dshfor246.agentid.cn": "dsh",
+        "pa246.agentid.cn": "personal-assistant",
+        "qw246.agentid.cn": "qwenwork",
+        "zcode246.agentid.cn": "zcode",
+        "hms246.agentid.cn": "hermes",
+        "workbuddy246.agentid.cn": "workbuddy",
+        "doubao246.agentid.cn": "doubao",
+        "bridge246.agentid.cn": "manager",
+        "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+        "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+        "feishu246.agentid.cn": "feishu-desktop"
+      },
+      "sourceCommit": "41c65b4defe6fdf6cdcd1926d7055fc00796f50f",
+      "verifiedDesktopFiles": 218,
+      "node": "v22.16.0",
+      "coreVersion": "1.0.109",
+      "aunStatus": "ready",
+      "candidatePackageVerified": true
+    },
+    "bundleReconcile": {
+      "previousVersion": "1.0.108",
+      "currentVersion": "1.0.109",
+      "installedCoreSourceCommit": "7b45b5afe91ab9ec4c7d1941a622e42c8d01ba19",
+      "packageReplaced": false
+    },
+    "backup": "C:\\Users\\molian\\agent-bridge-desktop-20261210\\desktop-install-backup-before-41c65b4d"
+  },
+  "gui": {
+    "passed": true,
+    "cliOperations": [
+      "status",
+      "scan",
+      "friends-status",
+      "inspection-status",
+      "network-status"
+    ],
+    "checkedAgents": [
+      "workbuddy",
+      "qwenwork",
+      "doubao",
+      "dsh",
+      "zcode",
+      "hermes",
+      "feishu-desktop",
+      "personal-assistant",
+      "codex-tunnel",
+      "cc-tunnel"
+    ],
+    "verifiedFriendAgents": 9,
+    "unverifiedFriendAgents": 1,
+    "whitelistRows": [
+      "已读取 9 个 Agent 的好友名单，0 条申请等待处理。\n1 个 Agent 名单未核验，请查看各自错误。",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：devproj.agentid.cn、pa-7d10fu.agentid.cn",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "真实 Owner：lihui7.agentid.cn",
+      "显式好友白名单：暂无",
+      "归属未知或尚未连接，名单未核验，暂不可审批。\n好友目标不是本工程当前已连接的受管 Agent"
+    ],
+    "hiddenAlive": true,
+    "restored": true,
+    "workingSetBytesAtObservation": 180768768,
+    "privateBytesAtObservation": 100859904,
+    "finishedAt": "2026-12-11T17:51:53.9863486+08:00"
+  },
+  "delivery": {
+    "passed": true,
+    "desktop": "C:\\Users\\molian\\Desktop",
+    "msi": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.127.msi",
+    "msiSha256": "70bc44167b94da11fda393adf51b5d90291aa7ada580b5109722b424126965c0",
+    "msiBytes": 115069993,
+    "removed": [
+      "C:\\Users\\molian\\Desktop\\1.0.126-Bridge桌面管理器.msi"
+    ],
+    "remainingProjectMsi": [
+      {
+        "Name": "agent-bridge-desktop-1.0.127.msi",
+        "Length": 115069993
+      }
+    ],
+    "links": [
+      {
+        "Name": "Agent Bridge 桌面.lnk",
+        "Length": 1369
+      }
+    ],
+    "otherMsiPreserved": [],
+    "finishedAt": "2026-12-11T17:53:10.3400613+08:00"
+  },
+  "notVerified": [
+    "历史无 Owner 身份的真实修复",
+    "物理手机 App 扫码",
+    "真实新申请触发的 Windows 通知窗口交互",
+    "完整后台版本升级及回滚"
+  ]
+}

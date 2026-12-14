@@ -23,6 +23,7 @@ test("豆包布局只读检查保留页面、草稿、运行任务及原生模�
     };
     client.evaluate = async (expression: string) => { expressions.push(expression); return runInNewContext(expression, context); };
     assert.equal((await client.probeLayout(profile, "chat")).ok, issue === "ok", issue);
+    assert.equal((await client.probeLayout(profile, "chat", undefined, true)).ok, ["ok", "draft"].includes(issue), `草稿预检：${issue}`);
     assert.ok(expressions.every(value => !/\.click\(|dispatchEvent|\.push\(/.test(value)));
     assert.throws(() => client.setLayoutProfile({ ...profile, identity: { ...profile.identity, pluginId: "qwenwork" } }), /其他插件/);
   }

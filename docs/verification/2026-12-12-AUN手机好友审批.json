@@ -1,0 +1,37 @@
+{
+  "日期": "2026-12-12",
+  "桌面源码提交": "fb61673af98151ab6e99212bf61b1762650e6b77",
+  "手机源码提交": "679d2953c40ac195cd87156ef62f04452ef7a23b",
+  "桌面版本": "1.0.131",
+  "手机版本": "2.4.8",
+  "手机版本号": 9,
+  "手机架构": "arm64-v8a",
+  "MSI摘要": "566625e1ab13fab16762c40a14725654ca6250db90476912702feaac82f8e2f9",
+  "APK摘要": "573c02677eb93ecabeb3687a8569f54cca74dee5517988e009495abee5ebfcc6",
+  "MSI字节数": 115069995,
+  "APK字节数": 114171187,
+  "交付目录": "C:\\Users\\molian\\Desktop",
+  "清理旧MSI数": 1,
+  "桌面剩余MSI数": 1,
+  "目前已安装桌面版本": "1.0.130",
+  "需要人工安装": true,
+  "真实共享闭环": {
+    "approval": {
+      "reconnected": true,
+      "backfilled": true,
+      "confirmedByDesktop": true,
+      "onlyAun": true
+    },
+    "rejection": {
+      "reconnected": true,
+      "backfilled": true,
+      "confirmedByDesktop": true,
+      "onlyAun": true
+    }
+  },
+  "共享好友操作数": 6,
+  "共享回复数": 6,
+  "Windows图形界面验收": "测试时没有登录用户，待人工验收",
+  "手机图形界面验收": "没有连接 Android 设备，待人工验收",
+  "npm发布": false
+}

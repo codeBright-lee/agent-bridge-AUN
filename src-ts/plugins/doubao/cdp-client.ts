@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { appendFile, mkdir, realpath, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { AgentOperationError, errorDetails } from "../../agent";
 import type { AgentAttachment, AgentImage, AgentRequest, AgentResponse } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
@@ -11,9 +12,10 @@ import { buildControlProbeExpression, buildControlSelector } from "../../desktop
 import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 
 export interface DoubaoClient {
+  recoverDraft?(signal?: AbortSignal): Promise<void>;
   desktopIdentity?(): Promise<LayoutIdentity | undefined>;
   captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
-  probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
+  probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft?: boolean): Promise<LayoutProbe>;
   setLayoutProfile?(profile?: LayoutProfile): void;
 }
 
@@ -24,8 +26,8 @@ export interface DoubaoHistoryMessage { id?: string; role: "user" | "assistant";
 export interface DoubaoHistoryConversation { id: string; title: string; createdAt?: string; updatedAt?: string; messages: DoubaoHistoryMessage[]; truncated: boolean; }
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
-export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse>; createSession?(name?: string, signal?: AbortSignal): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
+export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; dataDir?: string; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
 
 export function doubaoStreamErrorMessage(data: string): string {
   let code = "";
@@ -285,17 +287,17 @@ export class DoubaoCdpClient implements DoubaoClient {
     if (!version) return;
     return { pluginId: "doubao", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
   }
-  private async layoutState(profile: LayoutProfile): Promise<{ valid: boolean; idle: boolean }> {
+  private async layoutState(profile: LayoutProfile, allowDraft = false): Promise<{ valid: boolean; idle: boolean }> {
     return await this.evaluate(`(() => {
       const editors = [...document.querySelectorAll(${JSON.stringify(buildControlSelector(profile.controls.input))})];
       const native = window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'];
       const running = Boolean(window.__mab_doubao_request_id && window.__mab_doubao_result == null);
       const generating = document.querySelectorAll('button[aria-label="停止生成"],[data-testid="stop_button"]').length > 0;
       return { valid: /^\\/chat(?:\\/\\d+)?\\/?$/.test(location.pathname) && Array.isArray(native),
-        idle: editors.length === 1 && !editors[0].innerText?.trim() && !running && !generating };
+        idle: editors.length === 1 && (${allowDraft} || !editors[0].innerText?.trim()) && !running && !generating };
     })()`) as { valid: boolean; idle: boolean };
   }
-  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft = false): Promise<LayoutProbe> {
     signal?.throwIfAborted();
     const controls: LayoutProbe["controls"] = {};
     if (profile.identity.pluginId !== "doubao" || !this.connected() || !profile.controls.input) return { ok: false, reason: "豆包布局身份、连接或输入控件不符", controls };
@@ -306,7 +308,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
       signal?.throwIfAborted();
     }
-    const state = await this.layoutState(profile);
+    const state = await this.layoutState(profile, allowDraft);
     signal?.throwIfAborted();
     const ok = state.valid && state.idle && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
     return { ok, reason: ok ? "豆包控件及原生页面通过只读检查" : "豆包页面、原生模块、草稿或控件唯一性未通过检查", controls };
@@ -327,8 +329,8 @@ export class DoubaoCdpClient implements DoubaoClient {
   private conversationId = "";
   private readonly closeController = new AbortController();
   private readonly pending = new Map<number, Pending>();
-  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList" | "mode">> & Pick<DoubaoClientOptions, "fetchImpl" | "logger" | "recoverCdp">;
-  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], mode: options.mode ?? "local-computer", timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl, logger: options.logger, recoverCdp: options.recoverCdp }; this.conversationId = this.options.conversationId; }
+  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList" | "mode">> & Pick<DoubaoClientOptions, "fetchImpl" | "logger" | "recoverCdp" | "dataDir">;
+  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], mode: options.mode ?? "local-computer", timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl, logger: options.logger, recoverCdp: options.recoverCdp, dataDir: options.dataDir }; this.conversationId = this.options.conversationId; }
   setPort(port: number): void { this.options.port = port; }
   connected(): boolean { return this.socket?.readyState === 1; }
   async connect(): Promise<void> {
@@ -408,18 +410,68 @@ export class DoubaoCdpClient implements DoubaoClient {
     if (result.error) throw new Error(result.error);
     return result;
   }
-  async createSession(_name?: string): Promise<void> {
+  async recoverDraft(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
     await this.connect();
+    signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
+    try {
+      const selector = this.layoutLiteral("input", '[data-testid="chat_input_input"]');
+      const before = await this.evaluate(`(() => {
+        const input = document.querySelector(${selector});
+        if (!input?.innerText?.trim()) return null;
+        if (document.querySelectorAll(${selector}).length !== 1 || !/^\\/chat(?:\\/\\d+)?\\/?$/.test(location.pathname)
+          || !Array.isArray(window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'])
+          || input.querySelectorAll('[contenteditable="true"]').length !== 1) throw Error('豆包页面、原生模块或输入控件唯一性未通过，未清理草稿');
+        if (document.querySelector('button[aria-label="停止生成"],[data-testid="stop_button"]') || window.__mab_doubao_request_id && window.__mab_doubao_result == null) throw Error('豆包正在生成，不能清理输入');
+        const editor = input.querySelector('[contenteditable="true"]')?.editor;
+        if (!editor?.getJSON || !editor.getHTML || !editor.commands?.clearContent) throw Error('豆包富文本编辑器未就绪，未清理草稿');
+        return { text: input.innerText, url: location.href, doc: editor.getJSON(), html: editor.getHTML() };
+      })()`) as { text: string; url: string; doc: unknown; html: string } | null;
+      signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
+      if (!before) return;
+      const dataDir = this.options.dataDir ?? join(tmpdir(), "agent-bridge-draft-recovery", "doubao");
+      await mkdir(dataDir, { recursive: true, mode: 0o700 });
+      signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
+      const backup = join(dataDir, "draft-recovery.jsonl");
+      await appendFile(backup, JSON.stringify({ time: new Date().toISOString(), ...before }) + "\n", { encoding: "utf8", mode: 0o600 });
+      signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
+      const cleared = await this.evaluate(`(() => {
+        const input = document.querySelector(${selector});
+        const editor = input?.querySelector('[contenteditable="true"]')?.editor;
+        if (!editor || document.querySelectorAll(${selector}).length !== 1 || input.querySelectorAll('[contenteditable="true"]').length !== 1
+          || !Array.isArray(window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'])
+          || location.href !== ${JSON.stringify(before.url)} || input.innerText !== ${JSON.stringify(before.text)}
+          || JSON.stringify(editor.getJSON()) !== ${JSON.stringify(JSON.stringify(before.doc))}
+          || document.querySelector('button[aria-label="停止生成"],[data-testid="stop_button"]')
+          || window.__mab_doubao_request_id && window.__mab_doubao_result == null) return false;
+        // 使用编辑器命令同步内部状态，不能只删除 DOM 中的文字和引用。
+        return editor.commands.clearContent(true) === true && editor.isEmpty === true && !input.innerText.trim();
+      })()`);
+      signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
+      if (cleared !== true) throw new Error("草稿已备份，但输入已变化或清理失败");
+      this.options.logger?.warn(`豆包残留草稿已备份并清空，继续本轮请求；备份：${backup}`);
+    } catch (cause) {
+      signal?.throwIfAborted(); this.closeController.signal.throwIfAborted();
+      throw Object.assign(new Error(`豆包草稿备份或清理未完成，尚未新建或发送：${errorDetails(cause)}`, { cause }), { code: "DOUBAO_DRAFT_PENDING" });
+    }
+  }
+  async createSession(_name?: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    await this.connect();
+    await this.recoverDraft(signal);
     const snapshot = `(() => ({ blank: location.pathname.replace(/\\/+$/, '') === '/chat', input: document.querySelector(${this.layoutLiteral("input", '[data-testid="chat_input_input"]')})?.innerText ?? null, messages: document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length }))()`;
     const before = await this.evaluate(snapshot) as { blank: boolean; input: string | null; messages: number };
-    if (before.input?.trim()) throw new Error("豆包输入框含有未发送内容，不能新建会话");
+    signal?.throwIfAborted();
+    if (before.input?.trim()) throw Object.assign(new Error("豆包输入框在清理后又有新内容，尚未新建或发送，请在同一话题重新发送。"), { code: "DOUBAO_DRAFT_PENDING" });
     if (!before.blank || before.messages) {
       const clicked = await this.evaluate(`(() => { const button = document.querySelector(${this.layoutLiteral("new-session", '[data-testid="create_conversation_button"] [role="button"]')}); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
       if (clicked !== true) throw new Error("豆包新对话入口未找到或不可用");
     }
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 30_000);
     while (Date.now() < deadline) {
+      signal?.throwIfAborted();
       const state = await this.evaluate(snapshot) as typeof before;
+      signal?.throwIfAborted();
       if (state.blank && state.input !== null && !state.input.trim() && state.messages === 0) { this.conversationId = ""; return; }
       await sleep(100, this.closeController.signal);
     }

@@ -1,0 +1,82 @@
+# Agent Bridge 独立桌面
+
+使用 Avalonia 11.3.23 与 C#/.NET 10。界面不加载 ABWeb，也不内嵌浏览器。Windows 首版通过随安装包提供的 Node.js 调用既有安装维护业务；外部 ABWeb 入口始终在系统浏览器打开。
+
+## 运行与验证
+
+开发机需安装 .NET 10 SDK、Node.js，以及本工程 npm 依赖。先运行 `npm run build`，再运行：
+
+```sh
+dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release
+dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release -- --ui
+dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录>
+```
+
+开发期可额外传入 `--node <Node可执行文件>`、`--entry <编译后的installer/node/entry.js>`。优先使用显式安装目录，其次使用程序相邻的维护入口，再尝试本用户标准安装位置和 `~/.agent-bridge/paths.json`，避免解压版调用另一套旧 CLI。路径通过参数列表传递，不使用 shell 拼接。
+
+窗口提供桥接身份、桌面 Agent、诊断与设置三个页面。首次初始化、打开桌面或重新扫描时，会为已发现且尚未关联的程序创建短 AID 并关联，Owner 为 Bridge；自动关联不重启客户端、不发送测试聊天。已有关联与手动取消关联的选择保留。手动接入仍需确认选择与重启许可，手选程序位置也需确认后才保存。
+
+已发现的程序按行显示，已关联的 Agent 自动勾选，可取消关联；未发现程序不显示。已关联项目不会重复作为新建或绑定任务提交。未关联项目默认不勾选，刷新和重新扫描会同步后台实际关联。
+
+全新后台运行后，由后端明确返回 `needsInitialization:true` 时自动初始化管理员；请求仅包含空 `agents` 与 `noDesktopRestart:true`。后台准备任务完成后沿用同一流程。已有身份或初始化进度不自动修改。桌面在提交前保存本地意图凭证；刷新、重新打开或 CLI 回执丢失后仅查询原任务，不自动重复提交。UI 测试需要可用的桌面显示环境；Linux 可设置 `DISPLAY`。
+
+第 1 页显示实时 Owner、归属状态和修复进度。可编辑修复目标，留空表示 Bridge 自身；后台刷新和旧任务完成均保留用户草稿。`ownerEditable:true` 时可提交；经 Gateway 核验确为未锁定的单边声明时，可明确改填新目标并归档原凭证。已锁定外部归属需由原 Owner 正式转移，`ownerTargetLocked:true` 时只允许继续核验原目标。通知提交、操作凭证和确认结果均显示在该页；自身归属也通过标准 SDK 提交 Gateway，双重核验声明和共识后才确认完成。
+
+第 2 页“好友与申请”按已绑定的 Agent 身份显示真实 Owner、显式好友白名单和申请，不依赖扫描是否发现可执行程序。同 Owner 内部联系人沿用独立的自动准入策略，不写入显式白名单。仅未过期的待处理申请提供同意和拒绝；桌面具备该 Agent 的审批权限时才能提交，每次审批仅作用于对应 Agent。无审批权限时提示由真实 Owner 客户端处理。名单读取失败会保留旧结果并禁用审批，刷新成功后恢复。
+
+单个 Agent 归属未知或尚未连接时单独显示错误卡片，不将未核验策略显示成空白名单，也不影响其他 Agent 的正常名单和审批。
+
+桌面保持运行时每 15 秒查询好友待办，收起主窗口后仍继续。新申请通过不抢焦点的轻量窗口提示，逐条显示申请人和目标 Agent，可直接点击“同意”或“拒绝”，也可点击“查看申请”打开第 2 页。按钮与页面共用带原 Owner、申请人和版本核验的审批接口，提交中禁止重复操作，失败保留入口并显示原因；主窗口打开时新申请也只提示一次，同一申请 ID 在本次桌面会话中不重复提示，重启后仍待处理的申请可能再次提示。界面不提供聊天窗口。
+
+关闭窗口收起到托盘。托盘提供后台启停、扫描、复制 AID、日志和登录启动设置，以及“仅退出桌面”和“停止后台并退出”。长任务由维护 CLI 独立执行，桌面退出不会结束任务；重新打开后回读进度。取消会请求执行器在安全阶段停止，不强杀正在切换安装的进程。
+
+## 自包含构建
+
+先提交源码，再运行：
+
+```sh
+node scripts/build-desktop.mjs --dotnet <dotnet路径> --rid win-x64 --output <空输出目录>
+node scripts/build-desktop-portable.mjs --desktop <桌面发布目录> --runtime <Windows Node目录> --native-helper <windows-host.exe> --dependencies <维护依赖node_modules目录> --mobile <手机共享载荷目录> --output <空便携目录>
+node scripts/build-installer.mjs --source-commit <当前完整提交> --installer-version <新MSI版本> --native-helper <windows-host.exe> --desktop-portable <完整便携目录>
+```
+
+MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含维护依赖和手机共享服务端的 `--desktop-portable`，裸 `--desktop` 会被拒绝；不提供桌面载荷时保留原在线安装向导路径。开始菜单与安装配置入口打开桌面；安装和升级可分别选择创建开始菜单、桌面快捷方式，默认均勾选，静默安装以 `BRIDGE_CREATE_STARTMENU=0|1`、`BRIDGE_CREATE_DESKTOP=0|1` 控制。MSI 保留修复与卸载，升级清理本工程旧“管理器”入口。二进制为 `agent-bridge-desktop.exe`，发布目录含 .NET 运行时，无需用户额外安装 .NET。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
+
+`--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的桌面请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
+
+## 维护协议
+
+入口为 `node/entry.js desktop <操作>`，stdin 接收一个 JSON 对象，最多 1 MiB；stdout 返回一行 `{protocolVersion:1,ok,message,data}`。失败返回 `ok:false` 和非零退出码，诊断进入 stderr 与维护日志。C# 通过独立参数调用包内 Node.js，不解析日志或拼接 shell。
+
+| 操作 | 输入 | 返回或行为 |
+| --- | --- | --- |
+| `status` | `{}` | `installed`、`running`、`bridgeAid`、`ownerAid`、`ownerEditable`、`ownerTargetLocked`、`ownerRepair`、`ownershipStatus`、`needsInitialization`、`bindingsAvailable`、`agents`、`task`、`autostart`、`autostartAvailable`、`logPath`、`webUrl`、`error`、`supported` |
+| `scan` | `{}` | `agents` 数组，包含 `id`、`label`、`detected`、`bound`，以及可选 `executablePath`、`aid`、`aids`、`status`、`existingAids`、`error`；`bound` 表示当前实际关联，只读扫描 |
+| `setup` | `{ "noAutostart": false }`，字段可省略 | 启动独立后台准备任务，返回 `task` |
+| `onboard` | 管理员、Owner、显式客户端选择和重启许可 | 启动独立初始化/接入任务，返回 `task` |
+| `owner-repair` | `{ "ownerAid": "目标完整AID" }` | 启动或恢复管理员 Owner 修复任务，返回 `task`；留空解析为 Bridge 自身；同目标沿用原凭证，未锁定的其他目标须明确提交后替换并归档 |
+| `friends-status` | `{}` | `agents` 数组，按已绑定身份返回 `aid`、`pluginId`、可选 `label`、`ownerAid`、`canApprove`、`allowInternalContacts`、`allowExternalContacts`、`allowAllContacts`、`allowedAids`、`deniedAids`、`requests`；单个 Agent 核验失败时返回 `error` 并省略未核验字段 |
+| `friends-decide` | `{ "aid": "目标Agent完整AID", "requestId": "申请凭证", "decision": "approve" }`，拒绝为 `reject` | 由对应 Agent 的真实 Owner 同意或拒绝，返回与 `friends-status` 相同的最新结果 |
+| `friends-mobile-decide` | 原申请的 `aid`、`ownerAid`、`peerAid`、`requestId`、`revision` 和 `decision` | 页面、托盘与手机复用，重新核对权限与有效期，返回实际 `state` |
+| `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
+| `cancel` | `{ "taskId": "任务凭证" }` | 请求执行器安全停止，返回最新 `task` |
+| `start`、`stop`、`restart` | `{}` | 通过既有维护逻辑启停后台，返回状态 |
+| `autostart` | `{ "enabled": true }` | 核验并修改本工程后台登录任务，返回回读值；桌面自身登录入口由 C# 同步设置 |
+
+`onboard` 示例：
+
+```json
+{"bridgeAid":"bridge-demo.agentid.cn","ownerAid":"bridge-demo.agentid.cn","agents":{"qwenwork":{"mode":"create"}},"noDesktopRestart":true}
+```
+
+管理员和 Owner 可省略，沿用原配置或按既有规则创建。`agents` 与 `noDesktopRestart` 必须明确传入；空 `agents` 默认只初始化管理员；`autoDiscover:true` 时同时为已发现且符合自动关联条件的程序创建并绑定短 AID。客户端 `mode` 支持 `create`、`bind`、`skip`；`bind` 必须给出本地已有 `aid`，手选程序可附 `executablePath`。未选客户端不参与安装、身份创建、重启和测试消息。
+
+好友申请包含 `id`、`peer`、`state`、`createdAt`、`expiresAt`，时间为 Unix 毫秒。仅 `state:"pending"` 且尚未过期时允许审批；`canApprove:false` 时桌面只显示申请和真实 Owner。`allowedAids` 表示对应 Agent 的显式白名单，内部自动准入策略不展开为人工好友记录。
+
+任务包含 `id`、`operation`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。Owner 修复的操作凭证与通知状态通过步骤详情和 `ownerRepair` 记录回读。任务记录保存在 `%LOCALAPPDATA%\agent-bridge-aun\desktop-runs\<作用域>`，自动初始化意图保存在状态目录的 `desktop-ui` 子目录，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
+
+## 兼容性与资源口径
+
+首版交付 `win-x64`。Avalonia 的窗口代码可跨平台，但当前维护 CLI 的修改型操作、计划任务、登录启动及桌面客户端扫描仍是 Windows 适配；Mac 需要另行实现并真机验收。
+
+本工程没有新增 C++/Rust UI 桥接层；Avalonia、Skia 及 .NET 自身仍有原生运行库。展开包体与空闲进程内存必须按真实发布物测量；不能以开发缓存大小代表安装大小，也不能以框架名称推断与 Flutter 的量化差距。验收记录放在 `docs/validation/`。

@@ -55,6 +55,7 @@ const doubaoDraftRejection = "豆包输入框含有未发送内容，不能新�
 
 export class NativeTaskNotStartedError extends Error {
   readonly code = "NATIVE_TASK_NOT_STARTED";
+  constructor(message: string, options?: ErrorOptions) { super(message, options); }
 }
 
 /** 仅恢复旧版保存的明确拒绝回执；有其它执行结果时仍保留未知状态。 */
@@ -110,7 +111,8 @@ export class AunNativeTopics {
       await this.guarded(ctx, snapshot, signal, guard);
       const abilities = await this.require(snapshot, ctx, signal, ["agent/task/new", "agent/task/switch", "agent/task/run"]);
       await this.guarded(ctx, snapshot, signal, guard);
-      const selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard);
+      let selected: unknown;
+      selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard);
       if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
       this.selection(selected, String(selected.sessionId));
       onSelected?.(String(selected.sessionId));
@@ -415,11 +417,11 @@ export class AunNativeTopics {
       });
     } catch (error) {
       signal.throwIfAborted();
+      const code = record(error) && typeof error.code === "string" ? error.code : undefined;
       if (snapshot.agentPlugin === "doubao" && path === "agent/task/new" && error instanceof Error
-        && (error.message === doubaoDraftRejection || record(error) && error.code === "DOUBAO_DRAFT_PENDING")) {
+        && (code === "DOUBAO_DRAFT_PENDING" || error.message === doubaoDraftRejection && code === undefined)) {
         throw new NativeTaskNotStartedError("豆包输入框有未发送草稿，本次未创建会话或发送任务；请先在桌面保存或处理草稿，再在原话题发送请求", { cause: error });
       }
-      const code = record(error) && typeof error.code === "string" ? error.code : undefined;
       throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`, { cause: error }), code ? { code } : {});
     }
     signal.throwIfAborted();

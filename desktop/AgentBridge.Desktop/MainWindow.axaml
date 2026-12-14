@@ -1,0 +1,117 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AgentBridge.Desktop.MainWindow" Width="960" Height="710" MinWidth="730" MinHeight="540"
+        Title="Agent Bridge 桌面" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+  <Window.Styles>
+    <Style Selector="Button"><Setter Property="Padding" Value="16,9" /><Setter Property="CornerRadius" Value="7" /></Style>
+    <Style Selector="TextBox"><Setter Property="CornerRadius" Value="7" /></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" Margin="28,22">
+    <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,24">
+      <Border Background="#315D9E" CornerRadius="10" Padding="12,7"><TextBlock Text="AB" Foreground="White" FontSize="22" FontWeight="SemiBold" /></Border>
+      <StackPanel Grid.Column="1" Margin="14,0"><TextBlock Text="Agent Bridge 桌面" FontSize="22" FontWeight="SemiBold" /><StackPanel Orientation="Horizontal" Spacing="12"><TextBlock Text="桌面连接与身份管理" Opacity="0.65" /><TextBlock x:Name="VersionText" Opacity="0.65" /><Button Content="关于" Click="AboutClicked" Padding="8,0" /></StackPanel></StackPanel>
+      <TextBlock Grid.Column="2" x:Name="BackendState" Text="正在读取状态…" VerticalAlignment="Center" />
+    </Grid>
+    <TabControl Grid.Row="1" x:Name="Pages">
+      <TabItem Header="桥接身份">
+        <ScrollViewer><StackPanel Margin="4,20" Spacing="14">
+          <TextBlock Text="桥接管理员身份" FontSize="23" FontWeight="SemiBold" />
+          <TextBlock Text="创建或恢复管理员，沿用已有身份、Owner 和桌面关联。" Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock Text="桥接管理员 AID（留空则自动生成）" /><TextBox x:Name="BridgeAid" Watermark="bridge-xxxxxx.agentid.cn" />
+          <TextBlock Text="Owner AID（留空则以管理员自身作为 Owner）" /><TextBox x:Name="OwnerAid" Watermark="可填写已有 Owner，随后等待其批准" />
+          <TextBlock x:Name="IdentitySummary" Text="尚未读取身份。" TextWrapping="Wrap" />
+          <StackPanel x:Name="OwnerRepairPanel" Spacing="8" IsVisible="False">
+            <TextBlock Text="修复 Owner 归属" FontWeight="SemiBold" />
+            <TextBox x:Name="OwnerRepairAid" Watermark="填写新 Owner 的完整 AID；留空设为桥接自身" TextChanged="OwnerRepairAidChanged" />
+            <Button x:Name="OwnerRepairButton" Content="提交 Owner 修复" Click="OwnerRepairClicked" HorizontalAlignment="Left" IsEnabled="False" />
+            <TextBlock Text="留空表示桥接自身作为 Owner。提交通过 Gateway 核验；已锁定的外部归属需由原 Owner 正式转移。通知、操作凭证和确认结果显示在本页。" Opacity="0.65" TextWrapping="Wrap" />
+          </StackPanel>
+          <WrapPanel>
+            <Button x:Name="PrepareButton" Content="准备 / 修复后台" Click="PrepareClicked" Margin="0,0,10,8" />
+            <Button x:Name="InitializeButton" Content="创建或继续初始化" Click="InitializeClicked" Margin="0,0,10,8" />
+            <Button Content="复制桥接 AID" Click="CopyClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <TextBlock Text="全新后台准备完成后自动初始化身份；等待审批时可收起窗口。" Opacity="0.65" TextWrapping="Wrap" />
+          <TextBlock Text="身份与归属操作进度" FontWeight="SemiBold" />
+          <TextBox x:Name="IdentityProgress" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="110" />
+        </StackPanel></ScrollViewer>
+      </TabItem>
+      <TabItem Header="桌面 Agent">
+        <Grid RowDefinitions="Auto,*,Auto" Margin="4,20">
+          <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="连接你的桌面 Agent" FontSize="23" FontWeight="SemiBold" /><TextBlock Text="勾选即关联，取消勾选即解除关联；状态与 AB Web 使用同一份数据。" Opacity="0.7" TextWrapping="Wrap" /></StackPanel><Button Grid.Column="1" Content="重新扫描" Click="ScanClicked" Margin="14,0,0,0" /></Grid>
+          <ScrollViewer Grid.Row="1" Margin="0,18"><StackPanel Spacing="16">
+            <Border BorderBrush="#30000000" BorderThickness="1" CornerRadius="8">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel>
+                <Grid x:Name="AgentTableHeader" ColumnDefinitions="48,140,130,260,210" ColumnSpacing="8" Margin="8,0" Background="#10000000" Height="42">
+                  <TextBlock Text="关联" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="客户端" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="状态" VerticalAlignment="Center" /><TextBlock Grid.Column="3" Text="Agent AID" VerticalAlignment="Center" /><TextBlock Grid.Column="4" Text="接入方式" VerticalAlignment="Center" />
+                </Grid>
+                <StackPanel x:Name="AgentRows" Spacing="0"><TextBlock Text="正在读取本机客户端…" Margin="12" /></StackPanel>
+              </StackPanel></ScrollViewer>
+            </Border>
+            <Border Height="1" Background="#20000000" Margin="0,8" />
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="好友与申请" FontSize="20" FontWeight="SemiBold" /><Button Grid.Column="1" x:Name="FriendsRefreshButton" Content="刷新好友与申请" Click="FriendsRefreshClicked" Margin="14,0,0,0" /></Grid>
+            <TextBlock x:Name="FriendsStatus" Text="尚未读取好友与申请。" TextWrapping="Wrap" />
+            <StackPanel x:Name="FriendRows" Spacing="12" />
+          </StackPanel></ScrollViewer>
+          <StackPanel Grid.Row="2" Spacing="9">
+            <CheckBox x:Name="AllowRestart" Content="允许重启所选客户端以建立连接（请先保存工作）" />
+            <TextBlock Text="接入会发送一次要求回复固定短语的测试消息，不调用工具或修改文件。" Opacity="0.65" TextWrapping="Wrap" />
+            <TextBlock Text="解除关联保留身份和会话；关联任务的执行进度会显示在下方状态栏。" Opacity="0.65" TextWrapping="Wrap" />
+          </StackPanel>
+        </Grid>
+      </TabItem>
+      <TabItem Header="诊断与设置">
+        <ScrollViewer><StackPanel Margin="4,20" Spacing="14">
+          <TextBlock Text="后台与运行设置" FontSize="23" FontWeight="SemiBold" />
+          <WrapPanel><Button Content="启动后台" Click="StartClicked" Margin="0,0,10,8" /><Button Content="停止后台" Click="StopClicked" Margin="0,0,10,8" /><Button Content="重启后台" Click="RestartClicked" Margin="0,0,10,8" /></WrapPanel>
+          <CheckBox x:Name="AutoStart" Content="登录时启动后台和桌面" Click="AutostartClicked" />
+          <WrapPanel><Button Content="打开日志位置" Click="LogsClicked" Margin="0,0,10,8" /><Button Content="在浏览器打开 ABWeb" Click="WebClicked" Margin="0,0,10,8" /></WrapPanel>
+          <Border Height="1" Background="#20000000" Margin="0,8" />
+          <TextBlock Text="手机共享网络" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Text="开启共享后，使用 T3 Code 手机端扫码，在手机上选择已绑定的 Agent 聊天。会话按 Agent 分别保存。" Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock x:Name="NetworkStatus" Text="尚未读取共享状态。" TextWrapping="Wrap" />
+          <WrapPanel>
+            <Button x:Name="NetworkStartButton" Content="开启手机共享" Click="NetworkStartClicked" Margin="0,0,10,8" />
+            <Button x:Name="NetworkStopButton" Content="关闭手机共享" Click="NetworkStopClicked" Margin="0,0,10,8" IsEnabled="False" />
+            <Button x:Name="NetworkQrButton" Content="生成扫码凭证" Click="NetworkQrClicked" Margin="0,0,10,8" IsEnabled="False" />
+            <Button Content="刷新共享状态" Click="NetworkRefreshClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <TextBlock x:Name="NetworkDetails" Text="共享环境与现有 T3 Code 的配置、会话分别保存。" TextWrapping="Wrap" />
+          <StackPanel x:Name="NetworkQrPanel" IsVisible="False" Spacing="8" HorizontalAlignment="Left">
+            <Border Background="White" Padding="8" CornerRadius="8"><Image x:Name="NetworkQrImage" Width="280" Height="280" /></Border>
+            <TextBlock x:Name="NetworkQrExpiry" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Text="已授权手机" FontWeight="SemiBold" />
+          <TextBlock x:Name="NetworkPeersSummary" Text="可连续生成二维码，添加多台手机。" Opacity="0.7" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="10" Background="#10000000" Margin="0,0,0,-8" MinHeight="36"><TextBlock Text="序号" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="手机身份 AID" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="授权操作" Margin="16,0" VerticalAlignment="Center" /></Grid>
+          <StackPanel x:Name="NetworkPeers" Spacing="8"><TextBlock Text="尚无授权手机。" Opacity="0.65" /></StackPanel>
+          <TextBlock Text="关闭共享会断开手机连接；桌面后台继续运行。" Opacity="0.65" TextWrapping="Wrap" />
+          <Border Height="1" Background="#20000000" Margin="0,8" />
+          <TextBlock Text="每日聊天巡检" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Text="向每个已绑定 Agent 分别发送一道简单题，核对回复并保存巡检记录；巡检在后台独立执行。" Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock Text="每日定时巡检需要托盘桌面保持运行；退出桌面会暂停定时调度，已启动的后台巡检仍会继续。" Opacity="0.7" TextWrapping="Wrap" />
+          <WrapPanel>
+            <CheckBox x:Name="InspectionEnabled" Content="启用每日巡检" Click="InspectionEnabledClicked" Margin="0,0,18,8" />
+            <TextBlock Text="每天（本机时间）" VerticalAlignment="Center" Margin="0,0,8,8" />
+            <TextBox x:Name="InspectionTime" Text="10:00" Watermark="HH:mm" Width="90" MaxLength="5" TextChanged="InspectionTimeChanged" Margin="0,0,10,8" />
+            <Button x:Name="InspectionSaveButton" Content="保存巡检设置" Click="InspectionSaveClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <WrapPanel>
+            <Button x:Name="InspectionRunButton" Content="立即巡检" Click="InspectionRunClicked" Margin="0,0,10,8" />
+            <Button x:Name="InspectionRefreshButton" Content="刷新结果" Click="InspectionRefreshClicked" Margin="0,0,10,8" />
+          </WrapPanel>
+          <TextBlock x:Name="InspectionStatus" Text="尚未读取巡检状态。" TextWrapping="Wrap" />
+          <TextBlock x:Name="InspectionRoot" Text="记录位置：尚未读取" TextWrapping="Wrap" Opacity="0.7" />
+          <StackPanel x:Name="InspectionResults" Spacing="10"><TextBlock Text="尚无巡检记录。" Opacity="0.65" /></StackPanel>
+          <Border Height="1" Background="#20000000" Margin="0,8" />
+          <TextBlock Text="运行详情" FontWeight="SemiBold" /><TextBox x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100" />
+          <TextBlock Text="当前操作" FontWeight="SemiBold" /><TextBox x:Name="ProgressText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="130" />
+          <Button x:Name="CancelButton" Content="请求取消当前任务" Click="CancelClicked" HorizontalAlignment="Left" IsEnabled="False" />
+        </StackPanel></ScrollViewer>
+      </TabItem>
+    </TabControl>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,18,0,0">
+      <TextBlock x:Name="Feedback" Text="关闭窗口后收起到托盘，后台继续运行。" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="收起窗口" Click="HideClicked" Margin="14,0,0,0" />
+    </Grid>
+  </Grid>
+</Window>

@@ -5,13 +5,13 @@ description: 在 Windows 安装、更新或卸载 Agent Bridge，并为本机桌
 
 # 安装 Agent Bridge
 
-脚本需要 Windows x64、Node.js 22.16 或更高版本及 npm。后台和三个默认插件分别通过 npm 获取，总包不再内置插件；WorkBuddy、千问、豆包等桌面插件只在检测到对应客户端后下载。MSI 自带 Node.js、npm 和安装工具，客户机无需预装这些运行环境，安装时同样从 npm 下载后台。AID、后台状态和安装配置统一位于 `%USERPROFILE%\.agent-bridge`；程序文件位于 `%LOCALAPPDATA%\mu-agent-bridge`。
+脚本需要 Windows x64、Node.js 22.16 或更高版本及 npm。后台和三个默认插件分别通过 npm 获取，总包不再内置插件；WorkBuddy、千问、豆包等桌面插件只在检测到对应客户端后下载。MSI 自带 Node.js、npm 和安装工具，客户机无需预装这些运行环境，安装时同样从 npm 下载后台。AID、后台状态和安装配置统一位于 `%USERPROFILE%\.agent-bridge`；程序文件位于 `%LOCALAPPDATA%\agent-bridge-aun`。
 
 安装、升级及首次启动时自动迁移旧目录，无需再让用户挑选身份或逐项确认：旧默认 AUN 目录仅在本次配置使用默认 AUN 路径时迁入新位置；旧配置若把 `aun_path` 指向 `.evolcore`，只移动 Agent Bridge 自己的 `created_aids` 和旧版 `created-aids.json` 账本记录的 `AIDs/<AID>` 子目录，迁移后恢复其绑定。绝不搬动 EvolCore 根目录、未登记 AID 或共享文件，也不顺带搬迁另一份旧默认 AUN 库。冲突时停止并保留源身份和目标数据；迁移成功后只删除已移动的源身份子目录。
 
 开始前确认用户指定的管理员 AID、Owner、桌面 Agent 身份选择和自启动；已有选择直接复用，不重复询问。`--aid` 指定管理员 AID；全新安装省略时生成一个，`--owner` 省略时以管理员自身为 Owner。已有安装始终沿用原管理员与 Owner，不允许借重试转移归属。外部 Owner 必须使用用户提供的真实 AID。桌面 Agent 可用 `--create 客户端=AID` 新建，`--bind 客户端=AID` 绑定本工程已有的本地身份，或 `--skip 客户端` 暂不绑定；未指定时由原自动发现流程处理。安装默认允许重启需要建立调试连接的办公客户端，已就绪连接复用；用户明确禁止时添加 `--no-desktop-restart`。脚本可在 DSH、WorkBuddy、其它桌面 Agent 或 SSH 中执行。关闭自启动使用 `--no-autostart`。
 
-脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\mu-agent-bridge\install-runs`。预检不会创建任务或重启客户端。
+脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\agent-bridge-aun\install-runs`。预检不会创建任务或重启客户端。
 
 先运行一次预检，再运行一次正式安装：
 
@@ -26,7 +26,7 @@ node scripts/install.cjs --aid <用户指定的管理员AID> [--owner <外部Own
 
 桌面绑定后，安装器以管理员 AID 发一条无副作用的连通性测试消息，等待目标桌面 Agent 回复随机校验码；只有收到原请求的正确回复才报告通过。向用户汇报目标 AID 和实际回复，不把投递状态当业务成功。超时保留绑定、校验码和原请求，重试仅查询；发送结果未知且没有请求号时不要手工重复发送，先核对安装日志。已通过项续装不重复测试。
 
-退出码 `0` 表示完成，`2` 表示部分 Agent 未完成，`1` 表示安装中断。失败后保留日志和身份进度；用相同完整命令重试，不重复创建已保存的身份。完成后运行 `aba status` 并汇报后台与插件版本、Bridge AID、桌面 Agent 关联、失败项及日志路径。日志位于 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`。
+退出码 `0` 表示完成，`2` 表示部分 Agent 未完成，`1` 表示安装中断。失败后保留日志和身份进度；用相同完整命令重试，不重复创建已保存的身份。完成后运行 `aba status` 并汇报后台与插件版本、Bridge AID、桌面 Agent 关联、失败项及日志路径。日志位于 `%LOCALAPPDATA%\agent-bridge-aun\maintenance.log`。
 
 卸载先只读预览，确认用户要求后执行：
 
