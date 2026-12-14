@@ -373,6 +373,53 @@ test("AUN 新话题附件拒绝不点击桌面，后续合法文本仍新建原�
   } finally { await f.close(); }
 });
 
+test("豆包草稿明确阻止新建后恢复未开始状态，重启后同话题可重试且不重发旧消息", async () => {
+  const paths: string[] = [], tasks: string[] = [];
+  let draft = true;
+  const f = await fixture("doubao", async (path, params) => {
+    paths.push(path);
+    if (path.endsWith("/new")) {
+      if (draft) throw Object.assign(new Error("请先处理草稿，再在同一话题发送。"), { code: "DOUBAO_DRAFT_PENDING" });
+      return { sessionId: "doubao-pending:fresh", title: "新任务" };
+    }
+    if (path.endsWith("/switch")) return { sessionId: params.sessionId, title: "原任务" };
+    tasks.push(params.task);
+    return { sessionId: "123456", text: "恢复成功" };
+  });
+  try {
+    const stored = async () => JSON.parse(await readFile(join(f.root, "aun/threads.json"), "utf8")).records.find((r: any) => r.threadId === thread);
+    await f.raw({ type: "text", text: "原来被阻止的消息", thread_id: thread });
+    assert.deepEqual(paths, ["agent/task/new"]);
+    assert.equal((await stored()).nativeTask.state, "unstarted");
+    assert.ok(f.sent.some(item => /处理草稿/.test(item.payload?.text ?? "")));
+    await f.restart();
+    draft = false;
+    await f.raw({ type: "text", text: "清理后新发消息", thread_id: thread });
+    await f.raw({ type: "text", text: "继续原任务", thread_id: thread });
+    assert.deepEqual(paths, ["agent/task/new", "agent/task/new", "agent/task/run", "agent/task/switch", "agent/task/run"]);
+    assert.deepEqual(tasks, ["清理后新发消息", "继续原任务"]);
+    assert.equal((await stored()).nativeTask.state, "ready");
+    assert.equal((await stored()).nativeTask.sessionId, "123456");
+  } finally { await f.close(); }
+});
+
+for (const scenario of ["新建超时", "只有旧错误文字", "首轮返回草稿码", "其他插件草稿码"]) test(`AUN ${scenario}仍保留未知状态，后续消息不得重复创建或发送`, async () => {
+  const paths: string[] = [];
+  const f = await fixture(scenario === "其他插件草稿码" ? "workbuddy" : "doubao", async path => {
+    paths.push(path);
+    if (path.endsWith("/new") && scenario === "首轮返回草稿码") return { sessionId: "doubao-pending:started", title: "已新建" };
+    throw Object.assign(new Error("豆包输入框含有未发送内容，不能新建会话"), scenario === "只有旧错误文字" ? {} : { code: scenario === "新建超时" ? "DOUBAO_CDP_TIMEOUT" : "DOUBAO_DRAFT_PENDING" });
+  });
+  try {
+    await f.raw({ type: "text", text: "首条", thread_id: thread });
+    await f.raw({ type: "text", text: "再次尝试", thread_id: thread });
+    assert.deepEqual(paths, scenario === "首轮返回草稿码" ? ["agent/task/new", "agent/task/run"] : ["agent/task/new"]);
+    const saved = JSON.parse(await readFile(join(f.root, "aun/threads.json"), "utf8"));
+    assert.equal(saved.records[0].nativeTask.state, "unknown");
+    assert.ok(f.sent.some(item => /NATIVE_TASK_STATE_UNKNOWN/.test(item.payload?.text ?? "")));
+  } finally { await f.close(); }
+});
+
 test("AUN 新话题同会话并发只新建一次，排队消息恢复首轮落盘的真实 ID", async () => {
   let release!: () => void, entered!: () => void; let selected = "", created = 0;
   const gate = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });

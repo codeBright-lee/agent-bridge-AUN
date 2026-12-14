@@ -51,7 +51,7 @@ import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
 import { collaborationDeadlineSignal, parseCollaborationChain, type CollaborationChain } from "./collaboration-context";
-import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
+import { AunNativeTopics, NativeTaskNotStartedError, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
@@ -87,7 +87,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.93-test.20261214.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.93-test.20261214.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -1178,7 +1178,7 @@ export class AunPlugin implements Plugin {
     });
     await this.menu.load();
     this.friends = new AunFriends(context.dataDir, {
-      agents: () => Object.entries(this.bindings).filter(([, pluginId]) => pluginId !== "manager").map(([aid, pluginId]) => ({ aid, pluginId })),
+      agents: () => Object.entries(this.bindings).map(([aid, pluginId]) => ({ aid, pluginId })),
       binding: aid => this.friendBinding(aid), peerOwner: (peer, viaAid) => this.resolveAunOwner(peer, viaAid), menu: this.menu,
       send: (from, to, payload, params, guard) => {
         const sending: Record<string, unknown> = { ...params, to, payload };
@@ -2429,7 +2429,7 @@ export class AunPlugin implements Plugin {
 
   private async friendBinding(aid: string): Promise<FriendBinding> {
     const connection = this.clients.get(aid), pluginId = this.bindings[aid], association = JSON.stringify([pluginId, this.bindingTimes[aid] ?? ""]);
-    if (!this.acceptingMessages || !connection || !this.store || !pluginId || pluginId === "manager" || !this.isBridgeAid(aid) || this.unbindingAids.has(aid)) throw new FriendError("FRIEND_AGENT_UNAVAILABLE", "好友目标不是本工程当前已连接的受管 Agent");
+    if (!this.acceptingMessages || !connection || !this.store || !pluginId || !this.isBridgeAid(aid) || this.unbindingAids.has(aid)) throw new FriendError("FRIEND_AGENT_UNAVAILABLE", "好友目标不是本工程当前已连接的受管 Agent");
     const verified = await readAunOwnership(this.store, connection.client, aid), snapshot = verified.ownership;
     if (verified.type !== "agent" || snapshot.status !== "consensus" || snapshot.lock !== "locked" || !snapshot.owner_aid
       || !Number.isSafeInteger(snapshot.relation_version) || snapshot.relation_version! < 1) throw new FriendError("FRIEND_OWNERSHIP_UNAVAILABLE", "好友目标尚无可验证的锁定 Owner 与关系版本");
@@ -3331,7 +3331,13 @@ export class AunPlugin implements Plugin {
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
-          result = await output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
+          let created: NativeTaskResult;
+          try { created = await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected); }
+          catch (error) {
+            if (error instanceof NativeTaskNotStartedError) await threads.resetUnstartedNativeTask(topic, { agentPlugin, association }, guard);
+            throw error;
+          }
+          result = await output.finish(created);
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } }, false);

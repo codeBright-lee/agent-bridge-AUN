@@ -178,7 +178,7 @@ test("豆包插件完整调用先返回快速回复题目，下一条回答在�
   const warnings: string[] = [];
   const client = new DoubaoCdpClient({ logger: { warn: message => warnings.push(message) } });
   client.connect = async () => {};
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, document: { querySelector: () => ({ innerText: "" }) }, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
   const plugin = new DoubaoPlugin(client);
   await plugin.activate({ config: {} });
   const question = await plugin.handle({ task: "生成 Word", sessionId: "bridge-session" });

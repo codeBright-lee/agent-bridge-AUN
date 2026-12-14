@@ -262,7 +262,7 @@ export class AunFriends {
         owner_aid: binding.ownerAid, applicant_aid: request.peer, target_agent_aid: target, relation_version: binding.relationVersion,
         received_at_ms: receipt.receivedAt, reason: "not_in_contacts", introduction: { payload_type: "text", text: invite.introduction }, invite,
         ...(proofId ? { proof_id: proofId, qr_proof: qrProof } : {}) };
-      if (receipt.payload.type !== "friend.request.v1" && !next.outbox.some(row => row.id === `request-${eventKey}`)) next.outbox.push({ id: `request-${eventKey}`, from: target, to: binding.ownerAid, binding, payload: event, sent: false });
+      if (target !== binding.ownerAid && receipt.payload.type !== "friend.request.v1" && !next.outbox.some(row => row.id === `request-${eventKey}`)) next.outbox.push({ id: `request-${eventKey}`, from: target, to: binding.ownerAid, binding, payload: event, sent: false });
     } else if (binding.canApprove) this.result(next, request, request.state === "expired" ? "expired" : "accepted", Date.now());
     await this.save(next);
     });

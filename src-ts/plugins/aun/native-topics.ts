@@ -47,6 +47,12 @@ export interface NativeChangesResult {
 export interface CodexEventPage { sessionId: string; cursor: string; goalStatus: string; running: boolean; events: Array<{ type: "text" | "user" | "input" | "status" | "error" | "tool"; text: string; toolCall?: import("../../agent").AgentToolCall }> }
 export type NativeTopicsGuard = () => void | Promise<void>;
 
+/** 只用于原生新建明确在产生副作用前拒绝的情况。 */
+export class NativeTaskNotStartedError extends Error {
+  readonly code = "DOUBAO_DRAFT_PENDING";
+  constructor(cause: unknown) { super(errorMessage(cause), { cause }); }
+}
+
 const requiredTaskPaths = ["agent/task/recent", "agent/task/switch", "agent/task/run"] as const;
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const exactKeys = (value: Record<string, unknown>, allowed: readonly string[]) => Object.keys(value).every(key => allowed.includes(key));
@@ -95,7 +101,12 @@ export class AunNativeTopics {
       await this.guarded(ctx, snapshot, signal, guard);
       const abilities = await this.require(snapshot, ctx, signal, ["agent/task/new", "agent/task/switch", "agent/task/run"]);
       await this.guarded(ctx, snapshot, signal, guard);
-      const selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard);
+      let selected: unknown;
+      try { selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard); }
+      catch (error) {
+        if (snapshot.agentPlugin === "doubao" && record(error) && error.code === "DOUBAO_DRAFT_PENDING") throw new NativeTaskNotStartedError(error);
+        throw error;
+      }
       if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
       this.selection(selected, String(selected.sessionId));
       onSelected?.(String(selected.sessionId));

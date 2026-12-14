@@ -11,6 +11,7 @@ const manager = "bridge.agentid.cn", aid = "qwen.agentid.cn", second = "doubao.a
 async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolean; unknownOwner?: boolean; allowFrom?: string; policy?: Partial<AccessPolicy> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-friends-plugin-")), routes = new Map<string, any>(), handlers = new Map<string, (value: unknown) => void | Promise<void>>();
   const state = { actor: "local" as string | undefined, owner: options.externalOwner ? "external-owner.agentid.cn" : manager, relationVersion: 2, chats: [] as string[], sent: [] as any[],
+    managerOwner: "human.agentid.cn", managerType: "agent", managerLock: "locked",
     disconnectResult: false, reconnectOwner: undefined as string | undefined, resultAttempts: [] as string[] };
   if (options.policy) await writeFile(join(root, "access-policy.json"), JSON.stringify({ schemaVersion: 1, records: { [aid]: { ownerAid: state.owner, accessRevision: "原策略", policy: {
     requestLimit: { maxTimes: 20, coolDown: 60 }, allowInternalContacts: true, allowExternalContacts: false, allowAllContacts: false, allowedAids: [], deniedAids: [], ...options.policy,
@@ -22,9 +23,10 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
       load(target: string) { if (!stored.includes(target)) throw new Error("本地没有该外部 Owner 的密钥"); return { ok: true, data: { aid: target } }; }
       async resolve(target: string) {
         if (options.unknownOwner && target === aid) return { ok: false, error: { code: "TIMEOUT", message: "归属暂不可读" } };
-        const owner = [aid, second].includes(target) ? state.owner : target === manager ? "human.agentid.cn" : "other.agentid.cn";
-        return { ok: true, data: { agent_md: { aid: target, content: `---\naid: ${target}\ntype: agent\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: "verified" } },
-          ownership: { status: "consensus", sub_aid: target, owner_aid: owner, cached: false, relation_version: state.relationVersion, lock: "locked" } } };
+        const owner = [aid, second].includes(target) ? state.owner : target === manager ? state.managerOwner : "other.agentid.cn";
+        const type = target === manager ? state.managerType : "agent";
+        return { ok: true, data: { agent_md: { aid: target, content: `---\naid: ${target}\ntype: ${type}\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: "verified" } },
+          ownership: { status: "consensus", sub_aid: target, owner_aid: owner, cached: false, relation_version: state.relationVersion, lock: target === manager ? state.managerLock : "locked" } } };
       }
       close() {}
     },
@@ -44,7 +46,7 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => { state.chats.push(message.text); } } });
-  await plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [manager]: "manager", [aid]: "qwen", [second]: "doubao" },
+  await plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [aid]: "qwen", [second]: "doubao", [manager]: "manager" },
     binding_times: { [aid]: "关联一", [second]: "关联一" }, allow_from: options.allowFrom ?? "" },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }), managementActor: () => state.actor as any,
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
@@ -56,10 +58,10 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(text: string) { this.body = JSON.parse(text); } };
       await routes.get("POST /api/plugins/aun/commands")(request, response); return response;
     },
-    async invite() {
-      const now = Date.now(), payload = { type: "friend.invite.v1", schema_version: 1, invite_id: `invite-${++serial}`, applicant_aid: peer, target_aid: aid,
+    async invite(target = aid) {
+      const now = Date.now(), payload = { type: "friend.invite.v1", schema_version: 1, invite_id: `invite-${++serial}`, applicant_aid: peer, target_aid: target,
         created_at_ms: now, expires_at_ms: now + 3 * 86400000, introduction: "请允许我联系这个 Agent" };
-      const returned = handlers.get(aid)!({ from: peer, to: aid, encrypted: true, message_id: `message-${serial}`, payload });
+      const returned = handlers.get(target)!({ from: peer, to: target, encrypted: true, message_id: `message-${serial}`, payload });
       assert.ok(returned instanceof Promise, "SDK 必须等待收据持久化 Promise"); await returned;
       assert.equal(JSON.parse(await readFile(join(root, "friends.json"), "utf8")).inbox.length, serial);
       await (plugin as any).friends.flush();
@@ -75,7 +77,7 @@ test("friends 管理鉴权与固定接口接线，控制收件不进模型且只
     f.state.actor = undefined; assert.equal((await f.command()).body.data.code, "MANAGEMENT_AUTH_REQUIRED");
     f.state.actor = "local"; await f.invite();
     let response = await f.command(); assert.equal(response.statusCode, 200, response.body.message);
-    const agents = response.body.data.agents; assert.deepEqual(agents.map((item: any) => item.aid), [aid, second]); assert.equal(agents[0].canApprove, true);
+    const agents = response.body.data.agents; assert.deepEqual(agents.map((item: any) => item.aid), [aid, second, manager]); assert.equal(agents[0].canApprove, true);
     const request = agents[0].requests[0]; assert.equal(request.state, "pending"); assert.deepEqual(f.state.chats, []);
     assert.equal((await f.command(["approve", request.id, "--self", aid])).body.data.state, "approved");
     await (f.plugin as any).friends.flush(); response = await f.command();
@@ -84,6 +86,53 @@ test("friends 管理鉴权与固定接口接线，控制收件不进模型且只
     assert.deepEqual(f.state.chats, []); assert.equal((await f.command(["approve", request.id, "--self", second])).body.ok, false);
     assert.equal((await f.command(["list", "extra"])).body.data.code, "FRIEND_ARGUMENT_INVALID");
     await f.chat("another.agentid.cn"); assert.equal(f.state.chats.length, 1, "保存好友名单后，既有全开放策略仍须继续生效");
+  } finally { await f.close(); }
+});
+
+test("Bridge 自己作为 Owner 时，好友邀请显示为待办，明确决定后才回复申请人", async () => {
+  for (const action of ["approve", "reject"]) {
+    const f = await fixture();
+    try {
+      f.state.managerOwner = manager; await f.invite(manager);
+      const agents = (await f.command()).body.data.agents;
+      const bridge = agents.find((item: any) => item.aid === manager);
+      assert.ok(bridge, "好友列表必须包含 Bridge 自身");
+      assert.equal(bridge.ownerAid, manager); assert.equal(bridge.canApprove, true);
+      const request = bridge.requests[0]; assert.equal(request.state, "pending"); assert.equal(request.peer, peer);
+      assert.deepEqual(bridge.allowedAids, []); assert.equal(f.state.sent.length, 0, "待办已在本机，不向自己转交或提前答复申请人");
+      assert.deepEqual(f.state.chats, []);
+      const decision = await f.command([action, request.id, "--self", manager, "--owner", manager, "--revision", request.revision]);
+      assert.equal(decision.body.data.state, action === "approve" ? "approved" : "rejected", decision.body.message);
+      await (f.plugin as any).friends.flush();
+      const updated = (await f.command()).body.data.agents;
+      assert.deepEqual(updated.find((item: any) => item.aid === manager).allowedAids, action === "approve" ? [peer] : []);
+      assert.ok(updated.filter((item: any) => item.aid !== manager).every((item: any) => item.allowedAids.length === 0));
+      const results = f.state.sent.filter(item => item.payload.type === "friend.invite.result.v1");
+      assert.equal(results.length, 1); assert.equal(results[0].from, manager); assert.equal(results[0].to, peer);
+      assert.equal(results[0].payload.target_aid, manager); assert.equal(results[0].payload.status, action === "approve" ? "accepted" : "rejected");
+    } finally { await f.close(); }
+  }
+});
+
+test("Bridge 的旧入站收据在归属可用后恢复，未锁定或类型不符时不可审批", async () => {
+  const f = await fixture();
+  try {
+    f.state.managerOwner = manager; f.state.managerLock = "unlocked"; await f.invite(manager);
+    let bridge = (await f.command()).body.data.agents.find((item: any) => item.aid === manager);
+    assert.ok(bridge); assert.equal(bridge.canApprove, false); assert.deepEqual(bridge.requests, []);
+    let disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.equal(disk.inbox[0].state, "pending");
+    f.state.managerLock = "locked"; f.state.managerType = "human"; await (f.plugin as any).friends.flush();
+    bridge = (await f.command()).body.data.agents.find((item: any) => item.aid === manager);
+    assert.equal(bridge.canApprove, false); assert.deepEqual(bridge.requests, []);
+    f.state.managerType = "agent"; await (f.plugin as any).friends.flush();
+    bridge = (await f.command()).body.data.agents.find((item: any) => item.aid === manager);
+    assert.equal(bridge.canApprove, true); assert.equal(bridge.requests.length, 1); assert.equal(bridge.requests[0].state, "pending");
+    disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.equal(disk.inbox[0].state, "processed");
+    const request = bridge.requests[0]; f.state.managerOwner = "human.agentid.cn";
+    assert.equal((await f.command(["approve", request.id, "--self", manager])).body.ok, false);
+    bridge = (await f.command()).body.data.agents.find((item: any) => item.aid === manager);
+    assert.equal(bridge.canApprove, false); assert.equal(bridge.requests[0].state, "invalidated"); assert.deepEqual(bridge.allowedAids, []);
+    assert.equal(f.state.sent.some(item => item.payload.type === "friend.invite.result.v1"), false);
   } finally { await f.close(); }
 });
 

@@ -162,6 +162,27 @@ test("AUN 新建原生映射持久化，目录投影去重且删除不复活同�
   } finally { await f.close(); }
 });
 
+test("明确未开始的原生任务仅能按原身份和代次恢复，已绑定或删除话题拒绝恢复", async () => {
+  const expected = { agentPlugin: "doubao", association: "原关联" };
+  const f = await fixture({ plugin: () => expected.agentPlugin, association: () => expected.association });
+  try {
+    const record = await f.service.register(context, { name: "保留话题", message: message("first", 10) });
+    await f.service.bindNativeTask(record, { ...expected, state: "unknown" }, () => {});
+    const reset = (target = record, binding = expected, guard = () => {}) => f.service.resetUnstartedNativeTask(target, binding, guard);
+    for (const binding of [{ ...expected, agentPlugin: "workbuddy" }, { ...expected, association: "已改绑" }]) await assert.rejects(reset(record, binding), { code: "INVALID_STATE" });
+    await assert.rejects(reset({ ...record, sessionId: "已更换代次" }), { code: "INVALID_STATE" });
+    await assert.rejects(reset(record, expected, () => { throw new Error("权限已撤销"); }), /权限已撤销/);
+    assert.equal((await f.service.store.read()).records[0].nativeTask?.state, "unknown");
+    await reset();
+    assert.deepEqual((await f.make().store.read()).records[0].nativeTask, { ...expected, state: "unstarted" });
+    await f.service.bindNativeTask(record, { ...expected, state: "unknown" }, () => {});
+    await f.service.bindNativeTask(record, { ...expected, state: "ready", sessionId: "原生任务" }, () => {});
+    await assert.rejects(reset(), { code: "INVALID_STATE" });
+    await f.service.remove(context, thread, false);
+    await assert.rejects(reset(), { code: "INVALID_STATE" });
+  } finally { await f.close(); }
+});
+
 test("Codex 新建话题同步工作目录，不导入无关全局线程，保留改名", async () => {
   let cwd = "/home/test/agent_bridge";
   const f = await fixture({ plugin: () => "codex-tunnel", association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "codex-tunnel", association: "关联一",

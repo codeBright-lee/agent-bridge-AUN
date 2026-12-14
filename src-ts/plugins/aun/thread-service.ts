@@ -278,6 +278,17 @@ export class AunThreadService {
       current.nativeTask = nativeTask;
     }, guard);
   }
+  async resetUnstartedNativeTask(record: ThreadRecord, expected: { agentPlugin: string; association: string }, guard: () => void | Promise<void>): Promise<void> {
+    await this.store.transaction(file => {
+      const current = file.records.find(r => key(r) === key(record));
+      if (!current || current.deleted || current.sessionId !== record.sessionId || current.nativeProjection
+        || current.nativeTask?.state !== "unknown" || current.nativeTask.sessionId
+        || current.nativeTask.agentPlugin !== expected.agentPlugin || current.nativeTask.association !== expected.association) {
+        throw new AunThreadError("INVALID_STATE", "话题代次或原生任务关联已变化，不能恢复未开始状态");
+      }
+      current.nativeTask = { ...expected, state: "unstarted" };
+    }, guard);
+  }
   async rename(context: ThreadContext, ref: string, name: string, op?: ThreadOperation): Promise<ThreadRecord> {
     const normalized = topicTitle(name, true);
     const record = await this.mutate(["rename", context, ref, normalized], op, file => {
