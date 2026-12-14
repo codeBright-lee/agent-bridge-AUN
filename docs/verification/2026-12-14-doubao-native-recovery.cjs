@@ -6,8 +6,9 @@ const root = path.resolve(process.argv[3] || "."), mode = process.argv[2];
 const install = path.join(process.env.LOCALAPPDATA, "mu-agent-bridge");
 const state = path.join(process.env.USERPROFILE, ".agent-bridge", "state");
 const live = path.join(state, "npm/agent-bridge-auncore/node_modules/agent-bridge-auncore");
+const prefix = path.resolve(live, "../..");
 const candidate = path.join(root, "candidate"), backup = path.join(root, "original-package");
-process.env.NODE_PATH = [path.dirname(live), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
+process.env.NODE_PATH = [path.join(live, "node_modules"), path.dirname(live), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
 require("node:module").Module._initPaths();
 const read = async file => JSON.parse((await fs.readFile(file, "utf8")).replace(/^\uFEFF/, ""));
 const sha = value => createHash("sha256").update(value).digest("hex");
@@ -19,13 +20,14 @@ async function api(route, body) {
     signal: AbortSignal.timeout(120000),
   });
   const result = await response.json();
-  assert.ok(response.ok, `后台接口失败：${route}，HTTP ${response.status}`);
+  assert.ok(response.ok, `后台接口失败：${route}，HTTP ${response.status}，${result.error || ""}`);
   return result;
 }
 async function digest(directory) {
   const entries = [];
   async function walk(relative = "") {
     for (const entry of await fs.readdir(path.join(directory, relative), { withFileTypes: true })) {
+      if (!relative && entry.name === "node_modules") continue;
       const file = relative + entry.name;
       if (entry.isDirectory()) await walk(file + "/");
       else { assert.ok(entry.isFile(), "候选含不支持的文件类型"); entries.push([file, sha(await fs.readFile(path.join(directory, file)))]); }
@@ -42,7 +44,8 @@ async function snapshot() {
   assert.equal(aun.status, "ready"); assert.equal(path.resolve(aun.path), live);
   return { pid: (await read(path.join(state, "daemon-address.json"))).pid, version: aun.version,
     config: sha(await fs.readFile(path.join(state, "aun/config.json"))),
-    others: plugins.filter(item => item.id !== "aun").map(({ id, version, status }) => ({ id, version, status })), package: await digest(live) };
+    others: plugins.filter(item => item.id !== "aun").map(({ id, version, status }) => ({ id, version, status })), package: await digest(live),
+    dependencies: await fs.access(path.join(live, "node_modules")).then(() => digest(path.join(live, "node_modules")), () => null) };
 }
 async function deploy() {
   const artifact = await read(path.join(root, "artifact.json")), before = await snapshot();
@@ -51,34 +54,35 @@ async function deploy() {
   const entry = require(path.join(candidate, "dist/src-ts/plugins/aun/index.js"));
   assert.equal(new entry.default().manifest.version, artifact.version);
   assert.equal(await fs.access(backup).then(() => true, () => false), false, "备份已存在，拒绝覆盖");
+  await fs.cp(prefix, backup, { recursive: true });
+  const cache = path.join(state, "downloads/agent-bridge-auncore", artifact.version);
+  assert.equal(await fs.access(cache).then(() => true, () => false), false, "升级缓存已存在，拒绝覆盖");
+  await fs.cp(prefix, cache, { recursive: true });
+  const staged = path.join(cache, "node_modules/agent-bridge-auncore");
+  for (const file of await fs.readdir(staged)) if (file !== "node_modules") await fs.rm(path.join(staged, file), { recursive: true, force: true });
+  await fs.cp(candidate, staged, { recursive: true });
+  assert.equal(await digest(staged), artifact.packageDigest);
   await save("deploy.json", { artifact, before, passed: false });
-  let moved = false, swapped = false;
   try {
-    await api("/api/plugins/aun/stop", {});
-    await fs.rename(live, backup); moved = true;
-    await fs.rename(candidate, live); swapped = true;
-    await api("/api/plugins/aun/start", {});
+    await api("/api/plugins/aun/update", { packageName: "agent-bridge-auncore", version: artifact.version });
     const after = await snapshot();
     assert.equal(after.version, artifact.version); assert.equal(after.package, artifact.packageDigest);
     assert.equal(after.pid, before.pid); assert.equal(after.config, before.config); assert.deepEqual(after.others, before.others);
+    assert.equal(after.dependencies, before.dependencies);
     await save("deploy.json", { artifact, before, after, passed: true, at: new Date().toISOString() });
     console.log(JSON.stringify({ deployed: true, version: after.version, sourceCommit: artifact.sourceCommit, packageDigest: after.package }));
   } catch (error) {
-    await api("/api/plugins/aun/stop", {});
-    if (swapped) await fs.rename(live, candidate);
-    if (moved) await fs.rename(backup, live);
-    await api("/api/plugins/aun/start", {});
-    assert.equal((await snapshot()).package, before.package);
+    if ((await snapshot()).package !== before.package) await rollback();
     throw error;
   }
 }
 async function rollback() {
   const record = await read(path.join(root, "deploy.json"));
-  await api("/api/plugins/aun/stop", {});
-  await fs.rename(live, path.join(root, "rolled-back-candidate"));
-  await fs.rename(backup, live);
-  await api("/api/plugins/aun/start", {});
-  assert.equal((await snapshot()).package, record.before.package);
+  const cache = path.join(state, "downloads/agent-bridge-auncore", record.before.version);
+  assert.equal(await fs.access(cache).then(() => true, () => false), false, "回滚缓存已存在，拒绝覆盖");
+  await fs.cp(backup, cache, { recursive: true });
+  await api("/api/plugins/aun/update", { packageName: "agent-bridge-auncore", version: record.before.version });
+  const after = await snapshot(); assert.equal(after.package, record.before.package); assert.equal(after.version, record.before.version);
   console.log(JSON.stringify({ rolledBack: true }));
 }
 async function chat() {
