@@ -74,9 +74,19 @@ public sealed class App : Application
             _ = Program.Instance!.ListenAsync(close => Dispatcher.UIThread.Post(() => { if (close) Exit(); else Show(); }));
             if (lifetime.Args?.Contains("--tray") == true)
             {
-                window.Opened += (_, _) => window.Hide();
+                ConfigureTrayStartup(window);
             }
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static void ConfigureTrayStartup(Window window)
+    {
+        void HideInitially(object? sender, EventArgs args)
+        {
+            window.Opened -= HideInitially;
+            window.Hide();
+        }
+        window.Opened += HideInitially;
     }
 }

@@ -33,6 +33,15 @@ internal static class DesktopUiTests
 
     private static async Task VerifyAsync(string node)
     {
+        var trayWindow = new Window();
+        typeof(App).GetMethod("ConfigureTrayStartup", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [trayWindow]);
+        trayWindow.Show();
+        Check(!trayWindow.IsVisible, "托盘启动时首次打开自动收起");
+        trayWindow.Show();
+        Check(trayWindow.IsVisible, "托盘启动后可重新打开主窗口");
+        trayWindow.Hide(); trayWindow.Show();
+        Check(trayWindow.IsVisible, "关闭收起后仍可重复打开主窗口");
+        trayWindow.Close();
         var root = Path.Combine(Path.GetTempPath(), "bridge-ui-" + Guid.NewGuid());
         Directory.CreateDirectory(root);
         var previousState = Environment.GetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR");
