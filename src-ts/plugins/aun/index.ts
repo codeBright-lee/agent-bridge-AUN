@@ -51,7 +51,7 @@ import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
 import { collaborationDeadlineSignal, parseCollaborationChain, type CollaborationChain } from "./collaboration-context";
-import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
+import { AunNativeTopics, NativeTaskNotStartedError, hasUnstartedDoubaoReceipt, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
@@ -86,7 +86,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.92", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.93-test.20261214.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3184,6 +3184,10 @@ export class AunPlugin implements Plugin {
     let stage = "检查任务能力";
     try {
       await guard();
+      if (current.nativeTask?.association === association && current.nativeTask.agentPlugin === agentPlugin && hasUnstartedDoubaoReceipt(current)) {
+        await threads.resetUnstartedNativeTask(current, guard);
+        current.nativeTask = { ...current.nativeTask, state: "unstarted" };
+      }
       if (!current.nativeTask) {
         const capabilities = await nativeTopics.capabilities(nativeContext, signal);
         await guard();
@@ -3207,7 +3211,14 @@ export class AunPlugin implements Plugin {
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
-          result = await output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
+          try {
+            result = await output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
+          } catch (error) {
+            if (error instanceof NativeTaskNotStartedError) {
+              await threads.resetUnstartedNativeTask({ ...topic, nativeTask: { agentPlugin, association, state: "unknown" } }, guard);
+            }
+            throw error;
+          }
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } }, false);

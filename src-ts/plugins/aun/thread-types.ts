@@ -83,7 +83,7 @@ export interface ThreadRecord {
   nativeAssociation?: string; nativeTitle?: string;
   nativeCwd?: string;
   nativeGoalLabel?: string;
-  nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string };
+  nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string; attemptedAt?: number };
   renamePending?: boolean;
   retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[]; nativeTask?: ThreadRecord["nativeTask"] }>;
 }

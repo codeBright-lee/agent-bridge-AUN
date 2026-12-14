@@ -246,6 +246,20 @@ test("create 连续新建和首轮执行，允许临时句柄转换但拒绝永�
   await assert.rejects(mismatched.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {}), /身份/);
 });
 
+test("豆包新建因草稿明确拒绝时保留未启动错误码，首轮错误仍按结果未知处理", async () => {
+  for (const path of ["agent/task/new", "agent/task/run"]) {
+    const f = fixture({ available: [...paths, "agent/task/new"], handle: async current => {
+      if (current === path) throw new Error("豆包输入框含有未发送内容，不能新建会话");
+      return { sessionId: "native-first", title: "新任务" };
+    } });
+    await assert.rejects(f.topics.create({ ...context, agentPlugin: "doubao" }, "首轮", new AbortController().signal, () => {}, () => {}), error => {
+      assert.equal((error as { code?: string }).code, path.endsWith("/new") ? "NATIVE_TASK_NOT_STARTED" : undefined);
+      return true;
+    });
+    assert.equal(f.calls.filter(call => call.path === "agent/task/run").length, path.endsWith("/new") ? 0 : 1);
+  }
+});
+
 test("create 对无效句柄、无原生 ID 和取消不重复新建，也不误发首轮", async () => {
   const invalid = fixture({ available: [...paths, "agent/task/new"], handle: async () => ({ sessionId: "", title: "空句柄" }) });
   await assert.rejects(invalid.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {}), /有效会话句柄/);

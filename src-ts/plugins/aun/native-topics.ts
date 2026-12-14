@@ -51,6 +51,21 @@ const requiredTaskPaths = ["agent/task/recent", "agent/task/switch", "agent/task
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const exactKeys = (value: Record<string, unknown>, allowed: readonly string[]) => Object.keys(value).every(key => allowed.includes(key));
 const validText = (value: unknown, max: number) => typeof value === "string" && value.length > 0 && value.length <= max;
+const doubaoDraftRejection = "豆包输入框含有未发送内容，不能新建会话";
+
+export class NativeTaskNotStartedError extends Error {
+  readonly code = "NATIVE_TASK_NOT_STARTED";
+}
+
+/** 仅恢复旧版保存的明确拒绝回执；有其它执行结果时仍保留未知状态。 */
+export function hasUnstartedDoubaoReceipt(topic: import("./thread-types").ThreadRecord): boolean {
+  if (topic.nativeTask?.agentPlugin !== "doubao" || topic.nativeTask.state !== "unknown" || topic.nativeTask.attemptedAt !== undefined) return false;
+  const first = topic.messages.findIndex(message => message.dir === "in" && message.msgId === topic.firstMessageId);
+  if (first < 0) return false;
+  const replies = topic.messages.slice(first + 1).filter(message => message.dir === "out" && message.from === topic.self && message.to === topic.peer);
+  const refusal = `原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：${doubaoDraftRejection}；原因：${doubaoDraftRejection}`;
+  return replies[0]?.content === refusal && replies.slice(1).every(message => message.content.startsWith("原生话题执行失败（阶段：恢复原生任务，错误码：NATIVE_TASK_STATE_UNKNOWN）："));
+}
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 
@@ -400,6 +415,9 @@ export class AunNativeTopics {
       });
     } catch (error) {
       signal.throwIfAborted();
+      if (snapshot.agentPlugin === "doubao" && path === "agent/task/new" && error instanceof Error && error.message === doubaoDraftRejection) {
+        throw new NativeTaskNotStartedError("豆包输入框有未发送草稿，本次未创建会话或发送任务；请先在桌面保存或处理草稿，再在原话题发送请求", { cause: error });
+      }
       const code = record(error) && typeof error.code === "string" ? error.code : undefined;
       throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`, { cause: error }), code ? { code } : {});
     }

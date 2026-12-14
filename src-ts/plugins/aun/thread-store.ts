@@ -20,6 +20,7 @@ function validate(value: any): value is ThreadFile {
       && (r.nativeTask === undefined || object(r.nativeTask) && r.nativeProjection === undefined
         && (isTopicId(r.threadId) || r.threadId === mainTopicId(r.self, r.peer) && r.nativeTask.agentPlugin === "codex-tunnel")
         && typeof r.nativeTask.agentPlugin === "string" && !!r.nativeTask.agentPlugin && typeof r.nativeTask.association === "string"
+        && (r.nativeTask.attemptedAt === undefined || number(r.nativeTask.attemptedAt))
         && (["unstarted", "unknown"].includes(r.nativeTask.state) && r.nativeTask.sessionId === undefined
           || r.nativeTask.state === "ready" && typeof r.nativeTask.sessionId === "string" && !!r.nativeTask.sessionId
             && r.nativeTask.sessionId.length <= 512 && !/[\u0000-\u001f\u007f]/.test(r.nativeTask.sessionId)))

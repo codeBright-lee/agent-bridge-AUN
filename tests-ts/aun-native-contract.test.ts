@@ -854,6 +854,115 @@ test("Codex 目标停止不掩盖 AUN 正文投递失败", async () => {
   } finally { await f.close(); }
 });
 
+test("豆包新话题因草稿拒绝后允许原话题重试，成功后续聊复用同一会话", async () => {
+  let draft = true;
+  const f = await fixture({ pluginId: "doubao", available: [...abilityPaths, "agent/task/new"], beforeAbilityStart: async path => {
+    if (draft && path === "agent/task/new") throw new Error("豆包输入框含有未发送内容，不能新建会话");
+  } });
+  const topic = `thread-${randomUUID()}`;
+  try {
+    await f.raw({ type: "text", text: "首次请求", thread_id: topic });
+    let record = (await (f.plugin as any).threads.store.read()).records.find((r: any) => r.threadId === topic);
+    assert.equal(record.nativeTask.state, "unstarted");
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+    assert.ok(f.sent.some(item => item.payload.text?.includes("草稿") && item.payload.text?.includes("NATIVE_TASK_NOT_STARTED")));
+    draft = false;
+    await f.restart();
+    await f.raw({ type: "text", text: "处理草稿后再次请求", thread_id: topic });
+    record = (await (f.plugin as any).threads.store.read()).records.find((r: any) => r.threadId === topic);
+    assert.equal(record.nativeTask.state, "ready");
+    const id = record.nativeTask.sessionId;
+    await f.raw({ type: "text", text: "继续聊天", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 2);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 2);
+    assert.ok(f.abilityCalls.some(call => call.path.endsWith("/switch") && call.params.sessionId === id));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+for (const phase of ["new", "run"]) test(`豆包 ${phase} 结果未知时保留原话题保护且不重新创建或发送`, async () => {
+  const f = await fixture({ pluginId: "doubao", available: [...abilityPaths, "agent/task/new"], beforeAbilityStart: async path => {
+    if (path === `agent/task/${phase}`) throw new Error(phase === "new" ? "新建结果超时" : "豆包输入框含有未发送内容，不能新建会话");
+  } });
+  const topic = `thread-${randomUUID()}`;
+  try {
+    await f.raw({ type: "text", text: "首次请求", thread_id: topic });
+    const count = f.abilityCalls.length;
+    await f.restart();
+    await f.raw({ type: "text", text: "再次请求", thread_id: topic });
+    assert.equal(f.abilityCalls.length, count);
+    const record = (await (f.plugin as any).threads.store.read()).records.find((r: any) => r.threadId === topic);
+    assert.equal(record.nativeTask.state, "unknown");
+    assert.ok(f.sent.some(item => item.payload.text?.includes("NATIVE_TASK_STATE_UNKNOWN")));
+  } finally { await f.close(); }
+});
+
+test("豆包旧版话题仅凭已保存的新建前草稿拒绝回执恢复，普通未知状态不恢复", async () => {
+  for (const known of [true, false]) {
+    const f = await fixture({ pluginId: "doubao", available: [...abilityPaths, "agent/task/new"] });
+    const topic = `thread-${randomUUID()}`, threads = (f.plugin as any).threads;
+    try {
+      const record = await threads.register({ self, peer: owner, threadId: topic }, {
+        message: { msgId: randomUUID(), dir: "in", from: owner, to: self, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "旧版首次请求" },
+      });
+      await threads.bindNativeTask(record, { agentPlugin: "doubao", association: "binding-v1", state: "unknown" }, () => {});
+      await threads.store.transaction((file: any) => { delete file.records.find((r: any) => r.threadId === topic).nativeTask.attemptedAt; });
+      if (known) await threads.append(record, { msgId: randomUUID(), dir: "out", from: self, to: owner, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：豆包输入框含有未发送内容，不能新建会话；原因：豆包输入框含有未发送内容，不能新建会话" });
+      await f.restart();
+      await f.raw({ type: "text", text: "草稿处理后重试", thread_id: topic });
+      assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, known ? 1 : 0);
+      assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, known ? 1 : 0);
+    } finally { await f.close(); }
+  }
+});
+
+test("豆包旧拒绝回执恢复后新建结果未知且回执未落盘，重启不能再次恢复旧证据", async () => {
+  const f = await fixture({ pluginId: "doubao", available: [...abilityPaths, "agent/task/new"], beforeAbilityStart: async path => {
+    if (path === "agent/task/new") throw new Error("新建结果未知");
+  } });
+  const topic = `thread-${randomUUID()}`, threads = (f.plugin as any).threads;
+  try {
+    const record = await threads.register({ self, peer: owner, threadId: topic }, {
+      message: { msgId: randomUUID(), dir: "in", from: owner, to: self, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "旧版首次请求" },
+    });
+    await threads.bindNativeTask(record, { agentPlugin: "doubao", association: "binding-v1", state: "unknown" }, () => {});
+    const refusalId = randomUUID();
+    await threads.append(record, { msgId: refusalId, dir: "out", from: self, to: owner, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：豆包输入框含有未发送内容，不能新建会话；原因：豆包输入框含有未发送内容，不能新建会话" });
+    await threads.store.transaction((file: any) => { delete file.records.find((r: any) => r.threadId === topic).nativeTask.attemptedAt; });
+    await f.raw({ type: "text", text: "恢复后首次请求", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    await threads.store.transaction((file: any) => {
+      const current = file.records.find((r: any) => r.threadId === topic);
+      current.messages = current.messages.filter((m: any) => m.dir !== "out" || m.msgId === refusalId);
+    });
+    await f.restart();
+    await f.raw({ type: "text", text: "重启后请求", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+  } finally { await f.close(); }
+});
+
+test("豆包删除重建后的未知任务不能凭旧代次草稿拒绝回执恢复", async () => {
+  const f = await fixture({ pluginId: "doubao", available: [...abilityPaths, "agent/task/new"] });
+  const topic = `thread-${randomUUID()}`, threads = (f.plugin as any).threads;
+  try {
+    const record = await threads.register({ self, peer: owner, threadId: topic }, {
+      message: { msgId: randomUUID(), dir: "in", from: owner, to: self, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "旧代次请求" },
+    });
+    await threads.append(record, { msgId: randomUUID(), dir: "out", from: self, to: owner, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：豆包输入框含有未发送内容，不能新建会话；原因：豆包输入框含有未发送内容，不能新建会话" });
+    await threads.remove({ self, peer: owner }, topic, false);
+    const current = await threads.register({ self, peer: owner, threadId: topic }, {
+      message: { msgId: randomUUID(), dir: "in", from: owner, to: self, timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: "新代次请求" },
+    });
+    await threads.bindNativeTask(current, { agentPlugin: "doubao", association: "binding-v1", state: "unknown" }, () => {});
+    await threads.store.transaction((file: any) => { delete file.records.find((r: any) => r.threadId === topic).nativeTask.attemptedAt; });
+    await f.restart();
+    await f.raw({ type: "text", text: "不能采用旧证据", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 0);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+  } finally { await f.close(); }
+});
+
 test("Codex 明文新话题仅扩展已确认 Owner 的直接私聊，不扩展群聊或其它插件", async () => {
   for (const [pluginId, overrides] of [
     ["codex-tunnel", { encrypted: false, from: other }],

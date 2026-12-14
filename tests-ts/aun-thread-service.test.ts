@@ -162,6 +162,25 @@ test("AUN 新建原生映射持久化，目录投影去重且删除不复活同�
   } finally { await f.close(); }
 });
 
+test("明确未启动的原生任务重置仍核验关联、执行代次和提交权限，已就绪映射不可重置", async () => {
+  const f = await fixture();
+  try {
+    const record = await f.service.register(context, { message: message("m1", Date.now()) });
+    const nativeTask = { agentPlugin: "doubao", association: "关联一", state: "unknown" as const };
+    await f.service.bindNativeTask(record, nativeTask, () => {});
+    const bound = { ...record, nativeTask };
+    await assert.rejects(f.service.resetUnstartedNativeTask({ ...bound, sessionId: "旧代次" }, () => {}));
+    await assert.rejects(f.service.resetUnstartedNativeTask({ ...bound, nativeTask: { ...nativeTask, association: "旧关联" } }, () => {}));
+    await assert.rejects(f.service.resetUnstartedNativeTask(bound, () => { throw new Error("归属已变化"); }));
+    assert.equal((await f.service.store.read()).records[0].nativeTask?.state, "unknown");
+    await f.service.resetUnstartedNativeTask(bound, () => {});
+    assert.equal((await f.make().store.read()).records[0].nativeTask?.state, "unstarted");
+    await f.service.bindNativeTask(record, { ...nativeTask, state: "ready", sessionId: "原生会话" }, () => {});
+    await assert.rejects(f.service.resetUnstartedNativeTask(bound, () => {}));
+    assert.equal((await f.service.store.read()).records[0].nativeTask?.sessionId, "原生会话");
+  } finally { await f.close(); }
+});
+
 test("Codex 新建话题同步工作目录，不导入无关全局线程，保留改名", async () => {
   let cwd = "/home/test/agent_bridge";
   const f = await fixture({ plugin: () => "codex-tunnel", association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "codex-tunnel", association: "关联一",

@@ -275,7 +275,17 @@ export class AunThreadService {
       if (current.nativeTask && (current.nativeTask.agentPlugin !== nativeTask.agentPlugin || current.nativeTask.association !== nativeTask.association
         || current.nativeTask.state === "ready")) throw new AunThreadError("INVALID_STATE", "新话题原生任务已绑定或身份关联已变化");
       if (current.nativeTask?.state === "unknown" && nativeTask.state !== "ready") throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题原生任务创建状态未知，不能重复占用");
-      current.nativeTask = nativeTask;
+      current.nativeTask = nativeTask.agentPlugin === "doubao" && nativeTask.state === "unknown" ? { ...nativeTask, attemptedAt: Date.now() } : nativeTask;
+    }, guard);
+  }
+  /** 仅由调用方已确认没有创建或发送的失败路径恢复，不能用于超时或首轮结果未知。 */
+  async resetUnstartedNativeTask(record: ThreadRecord, guard: () => void | Promise<void>): Promise<void> {
+    await this.store.transaction(file => {
+      const current = file.records.find(r => key(r) === key(record));
+      if (!current || current.deleted || current.sessionId !== record.sessionId || current.nativeProjection
+        || current.nativeTask?.state !== "unknown" || current.nativeTask.agentPlugin !== record.nativeTask?.agentPlugin
+        || current.nativeTask.association !== record.nativeTask.association) throw new AunThreadError("INVALID_STATE", "原生任务身份或状态已变化，未重置话题");
+      current.nativeTask = { ...current.nativeTask, state: "unstarted" };
     }, guard);
   }
   async rename(context: ThreadContext, ref: string, name: string, op?: ThreadOperation): Promise<ThreadRecord> {
