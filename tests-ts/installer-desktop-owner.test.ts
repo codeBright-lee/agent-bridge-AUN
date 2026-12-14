@@ -24,7 +24,7 @@ class OwnerApi implements Api {
   async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
     if (path === "/api/plugins/aun/identities") { assert.equal(method, "GET"); return { bindings: { ...this.bindings }, bindingTimes: { [bridge]: "manager-1" } } as T; }
     assert.equal(path, "/api/plugins/manager/config");
-    if (method === "PATCH") { this.writes.push([path, structuredClone(body)]); this.config = { ...this.config, ...body }; this.configWritten?.(); }
+    if (method === "PATCH") { assert.ok(Array.isArray(body.allowedAgents ?? this.config.allowedAgents), "manager 配置要求 allowedAgents 数组"); this.writes.push([path, structuredClone(body)]); this.config = { ...this.config, ...body }; this.configWritten?.(); }
     else assert.equal(method, "GET");
     return structuredClone(this.config) as T;
   }
@@ -89,6 +89,15 @@ test("Owner 留空解析为自身并通过 SDK 命令提交，不只修改安装
   assert.equal(result.ownerAid, bridge); assert.equal(result.operationId, "self-owner-op");
   assert.deepEqual(api.sent, [["desktop-owner", bridge, "--owner", bridge]]);
   assert.equal((await readJson<any>(join(context.state, "installer-onboarding.json"))).ownerAid, bridge);
+}));
+
+for (const existing of [false, true]) test(`manager 缺少必填 allowedAgents 时补齐默认数组，Owner 已在名单：${existing}`, async () => fixture(async ({ service, api }) => {
+  api.config = existing ? { allowedPeers: [bridge] } : {};
+  api.snapshots = [consensus(bridge)];
+  const result = await service.repair("", wizard().ui);
+  assert.equal(result.status, "confirmed");
+  assert.deepEqual(api.config, { allowedPeers: [bridge], allowedAgents: [] });
+  assert.equal(api.sent.length, 0, "已存在的 Gateway 共识不重复发送");
 }));
 
 test("未锁定的单边外部声明可重新设为自身 Owner 并核验 Gateway 共识", async () => fixture(async ({ service, api }) => {

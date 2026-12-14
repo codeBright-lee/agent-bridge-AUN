@@ -80,8 +80,8 @@ export class DesktopOwner {
     const config = await this.api.request<any>("/api/plugins/manager/config");
     if (!object(config) || config.allowedPeers !== undefined && (!Array.isArray(config.allowedPeers) || config.allowedPeers.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid)))) throw new Error("管理员允许列表无效，原列表已保留。");
     const peers: string[] = config.allowedPeers ?? [];
-    if (!peers.includes(record.ownerAid)) {
-      await this.api.request("/api/plugins/manager/config", "PATCH", { allowedPeers: [...peers, record.ownerAid] });
+    if (!peers.includes(record.ownerAid) || config.allowedAgents === undefined) {
+      await this.api.request("/api/plugins/manager/config", "PATCH", { allowedPeers: [...new Set([...peers, record.ownerAid])], ...(config.allowedAgents === undefined ? { allowedAgents: [] } : {}) });
       const actual = await this.api.request<any>("/api/plugins/manager/config");
       if (!Array.isArray(actual.allowedPeers) || ![...peers, record.ownerAid].every(aid => actual.allowedPeers.includes(aid))) throw new Error("管理员 Owner 允许列表回读不一致，未确认修复完成。");
     }
