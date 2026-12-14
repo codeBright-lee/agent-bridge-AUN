@@ -21,9 +21,9 @@
           <TextBlock x:Name="IdentitySummary" Text="尚未读取身份。" TextWrapping="Wrap" />
           <StackPanel x:Name="OwnerRepairPanel" Spacing="8" IsVisible="False">
             <TextBlock Text="修复 Owner 归属" FontWeight="SemiBold" />
-            <TextBox x:Name="OwnerRepairAid" Watermark="填写目标 Owner 的完整 AID" TextChanged="OwnerRepairAidChanged" />
+            <TextBox x:Name="OwnerRepairAid" Watermark="填写新 Owner 的完整 AID；留空设为桥接自身" TextChanged="OwnerRepairAidChanged" />
             <Button x:Name="OwnerRepairButton" Content="提交 Owner 修复" Click="OwnerRepairClicked" HorizontalAlignment="Left" IsEnabled="False" />
-            <TextBlock Text="后台核验允许修复后才能提交；通知、操作凭证和确认结果会显示在本页。" Opacity="0.65" TextWrapping="Wrap" />
+            <TextBlock Text="留空表示桥接自身作为 Owner。提交通过 Gateway 核验；已锁定的外部归属需由原 Owner 正式转移。通知、操作凭证和确认结果显示在本页。" Opacity="0.65" TextWrapping="Wrap" />
           </StackPanel>
           <WrapPanel>
             <Button x:Name="PrepareButton" Content="准备 / 修复后台" Click="PrepareClicked" Margin="0,0,10,8" />

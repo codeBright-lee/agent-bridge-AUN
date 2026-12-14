@@ -88,6 +88,14 @@ test("核验完成的自身 Owner 记录不锁住后续设置用户 Owner 的输
   assert.equal(result.ownerRepair, undefined);
 }));
 
+test("未锁定的单边声明允许填写新 Owner，缺少 Gateway 锁定信息时不能改目标", async () => fixture(async (service, api) => {
+  api.command = async () => ({ data: { type: "agent", declaredOwner: api.owner, ownership: { status: "single_sided", lock: "unlocked", owner_aid: null } } });
+  let result: any = await service.status();
+  assert.equal(result.ownerEditable, true); assert.equal(result.ownerTargetLocked, false);
+  api.command = async () => ({ data: { type: "agent", declaredOwner: api.owner, ownership: { status: "single_sided" } } });
+  result = await service.status(); assert.equal(result.ownerTargetLocked, true);
+}));
+
 test("后台就绪而尚无管理员时明确需要首次自动初始化", async () => fixture(async (service, api) => {
   api.bindings = {};
   const result: any = await service.status();

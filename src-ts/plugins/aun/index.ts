@@ -87,7 +87,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.92", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.93-test.20261214.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2369,8 +2369,9 @@ export class AunPlugin implements Plugin {
     guard();
     let verified = await readAunOwnership(store!, client!, aid);
     guard();
+    const unlocked = ["unbound", "single_sided"].includes(verified.ownership.status) && verified.ownership.lock === "unlocked" && verified.ownership.owner_aid == null;
     if (verified.type !== "agent" || !["consensus", "single_sided", "unbound"].includes(verified.ownership.status)
-      || verified.declaredOwner && verified.declaredOwner !== aid && verified.declaredOwner !== ownerAid) throw new AunFsError("OWNERSHIP_CONFLICT", "桌面归属不能转移已有其他用户 Owner 的身份，也不能使用未核验的归属");
+      || verified.declaredOwner && verified.declaredOwner !== aid && verified.declaredOwner !== ownerAid && !unlocked) throw new AunFsError("OWNERSHIP_CONFLICT", "桌面归属不能改写已锁定的外部 Owner，需由原 Owner 正式转移");
     if (verified.declaredOwner === ownerAid) {
       let data: Record<string, unknown> | undefined;
       try {
@@ -2386,7 +2387,7 @@ export class AunPlugin implements Plugin {
           { ownership: verified.ownership, ...details, code: "OWNERSHIP_RESULT_UNKNOWN", aid, ownerAid, resendAllowed: false });
       }
     }
-    const transfer = verified.declaredOwner === aid;
+    const transfer = verified.declaredOwner === aid && !unlocked;
     if (transfer && (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== aid)) throw new AunFsError("OWNERSHIP_CONFLICT", "自身 Owner 尚无有效共识，请先核验原归属，未发起转移");
     if (transfer ? !client!.transferSubaid : !client!.bindOwneraid) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持桌面用户归属操作");
     if (this.repairingOwners.has(aid)) throw new AunFsError("OWNERSHIP_BUSY", "此 AID 正在处理归属，请先查询原结果，不要重复提交");

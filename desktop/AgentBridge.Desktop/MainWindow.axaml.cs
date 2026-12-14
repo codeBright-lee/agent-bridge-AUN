@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         PrepareButton.IsEnabled = enabled; InitializeButton.IsEnabled = enabled;
         AgentRows.IsEnabled = enabled; CancelButton.IsEnabled = taskId is not null;
         OwnerRepairButton.IsEnabled = enabled && Flag(status, "ownerEditable") && !string.IsNullOrEmpty(Text(status, "bridgeAid"));
-        OwnerRepairAid.IsReadOnly = !enabled || !Flag(status, "ownerEditable") || Flag(status, "ownerTargetLocked");
+        OwnerRepairAid.IsReadOnly = string.IsNullOrEmpty(Text(status, "bridgeAid"));
         UpdateServiceActions();
         UpdateFriendActions();
     }
@@ -84,6 +84,7 @@ public partial class MainWindow : Window
             if (data["task"] is JsonObject task) UpdateTask(task);
         }
         await ContinueAutomaticInitializationAsync();
+        await DiscoverAgentsIfNeededAsync();
         SynchronizeBoundChoices(status["agents"] as JsonArray);
         if (Pages.SelectedIndex == 1 && !agentsLoaded) await LoadAgentsAsync();
         if (string.IsNullOrEmpty(Feedback.Text) || Feedback.Text.StartsWith("正在读取")) Feedback.Text = "状态已刷新；关闭窗口后后台继续运行。";
@@ -98,7 +99,6 @@ public partial class MainWindow : Window
         IdentityProgress.Text = ProgressText.Text
             + (Text(task, "operation_id") is { Length: > 0 } operation ? "\n操作凭证：" + operation : "")
             + (Text(task, "notificationStatus") is { Length: > 0 } notification ? "\n通知：" + notification : "");
-        RememberIdentityTask(task);
         taskId = state is "running" or "pending" or "cancelling" ? Text(task, "id") : null;
         Feedback.Text = message;
         SetActions(taskId is null && !mutating);
@@ -155,7 +155,7 @@ public partial class MainWindow : Window
     }
 
     private async void PrepareClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(() => BeginTaskAsync("setup", new JsonObject()));
-    private async void InitializeClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () => { var request = IdentityRequest(); request["agents"] = new JsonObject(); request["noDesktopRestart"] = true; await BeginTaskAsync("onboard", request); });
+    private async void InitializeClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () => { var request = IdentityRequest(); request["agents"] = new JsonObject(); request["autoDiscover"] = true; request["noDesktopRestart"] = true; await BeginTaskAsync("onboard", request); });
     private async void ScanClicked(object? sender, RoutedEventArgs e) => await ScanAsync();
     private async void ConnectClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(() => ConnectAgentsAsync(choices.Where(item => item.Value.selected.IsChecked == true && !item.Value.bound).Select(item => item.Key)));
     private async void StartClicked(object? sender, RoutedEventArgs e) => await ControlAsync("start");

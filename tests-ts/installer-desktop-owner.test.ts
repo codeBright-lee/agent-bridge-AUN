@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -33,7 +33,7 @@ class OwnerApi implements Api {
       assert.deepEqual(args, ["ownership", bridge]); this.queries++; this.queried?.();
       return { data: structuredClone(this.snapshots.length > 1 ? this.snapshots.shift() : this.snapshots[0]) } as T;
     }
-    assert.deepEqual(args, ["desktop-owner", bridge, "--owner", target]);
+    assert.equal(args[0], "desktop-owner"); assert.equal(args[1], bridge); assert.equal(args[2], "--owner");
     this.sent.push([...args]); await this.beforeSend?.();
     if (this.sendError) throw this.sendError;
     return { data: this.receipt } as T;
@@ -82,6 +82,41 @@ test("缺失 Owner 可发一次通知并恢复为当前管理员的目标共识"
   assert.equal((await readJson<any>(join(context.state, "installer-onboarding.json"))).ownerAid, target);
 }));
 
+test("Owner 留空解析为自身并通过 SDK 命令提交，不只修改安装进度", async () => fixture(async ({ service, api, context }) => {
+  api.snapshots = [{ type: "agent", ownership: { status: "unbound", lock: "unlocked", owner_aid: null } }, consensus(bridge)];
+  api.receipt = { aid: bridge, ownerAid: bridge, status: "repaired", operationId: "self-owner-op" };
+  const result = await service.repair("", wizard().ui);
+  assert.equal(result.ownerAid, bridge); assert.equal(result.operationId, "self-owner-op");
+  assert.deepEqual(api.sent, [["desktop-owner", bridge, "--owner", bridge]]);
+  assert.equal((await readJson<any>(join(context.state, "installer-onboarding.json"))).ownerAid, bridge);
+}));
+
+test("未锁定的单边外部声明可重新设为自身 Owner 并核验 Gateway 共识", async () => fixture(async ({ service, api }) => {
+  api.snapshots = [{ type: "agent", declaredOwner: "old.agentid.cn", ownership: { status: "single_sided", lock: "unlocked", owner_aid: null } }, consensus(bridge)];
+  api.receipt = { aid: bridge, ownerAid: bridge, status: "repaired", operationId: "self-owner-op" };
+  assert.equal((await service.repair(bridge, wizard().ui)).ownerAid, bridge);
+  assert.equal(api.sent.length, 1);
+}));
+
+test("明确改填新目标时只替换未锁定的待审批记录并归档原凭证", async () => fixture(async ({ service, api, context }) => {
+  const old = { schemaVersion: 1, aid: bridge, ownerAid: "old.agentid.cn", stage: "waiting", operationId: "old-op", createdAt: "2026-12-11T01:00:00Z", submittedAt: "2026-12-11T01:00:00Z" };
+  await saveJson(service.file, old);
+  const unlocked = { type: "agent", declaredOwner: old.ownerAid, ownership: { status: "single_sided", lock: "unlocked", owner_aid: null } };
+  api.snapshots = [unlocked, unlocked, consensus()];
+  await service.repair(target, wizard().ui);
+  assert.equal(api.sent.length, 1); assert.equal((await readJson<any>(service.file)).ownerAid, target);
+  const history = join(context.state, "desktop-owner-repair-history"), names = await readdir(history);
+  assert.equal(names.length, 1); assert.deepEqual(await readJson(join(history, names[0])), old);
+}));
+
+test("替换前 Gateway 已锁定原外部 Owner 时不发送并保留原申请", async () => fixture(async ({ service, api }) => {
+  const old = { schemaVersion: 1, aid: bridge, ownerAid: "old.agentid.cn", stage: "waiting", operationId: "old-op", createdAt: "2026-12-11T01:00:00Z", submittedAt: "2026-12-11T01:00:00Z" };
+  await saveJson(service.file, old);
+  api.snapshots = [{ type: "agent", declaredOwner: old.ownerAid, ownership: { status: "single_sided", lock: "unlocked", owner_aid: null } }, consensus(old.ownerAid)];
+  await assert.rejects(service.repair(target, wizard().ui), /Owner|改变/);
+  assert.equal(api.sent.length, 0); assert.deepEqual(await readJson(service.file), old);
+}));
+
 test("已有目标共识只查询并同步陈旧 onboarding，清掉旧 Owner 凭证", async () => fixture(async ({ service, api, context }) => {
   api.snapshots = [consensus()];
   await saveJson(join(context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: bridge, ownerAid: bridge, ownerRequest: { operationId: "stale-operation", submittedAt: "2026-12-11T01:00:00Z" }, agents: {}, completed: false });
@@ -90,6 +125,16 @@ test("已有目标共识只查询并同步陈旧 onboarding，清掉旧 Owner �
   const current = await readJson<any>(join(context.state, "installer-onboarding.json"));
   assert.equal(current.ownerAid, target); assert.equal(current.ownerRequest, undefined);
   await service.repair(target, wizard().ui); assert.equal(api.sent.length, 0);
+}));
+
+test("查询已达成的新目标共识时也归档旧目标凭证", async () => fixture(async ({ service, api, context }) => {
+  const old = { schemaVersion: 1, aid: bridge, ownerAid: bridge, stage: "confirmed", operationId: "old-op", createdAt: "2026-12-11T01:00:00Z", submittedAt: "2026-12-11T01:00:00Z" };
+  await saveJson(service.file, old);
+  api.snapshots = [consensus()];
+  await service.repair(target, wizard().ui);
+  assert.equal(api.sent.length, 0);
+  const history = join(context.state, "desktop-owner-repair-history"), names = await readdir(history);
+  assert.equal(names.length, 1); assert.deepEqual(await readJson(join(history, names[0])), old);
 }));
 
 test("发送未知和无 operation_id 的重入只读核对，不自动重发", async () => {

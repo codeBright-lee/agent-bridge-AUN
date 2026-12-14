@@ -14,13 +14,13 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 开发期可额外传入 `--node <Node可执行文件>`、`--entry <编译后的installer/node/entry.js>`。优先使用显式安装目录，其次使用程序相邻的维护入口，再尝试本用户标准安装位置和 `~/.agent-bridge/paths.json`，避免解压版调用另一套旧 CLI。路径通过参数列表传递，不使用 shell 拼接。
 
-窗口提供桥接身份、桌面 Agent、诊断与设置三个页面。扫描只查询客户端和既有关联；勾选客户端并点击确认后才进行安装或绑定。允许重启默认不勾选，接入任务包含现有安全测试消息。已有成功关联不能在此直接改绑。手选程序位置也需确认后才保存。
+窗口提供桥接身份、桌面 Agent、诊断与设置三个页面。首次初始化、打开桌面或重新扫描时，会为已发现且尚未关联的程序创建短 AID 并关联，Owner 为 Bridge；自动关联不重启客户端、不发送测试聊天。已有关联与手动取消关联的选择保留。手动接入仍需确认选择与重启许可，手选程序位置也需确认后才保存。
 
-已关联的 Agent 自动勾选，即使未找到客户端程序也保留显示；已关联项目不会重复作为新建或绑定任务提交。未关联项目默认不勾选，刷新和重新扫描会同步后台实际关联。
+已发现的程序按行显示，已关联的 Agent 自动勾选，可取消关联；未发现程序不显示。已关联项目不会重复作为新建或绑定任务提交。未关联项目默认不勾选，刷新和重新扫描会同步后台实际关联。
 
 全新后台运行后，由后端明确返回 `needsInitialization:true` 时自动初始化管理员；请求仅包含空 `agents` 与 `noDesktopRestart:true`。后台准备任务完成后沿用同一流程。已有身份或初始化进度不自动修改。桌面在提交前保存本地意图凭证；刷新、重新打开或 CLI 回执丢失后仅查询原任务，不自动重复提交。UI 测试需要可用的桌面显示环境；Linux 可设置 `DISPLAY`。
 
-第 1 页显示实时 Owner、归属状态和修复进度。`ownerEditable:true` 时可提交目标 Owner；已有修复记录或外部 Owner 时由 `ownerTargetLocked:true` 锁定原目标，只能继续查询同一归属操作。通知状态、操作凭证和确认结果均显示在该页，重新打开可恢复原任务；不会因为已有外部声明但尚未形成共识而改发其他目标。
+第 1 页显示实时 Owner、归属状态和修复进度。可编辑修复目标，留空表示 Bridge 自身；后台刷新和旧任务完成均保留用户草稿。`ownerEditable:true` 时可提交；经 Gateway 核验确为未锁定的单边声明时，可明确改填新目标并归档原凭证。已锁定外部归属需由原 Owner 正式转移，`ownerTargetLocked:true` 时只允许继续核验原目标。通知提交、操作凭证和确认结果均显示在该页；自身归属也通过标准 SDK 提交 Gateway，双重核验声明和共识后才确认完成。
 
 第 2 页“好友与申请”按已绑定的 Agent 身份显示真实 Owner、显式好友白名单和申请，不依赖扫描是否发现可执行程序。同 Owner 内部联系人沿用独立的自动准入策略，不写入显式白名单。仅未过期的待处理申请提供同意和拒绝；桌面具备该 Agent 的审批权限时才能提交，每次审批仅作用于对应 Agent。无审批权限时提示由真实 Owner 客户端处理。名单读取失败会保留旧结果并禁用审批，刷新成功后恢复。
 
@@ -54,7 +54,7 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含�
 | `scan` | `{}` | `agents` 数组，包含 `id`、`label`、`detected`、`bound`，以及可选 `executablePath`、`aid`、`aids`、`status`、`existingAids`、`error`；`bound` 表示当前实际关联，只读扫描 |
 | `setup` | `{ "noAutostart": false }`，字段可省略 | 启动独立后台准备任务，返回 `task` |
 | `onboard` | 管理员、Owner、显式客户端选择和重启许可 | 启动独立初始化/接入任务，返回 `task` |
-| `owner-repair` | `{ "ownerAid": "目标完整AID" }` | 启动或恢复管理员 Owner 修复任务，返回 `task`；已有记录沿用原目标和操作凭证 |
+| `owner-repair` | `{ "ownerAid": "目标完整AID" }` | 启动或恢复管理员 Owner 修复任务，返回 `task`；留空解析为 Bridge 自身；同目标沿用原凭证，未锁定的其他目标须明确提交后替换并归档 |
 | `friends-status` | `{}` | `agents` 数组，按已绑定身份返回 `aid`、`pluginId`、可选 `label`、`ownerAid`、`canApprove`、`allowInternalContacts`、`allowExternalContacts`、`allowAllContacts`、`allowedAids`、`deniedAids`、`requests`；单个 Agent 核验失败时返回 `error` 并省略未核验字段 |
 | `friends-decide` | `{ "aid": "目标Agent完整AID", "requestId": "申请凭证", "decision": "approve" }`，拒绝为 `reject` | 由对应 Agent 的真实 Owner 同意或拒绝，返回与 `friends-status` 相同的最新结果 |
 | `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
@@ -68,7 +68,7 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含�
 {"bridgeAid":"bridge-demo.agentid.cn","ownerAid":"bridge-demo.agentid.cn","agents":{"qwenwork":{"mode":"create"}},"noDesktopRestart":true}
 ```
 
-管理员和 Owner 可省略，沿用原配置或按既有规则创建。`agents` 与 `noDesktopRestart` 必须明确传入；空 `agents` 只初始化管理员。客户端 `mode` 支持 `create`、`bind`、`skip`；`bind` 必须给出本地已有 `aid`，手选程序可附 `executablePath`。未选客户端不参与安装、身份创建、重启和测试消息。
+管理员和 Owner 可省略，沿用原配置或按既有规则创建。`agents` 与 `noDesktopRestart` 必须明确传入；空 `agents` 默认只初始化管理员；`autoDiscover:true` 时同时为已发现且符合自动关联条件的程序创建并绑定短 AID。客户端 `mode` 支持 `create`、`bind`、`skip`；`bind` 必须给出本地已有 `aid`，手选程序可附 `executablePath`。未选客户端不参与安装、身份创建、重启和测试消息。
 
 好友申请包含 `id`、`peer`、`state`、`createdAt`、`expiresAt`，时间为 Unix 毫秒。仅 `state:"pending"` 且尚未过期时允许审批；`canApprove:false` 时桌面只显示申请和真实 Owner。`allowedAids` 表示对应 Agent 的显式白名单，内部自动准入策略不展开为人工好友记录。
 

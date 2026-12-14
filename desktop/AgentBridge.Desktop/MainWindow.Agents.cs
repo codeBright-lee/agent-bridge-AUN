@@ -14,6 +14,8 @@ public partial class MainWindow
     private readonly Dictionary<string, AgentChoice> choices = new();
     private readonly HashSet<string> pendingAgents = new();
     private bool agentsLoaded;
+    private bool automaticDiscoveryChecked;
+    private readonly HashSet<string> automaticDiscoveryAttempts = new();
 
     private void InitializeAgents()
     {
@@ -23,13 +25,21 @@ public partial class MainWindow
         };
     }
 
-    public Task ScanAsync() => ExecuteAsync(LoadAgentsAsync, background: true);
+    public Task ScanAsync() => ExecuteAsync(() => LoadAgentsAsync(), background: true);
 
-    private async Task LoadAgentsAsync()
+    private async Task DiscoverAgentsIfNeededAsync()
+    {
+        if (automaticDiscoveryChecked || taskId is not null || !Flag(status, "running")
+            || string.IsNullOrEmpty(Text(status, "bridgeAid")) || !string.IsNullOrEmpty(Text(status, "error"))) return;
+        automaticDiscoveryChecked = true;
+        await LoadAgentsAsync(showPage: false);
+    }
+
+    private async Task LoadAgentsAsync(bool showPage = true)
     {
         var data = await client.RunAsync("scan", timeout: TimeSpan.FromMinutes(3));
         choices.Clear(); AgentRows.Children.Clear();
-        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>())
+        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>().Where(agent => Flag(agent, "detected")))
         {
             var id = Text(agent, "id")!; var aid = Text(agent, "aid"); var detected = Flag(agent, "detected"); var bound = Flag(agent, "bound");
             var manualOnly = Text(agent, "status") == "manual-only";
@@ -70,9 +80,18 @@ public partial class MainWindow
             selected.Click += async (_, _) => await ChangeAgentAsync(id);
             AgentRows.Children.Add(row);
         }
-        if (choices.Count == 0) AgentRows.Children.Add(new TextBlock { Text = "当前未返回受支持客户端，请查看诊断与日志。", Margin = new Thickness(12) });
-        agentsLoaded = true; Pages.SelectedIndex = 1;
+        if (choices.Count == 0) AgentRows.Children.Add(new TextBlock { Text = "当前未发现已安装的受支持桌面 Agent；安装程序后点击“重新扫描”。", Margin = new Thickness(12) });
+        agentsLoaded = true; if (showPage) Pages.SelectedIndex = 1;
         Feedback.Text = "勾选以关联，取消勾选以解除关联；解除关联保留 AID 和会话记录。";
+        var discovered = (data["agents"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(agent => Flag(agent, "detected") && Flag(agent, "autoBindEligible") && !Flag(agent, "bound"))
+            .Select(agent => Text(agent, "id")).OfType<string>().Where(id => !automaticDiscoveryAttempts.Contains(id)).ToArray();
+        if (discovered.Length > 0 && taskId is null && !string.IsNullOrEmpty(Text(status, "bridgeAid")))
+        {
+            foreach (var id in discovered) automaticDiscoveryAttempts.Add(id);
+            var request = IdentityRequest(); request["agents"] = new JsonObject(); request["autoDiscover"] = true; request["noDesktopRestart"] = true;
+            await BeginTaskAsync("onboard", request);
+        }
     }
 
     private async Task ChangeAgentAsync(string id)

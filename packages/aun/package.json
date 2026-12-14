@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-auncore",
-  "version": "1.0.92",
+  "version": "1.0.93-test.20261214.1",
   "description": "agent-bridge-aun 的 AUN 通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

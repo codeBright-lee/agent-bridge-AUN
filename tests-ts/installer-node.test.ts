@@ -11,6 +11,7 @@ import { InstallerUi } from "../installer/node/ui";
 import { ConsoleWizard } from "../installer/node/console";
 import { isTopicId } from "../src-ts/plugins/aun/thread-types";
 import { WindowsBridge } from "../installer/node/windows";
+import { DesktopMaintenance, validateDesktopInput } from "../installer/node/desktop";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -105,6 +106,161 @@ class FakeApi implements Api {
     return { ok: true } as T;
   }
 }
+
+function desktopService(f: Awaited<ReturnType<typeof fixture>>, api: FakeApi) {
+  class Bridge extends WindowsBridge {
+    async findExecutable(id: string) { return ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined; }
+  }
+  class Service extends DesktopMaintenance { async api() { return api as unknown as BridgeApi; } }
+  return new Service(f.context, f.log, new Bridge(f.context, f.log), "win32");
+}
+
+test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也先关联且不重启或发消息", async () => {
+  const f = await fixture();
+  const api = new class extends FakeApi {
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      if (path === "/api/plugins") return { plugins: ["manager", "workbuddy", "qwenwork", "doubao"].map(id => ({ id, displayName: id, status: "ready" })) } as T;
+      if (path === "/api/agents/availability") return { agents: ["workbuddy", "qwenwork", "doubao"].map(id => ({ id, available: true })) } as T;
+      return super.request<T>(path, method, body);
+    }
+  }();
+  api.workbuddyTransport = "stdio";
+  f.ui.identity = async initial => initial;
+  try {
+    const state: any = await desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui);
+    assert.equal(state.completed, true);
+    assert.equal(state.ownerAid, state.bridgeAid);
+    assert.match(state.agents.workbuddy.aid, /^wb\d{5}\.agentid\.cn$/);
+    assert.match(state.agents.qwenwork.aid, /^qw\d{5}\.agentid\.cn$/);
+    assert.match(state.agents.doubao.aid, /^doubao-[a-z0-9]{6}\.agentid\.cn$/);
+    for (const id of ["workbuddy", "qwenwork", "doubao"]) {
+      assert.equal(api.bindings[state.agents[id].aid], id);
+      assert.equal(api.owners.get(state.agents[id].aid), state.bridgeAid);
+    }
+    assert.equal(api.created.length, 4);
+    assert.equal(api.messages.length, 0);
+    assert.equal(api.calls.some(([path]) => /\/(?:start|stop|restart-desktop)$/.test(path) && !path.includes("/manager/")), false);
+    const workbuddy = f.steps.filter(step => step.id === "workbuddy").at(-1)!;
+    assert.equal(workbuddy.status, "failed", "CDP 连接异常必须作为非阻断步骤显示");
+    assert.match(workbuddy.detail, /已关联.*桌面连接未就绪/);
+    assert.match(workbuddy.error!, /禁止办公客户端重启/);
+    assert.equal(state.agents.chatgpt, undefined, "未发现的客户端不得创建身份");
+  } finally { await f.close(); }
+});
+
+test("桌面自动发现只接受明确布尔选项，不混用手工选择或客户端重启", () => {
+  const input = { agents: {}, autoDiscover: true, noDesktopRestart: true };
+  assert.deepEqual(validateDesktopInput("onboard", input), input);
+  for (const value of [
+    { ...input, autoDiscover: "true" },
+    { ...input, noDesktopRestart: false },
+    { ...input, agents: { workbuddy: { mode: "create" } } },
+  ]) assert.throws(() => validateDesktopInput("onboard", value));
+});
+
+test("桌面升级自动发现只补充新客户端，保留已有绑定与 Bridge 的外部 Owner", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const bridgeAid = "bridge.agentid.cn", existingAid = "existing.agentid.cn", ownerAid = "external.agentid.cn";
+  api.owners.set(bridgeAid, ownerAid); api.bindings[bridgeAid] = "manager";
+  api.owners.set(existingAid, "original.agentid.cn"); api.bindings[existingAid] = "workbuddy";
+  await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid, ownerAid, agents: {}, completed: true });
+  try {
+    const service = desktopService(f, api);
+    const state: any = await service.work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui);
+    assert.equal(state.bridgeAid, bridgeAid); assert.equal(state.ownerAid, ownerAid);
+    assert.equal(state.agents.workbuddy.aid, existingAid);
+    assert.equal(api.owners.get(existingAid), "original.agentid.cn");
+    assert.equal(api.bindings[existingAid], "workbuddy");
+    assert.equal(api.owners.get(state.agents.qwenwork.aid), bridgeAid);
+    assert.equal(api.created.some(argv => argv[1] === existingAid || argv[1] === ownerAid), false);
+    const created = api.created.filter(argv => argv[1] !== bridgeAid).length;
+    await service.work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui);
+    assert.equal(api.created.filter(argv => argv[1] !== bridgeAid).length, created, "重复自动发现不得增加客户端身份");
+    assert.equal(api.messages.length, 0);
+  } finally { await f.close(); }
+});
+
+test("桌面自动关联后手工解绑保留跳过意图，明确选择后才允许重新接入", async () => {
+  const f = await fixture(), api = new FakeApi(); f.ui.identity = async initial => initial;
+  try {
+    const service = desktopService(f, api);
+    const options = { agents: {}, autoDiscover: true, noDesktopRestart: true } as any;
+    const first: any = await service.work("onboard", options, f.ui);
+    const aid = first.agents.workbuddy.aid;
+    await service.run("agent-unbind", { pluginId: "workbuddy", aids: [aid] });
+    const second: any = await service.work("onboard", options, f.ui);
+    assert.equal(api.bindings[aid], undefined);
+    assert.equal(Object.values(api.bindings).includes("workbuddy"), false);
+    assert.equal(second.agents.workbuddy.status, "skipped");
+    const scan = await service.scan(api);
+    assert.equal((scan.find(agent => agent.id === "workbuddy") as any).autoBindEligible, false);
+    const rebound: any = await service.work("onboard", { agents: { workbuddy: { mode: "bind", aid } }, noDesktopRestart: true }, f.ui);
+    assert.equal(rebound.agents.workbuddy.aid, aid);
+    assert.equal(api.bindings[aid], "workbuddy");
+    assert.equal(api.created.filter(argv => argv[1] === aid).length, 1);
+  } finally { await f.close(); }
+});
+
+test("没有安装进度的旧后台手工解绑也保留跳过意图和现有管理员归属", async () => {
+  const f = await fixture(), api = new FakeApi(), bridgeAid = "bridge.agentid.cn", ownerAid = "external.agentid.cn", aid = "existing.agentid.cn";
+  api.owners.set(bridgeAid, ownerAid); api.bindings[bridgeAid] = "manager";
+  api.owners.set(aid, "original.agentid.cn"); api.bindings[aid] = "workbuddy";
+  try {
+    const service = desktopService(f, api);
+    await service.run("agent-unbind", { pluginId: "workbuddy", aids: [aid] });
+    const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(saved.bridgeAid, bridgeAid); assert.equal(saved.ownerAid, ownerAid);
+    assert.deepEqual(saved.agents.workbuddy, { mode: "skip", status: "skipped" });
+    const result: any = await service.work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true }, f.ui);
+    assert.equal(Object.values(api.bindings).includes("workbuddy"), false);
+    assert.equal(result.ownerAid, ownerAid); assert.equal(api.owners.get(aid), "original.agentid.cn");
+  } finally { await f.close(); }
+});
+
+test("扫描标记首次及升级新发现客户端，已有绑定和已有进度不自动重复提交", async () => {
+  const f = await fixture(), api = new FakeApi();
+  try {
+    const service = desktopService(f, api);
+    const initial = await service.scan(api);
+    assert.equal((initial.find(agent => agent.id === "qwenwork") as any).autoBindEligible, true);
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", agents: { workbuddy: { mode: "skip", status: "skipped" } }, completed: true });
+    const upgraded = await service.scan(api);
+    assert.equal((upgraded.find(agent => agent.id === "workbuddy") as any).autoBindEligible, false);
+    assert.equal((upgraded.find(agent => agent.id === "qwenwork") as any).autoBindEligible, true);
+    assert.equal((upgraded.find(agent => agent.id === "doubao") as any).autoBindEligible, false);
+    api.bindings["existing.agentid.cn"] = "qwenwork";
+    assert.equal(((await service.scan(api)).find(agent => agent.id === "qwenwork") as any).autoBindEligible, false);
+  } finally { await f.close(); }
+});
+
+test("升级补充新发现客户端时不重试原先创建结果未知的计划 AID", async () => {
+  const f = await fixture(), api = new FakeApi(), bridgeAid = "bridge.agentid.cn", plannedAid = "qw12345.agentid.cn";
+  api.owners.set(bridgeAid, bridgeAid); api.bindings[bridgeAid] = "manager";
+  await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid, ownerAid: bridgeAid, agents: { qwenwork: { mode: "create", status: "planned", aid: plannedAid } }, completed: false });
+  try {
+    const state: any = await desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true }, f.ui);
+    assert.equal(api.created.some(argv => argv[1] === plannedAid), false);
+    assert.equal(api.bindings[plannedAid], undefined);
+    assert.equal(state.agents.qwenwork.status, "planned");
+    assert.equal(api.bindings[state.agents.workbuddy.aid], "workbuddy");
+  } finally { await f.close(); }
+});
+
+test("自动发现遇到缺少Owner发送凭证的单边Bridge立即停止，不扫描或创建桌面身份", async () => {
+  const f = await fixture(), api = new FakeApi(), bridgeAid = "bridge.agentid.cn", ownerAid = "owner.agentid.cn";
+  api.owners.set(bridgeAid, ownerAid); api.bindings[bridgeAid] = "manager";
+  await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid, ownerAid, agents: {}, completed: false });
+  const command = api.command.bind(api), originalCreated = api.created;
+  api.command = async <T = any>(argv: string[]): Promise<T> => argv[0] === "ownership"
+    ? { data: { type: "agent", declaredOwner: ownerAid, ownership: { status: "single_sided", owner_aid: null, cached: false } } } as T
+    : command(argv);
+  try {
+    await assert.rejects(desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true }, f.ui), /发送凭证缺失/);
+    assert.deepEqual(api.created, [["create", bridgeAid, "--owner", ownerAid]], "只恢复管理员本地身份，不重发Owner请求或创建客户端身份");
+    assert.deepEqual(originalCreated, api.created);
+    assert.equal(api.calls.some(([path]) => path === "/api/agents/availability"), false);
+  } finally { await f.close(); }
+});
 
 test("桌面绑定后通过管理员 AID 发送测试，必须收到原请求的正确回复才完成", async () => {
   const f = await fixture(), api = new FakeApi();

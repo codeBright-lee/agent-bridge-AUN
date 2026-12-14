@@ -75,21 +75,22 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
                 ["bridgeAid"] = "bridge.agentid.cn", ["ownerAid"] = "bridge.agentid.cn",
                 ["agents"] = new JsonArray
                 {
-                    new JsonObject { ["id"] = "doubao", ["label"] = "豆包", ["bound"] = true, ["detected"] = false, ["aid"] = "doubao.agentid.cn" },
+                    new JsonObject { ["id"] = "doubao", ["label"] = "豆包", ["bound"] = true, ["detected"] = true, ["aid"] = "doubao.agentid.cn" },
                     new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true }
                 }
             });
             var window = Window();
-            Check(window.Title?.Contains("1.0.130") == true, "窗口标题显示实际桌面版本");
+            var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+            Check(window.Title?.Contains(version) == true, "窗口标题显示实际桌面版本");
             await Click(window, "AboutClicked");
             var about = (Window?)Field(window, "aboutWindow");
             Check(about is not null && about.IsVisible, "主窗口关于入口打开版本窗口");
             var aboutText = string.Join("\n", about!.GetVisualDescendants().OfType<SelectableTextBlock>().Select(item => item.Text));
-            Check(aboutText.Contains("1.0.130") && aboutText.Contains(window.GetType().Assembly.GetName().Name!) && aboutText.Contains(root), "关于显示程序集真实版本、程序名和安装路径");
+            Check(aboutText.Contains(version) && aboutText.Contains(window.GetType().Assembly.GetName().Name!) && aboutText.Contains(root), "关于显示程序集真实版本、程序名和安装路径");
             about!.Close();
             await window.RefreshAsync(); await window.ScanAsync();
             var selected = Control<StackPanel>(window, "AgentRows").Children.OfType<Grid>().Select(row => row.Children.OfType<CheckBox>().First()).ToArray();
-            Check(selected[0].IsChecked == true, "已关联但未发现程序仍显示勾选");
+            Check(selected[0].IsChecked == true, "已发现且已关联的程序显示勾选");
             Check(selected[1].IsChecked != true, "未关联客户端不默认勾选");
             selected[1].IsChecked = true;
             await Click(window, "ConnectClicked");
@@ -116,31 +117,57 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             Check(Calls("owner-repair").Single()["input"]!["ownerAid"]!.GetValue<string>() == "owner-new.agentid.cn", "修复提交明确目标Owner");
             Check(Control<TabControl>(window, "Pages").SelectedIndex == 0, "归属修复保持在第1页");
             Check(Control<TextBox>(window, "IdentityProgress").Text!.Contains("operation-owner-123") && Control<TextBox>(window, "IdentityProgress").Text!.Contains("等待"), "第1页显示修复凭证与等待确认");
+            Check(!target.IsReadOnly, "等待 Owner 确认时仍允许编辑新目标草稿");
             current = await State(); current["ownerAid"] = "owner-new.agentid.cn"; current["ownershipStatus"] = "single_sided";
             current["ownerTargetLocked"] = true;
             current["ownerRepair"] = new JsonObject { ["ownerAid"] = "owner-new.agentid.cn", ["stage"] = "waiting", ["operationId"] = "operation-owner-123" }; await Save(current);
             target.Text = "other-owner.agentid.cn"; await Task.Yield(); await window.RefreshAsync();
-            Check(target.IsReadOnly && target.Text == "owner-new.agentid.cn", "已有修复记录锁定原目标并覆盖过期草稿");
+            Check(!target.IsReadOnly && target.Text == "other-owner.agentid.cn", "已有修复记录时允许编辑且刷新保留新目标草稿");
             var queried = Calls("task").Length;
             var repairResumed = Window(); await repairResumed.RefreshAsync();
             Check(repairResumed.HasActiveTask && Calls("task").Length == queried + 1 && Calls("owner-repair").Length == 1, "外部Owner声明未达共识时重新打开仍查询原任务");
-            Check(Control<TextBox>(repairResumed, "OwnerRepairAid").IsReadOnly && Control<TextBox>(repairResumed, "OwnerRepairAid").Text == "owner-new.agentid.cn", "重新打开后沿用记录中的锁定目标");
+            Check(!Control<TextBox>(repairResumed, "OwnerRepairAid").IsReadOnly && Control<TextBox>(repairResumed, "OwnerRepairAid").Text == "owner-new.agentid.cn", "重新打开后显示原申请目标并允许编辑草稿");
             current = await State(); current.Remove("task"); await Save(current);
             var receiptOnly = Window(); await receiptOnly.RefreshAsync();
             Check(Control<TextBlock>(receiptOnly, "IdentitySummary").Text!.Contains("operation-owner-123") && Control<TextBlock>(receiptOnly, "IdentitySummary").Text!.Contains("等待"), "没有任务回执时仍显示原修复记录和操作凭证");
             current["task"] = new JsonObject { ["id"] = "11111111-1111-4111-8111-111111111111", ["operation"] = "owner-repair", ["status"] = "running", ["message"] = "等待 Owner 确认", ["steps"] = new JsonArray() }; await Save(current);
             current = await State(); current["task"]!["status"] = "failed"; await Save(current); await repairResumed.RefreshAsync();
             Check(Control<Button>(repairResumed, "OwnerRepairButton").IsEnabled && Control<Button>(repairResumed, "OwnerRepairButton").Content?.ToString() == "继续查询 Owner 修复", "任务停止后允许继续查询原修复");
+            var resumedTarget = Control<TextBox>(repairResumed, "OwnerRepairAid");
+            resumedTarget.Text = "other-owner.agentid.cn"; await Task.Yield();
+            var repairCalls = Calls("owner-repair").Length;
+            await Click(repairResumed, "OwnerRepairClicked");
+            Check(Calls("owner-repair").Length == repairCalls && Control<TextBlock>(repairResumed, "Feedback").Text!.Contains("原目标"), "新草稿与原申请不同时说明原因，不偷偷提交旧 Owner");
+            Check(resumedTarget.Text == "other-owner.agentid.cn", "提交受限后仍保留新目标草稿");
+            resumedTarget.Text = "owner-new.agentid.cn"; await Task.Yield();
             await Click(repairResumed, "OwnerRepairClicked");
             Check(Calls("owner-repair").Last()["input"]!["ownerAid"]!.GetValue<string>() == "owner-new.agentid.cn", "继续查询只提交记录中的原目标");
+            target.Text = ""; await Task.Yield();
             current = await State(); current["ownerAid"] = "owner-new.agentid.cn"; current["task"]!["status"] = "completed"; current["task"]!["message"] = "Owner 修复成功"; await Save(current);
             await window.RefreshAsync();
             Check(Control<TextBox>(window, "IdentityProgress").Text!.Contains("修复成功"), "第1页直接显示修复完成");
+            await window.RefreshAsync();
+            Check(target.Text == "", "原任务完成后的连续刷新仍保留清空的 Owner 草稿");
             Check(Calls("onboard").Length == 1, "已有身份刷新绝不自动变更");
 
             await Save(new JsonObject { ["bridgeAid"] = "bridge.agentid.cn", ["ownerAid"] = "owner-existing.agentid.cn", ["ownerEditable"] = true, ["ownerTargetLocked"] = true });
             var confirmedOwner = Window("confirmed"); await confirmedOwner.RefreshAsync();
-            Check(Control<TextBox>(confirmedOwner, "OwnerRepairAid").Text == "owner-existing.agentid.cn" && Control<TextBox>(confirmedOwner, "OwnerRepairAid").IsReadOnly, "没有修复记录的既有外部Owner只能核验同一目标");
+            var confirmedTarget = Control<TextBox>(confirmedOwner, "OwnerRepairAid");
+            Check(confirmedTarget.Text == "owner-existing.agentid.cn" && !confirmedTarget.IsReadOnly, "已有外部 Owner 时仍可编辑目标输入框");
+            confirmedTarget.Text = ""; await Task.Yield(); await confirmedOwner.RefreshAsync();
+            Check(confirmedTarget.Text == "", "清空 Owner 后刷新不会自动填回旧值");
+            var beforeEmpty = Calls("owner-repair").Length;
+            await Click(confirmedOwner, "OwnerRepairClicked");
+            Check(Calls("owner-repair").Length == beforeEmpty && Control<TextBlock>(confirmedOwner, "Feedback").Text!.Contains("原目标"), "外部锁定归属留空时不偷偷改用旧目标提交");
+            confirmedTarget.Text = "replacement.agentid.cn"; await Task.Yield(); await confirmedOwner.RefreshAsync();
+            Check(confirmedTarget.Text == "replacement.agentid.cn", "清空后填写新的 Owner 并保留草稿");
+
+            await Save(new JsonObject { ["bridgeAid"] = "bridge.agentid.cn", ["ownerAid"] = "bridge.agentid.cn", ["ownerEditable"] = true });
+            var selfOwner = Window("self-owner"); await selfOwner.RefreshAsync();
+            Control<TextBox>(selfOwner, "OwnerRepairAid").Text = ""; await Task.Yield(); await selfOwner.RefreshAsync();
+            Check(Control<TextBox>(selfOwner, "OwnerRepairAid").Text == "", "自身 Owner 的空草稿刷新后保留");
+            await Click(selfOwner, "OwnerRepairClicked");
+            Check(Calls("owner-repair").Last()["input"]!["ownerAid"]!.GetValue<string>() == "bridge.agentid.cn", "留空通过归属任务提交为桥接自身 Owner");
 
             await Save(new JsonObject { ["needsInitialization"] = false });
             await confirmedOwner.RefreshAsync();
@@ -154,7 +181,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             await fresh.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "全新后台首次自动初始化");
             var automatic = Calls("onboard").Last()["input"]!.AsObject();
-            Check(automatic["agents"]!.AsObject().Count == 0 && automatic["noDesktopRestart"]!.GetValue<bool>() && !automatic.ContainsKey("bridgeAid") && !automatic.ContainsKey("ownerAid"), "自动请求只初始化身份，不重启或接入Agent");
+            Check(automatic["agents"]!.AsObject().Count == 0 && automatic["noDesktopRestart"]!.GetValue<bool>() && automatic["autoDiscover"]?.GetValue<bool>() == true && !automatic.ContainsKey("bridgeAid") && !automatic.ContainsKey("ownerAid"), "自动初始化同时请求发现并关联已安装程序，不重启客户端");
             await fresh.RefreshAsync();
             var resumed = Window("fresh"); await resumed.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "刷新和重启恢复任务，不重复提交");
@@ -169,7 +196,17 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             before = Calls("onboard").Length;
             await afterSetup.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "后台准备完成自动继续身份初始化");
-            Check(window.Title == "Agent Bridge 桌面 1.0.130", "统一用户可见桌面名称");
+            Check(window.Title == "Agent Bridge 桌面 " + version, "统一用户可见桌面名称");
+            await Save(new JsonObject
+            {
+                ["bridgeAid"] = "bridge.agentid.cn", ["ownerAid"] = "bridge.agentid.cn",
+                ["agents"] = new JsonArray(new JsonObject { ["id"] = "workbuddy", ["label"] = "WorkBuddy", ["detected"] = true, ["bound"] = false, ["autoBindEligible"] = true })
+            });
+            before = Calls("onboard").Length;
+            var upgraded = Window("upgraded"); await upgraded.RefreshAsync();
+            Check(Calls("onboard").Length == before + 1 && Calls("onboard").Last()["input"]!["autoDiscover"]?.GetValue<bool>() == true, "已有 Bridge 的电脑打开桌面后自动关联新发现程序");
+            await upgraded.RefreshAsync();
+            Check(Calls("onboard").Length == before + 1, "自动关联尚在执行时不重复提交");
             passed += await DesktopFriendsUiTests.VerifyAsync(node);
         }
         finally

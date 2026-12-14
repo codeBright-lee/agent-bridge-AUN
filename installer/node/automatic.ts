@@ -9,7 +9,7 @@ export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
 export interface IdentityInput extends IdentitySelection { locked: boolean; }
 export interface DesktopSelection { mode: "create" | "bind" | "skip"; aid?: string; }
 export interface DesktopInput { id: string; label: string; aid: string; existingAids: string[]; }
-export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; selectedAgentIds?: string[]; }
+export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; selectedAgentIds?: string[]; deferDesktopConnection?: boolean; }
 export interface Wizard {
   signal: AbortSignal;
   status(message: string): void;
@@ -390,14 +390,20 @@ export class AutomaticSetup {
           if (saved?.mode === "bind" && saved.status === "planned" && saved.aid === existing[0]) await this.verifyBinding(existing[0], id, { written: false });
           state.agents[id] = { ...(saved?.aid === existing[0] ? saved : {}), aid: existing[0], status: "preserved" }; await saveJson(file, state);
           preserved++; this.log.write(`保留已有关联：${existing[0]} -> ${id}`);
+          if (this.options.deferDesktopConnection) {
+            let connectionError: string | undefined;
+            try { await this.initialize(id); } catch (error) { this.ui.signal.throwIfAborted(); connectionError = this.log.error(error); }
+            report(connectionError ? "failed" : "preserved", `${existing[0]}；保留已有关联；${connectionError ? `桌面连接未就绪，之后可重试：${connectionError}` : "桌面连接已就绪，消息测试可稍后执行。"}`, connectionError); continue;
+          }
           const reply = await this.testDesktop(state, id, plugin.displayName, file);
           report("preserved", `${existing[0]}；保留已有关联，消息测试通过，回复：${reply}。`); continue;
         }
-        if (state.agents[id]?.status === "preserved") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
-        if (this.options.selectedAgentIds?.includes(id) && state.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode !== undefined && this.options.agents[id].mode !== "skip") {
+        if (state.agents[id]?.status === "preserved" || this.options.deferDesktopConnection && state.agents[id]?.status === "bound") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
+        if (!this.options.deferDesktopConnection && this.options.selectedAgentIds?.includes(id) && state.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode !== undefined && this.options.agents[id].mode !== "skip") {
           delete state.agents[id]; await saveJson(file, state);
         }
         if (state.agents[id]?.status === "skipped") { report("skipped", "已选择暂不绑定，保留原选择。"); continue; }
+        if (this.options.deferDesktopConnection && state.agents[id]?.status === "planned") { report("skipped", "已有未完成的身份计划，请明确重试原项，未自动重复创建。"); continue; }
         let entry = state.agents[id];
         let identities = await this.localIdentities();
         if (!entry) {
@@ -417,7 +423,7 @@ export class AutomaticSetup {
         if (entry.mode === "bind" && !identities.managedAids.includes(aid)) throw new Error("仅可绑定本工程创建账本内可用的本地身份，未创建或接管外部身份。");
         this.ui.status(`${entry.mode === "bind" ? "绑定已有" : "创建并关联"} ${plugin.displayName}：${aid}`);
         report("running", `${aid}；正在连接桌面客户端。`);
-        await this.initialize(id);
+        if (!this.options.deferDesktopConnection) await this.initialize(id);
         if (entry.mode !== "bind") {
           report("running", `${aid}；正在创建身份，等待 Bridge 批准并关联。`);
           const current = await this.localIdentities();
@@ -438,6 +444,11 @@ export class AutomaticSetup {
         }
         entry.status = "bound"; await saveJson(file, state); created++;
         this.log.write(`关联完成：${aid} -> ${id}；${entry.mode === "bind" ? "保留原 Owner" : `Owner 为 Bridge ${state.bridgeAid}`}`);
+        if (this.options.deferDesktopConnection) {
+          let connectionError: string | undefined;
+          try { await this.initialize(id); } catch (error) { this.ui.signal.throwIfAborted(); connectionError = this.log.error(error); }
+          report(connectionError ? "failed" : "done", `${aid}；已关联；${connectionError ? `桌面连接未就绪，之后可重试：${connectionError}` : "桌面连接已就绪，消息测试可稍后执行。"}`, connectionError); continue;
+        }
         const reply = await this.testDesktop(state, id, plugin.displayName, file);
         report("done", `${aid}；已关联，消息测试通过，回复：${reply}。`);
       } catch (error) {

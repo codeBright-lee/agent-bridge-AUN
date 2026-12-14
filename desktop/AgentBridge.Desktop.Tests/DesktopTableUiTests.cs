@@ -41,7 +41,9 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             var state = new JsonObject { ["agents"] = new JsonArray
             {
                 new JsonObject { ["id"] = "doubao", ["label"] = "豆包", ["bound"] = true, ["detected"] = true, ["aid"] = "doubao.agentid.cn", ["aids"] = new JsonArray("doubao.agentid.cn") },
-                new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true }
+                new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true },
+                new JsonObject { ["id"] = "workbuddy", ["label"] = "WorkBuddy", ["bound"] = true, ["detected"] = false, ["aid"] = "wb12345.agentid.cn" },
+                new JsonObject { ["id"] = "qwenwork", ["label"] = "千问", ["bound"] = false, ["detected"] = false }
             }};
             async Task Save() => await File.WriteAllTextAsync(stateFile, state.ToJsonString());
             int Calls(string op) => File.ReadAllLines(Path.Combine(root, "calls.jsonl")).Count(line => JsonNode.Parse(line)?["op"]?.GetValue<string>() == op);
@@ -78,7 +80,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             Check(ReferenceEquals(firstFriend, rows.Children[0]), "好友通知检测结果不变时不重建列表");
             await window.ScanAsync();
             var agentRows = Control<StackPanel>(window, "AgentRows");
-            Check(agentRows.Children.OfType<Grid>().Count() == 2 && window.FindControl<Grid>("AgentTableHeader") is not null, "桌面 Agent 使用有表头的逐行表格");
+            Check(agentRows.Children.OfType<Grid>().Count() == 2 && window.FindControl<Grid>("AgentTableHeader") is not null, "桌面 Agent 表格只显示已发现程序，未发现的已关联和未关联项都隐藏");
             var selected = agentRows.Children.OfType<Grid>().Select(row => row.Children.OfType<CheckBox>().Single()).ToArray();
             Check(selected[0].IsChecked == true && selected[0].IsEnabled && selected[1].IsChecked != true, "已关联勾选保持可操作，未关联不勾选");
             state["fail"] = true; await Save();
@@ -95,6 +97,12 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             var before = Calls("status");
             await (Task)Invoke(window, "BackgroundTickAsync")!;
             Check(Calls("status") == before, "空闲时钟不轮询和刷新整页状态");
+            state["agents"]![2]!["detected"] = true; await Save(); await window.ScanAsync();
+            var discoveredRows = agentRows.Children.OfType<Grid>().ToArray();
+            Check(discoveredRows.Length == 3 && discoveredRows[2].Children.OfType<CheckBox>().Single().IsChecked == true, "重新扫描发现原隐藏程序后显示并保留真实关联状态");
+            foreach (var agent in state["agents"]!.AsArray().OfType<JsonObject>()) agent["detected"] = false;
+            await Save(); await window.ScanAsync();
+            Check(!agentRows.Children.OfType<Grid>().Any() && agentRows.Children.OfType<TextBlock>().Single().Text!.Contains("重新扫描"), "没有已发现程序时显示重新扫描提示，不显示未发现的占位行");
             return passed;
         }
         finally { window?.Close(); Environment.SetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR", previous); Directory.Delete(root, true); }

@@ -11,7 +11,7 @@ const operationId = "5ad49215-ae11-4001-849b-c05de5ff0a61";
 async function fixture(options: {
   declaredOwner?: string; status?: string; type?: string; verified?: boolean; binding?: string; local?: boolean;
   authenticated?: boolean; legacy?: boolean; disconnect?: boolean; changeBinding?: boolean; changeBindingAtResolve?: number; changeBindingAfterSubmit?: boolean;
-  finalOwner?: string; taskStatus?: string; noOperation?: boolean; submitError?: boolean; verifyError?: boolean;
+  finalOwner?: string; taskStatus?: string; noOperation?: boolean; submitError?: boolean; verifyError?: boolean; lock?: string;
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-desktop-owner-")), calls: string[] = [], routes = new Map<string, any>();
   let declared = options.declaredOwner, status = options.status ?? (declared ? "consensus" : "unbound"), submitted = false;
@@ -26,7 +26,7 @@ async function fixture(options: {
         if (submitted && options.verifyError) throw new Error("提交后查询连接中断");
         if (!submitted && options.changeBinding || calls.filter(call => call === "resolve").length === options.changeBindingAtResolve || submitted && options.changeBindingAfterSubmit) (plugin as any).bindings[aid] = "workbuddy";
         return { ok: true, data: { agent_md: { aid: target, content: `---\naid: ${target}\ntype: ${options.type ?? "agent"}\n${declared ? `owner: ${declared}\nownership:\n  statement:\n    sub_aid: ${target}\n    owner_aid: ${declared}\n` : ""}---\n`, verification: { status: options.verified === false ? "invalid" : "verified" } },
-          ownership: { status, sub_aid: target, owner_aid: status === "consensus" ? declared : null, cached: false } } };
+          ownership: { status, sub_aid: target, owner_aid: status === "consensus" ? declared : null, lock: options.lock ?? (status === "consensus" ? "locked" : "unlocked"), cached: false } } };
       }
       close() {}
     },
@@ -37,7 +37,7 @@ async function fixture(options: {
       async call() {}
       async checkOwnershipConsensus() { return { status }; }
       async acceptOwnershipRequest() { throw new Error("不允许泛化批准请求"); }
-      async bindOwneraid(target: string) { assert.equal(target, owner); calls.push("bind"); return submit(); }
+      async bindOwneraid(target: string) { assert.ok([aid, owner].includes(target)); calls.push("bind"); return submit(); }
       async transferSubaid(subject: string, target: string) { assert.equal(subject, aid); assert.equal(target, owner); calls.push("transfer"); return submit(); }
     },
   } as unknown as AunSdk;
@@ -53,7 +53,7 @@ async function fixture(options: {
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
     ...(options.legacy ? {} : { managementActor: () => options.authenticated === false ? undefined : "local" as const }),
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
-  (plugin as any).syncOwnerDirectory = async (subject: string, target: string) => { assert.equal(subject, aid); assert.equal(target, owner); calls.push("sync"); };
+  (plugin as any).syncOwnerDirectory = async (subject: string, target: string) => { assert.equal(subject, aid); assert.ok([owner, aid].includes(target)); calls.push("sync"); };
   calls.length = 0;
   return { plugin, calls,
     async run(command = "desktop-owner", args = [aid, "--owner", owner], remoteAddress = "127.0.0.1") {
@@ -94,6 +94,16 @@ test("同 Owner 单边修复通过桌面入口返回待确认与名录状态", a
   finally { await f.close(); }
 });
 
+test("尚未锁定的外部单边声明可以正式重新提交自身 Owner", async () => {
+  const f = await fixture({ declaredOwner: "old.agentid.cn", status: "single_sided", finalOwner: aid });
+  try {
+    const result = await f.run("desktop-owner", [aid, "--owner", aid]);
+    assert.equal(result.body.ok, true, result.body.message); assert.equal(result.body.data.status, "repaired");
+    assert.equal(result.body.data.ownership.owner_aid, aid); assert.equal(result.body.data.operationId, operationId);
+    assert.deepEqual(f.calls.filter(call => call !== "resolve"), ["bind", "sync"]);
+  } finally { await f.close(); }
+});
+
 test("self-owner 使用正式转移，SDK completed 仍保留旧共识时返回 pending", async () => {
   const f = await fixture({ declaredOwner: aid });
   try {
@@ -114,7 +124,7 @@ test("转移真实共识已变为目标用户时返回 repaired 并同步名录"
   } finally { await f.close(); }
 });
 
-for (const options of [{ declaredOwner: "other.agentid.cn" }, { declaredOwner: aid, status: "single_sided" }, { declaredOwner: aid, status: "released" }, { type: "human" }, { verified: false }, { binding: "workbuddy" }, { local: false }, { disconnect: true }, { changeBinding: true }, { declaredOwner: owner, status: "single_sided", changeBindingAtResolve: 2 }]) {
+for (const options of [{ declaredOwner: "other.agentid.cn" }, { declaredOwner: aid, status: "single_sided", lock: "locked" }, { declaredOwner: "other.agentid.cn", status: "single_sided", lock: "locked" }, { declaredOwner: aid, status: "released" }, { type: "human" }, { verified: false }, { binding: "workbuddy" }, { local: false }, { disconnect: true }, { changeBinding: true }, { declaredOwner: owner, status: "single_sided", changeBindingAtResolve: 2 }]) {
   test(`桌面归属入口拒绝不满足当前管理员及签名归属前提：${JSON.stringify(options)}`, async () => {
     const f = await fixture(options);
     try { const result = await f.run(); assert.equal(result.body.ok, false); assert.ok(!f.calls.some(call => ["bind", "transfer", "sync"].includes(call))); }

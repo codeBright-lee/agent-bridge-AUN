@@ -1,6 +1,7 @@
 import { mkdir, open, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { randomUUID } from "node:crypto";
 import { AutomaticSetup, Wizard } from "./automatic";
 import { aidPattern, Api, BridgeApiError, isValidOnboardingProgress, Journal, Paths, readJson, saveJson } from "./common";
 
@@ -13,7 +14,7 @@ interface OwnerRecord {
 }
 export interface OwnerRepairResult { status: "confirmed"; aid: string; ownerAid: string; operationId?: string; retainedPeers: string[]; }
 export function validateOwnerInput(value: unknown): { ownerAid: string } {
-  if (!object(value) || Object.keys(value).some(key => key !== "ownerAid") || typeof value.ownerAid !== "string" || value.ownerAid.length > 254 || !aidPattern.test(value.ownerAid)) throw new Error("Owner 修复只接受一个具体的 ownerAid。");
+  if (!object(value) || Object.keys(value).some(key => key !== "ownerAid") || typeof value.ownerAid !== "string" || value.ownerAid.length > 254 || value.ownerAid !== "" && !aidPattern.test(value.ownerAid)) throw new Error("Owner 修复只接受一个具体的 ownerAid，留空表示桥接自身。");
   return { ownerAid: value.ownerAid };
 }
 
@@ -50,8 +51,9 @@ export class DesktopOwner {
   private check(data: any, aid: string, ownerAid: string): void {
     if (!object(data) || data.type !== "agent" || !object(data.ownership)) throw new Error("Owner 归属查询没有返回有效 Agent 状态，未继续修复。");
     if (data.declaredOwner !== undefined && (typeof data.declaredOwner !== "string" || !aidPattern.test(data.declaredOwner))) throw new Error("Owner 声明无效，已停止修复。");
-    if (data.declaredOwner !== undefined && data.declaredOwner !== aid && data.declaredOwner !== ownerAid) throw new Error(`管理员 ${aid} 已声明其他外部 Owner ${data.declaredOwner}，已停止修复。`);
+    if (data.declaredOwner !== undefined && data.declaredOwner !== aid && data.declaredOwner !== ownerAid && !this.unlocked(data)) throw new Error(`管理员 ${aid} 已锁定其他外部 Owner ${data.declaredOwner}，需由原 Owner 正式转移。`);
   }
+  private unlocked(data: any): boolean { return data.type === "agent" && ["unbound", "single_sided"].includes(data.ownership?.status) && data.ownership.lock === "unlocked" && data.ownership.owner_aid == null; }
   private async snapshot(aid: string, ownerAid: string, ui: Wizard): Promise<any> {
     ui.signal.throwIfAborted();
     if (await this.manager() !== aid) throw new Error("Owner 修复期间管理员关联已改变，已保留原意图。");
@@ -92,24 +94,25 @@ export class DesktopOwner {
   }
   async repair(ownerAid: string, ui: Wizard): Promise<OwnerRepairResult> {
     validateOwnerInput({ ownerAid }); ui.signal.throwIfAborted();
-    const aid = await this.manager(); await this.onboarding(aid);
+    const aid = await this.manager(); ownerAid ||= aid; await this.onboarding(aid);
     let record = await this.record();
     let data = await this.snapshot(aid, ownerAid, ui);
-    if (record && (record.aid !== aid || record.ownerAid !== ownerAid) && record.stage !== "confirmed") throw new Error("已有其他管理员或目标的 Owner 修复意图，必须先核对原请求，未发送新通知。");
+    const replace = record?.aid === aid && record.ownerAid !== ownerAid && (this.unlocked(data) || record.stage === "confirmed" && this.confirmed(data, aid));
+    if (record && (record.aid !== aid || record.ownerAid !== ownerAid) && record.stage !== "confirmed" && !replace) throw new Error("已有其他管理员或目标的 Owner 修复意图，必须先核对原请求，未发送新通知。");
     if (this.confirmed(data, ownerAid)) {
+      if (record && record.aid === aid && record.ownerAid !== ownerAid) await saveJson(join(this.context.state, "desktop-owner-repair-history", randomUUID() + ".json"), record);
       record = record?.aid === aid && record.ownerAid === ownerAid ? record : { schemaVersion: 1, aid, ownerAid, stage: "confirmed", createdAt: new Date().toISOString() };
       this.step(ui, "owner-send", "发送通知", "preserved", "当前目标 Owner 共识已存在，未发送通知。");
       this.step(ui, "owner-operation", "已取得 operation_id", "preserved", record.operationId ? `沿用 operation_id=${record.operationId}。` : "只读核验已有共识，没有本次发送凭证。");
       this.step(ui, "owner-wait", "等待合法 Owner 确认", "done", "当前声明和合法 Owner 共识均已核验。");
       return this.complete(record, ui);
     }
-    const replaceConfirmed = record?.stage === "confirmed" && record.aid === aid && record.ownerAid !== ownerAid && this.confirmed(data, aid);
-    if (record && (record.aid !== aid || record.ownerAid !== ownerAid) && !replaceConfirmed) throw new Error("原 Owner 修复记录属于其他目标，已保留记录，未发送新通知。");
-    if (record && !replaceConfirmed && (!record.operationId || record.stage === "unknown" || record.stage === "intent")) {
+    if (record && (record.aid !== aid || record.ownerAid !== ownerAid) && !replace) throw new Error("原 Owner 修复记录属于其他目标，已保留记录，未发送新通知。");
+    if (record && !replace && (!record.operationId || record.stage === "unknown" || record.stage === "intent")) {
       this.step(ui, "owner-send", "发送通知", "failed", "原 Owner 通知结果未知，当前未取得目标共识；不会自动重发，请先核对原请求。");
       throw new Error("原 Owner 通知结果未知，已保留发送意图；不会自动重发。");
     }
-    if (!record || replaceConfirmed) {
+    if (!record || replace) {
       const previous = record;
       record = { schemaVersion: 1, aid, ownerAid, stage: "intent", createdAt: new Date().toISOString() };
       // 原子占位使并发或进程中断后仍无法重复发送同一状态目录的通知。
@@ -121,8 +124,10 @@ export class DesktopOwner {
       try {
         await handle.writeFile(JSON.stringify(record), "utf8"); await handle.sync();
         if (previous) {
-          // 只替换仍为自身共识的已完成记录；并发调用须重新核对原记录，不能覆盖新意图。
-          if (JSON.stringify(await this.record()) !== JSON.stringify(previous) || !this.confirmed(await this.snapshot(aid, ownerAid, ui), aid)) throw new Error("Owner 已完成记录或自身共识已改变，未替换发送意图。");
+          // 重新核验 Gateway；保留旧凭证后才能改写明确提交的新目标意图。
+          const fresh = await this.snapshot(aid, ownerAid, ui);
+          if (JSON.stringify(await this.record()) !== JSON.stringify(previous) || !(this.unlocked(fresh) || previous.stage === "confirmed" && this.confirmed(fresh, aid))) throw new Error("Owner 原记录或 Gateway 归属已改变，未替换发送意图。");
+          await saveJson(join(this.context.state, "desktop-owner-repair-history", randomUUID() + ".json"), previous);
           await saveJson(this.file, record);
         }
       } finally { await handle.close(); if (previous) await rm(claim, { force: true }); }

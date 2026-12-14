@@ -12,8 +12,8 @@ import { DesktopInspection, validateInspectionInput } from "./desktop-inspection
 import { DesktopOwner, validateOwnerInput } from "./desktop-owner";
 import { DesktopFriends, validateFriendsInput } from "./desktop-friends";
 
-export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; error?: string; }
-export interface DesktopInput extends SetupOptions { noAutostart?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
+export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; autoBindEligible?: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; error?: string; }
+export interface DesktopInput extends SetupOptions { noAutostart?: boolean; autoDiscover?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
 const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千问", doubao: "豆包", dsh: "DeepSeek Harness", chatgpt: "ChatGPT（Codex）", zcode: "ZCode", hermes: "Hermes", "dsh-chrome": "DSH Chrome", "feishu-desktop": "飞书桌面" };
 const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -32,7 +32,7 @@ export function validateDesktopInput(operation: string, value: unknown): Record<
   }
   if (!operations.includes(operation)) throw new Error("未知桌面维护操作：" + operation);
   if (!object(value)) throw new Error("输入必须是 JSON 对象。");
-  const allowed = operation === "onboard" ? ["bridgeAid", "ownerAid", "agents", "noDesktopRestart"] : operation === "setup" ? ["noAutostart"] : ["task", "cancel"].includes(operation) ? ["taskId"] : operation === "autostart" ? ["enabled"] : [];
+  const allowed = operation === "onboard" ? ["bridgeAid", "ownerAid", "agents", "noDesktopRestart", "autoDiscover"] : operation === "setup" ? ["noAutostart"] : ["task", "cancel"].includes(operation) ? ["taskId"] : operation === "autostart" ? ["enabled"] : [];
   if (Object.keys(value).some(key => !allowed.includes(key))) throw new Error("包含不支持的桌面维护参数。");
   if (["task", "cancel"].includes(operation)) DesktopTasks.assertId(value.taskId);
   if (operation === "autostart" && typeof value.enabled !== "boolean") throw new Error("enabled 必须是布尔值。");
@@ -40,7 +40,9 @@ export function validateDesktopInput(operation: string, value: unknown): Record<
   if (operation === "onboard") {
     for (const key of ["bridgeAid", "ownerAid"]) if (value[key] !== undefined && (typeof value[key] !== "string" || !aidPattern.test(value[key]))) throw new Error("管理员或 Owner AID 格式无效。");
     if (typeof value.noDesktopRestart !== "boolean") throw new Error("noDesktopRestart 必须是布尔值。");
+    if (value.autoDiscover !== undefined && typeof value.autoDiscover !== "boolean") throw new Error("autoDiscover 必须是布尔值。");
     if (!object(value.agents)) throw new Error("agents 必须是显式选择的客户端对象。");
+    if (value.autoDiscover && (Object.keys(value.agents).length || value.noDesktopRestart !== true)) throw new Error("自动发现不能混用手工身份选择或重启客户端。");
     for (const [id, choice] of Object.entries(value.agents)) {
       if (!officeIds.includes(id) || id === "dsh-chrome" || !object(choice) || Object.keys(choice).some(key => !["mode", "aid", "executablePath"].includes(key))
         || !["create", "bind", "skip"].includes(choice.mode) || choice.aid !== undefined && (typeof choice.aid !== "string" || !aidPattern.test(choice.aid))
@@ -74,6 +76,8 @@ export class DesktopMaintenance {
     return api;
   }
   async scan(api?: Api): Promise<DesktopAgent[]> {
+    const progress = await readJson<any>(join(this.context.state, "installer-onboarding.json"), undefined);
+    if (progress !== undefined && !isValidOnboardingProgress(progress)) throw new Error("自动安装进度文件无效，已保留原文件。");
     let plugins: any[] = [], available: any[] = [], bindings: Record<string, string> = {}, managed: string[] = [], sharedError: string | undefined;
     if (api) {
       try { const result = await api.request<any>("/api/plugins"); if (!Array.isArray(result.plugins)) throw new Error("插件列表无效。"); plugins = result.plugins; }
@@ -110,6 +114,7 @@ export class DesktopMaintenance {
       if (aids.length > 1) errors.push("客户端存在多个 AID 关联，请在管理页核对。");
       if (!officeIds.includes(id) || id === "dsh-chrome") agent.status = "manual-only";
       if (errors.length) { agent.error = errors.join("；"); if (!agent.detected) agent.status = "unknown"; }
+      agent.autoBindEligible = !!api && agent.detected && !agent.bound && !agent.error && officeIds.includes(id) && id !== "dsh-chrome" && !progress?.agents[id];
       agents.push(agent);
     }
     return agents;
@@ -149,9 +154,10 @@ export class DesktopMaintenance {
         ownershipStatus = ownership.data?.ownership?.status;
         ownerRepair = await new DesktopOwner(api, this.context, this.log).status(bridgeAid);
         if (ownerRepair?.stage === "confirmed" && ownerAid === bridgeAid && ownershipStatus === "consensus" && ownership.data?.ownership?.owner_aid === bridgeAid) ownerRepair = undefined;
-        ownerTargetLocked = !!ownerRepair || !!ownerAid && ownerAid !== bridgeAid;
+        const unlocked = ["unbound", "single_sided"].includes(ownershipStatus ?? "") && ownership.data?.ownership?.lock === "unlocked" && ownership.data.ownership.owner_aid == null;
+        ownerTargetLocked = !unlocked && (!!ownerRepair || !!ownerAid && ownerAid !== bridgeAid);
         ownerEditable = ownership.data?.type === "agent" && ["unbound", "single_sided", "consensus"].includes(ownershipStatus ?? "")
-          && (!ownerRepair || !ownerAid || ownerAid === bridgeAid || ownerAid === ownerRepair.ownerAid);
+          && (unlocked || !ownerRepair || !ownerAid || ownerAid === bridgeAid || ownerAid === ownerRepair.ownerAid);
       }
     } catch (cause) { error = [error, String(cause)].filter(Boolean).join("；"); this.log.error(cause); }
     const agents = [...new Set([...officeIds, "feishu-desktop", ...Object.values(bindings).filter(id => typeof id === "string" && id && id !== "manager")])].map(id => {
@@ -204,9 +210,24 @@ export class DesktopMaintenance {
       if (!object(identities.bindings)) throw new Error("后台关联列表无效。");
       const current = Object.keys(identities.bindings).filter(aid => identities.bindings[aid] === input.pluginId).sort();
       if (JSON.stringify(current) !== JSON.stringify([...input.aids].sort())) throw new Error("客户端关联已变化，请刷新后再操作。");
+      const file = join(this.context.state, "installer-onboarding.json");
+      let progress = await readJson<any>(file, undefined);
+      if (progress !== undefined && !isValidOnboardingProgress(progress)) throw new Error("自动安装进度文件无效，未解除关联。");
+      if (!progress && officeIds.includes(input.pluginId)) {
+        const managers = Object.keys(identities.bindings).filter(aid => aidPattern.test(aid) && identities.bindings[aid] === "manager");
+        if (managers.length === 1) {
+          const ownership = (await api.command<any>(["ownership", managers[0]])).data;
+          if (ownership?.type !== "agent" || !aidPattern.test(ownership?.declaredOwner ?? "")) throw new Error("管理员归属无法核验，未解除关联。");
+          progress = { schemaVersion: 1, bridgeAid: managers[0], ownerAid: ownership.declaredOwner, agents: {}, completed: false };
+        }
+      }
       for (const aid of input.aids) await api.request("/api/plugins/aun/unbind", "POST", { aid });
       const verified = await api.request<any>("/api/plugins/aun/identities");
       if (!object(verified.bindings) || input.aids.some((aid: string) => verified.bindings[aid])) throw new Error("解除关联回读不一致，请刷新核对。");
+      if (progress && officeIds.includes(input.pluginId)) {
+        progress.agents[input.pluginId] = { mode: "skip", status: "skipped" };
+        await saveJson(file, progress);
+      }
       return { pluginId: input.pluginId, aids: input.aids };
     });
     if (operation === "cancel") return { task: await this.tasks.cancel(input.taskId) };
@@ -242,7 +263,7 @@ export class DesktopMaintenance {
     }
     const api = await this.api(wizard.signal); if (!api) throw new Error("后台未运行，未创建身份。");
     if (operation === "owner-repair") return new DesktopOwner(api, this.context, this.log).repair(input.ownerAid!, wizard);
-    const options: SetupOptions = { ...input, selectedAgentIds: Object.keys(input.agents ?? {}), noDesktopRestart: input.noDesktopRestart ?? true };
+    const options: SetupOptions = { ...input, selectedAgentIds: input.autoDiscover ? undefined : Object.keys(input.agents ?? {}), noDesktopRestart: input.noDesktopRestart ?? true, deferDesktopConnection: input.autoDiscover === true };
     const executablePaths = new Map<string, string>();
     for (const [id, choice] of Object.entries(input.agents ?? {})) if (choice.executablePath !== undefined) {
       const actual = await this.windows.findExecutable(id, choice.executablePath);

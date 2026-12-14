@@ -51,10 +51,10 @@ public partial class MainWindow
                 + (Text(record, "operationId") is { Length: > 0 } operation ? "\n操作凭证：" + operation : "");
         }
         OwnerRepairButton.Content = locked ? "继续查询 Owner 修复" : "提交 Owner 修复";
-        if (locked || !ownerRepairDirty && (OwnerRepairAid.Text == renderedRepairOwner || string.IsNullOrEmpty(OwnerRepairAid.Text)))
+        if (!ownerRepairDirty && (OwnerRepairAid.Text == renderedRepairOwner || string.IsNullOrEmpty(OwnerRepairAid.Text)))
         {
             renderingRepairOwner = true;
-            try { renderedRepairOwner = repairOwner ?? ""; OwnerRepairAid.Text = renderedRepairOwner; if (locked) ownerRepairDirty = false; }
+            try { renderedRepairOwner = repairOwner ?? ""; OwnerRepairAid.Text = renderedRepairOwner; }
             finally { renderingRepairOwner = false; }
         }
     }
@@ -78,17 +78,14 @@ public partial class MainWindow
     private async void OwnerRepairClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () =>
     {
         if (!Flag(status, "ownerEditable")) throw new InvalidOperationException("后台尚未确认此身份允许修复 Owner，请先刷新状态核对。");
-        var target = Flag(status, "ownerTargetLocked")
-            ? status["ownerRepair"] is JsonObject record ? Text(record, "ownerAid") ?? Text(status, "ownerAid") : Text(status, "ownerAid")
-            : OwnerRepairAid.Text?.Trim();
-        if (string.IsNullOrEmpty(target)) throw new InvalidOperationException("请填写目标 Owner 的完整 AID。");
+        var target = OwnerRepairAid.Text?.Trim();
+        if (string.IsNullOrEmpty(target)) target = Text(status, "bridgeAid");
+        if (string.IsNullOrEmpty(target)) throw new InvalidOperationException("尚无桥接身份，请先初始化。");
+        var original = status["ownerRepair"] is JsonObject record ? Text(record, "ownerAid") : Text(status, "ownerAid");
+        if (Flag(status, "ownerTargetLocked") && target != original)
+            throw new InvalidOperationException("原目标 Owner 的归属仍在处理或已锁定；当前只能核验原目标。新目标草稿已保留，已确认的外部归属需由原 Owner 正式转移。");
         await BeginTaskAsync("owner-repair", new JsonObject { ["ownerAid"] = target });
     });
-
-    private void RememberIdentityTask(JsonObject task)
-    {
-        if (Text(task, "operation") == "owner-repair" && Text(task, "status") == "completed") ownerRepairDirty = false;
-    }
 
     private async Task ContinueAutomaticInitializationAsync()
     {
@@ -118,7 +115,7 @@ public partial class MainWindow
         {
             await file.WriteAsync(Encoding.UTF8.GetBytes("{\"submitted\":true}")); file.Flush(true);
         }
-        var dataResult = await client.RunAsync("onboard", new JsonObject { ["agents"] = new JsonObject(), ["noDesktopRestart"] = true }, TimeSpan.FromMinutes(2));
+        var dataResult = await client.RunAsync("onboard", new JsonObject { ["agents"] = new JsonObject(), ["autoDiscover"] = true, ["noDesktopRestart"] = true }, TimeSpan.FromMinutes(2));
         if (dataResult["task"] is not JsonObject result) throw new InvalidOperationException("自动初始化未返回任务凭证，请刷新核对，不要重复提交。");
         var receiptResult = new JsonObject { ["submitted"] = true, ["taskId"] = Text(result, "id") };
         var temporary = automaticInitializationFile + ".new";
