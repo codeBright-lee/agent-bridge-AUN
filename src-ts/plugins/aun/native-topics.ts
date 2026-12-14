@@ -415,7 +415,8 @@ export class AunNativeTopics {
       });
     } catch (error) {
       signal.throwIfAborted();
-      if (snapshot.agentPlugin === "doubao" && path === "agent/task/new" && error instanceof Error && error.message === doubaoDraftRejection) {
+      if (snapshot.agentPlugin === "doubao" && path === "agent/task/new" && error instanceof Error
+        && (error.message === doubaoDraftRejection || record(error) && error.code === "DOUBAO_DRAFT_PENDING")) {
         throw new NativeTaskNotStartedError("豆包输入框有未发送草稿，本次未创建会话或发送任务；请先在桌面保存或处理草稿，再在原话题发送请求", { cause: error });
       }
       const code = record(error) && typeof error.code === "string" ? error.code : undefined;

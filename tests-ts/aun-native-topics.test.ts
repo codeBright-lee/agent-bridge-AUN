@@ -260,6 +260,20 @@ test("豆包新建因草稿明确拒绝时保留未启动错误码，首轮错�
   }
 });
 
+test("豆包新版草稿错误码只在新建前恢复，首轮和其它插件不会重置", async () => {
+  for (const agentPlugin of ["doubao", "chatgpt"]) for (const path of ["agent/task/new", "agent/task/run"]) {
+    const f = fixture({ available: [...paths, "agent/task/new"], handle: async current => {
+      if (current === path) throw Object.assign(new Error("豆包草稿备份或清理未完成，尚未新建或发送：本地备份失败"), { code: "DOUBAO_DRAFT_PENDING" });
+      return { sessionId: "native-first", title: "新任务" };
+    } });
+    await assert.rejects(f.topics.create({ ...context, agentPlugin }, "首轮", new AbortController().signal, () => {}, () => {}), error => {
+      assert.equal((error as { code?: string }).code, agentPlugin === "doubao" && path.endsWith("/new") ? "NATIVE_TASK_NOT_STARTED" : "DOUBAO_DRAFT_PENDING");
+      return true;
+    });
+    assert.equal(f.calls.filter(call => call.path === "agent/task/run").length, path.endsWith("/new") ? 0 : 1);
+  }
+});
+
 test("create 对无效句柄、无原生 ID 和取消不重复新建，也不误发首轮", async () => {
   const invalid = fixture({ available: [...paths, "agent/task/new"], handle: async () => ({ sessionId: "", title: "空句柄" }) });
   await assert.rejects(invalid.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {}), /有效会话句柄/);
