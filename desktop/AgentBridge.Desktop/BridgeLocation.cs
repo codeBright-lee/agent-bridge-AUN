@@ -15,7 +15,7 @@ public sealed record BridgeLocation(string InstallRoot, string Node, string Entr
         var adjacentRoots = new[] { Path.GetFullPath(Path.Combine(applicationRoot, "..")), applicationRoot };
         var adjacentRoot = adjacentRoots.FirstOrDefault(candidate => File.Exists(Path.Combine(candidate, "node", "entry.js")));
         var root = Path.GetFullPath(explicitRoot ?? (adjacentRoot ?? (OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun")
             : Path.Combine(home, ".agent-bridge", "desktop"))));
         var node = Path.Combine(root, "runtime", OperatingSystem.IsWindows() ? "node.exe" : "node");
         var entry = Path.Combine(root, "node", "entry.js");

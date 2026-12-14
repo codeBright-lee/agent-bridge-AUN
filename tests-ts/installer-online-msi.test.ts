@@ -17,10 +17,10 @@ async function upgradeAction() {
   assert.match(action[0], /Return="check"/);
   assert.doesNotMatch(action[0], /Execute="deferred"/);
   const command = action[1].replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  const script = command.match(/^"\[INSTALLFOLDER\]runtime\\node\.exe" -e "([^"]+)" "\[INSTALLFOLDER\]\."$/);
+  const script = command.match(/^"\[BRIDGE_ACTION_ROOT\]runtime\\node\.exe" -e "([^"]+)" "\[BRIDGE_ACTION_ROOT\]\." "\[INSTALLFOLDER\]\."$/);
   assert.ok(script, "必须直接调用旧版 Node.js，并避免安装目录尾反斜杠影响引号");
   assert.doesNotMatch(script[1], /[\[\]]/, "备份脚本不能把 JS 方括号当作 MSI 属性展开");
-  return (install: string) => promisify(execFile)(process.execPath, ["-e", script[1], install]);
+  return (install: string, destination = install) => promisify(execFile)(process.execPath, ["-e", script[1], install, destination]);
 }
 
 async function fixture() {
@@ -122,10 +122,10 @@ test("在线 MSI 只准备运行时、编译安装脚本、辅助程序、卸载
     const { fragment, files } = await payloadFragment(f.staging);
     assert.equal(files, 7);
     assert.equal((fragment.match(/<RegistryValue /g) ?? []).length, files, "每个文件都由 MSI 的独立组件维护");
-    assert.match(fragment, /Guid="f0082e62-3166-1d03-b467-06e13c658ac2"/, "保留旧离线 MSI 的 Node 组件标识");
+    assert.match(fragment, /Guid="1f366dce-c437-af99-32c8-7a6ed0aa6aab"/, "新目录使用新的 Node 组件标识");
     assert.match(fragment, /uninstall\.ps1/);
     assert.match(fragment, /install-source\.json/);
-    assert.doesNotMatch(fragment, /bundle\.json|agent-bridge-aun|entry\.js\.map/);
+    assert.doesNotMatch(fragment, /bundle\.json|app\/node_modules|entry\.js\.map/);
   } finally { await f.close(); }
 });
 
@@ -144,7 +144,7 @@ test("在线 MSI 拒绝原生辅助程序与源码或校验标记不一致", asy
 test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
   assert.match(wxs, /UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83"/);
-  assert.match(wxs, /Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140"/);
+  assert.match(wxs, /Id="Launcher" Guid="C285FE6B-7D66-4913-91D0-A7BE182B1CD0"/);
   assert.match(wxs, /<CustomAction Id="LaunchWizard"[^>]*--launch setup/);
   assert.match(wxs, /<Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload"/);
   assert.match(wxs, /<Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED"/);
@@ -154,6 +154,21 @@ test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", a
   assert.match(wxs, /Name="ProductCode" Type="string" Value="\[ProductCode\]"/);
   assert.match(wxs, /Name="InstallLocation" Type="string" Value="\[INSTALLFOLDER\]"/);
   assert.ok(wxs.includes('<SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize"'), "安装路径属性必须在 MSI 解析目录后设置");
+});
+
+test("旧程序根的升级备份交给新目录恢复，不在新目录启动尚未安装的Node", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture(), old = join(f.directory, "mu-agent-bridge"), target = join(f.directory, "agent-bridge-aun");
+  try {
+    await offlinePayload(old);
+    await preserve(old, target);
+    assert.ok(await readFile(join(target, ".msi-upgrade", "app", "node_modules", "agent-bridge-aun", "package.json")));
+    assert.ok(await readFile(join(old, "bundle.json")), "备份不删除旧根文件");
+    const wxs = await readFile("installer/Product.wxs", "utf8");
+    assert.match(wxs, /RegistrySearch[^>]*Key="Software\\mu-agent-bridge"[^>]*Name="InstallLocation"/);
+    assert.match(wxs, /Id="ReleaseBridgeFiles" Directory="BRIDGE_ACTION_ROOT"/);
+    assert.match(wxs, /Action="UseLegacyBridgeRoot" Before="CloseDesktop"/);
+  } finally { await f.close(); }
 });
 
 test("旧 MSI 升级备份可在失败后复用，保留原文件且不覆盖完整备份", async () => {

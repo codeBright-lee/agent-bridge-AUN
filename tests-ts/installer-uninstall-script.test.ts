@@ -34,7 +34,7 @@ $env:USERPROFILE = Join-Path $PSScriptRoot 'profile'
 $env:APPDATA = Join-Path $PSScriptRoot 'roaming'
 $env:LOCALAPPDATA = Join-Path $PSScriptRoot 'local'
 $env:AGENT_BRIDGE_STATE_DIR = Join-Path $env:USERPROFILE '.agent-bridge/state'
-$install = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge'
+$install = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun'
 $global:fixtureMsi = $null
 $global:fixtureStarted = @()
 function Get-Command { return $null }
@@ -54,6 +54,7 @@ function Start-Process {
   return [pscustomobject]@{ ExitCode = 0 }
 }
 function Write-Fixture {
+  Remove-Item -LiteralPath (Join-Path $install 'install-source.json') -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force (Join-Path $install 'app/node_modules/agent-bridge-aun'), (Join-Path $install 'runtime'), (Join-Path $install 'node'), (Join-Path $install 'unknown-tool'), (Join-Path $env:AGENT_BRIDGE_STATE_DIR 'aun'), (Join-Path $env:USERPROFILE '.agent-bridge/aun/AIDs/created.agentid.cn') | Out-Null
   [IO.File]::WriteAllText((Join-Path $install 'app/node_modules/agent-bridge-aun/package.json'), '{"name":"agent-bridge-aun","version":"1.0.108"}')
   [IO.File]::WriteAllText((Join-Path $install 'bundle.json'), ('{"version":"1.0.108","installerVersion":"1.0.112","packaging":"script","sourceCommit":"' + ('a' * 40) + '"}'))
@@ -96,6 +97,19 @@ foreach ($value in @('/x', $global:fixtureMsi.ProductCode, 'BRIDGE_REMOVE_DATA=1
   if (-not $arguments.Contains($value)) { throw ('MSI 卸载遗漏参数：' + $value) }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $install 'runtime/node.exe'))) { throw '脚本手删了 MSI 运行时。' }
+$global:fixtureMsi = $null
+. '${script}' -LibraryOnly
+foreach ($directoryName in @('agent-bridge-aun', 'mu-agent-bridge')) {
+    $install = Join-Path $env:LOCALAPPDATA $directoryName
+    Write-Fixture
+    $cli = Join-Path $install 'app/node_modules/agent-bridge-aun/dist/src-ts/cli.js'
+    New-Item -ItemType Directory -Force (Split-Path $cli -Parent) | Out-Null
+    [IO.File]::WriteAllText($cli, '隔离入口占位')
+    $command = '"{0}" "{1}" daemon' -f (Join-Path $install 'runtime/node.exe'), (Join-Path $install 'node/entry.js')
+    if ((Get-MabCli $command) -ne $cli) { throw ('未识别新旧安装启动入口：' + $directoryName) }
+    $program = Get-BridgeProgramInstallation $install
+    if (-not $program.Files.Count) { throw ('未识别新旧安装程序：' + $directoryName) }
+}
 '独立卸载脚本隔离验证通过。'
 `, "utf8");
     const { stdout } = await promisify(execFile)(powershell!, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", fixture], { maxBuffer: 1024 * 1024 });

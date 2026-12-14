@@ -19,7 +19,7 @@ public partial class MainWindow
         var scope = location.InstallRoot + "\0" + state;
         if (OperatingSystem.IsWindows()) scope = scope.ToUpperInvariant();
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)))[..24];
-        var root = !string.IsNullOrEmpty(state) ? state : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge");
+        var root = !string.IsNullOrEmpty(state) ? state : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun");
         automaticInitializationFile = Path.Combine(root, "desktop-ui", key + ".json");
     }
 

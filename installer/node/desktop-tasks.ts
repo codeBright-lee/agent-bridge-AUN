@@ -19,7 +19,7 @@ export class DesktopTasks {
   readonly lockDirectory: string;
   constructor(readonly context: Paths, readonly log: Journal, readonly launch?: (id: string) => Promise<void>) {
     const scope = createHash("sha256").update(context.install + "\0" + context.state).digest("hex").slice(0, 24);
-    this.root = join(context.local, "mu-agent-bridge", "desktop-runs", scope); this.lockDirectory = join(this.root, "active.lock");
+    this.root = join(context.local, "agent-bridge-aun", "desktop-runs", scope); this.lockDirectory = join(this.root, "active.lock");
   }
   static assertId(id: unknown): asserts id is string {
     if (typeof id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)) throw new Error("任务编号无效。");

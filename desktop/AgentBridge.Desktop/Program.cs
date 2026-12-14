@@ -47,7 +47,7 @@ internal static class Program
         try { BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); return 0; }
         catch (Exception error)
         {
-            var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge");
+            var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun");
             Directory.CreateDirectory(logs); File.AppendAllText(Path.Combine(logs, "desktop-error.log"), DateTimeOffset.Now + " " + error + Environment.NewLine);
             return 1;
         }

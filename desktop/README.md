@@ -26,7 +26,7 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 单个 Agent 归属未知或尚未连接时单独显示错误卡片，不将未核验策略显示成空白名单，也不影响其他 Agent 的正常名单和审批。
 
-桌面保持运行时每 15 秒查询好友待办，收起主窗口后仍继续。新申请通过不抢焦点的轻量窗口提示，可点击“查看申请”打开第 2 页；主窗口打开时新申请也只提示一次，同一申请 ID 在本次桌面会话中不重复提示，重启后仍待处理的申请可能再次提示。界面不提供聊天窗口。
+桌面保持运行时每 15 秒查询好友待办，收起主窗口后仍继续。新申请通过不抢焦点的轻量窗口提示，逐条显示申请人和目标 Agent，可直接点击“同意”或“拒绝”，也可点击“查看申请”打开第 2 页。按钮与页面共用带原 Owner、申请人和版本核验的审批接口，提交中禁止重复操作，失败保留入口并显示原因；主窗口打开时新申请也只提示一次，同一申请 ID 在本次桌面会话中不重复提示，重启后仍待处理的申请可能再次提示。界面不提供聊天窗口。
 
 关闭窗口收起到托盘。托盘提供后台启停、扫描、复制 AID、日志和登录启动设置，以及“仅退出桌面”和“停止后台并退出”。长任务由维护 CLI 独立执行，桌面退出不会结束任务；重新打开后回读进度。取消会请求执行器在安全阶段停止，不强杀正在切换安装的进程。
 
@@ -57,6 +57,7 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含�
 | `owner-repair` | `{ "ownerAid": "目标完整AID" }` | 启动或恢复管理员 Owner 修复任务，返回 `task`；留空解析为 Bridge 自身；同目标沿用原凭证，未锁定的其他目标须明确提交后替换并归档 |
 | `friends-status` | `{}` | `agents` 数组，按已绑定身份返回 `aid`、`pluginId`、可选 `label`、`ownerAid`、`canApprove`、`allowInternalContacts`、`allowExternalContacts`、`allowAllContacts`、`allowedAids`、`deniedAids`、`requests`；单个 Agent 核验失败时返回 `error` 并省略未核验字段 |
 | `friends-decide` | `{ "aid": "目标Agent完整AID", "requestId": "申请凭证", "decision": "approve" }`，拒绝为 `reject` | 由对应 Agent 的真实 Owner 同意或拒绝，返回与 `friends-status` 相同的最新结果 |
+| `friends-mobile-decide` | 原申请的 `aid`、`ownerAid`、`peerAid`、`requestId`、`revision` 和 `decision` | 页面、托盘与手机复用，重新核对权限与有效期，返回实际 `state` |
 | `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
 | `cancel` | `{ "taskId": "任务凭证" }` | 请求执行器安全停止，返回最新 `task` |
 | `start`、`stop`、`restart` | `{}` | 通过既有维护逻辑启停后台，返回状态 |
@@ -72,7 +73,7 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含�
 
 好友申请包含 `id`、`peer`、`state`、`createdAt`、`expiresAt`，时间为 Unix 毫秒。仅 `state:"pending"` 且尚未过期时允许审批；`canApprove:false` 时桌面只显示申请和真实 Owner。`allowedAids` 表示对应 Agent 的显式白名单，内部自动准入策略不展开为人工好友记录。
 
-任务包含 `id`、`operation`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。Owner 修复的操作凭证与通知状态通过步骤详情和 `ownerRepair` 记录回读。任务记录保存在 `%LOCALAPPDATA%\mu-agent-bridge\desktop-runs\<作用域>`，自动初始化意图保存在状态目录的 `desktop-ui` 子目录，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
+任务包含 `id`、`operation`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。Owner 修复的操作凭证与通知状态通过步骤详情和 `ownerRepair` 记录回读。任务记录保存在 `%LOCALAPPDATA%\agent-bridge-aun\desktop-runs\<作用域>`，自动初始化意图保存在状态目录的 `desktop-ui` 子目录，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
 
 ## 兼容性与资源口径
 

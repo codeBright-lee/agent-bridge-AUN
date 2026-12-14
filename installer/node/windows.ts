@@ -143,7 +143,7 @@ export class WindowsBridge {
     const shims = new Map<string, string | undefined>();
     for (const name of ["aba.cmd", "agent-bridge.cmd", "mab", "mab.cmd", "mab.ps1"]) {
       const file = join(prefix, name), content = existsSync(file) ? await readFile(file, "utf8") : undefined;
-      if (content && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(content)) {
+      if (content && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|(?:mu-agent-bridge|agent-bridge-aun)-msi/.test(content)) {
         if (name.startsWith("mab")) continue;
         throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
       }
@@ -157,8 +157,8 @@ export class WindowsBridge {
       await mkdir(prefix, { recursive: true });
       for (const name of ["aba.cmd", "agent-bridge.cmd"]) {
         const file = join(prefix, name);
-        if (existsSync(file) && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
-        await writeFile(file, `@echo off\r\n:: mu-agent-bridge-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
+        if (existsSync(file) && !/(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|(?:mu-agent-bridge|agent-bridge-aun)-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
+        await writeFile(file, `@echo off\r\n:: agent-bridge-aun-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
       }
       await this.addPath(prefix);
       await saveJson(pathsFile, { node: this.context.node, cli: this.context.cli, autostart: registerAutostart });
@@ -238,14 +238,14 @@ export class WindowsBridge {
       const prefix = resolve(file, "..", "..");
       for (const name of ["aba", "aba.cmd", "aba.ps1", "mab", "mab.cmd", "mab.ps1", "agent-bridge", "agent-bridge.cmd", "agent-bridge.ps1"]) {
         const shim = join(prefix, name);
-        if (existsSync(shim) && /(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(shim, "utf8"))) await rm(shim, { force: true });
+        if (existsSync(shim) && /(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|(?:mu-agent-bridge|agent-bridge-aun)-msi/.test(await readFile(shim, "utf8"))) await rm(shim, { force: true });
       }
       this.log.write(`已移除本工程包：${file}`);
     }
     const commands = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
     for (const name of ["aba.cmd", "mab.cmd", "agent-bridge.cmd"]) {
       const file = join(commands, name);
-      if (existsSync(file) && /mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) await rm(file, { force: true });
+      if (existsSync(file) && /(?:mu-agent-bridge|agent-bridge-aun)-msi/.test(await readFile(file, "utf8"))) await rm(file, { force: true });
     }
     for (const name of ["npm", "downloads", "daemon-address.json", "daemon.lock"]) await rm(join(this.context.state, name), { recursive: true, force: true, maxRetries: 3 });
     if (removeData) {
@@ -267,11 +267,11 @@ export class WindowsBridge {
       await rm(this.context.state, { recursive: true, force: true, maxRetries: 3 });
       for (const name of ["paths.json", "token.txt", "daemon.log", "daemon-error.log", "startup-error.log"]) await rm(join(this.context.user, name), { force: true, maxRetries: 3 });
       try { await rm(this.context.user, { recursive: false, force: true }); } catch { /* AUN 身份和后台状态仍位于统一根目录，保留非空根目录。 */ }
-      for (const name of ["setup.log", "maintenance-error.log", "daemon-startup.log"]) await rm(join(this.context.local, "mu-agent-bridge", name), { force: true });
+      for (const name of ["setup.log", "maintenance-error.log", "daemon-startup.log"]) await rm(join(this.context.local, "agent-bridge-aun", name), { force: true });
       await writeFile(this.log.file, "", "utf8");
       this.log.write("已清除 Bridge 个人数据；只保留本次卸载结果，不包含原数据。");
     } else this.log.write("用户配置、会话、AID 私钥已保留。");
-    for (const name of ["nodejs"]) await rm(join(this.context.local, "mu-agent-bridge", name), { recursive: true, force: true, maxRetries: 3 });
+    for (const name of ["nodejs"]) await rm(join(this.context.local, "agent-bridge-aun", name), { recursive: true, force: true, maxRetries: 3 });
     if (onlineApp) await rm(join(this.context.install, "app"), { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
     if (source.packaging === "msi-online") await rm(join(this.context.install, "bundle.json"), { force: true });
     this.log.write("后台、项目插件和启动入口清理已完成；MSI 将移除包内运行环境。");

@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('mu-agent-bridge\temporary\' + [guid]::NewGuid().ToString('N')) }
+if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('agent-bridge-aun\temporary\' + [guid]::NewGuid().ToString('N')) }
 New-Item -ItemType Directory -Force $env:TMPDIR | Out-Null
 $script:AgentBridgeUserRoot = Join-Path $env:USERPROFILE '.agent-bridge'
 $script:LegacyMabRoot = Join-Path $env:USERPROFILE '.mab'
@@ -24,7 +24,7 @@ function Move-LegacyMabConfig {
 Move-LegacyMabConfig
 . (Join-Path $PSScriptRoot 'automatic.ps1')
 . (Join-Path $PSScriptRoot 'uninstall.ps1') -LibraryOnly
-$script:SetupLog = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\setup.log'
+$script:SetupLog = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\setup.log'
 New-Item -ItemType Directory -Force (Split-Path $script:SetupLog) | Out-Null
 $script:WizardForm = $null
 $script:WizardDetails = $null
@@ -912,7 +912,7 @@ try {
     Write-SetupLog '开始安装配置向导。'
     Write-SetupLog '步骤：检查并安装 Node.js。'
     $owner = $null
-    $nodeHome = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\nodejs'
+    $nodeHome = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\nodejs'
     $npmDirectory = Join-Path $env:APPDATA 'npm'
     $env:PATH = "$nodeHome;$npmDirectory;$env:PATH"
     $node = Get-Command node.exe -ErrorAction SilentlyContinue

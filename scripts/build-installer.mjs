@@ -17,7 +17,7 @@ const nodeSha256 = "21c2d9735c80b8f86dab19305aa6a9f6f59bbc808f68de3eef09d5832e3b
 const digest = data => createHash("sha256").update(data).digest("hex");
 const escape = value => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 const id = (prefix, name) => prefix + createHash("sha256").update(name.replace(/\\/g, "/").toLowerCase()).digest("hex").slice(0, 28);
-const guid = name => { const h = createHash("md5").update("mu-agent-bridge-msi-node:" + name.replace(/\\/g, "/").toLowerCase()).digest("hex"); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
+const guid = name => { const h = createHash("md5").update("agent-bridge-aun-msi-node:" + name.replace(/\\/g, "/").toLowerCase()).digest("hex"); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
 
 export function validateInstallerOptions(options) {
   if (!/^[a-f0-9]{40}$/.test(options["source-commit"] ?? "") || !/^\d+\.\d+\.\d+$/.test(options["installer-version"] ?? "") || !options["native-helper"]) throw new Error("请提供 --source-commit、--installer-version 和 --native-helper。");
@@ -68,7 +68,7 @@ export async function payloadFragment(staging) {
       if (entry.isDirectory()) text += `<Directory Id="${id("D_", name)}" Name="${escape(entry.name)}">${await directory(join(path, entry.name), name)}</Directory>`;
       else {
         const component = id("C_", name); components.push(component);
-        text += `<Component Id="${component}" Guid="${guid(name)}"><File Id="${id("F_", name)}" Source="${escape(join(path, entry.name))}"/><RegistryValue Root="HKCU" Key="Software\\mu-agent-bridge\\Payload" Name="${id("P_", name)}" Type="integer" Value="1" KeyPath="yes"/></Component>`;
+        text += `<Component Id="${component}" Guid="${guid(name)}"><File Id="${id("F_", name)}" Source="${escape(join(path, entry.name))}"/><RegistryValue Root="HKCU" Key="Software\\agent-bridge-aun\\Payload" Name="${id("P_", name)}" Type="integer" Value="1" KeyPath="yes"/></Component>`;
       }
     }
     return text;

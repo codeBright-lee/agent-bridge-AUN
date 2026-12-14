@@ -60,12 +60,11 @@ public sealed class App : Application
                 tray.Clicked += (_, _) => Show(); TrayIcon.SetIcons(this, new TrayIcons { tray });
             }
             window.StatusChanged += state => { windowsTray?.SetTooltip(tooltip + " · " + state); if (tray is not null) tray.ToolTipText = tooltip + " · " + state; };
-            window.FriendRequestsAvailable += message =>
+            window.FriendRequestsAvailable += requests =>
             {
                 if (exiting) return;
-                if (windowsTray?.Notify(message) == true) return;
-                friendNotice?.Close();
-                var notice = new FriendRequestNotification(message, () => { Show(); window.ShowFriends(); });
+                if (friendNotice is not null) { friendNotice.AddRequests(requests); return; }
+                var notice = new FriendRequestNotification(requests, window.DecideFriendRequestAsync, ViewRequests);
                 friendNotice = notice;
                 notice.Closed += (_, _) => { if (friendNotice == notice) friendNotice = null; };
                 notice.Show();

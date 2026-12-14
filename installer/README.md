@@ -68,13 +68,13 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 
 上述旧版离线脚本仍须显式提供 Owner AID，并在 Owner 端批准 Bridge；新版在线脚本采用上文的默认自身 Owner 流程。已有进度与关联保留，失败重试复用原 AID。默认允许重启需要建立调试连接的办公客户端，已就绪连接直接复用。其它客户端明确返回 CDP 失败时，只停止对应插件和已核验路径下的同用户进程，再启动一次；重启失败不循环尝试。`--no-desktop-restart` 禁止安装器主动重启，旧 `--allow-workbuddy-restart` 参数保持兼容。
 
-脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\mu-agent-bridge\install-runs`。预检不会创建任务或重启客户端。
+脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\agent-bridge-aun\install-runs`。预检不会创建任务或重启客户端。
 
 默认会登记 `aba` 登录启动任务，并迁移已核验的旧 `mab` 任务。若选择 `--no-autostart`，安装器会核验并移除本工程的 `aba` 与旧 `mab` 任务，随后立即启动后台；重启电脑后可执行 `aba start`，停止用 `aba stop`，重启后台用 `aba restart`。
 
 退出代码 `0` 表示完成，`2` 表示后台安装完成但部分办公 AI 关联未完成，`1` 表示安装中断。AI 管家绑定留到以后在 ABWeb 完成。
 
-脚本日志位于 `%LOCALAPPDATA%\mu-agent-bridge\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
+脚本日志位于 `%LOCALAPPDATA%\agent-bridge-aun\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
 
 卸载时，在 Windows 构建机生成独立清理 EXE：
 
@@ -86,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-unin
 
 将生成的 `AgentBridge-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除同版本安装脚本和载荷 ZIP 时，再把它们放在 EXE 同一目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启办公 AI 应用。命令行参数 `--verify-install` 仅输出扫描预览，不执行卸载。
 
-图形卸载器和独立脚本使用同一套扫描与清理逻辑。安装技能提供 `node scripts/uninstall.cjs --preview` 只读预览，正式卸载运行 `node scripts/uninstall.cjs`。只有用户明确选择才添加 `--remove-data=1` 清除本工程数据与创建的本地密钥，或用 `--remove-bindings=1` 仅解除办公关联。MSI 也可执行 `%LOCALAPPDATA%\mu-agent-bridge\uninstall.ps1`，对应参数为 `-Preview`、`-RemoveUserData` 和 `-RemoveBindings`；无需再手工删除程序目录。
+图形卸载器和独立脚本使用同一套扫描与清理逻辑。安装技能提供 `node scripts/uninstall.cjs --preview` 只读预览，正式卸载运行 `node scripts/uninstall.cjs`。只有用户明确选择才添加 `--remove-data=1` 清除本工程数据与创建的本地密钥，或用 `--remove-bindings=1` 仅解除办公关联。MSI 也可执行 `%LOCALAPPDATA%\agent-bridge-aun\uninstall.ps1`，对应参数为 `-Preview`、`-RemoveUserData` 和 `-RemoveBindings`；无需再手工删除程序目录。
 
 ## 用户流程与诊断
 
@@ -98,7 +98,7 @@ MSI 使用三步配置：联网下载并启动后台、设置管理员 AID 与 O
 
 向导逐项显示后台安装、Bridge 审批、客户端发现及各办公 Agent 的关联进度，并显示已处理数量和最终结果。单个办公 Agent 失败会继续其它项目，最终显示“安装完成，部分关联或消息测试未完成”，列出失败项与具体错误；可以直接完成，或点击“重试未完成项”。重试复用原 AID、保留成功关联，不重复安装或停止后台；Owner 共识异常仍中止自动配置。页面日志只显示本次执行，完整历史保留在维护日志中。
 
-向导提供复制错误、下载诊断日志、打开日志目录。维护日志位于 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`，单文件最多 2 MiB；后台输出位于 `.agent-bridge\state\logs\daemon-output.log`，当前文件与一份轮转合计最多 4 MiB。状态目录暂缓迁移时，后台输出仍在实际使用的旧状态目录下。MSI 开启详细日志，失败页显示实际日志路径并提供打开按钮。客户不能远程时，请发送这些日志定位，不凭 Windows Installer 的通用报错认定具体原因。
+向导提供复制错误、下载诊断日志、打开日志目录。维护日志位于 `%LOCALAPPDATA%\agent-bridge-aun\maintenance.log`，单文件最多 2 MiB；后台输出位于 `.agent-bridge\state\logs\daemon-output.log`，当前文件与一份轮转合计最多 4 MiB。状态目录暂缓迁移时，后台输出仍在实际使用的旧状态目录下。MSI 开启详细日志，失败页显示实际日志路径并提供打开按钮。客户不能远程时，请发送这些日志定位，不凭 Windows Installer 的通用报错认定具体原因。
 
 安装日志会逐条记录 Bridge AID、Owner AID、`operation_id`、提交时间、审批查询结果和最终共识。只有出现“Owner 请求已提交”并带有效 `operation_id` 才表示绑定请求已取得发送凭证；“Owner 请求发送结果未确认”表示脚本没有拿到可核对的发送结果，不能解释为 Owner 尚未回复。续装会记录原身份恢复和是否复用凭证，缺少凭证的单边归属会停止等待并提示先在 Owner 端核对，不会自动重发。
 

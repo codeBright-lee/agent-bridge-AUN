@@ -16,6 +16,18 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 
+test("新安装的临时目录与维护日志统一使用总包名", async () => {
+  const f = await fixture();
+  try {
+    const context = paths(join(f.root, "Local", "agent-bridge-aun"), { USERPROFILE: f.root, LOCALAPPDATA: join(f.root, "Local") });
+    assert.equal(context.temp.startsWith(join(context.local, "agent-bridge-aun", "temporary")), true);
+    assert.equal(new Journal(context).file, join(context.local, "agent-bridge-aun", "maintenance.log"));
+    const wxs = await readFile("installer/Product.wxs", "utf8");
+    assert.match(wxs, /Id="INSTALLFOLDER" Name="agent-bridge-aun"/);
+    assert.doesNotMatch(wxs, /Name="mu-agent-bridge"|LocalAppDataFolder\]mu-agent-bridge/);
+  } finally { await f.close(); }
+});
+
 test("安装维护日志逐条执行容量上限，超长输出不占满磁盘", async () => {
   const f = await fixture();
   try {

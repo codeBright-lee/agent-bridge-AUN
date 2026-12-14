@@ -18,8 +18,8 @@ test("Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、修�
   assert.ok(folders.programs); assert.ok(folders.desktop);
   const shortcuts = [join(folders.programs, label + ".lnk"), join(folders.desktop, label + ".lnk")];
   const oldShortcuts = [folders.programs, folders.desktop].flatMap(folder => [join(folder, legacy + ".lnk"), join(folder, legacy + "2.lnk")]);
-  let template = (await readFile("installer/Product.wxs", "utf8")).replaceAll("mu-agent-bridge", name).replaceAll("Agent Bridge 桌面管理器", legacy + "2").replaceAll("Agent Bridge 桌面", label).replaceAll("Agent Bridge 管理器", legacy).replaceAll("agent-bridge-aun 安装维护", name + " 安装维护");
-  for (const guid of ["28B171A4-6783-4AE7-ABCB-5A88BB740C83", "CA8D644B-5E40-4DB8-A234-45DC0CCCD140", "5FB0E91E-7400-43B8-8602-5827BEDA15D1", "2FE64AB9-18F0-4334-9A58-912B39A11D7E"]) template = template.replaceAll(guid, randomUUID());
+  let template = (await readFile("installer/Product.wxs", "utf8")).replaceAll('Name="agent-bridge-aun"', `Name="${name}"`).replaceAll('Key="Software\\agent-bridge-aun', `Key="Software\\${name}`).replaceAll('Key="Software\\mu-agent-bridge', `Key="Software\\${name}-legacy`).replaceAll("Agent Bridge 桌面管理器", legacy + "2").replaceAll("Agent Bridge 桌面", label).replaceAll("Agent Bridge 管理器", legacy).replaceAll("agent-bridge-aun 安装维护", name + " 安装维护");
+  for (const guid of ["28B171A4-6783-4AE7-ABCB-5A88BB740C83", "C285FE6B-7D66-4913-91D0-A7BE182B1CD0", "39A9324C-7C89-48E8-BF87-360815E56D53", "117CF852-570D-4F10-9652-01710B68EBEF"]) template = template.replaceAll(guid, randomUUID());
   await writeFile(join(root, "Product.wxs"), template);
   await cp(process.execPath, join(root, "node.exe")); await writeFile(join(root, "entry.js"), "process.exitCode=0;");
   const encode = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);

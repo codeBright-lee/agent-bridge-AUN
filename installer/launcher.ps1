@@ -10,8 +10,8 @@ $ErrorActionPreference = 'Stop'
 function Register-BridgeMaintenance {
     param(
         [string]$Executable, [string]$Version,
-        [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon'),
-        [string]$RegistryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mu-agent-daemon',
+        [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\agent-bridge-aun'),
+        [string]$RegistryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\agent-bridge-aun',
         [string]$ProgramsDirectory = (Get-BridgeProgramsDirectory)
     )
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw '找不到当前安装程序，无法注册卸载入口。' }
@@ -29,7 +29,7 @@ function Register-BridgeMaintenance {
     foreach ($name in @('NoModify', 'NoRepair', 'NoRemove')) { New-ItemProperty -LiteralPath $RegistryKey -Name $name -Value 0 -PropertyType DWord -Force | Out-Null }
     New-Item -ItemType Directory -Force $ProgramsDirectory | Out-Null
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut((Join-Path $ProgramsDirectory 'mu-agent-daemon 安装维护.lnk'))
+    $shortcut = $shell.CreateShortcut((Join-Path $ProgramsDirectory 'agent-bridge-aun 安装维护.lnk'))
     $shortcut.TargetPath = $target
     $shortcut.WorkingDirectory = $InstallDirectory
     $shortcut.Description = '安装、修改配置、修复重装或卸载 Bridge'
@@ -188,8 +188,8 @@ $continue.Add_Click({
             $form.Close()
             return
         }
-        $paths = @((Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon'), (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\nodejs'))
-        if ($removeData.Checked) { $paths += Join-Path $env:LOCALAPPDATA 'mu-agent-bridge' }
+        $paths = @((Join-Path $env:LOCALAPPDATA 'Programs\agent-bridge-aun'), (Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\nodejs'))
+        if ($removeData.Checked) { $paths += Join-Path $env:LOCALAPPDATA 'agent-bridge-aun' }
         if ($BootstrapProcessId -gt 0) { Start-BridgeDeferredCleanup $paths $BootstrapProcessId }
         $heading.Text = '卸载完成'
         $details.AppendText([Environment]::NewLine + '点击“完成”退出。')

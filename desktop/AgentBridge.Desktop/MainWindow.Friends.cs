@@ -15,7 +15,7 @@ public partial class MainWindow
     private DateTime lastFriendsRefresh;
     private bool friendsLoaded;
     private bool friendsAvailable;
-    public event Action<string>? FriendRequestsAvailable;
+    public event Action<IReadOnlyList<FriendRequestNotice>>? FriendRequestsAvailable;
 
     private void InitializeFriends()
     {
@@ -69,7 +69,7 @@ public partial class MainWindow
         }
         renderedFriendAgents = agents.DeepClone(); renderedPendingFriends = pendingKey;
         FriendRows.Children.Clear();
-        var newRequests = new List<string>();
+        var newRequests = new List<FriendRequestNotice>();
         var pendingCount = 0;
         var unavailableCount = 0;
         foreach (var agent in agents.OfType<JsonObject>())
@@ -103,27 +103,16 @@ public partial class MainWindow
                 {
                     pendingCount++;
                     var requestId = Text(request, "id")!;
-                    if (notifiedFriendRequests.Add(requestId)) newRequests.Add(Text(request, "peer")!);
+                    var notice = new FriendRequestNotice(aid, Text(agent, "ownerAid")!, Text(request, "peer")!, requestId, Text(request, "revision") ?? "legacy", canApprove);
+                    if (notifiedFriendRequests.Add(aid + "\n" + requestId)) newRequests.Add(notice);
                     var actions = new WrapPanel { Orientation = Orientation.Horizontal };
                     foreach (var (decision, name) in new[] { ("approve", "同意"), ("reject", "拒绝") })
                     {
                         var button = new Button { Content = name, IsEnabled = canApprove, Margin = new Thickness(0, 0, 10, 0) };
                         button.Click += async (_, _) =>
                         {
-                            if (!canApprove || !friendsAvailable || !PendingFriendRequest(request)) return;
-                            await RunServiceActionAsync(async () =>
-                            {
-                                try
-                                {
-                                    ApplyFriendsStatus(await client.RunAsync("friends-decide", new JsonObject { ["aid"] = aid, ["requestId"] = requestId, ["decision"] = decision }));
-                                    Feedback.Text = name + "申请已保存，仅作用于 " + aid + "。";
-                                }
-                                catch (Exception error)
-                                {
-                                    friendsAvailable = false;
-                                    FriendsStatus.Text = "处理好友申请失败，请刷新核对结果：" + error.Message;
-                                }
-                            });
+                            try { Feedback.Text = await DecideFriendRequestAsync(notice, decision); }
+                            catch (Exception error) { FriendsStatus.Text = "处理好友申请失败，请刷新核对结果：" + error.Message; }
                         };
                         actions.Children.Add(button);
                     }
@@ -136,7 +125,39 @@ public partial class MainWindow
         FriendsStatus.Text = agents.Count == 0 ? "当前没有已绑定的 Agent 身份。" : $"已读取 {agents.Count - unavailableCount} 个 Agent 的好友名单，{pendingCount} 条申请等待处理。"
             + (unavailableCount > 0 ? $"\n{unavailableCount} 个 Agent 名单未核验，请查看各自错误。" : "");
         UpdateFriendActions();
-        if (newRequests.Count > 0) FriendRequestsAvailable?.Invoke($"收到 {newRequests.Count} 条新的好友申请：{string.Join("、", newRequests.Take(3))}。请查看对应 Agent 的真实 Owner 与审批权限。");
+        if (newRequests.Count > 0) FriendRequestsAvailable?.Invoke(newRequests);
+    }
+
+    public async Task<string> DecideFriendRequestAsync(FriendRequestNotice notice, string decision)
+    {
+        if (!notice.CanApprove || !friendsAvailable) throw new InvalidOperationException("当前不可审批，请刷新核对申请与 Owner 权限。");
+        if (busy || taskId is not null) throw new InvalidOperationException("当前操作尚未结束，请稍候再试。");
+        if (decision is not ("approve" or "reject")) throw new InvalidOperationException("好友决定无效。");
+        Exception? failure = null;
+        string? message = null;
+        await ExecuteAsync(async () =>
+        {
+            try
+            {
+                var result = await client.RunAsync("friends-mobile-decide", new JsonObject
+                {
+                    ["aid"] = notice.Aid, ["ownerAid"] = notice.OwnerAid, ["peerAid"] = notice.PeerAid,
+                    ["requestId"] = notice.RequestId, ["revision"] = notice.Revision, ["decision"] = decision
+                });
+                message = Text(result, "state") switch
+                {
+                    "approved" => "已同意，仅作用于 " + notice.Aid + "。",
+                    "rejected" => "已拒绝，仅作用于 " + notice.Aid + "。",
+                    "processing" => "决定已提交，等待对方确认。",
+                    _ => throw new InvalidOperationException("后台尚未确认决定，请刷新核对原申请。")
+                };
+                ApplyFriendsStatus(await client.RunAsync("friends-status"));
+                Feedback.Text = message;
+            }
+            catch (Exception error) { failure = error; }
+        });
+        if (failure is not null) throw failure;
+        return message!;
     }
 
     private static TextBlock FriendText(string text, bool heading = false) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontWeight = heading ? FontWeight.SemiBold : FontWeight.Normal };
@@ -144,3 +165,5 @@ public partial class MainWindow
     private async void FriendsRefreshClicked(object? sender, RoutedEventArgs e) => await RefreshFriendsAsync();
     public void ShowFriends() => Pages.SelectedIndex = 1;
 }
+
+public sealed record FriendRequestNotice(string Aid, string OwnerAid, string PeerAid, string RequestId, string Revision, bool CanApprove);

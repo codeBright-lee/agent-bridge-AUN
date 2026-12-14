@@ -215,7 +215,7 @@ export async function npmInstallMain(source: string, argv = process.argv.slice(2
   if (process.platform !== "win32" || process.arch !== "x64") throw new Error("该安装脚本目前支持 Windows x64。");
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || major === 22 && minor < 16) throw new Error("需要 Node.js 22.16 或更高版本。");
-  const context = paths(join(process.env.LOCALAPPDATA ?? "", "mu-agent-bridge"));
+  const context = paths(join(process.env.LOCALAPPDATA ?? "", "agent-bridge-aun"));
   await checkSetupProgress(context, options);
   await checkNpmInstall(context, source, options.ownerAid, options.bridgeAid);
   const npm = await npmCli();
