@@ -87,7 +87,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.93-test.20261214.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.93-test.20261214.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -147,7 +147,7 @@ const cliCommands = [
   { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "aba aun agents" },
   { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "aba aun default-owner [set <owner-aid>]", examples: ["aba aun default-owner", "aba aun default-owner set owner.agentid.cn"] },
   { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "aba aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["aba aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
-  { name: "bind", summary: "将 AID 关联到 Agent", usage: "aba aun bind <aid> <plugin-id>", examples: ["aba aun bind new.agentid.cn qwenwork"] },
+  { name: "bind", summary: "将 AID 关联到 Agent；自动发现可显式离线关联", usage: "aba aun bind <aid> <plugin-id> [--offline]", examples: ["aba aun bind new.agentid.cn qwenwork", "aba aun bind new.agentid.cn qwenwork --offline"] },
   { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "aba aun unbind <aid>", examples: ["aba aun unbind old.agentid.cn"] },
   { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "aba aun disable <aid> [--json]", examples: ["aba aun disable legacy_aid.agentid.cn"] },
   { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "aba aun enable <aid> [--json]", examples: ["aba aun enable old.agentid.cn"] },
@@ -628,62 +628,65 @@ export class AunPlugin implements Plugin {
         return { aid, status, connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}), ...(operationId ? { operation_id: operationId } : {}), directorySync };
       } finally { ownerApproval?.close(); this.creating = false; }
     },
-    bind: async (pluginId, aid) => {
-      if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
-      if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) throw new AunCommandError("该 AID 正在解除关联，请稍后重试", 409);
-      this.bindingAids.add(aid);
-      try {
-        if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
-        if (!this.isBridgeAid(aid)) throw new Error("未由本工程创建的身份不能关联 Agent，请使用本工程创建的 AID");
-        if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
-        if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
-        if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
-        if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
-        const previous = this.bindings;
-        const previousTimes = this.bindingTimes;
-        const connection = this.clients.get(aid);
-        const hadIdentity = this.identities.has(aid);
-        const hadSubscription = Boolean(connection?.subscription);
-        try {
-          const loaded = this.store!.load(aid);
-          if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
-          this.identities.add(aid);
-          if (!connection) await this.connectAid(aid);
-          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-          this.bindings = { ...this.bindings, [aid]: pluginId };
-          this.bindingTimes = { ...this.bindingTimes, [aid]: new Date().toISOString() };
-          this.subscribeAid(aid);
-          await this.persist();
-        } catch (error) {
-          this.bindings = { ...this.bindings }; this.bindingTimes = { ...this.bindingTimes };
-          if (previous[aid] === undefined) delete this.bindings[aid]; else this.bindings[aid] = previous[aid];
-          if (previousTimes[aid] === undefined) delete this.bindingTimes[aid]; else this.bindingTimes[aid] = previousTimes[aid];
-          this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
-          if (!hadIdentity) this.identities.delete(aid);
-          this.config.identities = [...this.identities].sort();
-          if (!hadSubscription) {
-            this.clients.get(aid)?.subscription?.unsubscribe();
-            if (connection) connection.subscription = undefined;
-          }
-          if (!connection) {
-            this.clients.get(aid)?.ownedSubscription?.unsubscribe();
-            try { await this.clients.get(aid)?.client.close(); }
-            catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
-            finally {
-              this.clients.delete(aid);
-              if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
-            }
-          }
-          this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
-          throw error;
-        }
-        this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
-        if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
-        if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
-      } finally { this.bindingAids.delete(aid); }
-    },
+    bind: async (pluginId, aid) => this.bindIdentity(pluginId, aid),
     unbind: async (pluginId, aid) => this.unbindIdentity(pluginId, aid),
   };
+
+  private async bindIdentity(pluginId: string, aid: string, offline = false): Promise<void> {
+    if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
+    if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) throw new AunCommandError("该 AID 正在解除关联，请稍后重试", 409);
+    this.bindingAids.add(aid);
+    try {
+      if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
+      if (!this.isBridgeAid(aid)) throw new Error("未由本工程创建的身份不能关联 Agent，请使用本工程创建的 AID");
+      if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
+      if (offline) await this.requireAgent(pluginId, false);
+      else if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
+      if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
+      if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
+      const previous = this.bindings;
+      const previousTimes = this.bindingTimes;
+      const connection = this.clients.get(aid);
+      const hadIdentity = this.identities.has(aid);
+      const hadSubscription = Boolean(connection?.subscription);
+      try {
+        const loaded = this.store!.load(aid);
+        if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
+        this.identities.add(aid);
+        if (!connection) await this.connectAid(aid);
+        if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
+        this.bindings = { ...this.bindings, [aid]: pluginId };
+        this.bindingTimes = { ...this.bindingTimes, [aid]: new Date().toISOString() };
+        this.subscribeAid(aid);
+        await this.persist();
+      } catch (error) {
+        this.bindings = { ...this.bindings }; this.bindingTimes = { ...this.bindingTimes };
+        if (previous[aid] === undefined) delete this.bindings[aid]; else this.bindings[aid] = previous[aid];
+        if (previousTimes[aid] === undefined) delete this.bindingTimes[aid]; else this.bindingTimes[aid] = previousTimes[aid];
+        this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
+        if (!hadIdentity) this.identities.delete(aid);
+        this.config.identities = [...this.identities].sort();
+        if (!hadSubscription) {
+          this.clients.get(aid)?.subscription?.unsubscribe();
+          if (connection) connection.subscription = undefined;
+        }
+        if (!connection) {
+          this.clients.get(aid)?.ownedSubscription?.unsubscribe();
+          try { await this.clients.get(aid)?.client.close(); }
+          catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
+          finally {
+            this.clients.delete(aid);
+            if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
+          }
+        }
+        this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
+        throw error;
+      }
+      this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+      if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
+      if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
+    } finally { this.bindingAids.delete(aid); }
+  }
 
   private async unbindIdentity(pluginId: string, aid: string, force = false): Promise<void> {
     if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
@@ -2185,12 +2188,16 @@ export class AunPlugin implements Plugin {
     }
     if (command === "default-owner") return this.defaultOwnerCommand(args);
     if (command === "create") return this.createCommand(args);
-    if (command === "bind" && args.length === 2) {
+    if (command === "bind" && (args.length === 2 || args.length === 3 && args[2] === "--offline")) {
       const [aid, pluginId] = args;
+      const offline = args[2] === "--offline";
       if (!aidPattern.test(aid)) throw new AunCommandError("AID 格式无效");
       this.validatePluginId(pluginId);
-      await this.requireAgent(pluginId);
-      try { await this.patchAgentAid(pluginId, aid); }
+      if (!offline) await this.requireAgent(pluginId);
+      try {
+        if (offline) await this.bindIdentity(pluginId, aid, true);
+        else await this.patchAgentAid(pluginId, aid);
+      }
       catch (error) {
         const bindingState = await this.bindingState(pluginId).catch(() => undefined);
         throw new AunCommandError(`AID 关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { aid, agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });

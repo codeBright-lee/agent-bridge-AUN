@@ -120,7 +120,10 @@ export class AutomaticSetup {
     const existing = Object.keys(bindings).filter(a => bindings[a] === id);
     if (existing.length > 1 || existing.length === 1 && existing[0] !== aid) throw new Error(`客户端 ${id} 已有其它用户关联，保留现状：${existing.join("、")}`);
     if (bindings[aid] && bindings[aid] !== id) throw new Error(`身份 ${aid} 已关联其它客户端，未自动改绑。`);
-    if (bindings[aid] !== id) await this.api.request(`/api/plugins/${id}/aid`, "PATCH", { aid });
+    if (bindings[aid] !== id) {
+      if (this.options.deferDesktopConnection && id !== "manager") await this.api.command(["bind", aid, id, "--offline"]);
+      else await this.api.request(`/api/plugins/${id}/aid`, "PATCH", { aid });
+    }
     const actual = await this.identities(`关联 ${id} 后核验`);
     if (actual.bindings?.[aid] !== id) throw new Error(`身份 ${aid} 的关联回读不一致。`);
     return { written: bindings[aid] !== id, bindingTime: actual.bindingTimes?.[aid] };

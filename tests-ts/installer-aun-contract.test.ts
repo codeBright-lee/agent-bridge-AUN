@@ -117,6 +117,23 @@ test("安装器先初始化客户端再关联既有身份，真实 AUN 入口恢
   } finally { await f.close(); }
 });
 
+test("自动发现显式离线关联已安装 Agent，普通关联仍要求启动且不会注册新身份", async () => {
+  const f = await fixture();
+  try {
+    (f.plugin as any).controlRequest = async (path: string) => {
+      assert.equal(path, "/api/plugins");
+      return { ok: true, plugins: [{ id: "dsh", type: "agent", status: "installed" }] };
+    };
+    await assert.rejects(f.plugin.identity.bind("dsh", aid, 0), /目标 Agent 插件未启动/);
+    const result = await f.command(["bind", aid, "dsh", "--offline"]);
+    assert.equal(result.statusCode, 200, JSON.stringify(result.body));
+    assert.equal((await f.identities()).bindings[aid], "dsh");
+    assert.ok(!f.calls.some(call => call.startsWith("register:") || call.endsWith("/start")));
+    await f.restart();
+    assert.equal((await f.identities()).bindings[aid], "dsh");
+  } finally { await f.close(); }
+});
+
 test("幂等 create 能在重启后恢复已创建但未绑定的身份连接，不重复注册", async () => {
   const f = await fixture(false);
   try {

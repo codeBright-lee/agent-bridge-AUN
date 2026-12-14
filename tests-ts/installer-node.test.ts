@@ -65,6 +65,12 @@ class FakeApi implements Api {
   messageQueries = 0;
   ownerQueries = 0;
   async command<T = any>(argv: string[]): Promise<T> {
+    if (argv[0] === "bind") {
+      assert.equal(argv[3], "--offline");
+      this.calls.push(["offline-bind", "POST", [...argv]]);
+      this.bindings[argv[1]] = argv[2]; this.bindingTimes[argv[1]] = `绑定-${this.calls.length}`;
+      return { ok: true, data: { aid: argv[1], agent: argv[2] } } as T;
+    }
     if (argv[0] === "message") {
       let message = this.messages.find(message => message.record.requestId === argv[2]);
       if (argv[1] === "send") {
@@ -121,6 +127,7 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
     async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
       if (path === "/api/plugins") return { plugins: ["manager", "workbuddy", "qwenwork", "doubao"].map(id => ({ id, displayName: id, status: "ready" })) } as T;
       if (path === "/api/agents/availability") return { agents: ["workbuddy", "qwenwork", "doubao"].map(id => ({ id, available: true })) } as T;
+      if (path.endsWith("/aid") && !path.includes("/manager/")) throw new Error("普通关联入口要求目标 Agent 已启动");
       return super.request<T>(path, method, body);
     }
   }();
@@ -138,6 +145,7 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
       assert.equal(api.owners.get(state.agents[id].aid), state.bridgeAid);
     }
     assert.equal(api.created.length, 4);
+    assert.equal(api.calls.filter(([path]) => path === "offline-bind").length, 3);
     assert.equal(api.messages.length, 0);
     assert.equal(api.calls.some(([path]) => /\/(?:start|stop|restart-desktop)$/.test(path) && !path.includes("/manager/")), false);
     const workbuddy = f.steps.filter(step => step.id === "workbuddy").at(-1)!;
