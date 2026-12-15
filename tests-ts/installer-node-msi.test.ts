@@ -21,7 +21,9 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   await writeFile(join(root, "Product.wxs"), wxs);
   await writeFile(join(root, "OldProduct.wxs"), oldWxs);
   await cp(process.execPath, join(root, "node.exe"));
-  await writeFile(join(root, "entry.js"), `require('node:fs').appendFileSync(${JSON.stringify(marker)},JSON.stringify({args:process.argv.slice(2),consoleAttached:!!(process.stdin.isTTY||process.stdout.isTTY||process.stderr.isTTY)})+'\\n');`);
+  // Windows 无窗口控制台仍可能报告 isTTY，直接核验实际窗口是否可见。
+  const consoleProbe = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class ConsoleProbe{[DllImport("kernel32.dll")]public static extern bool FreeConsole();[DllImport("kernel32.dll")]public static extern bool AttachConsole(uint pid);[DllImport("kernel32.dll")]public static extern IntPtr GetConsoleWindow();[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);}';[ConsoleProbe]::FreeConsole()|Out-Null;[ConsoleProbe]::AttachConsole(PARENT_PID)|Out-Null;@{visible=[ConsoleProbe]::IsWindowVisible([ConsoleProbe]::GetConsoleWindow())}|ConvertTo-Json -Compress`;
+  await writeFile(join(root, "entry.js"), `const cp=require('node:child_process'),path=require('node:path');const code=${JSON.stringify(consoleProbe)}.replace('PARENT_PID',String(process.pid));const probe=cp.spawnSync(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],{windowsHide:true,encoding:'utf8'});if(probe.status!==0)throw new Error('控制台窗口核验失败：'+probe.stderr);const consoleVisible=JSON.parse(probe.stdout.trim()).visible;require('node:fs').appendFileSync(${JSON.stringify(marker)},JSON.stringify({args:process.argv.slice(2),consoleVisible})+'\\n');`);
   const oldCli = "旧离线 MSI 后台入口";
   const oldBundle = { version: "1.0.0", sourceCommit: "a".repeat(40) };
   const source = join(root, "offline");
@@ -64,7 +66,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     const beforeRepair = (await readFile(marker, "utf8")).trim().split(/\r?\n/).length;
     await msi("/fa", older, "repair");
     await assertFilesReleasedBeforeValidation("repair");
-    const repairOperations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).slice(beforeRepair).map(line => JSON.parse(line) as {args:string[];consoleAttached:boolean});
+    const repairOperations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).slice(beforeRepair).map(line => JSON.parse(line) as {args:string[];consoleVisible:boolean});
     assert.ok(repairOperations.some(({args}) => args[0] === "stop"), "修复前先释放包内 Node 及后台文件");
     assert.equal(await readFile(join(oldInstall, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
     await msi("/i", newer, "upgrade"); installed = newer;
@@ -81,8 +83,8 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     await msi("/x", newer, "remove", "BRIDGE_REMOVE_BINDINGS=1", "BRIDGE_REMOVE_DATA=1"); installed = undefined;
     await assertFilesReleasedBeforeValidation("remove");
     assert.equal(existsSync(join(install, "runtime", "node.exe")), false);
-    const operations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line) as {args:string[];consoleAttached:boolean});
-    assert.ok(operations.every(entry => entry.consoleAttached === false), "MSI 维护动作不能创建控制台");
+    const operations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line) as {args:string[];consoleVisible:boolean});
+    assert.ok(operations.every(entry => entry.consoleVisible === false), "MSI 维护动作不能显示控制台窗口");
     assert.ok(operations.some(({args}) => args[0] === "retire-exe"));
     assert.ok(operations.some(({args}) => args[0] === "stop"));
     assert.ok(operations.some(({args}) => args[0] === "uninstall" && args.includes("--remove-data=1") && args.includes("--remove-bindings=1")));
