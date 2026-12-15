@@ -58,11 +58,13 @@ internal static class DesktopUiTests
 const fs=require('node:fs');
 JSON.parse(fs.readFileSync(0,'utf8'));
 const failed=fs.existsSync(__filename+'.fail');
+fs.appendFileSync(__filename+'.calls',process.argv.at(-1)+'\n');
 console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':'初始化验证完成',steps:[]}}}));
 """);
             var installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
             await installer.InitializeAsync();
             Check(installer.Succeeded, "安装专用窗口等待 CLI 初始化成功");
+            Check(((Button)Field(installer, "finish")!).Content?.ToString() == "下一步", "关联完成后使用下一步进入安装完成页");
             installer.Close();
             await File.WriteAllTextAsync(installEntry + ".fail", "");
             installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
@@ -84,6 +86,19 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
                 Check(runs.Any(run => run.Text.ToString().Contains("初始化验证完成") && Equals(run.Properties.ForegroundBrush, foreground)), "初始化正文在浅色和深色背景下都使用可见的文字画刷");
                 Check(runs.Any(run => run.Text.ToString().Contains("消息验证失败") && Equals(run.Properties.ForegroundBrush, Brushes.Firebrick)), "失败记录仍以红色突出显示");
             }
+            var savedHistory = Field(installer, "history")!.ToString();
+            var setupCalls = await File.ReadAllTextAsync(installEntry + ".calls");
+            var review = (InstallerWindow)Activator.CreateInstance(typeof(InstallerWindow), new BridgeLocation(root, node, installEntry), true)!;
+            await review.InitializeAsync();
+            Check(((SelectableTextBlock)Field(review, "progress")!).Text == savedHistory, "上一步恢复本次失败重试和成功后的完整日志");
+            Check(Field(review, "history")!.ToString() == savedHistory && ((Button)Field(review, "copyProgress")!).IsVisible, "回看记录保留复制全部内容");
+            Check(await File.ReadAllTextAsync(installEntry + ".calls") == setupCalls, "返回记录不能重复调用初始化或其它 CLI");
+            Check(((Button)Field(review, "finish")!).Content?.ToString() == "下一步" && review.Succeeded, "回看日志可下一步返回 MSI 完成页");
+            review.Close();
+            var missingHistory = (InstallerWindow)Activator.CreateInstance(typeof(InstallerWindow), new BridgeLocation(Path.Combine(root, "missing-history"), node, installEntry), true)!;
+            await missingHistory.InitializeAsync();
+            Check(((SelectableTextBlock)Field(missingHistory, "progress")!).Text?.Contains("未能读取") == true && await File.ReadAllTextAsync(installEntry + ".calls") == setupCalls, "记录缺失时只说明原因，不重新初始化");
+            missingHistory.Close();
             installer.Close();
 
             var entry = Path.Combine(root, "桌面测试.cjs");

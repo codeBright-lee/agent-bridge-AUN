@@ -44,6 +44,8 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含�
 
 `--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的桌面请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
 
+安装初始化成功后点击“下一步”进入 MSI 完成页；在关闭安装器前可点“上一步”回看并复制刚才的完整记录，再点“下一步”返回完成页。回看入口为 `--installation-history`，只读取按安装目录和状态目录区分的初始化记录，不调用 CLI 或重新初始化；记录缺失时显示原因。记录保存在状态目录或 `%LOCALAPPDATA%\agent-bridge-aun` 下的 `desktop-installation` 子目录，重试历史一并保留。卸载和修改配置的完成页不显示此返回入口。
+
 ## 维护协议
 
 入口为 `node/entry.js desktop <操作>`，stdin 接收一个 JSON 对象，最多 1 MiB；stdout 返回一行 `{protocolVersion:1,ok,message,data}`。失败返回 `ok:false` 和非零退出码，诊断进入 stderr 与维护日志。C# 通过独立参数调用包内 Node.js，不解析日志或拼接 shell。

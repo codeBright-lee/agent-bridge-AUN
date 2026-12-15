@@ -21,7 +21,7 @@ public sealed class App : Application
             lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             if (Program.InstallationRequested)
             {
-                var installer = new InstallerWindow(Program.Location!);
+                var installer = new InstallerWindow(Program.Location!, lifetime.Args?.Contains("--installation-history") == true);
                 lifetime.MainWindow = installer;
                 installer.Closed += (_, _) => lifetime.Shutdown(installer.Succeeded ? 0 : 1);
                 base.OnFrameworkInitializationCompleted();

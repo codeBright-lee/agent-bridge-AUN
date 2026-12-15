@@ -12,7 +12,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        InstallationRequested = args.Contains("--install") || args.Contains("--setup");
+        InstallationRequested = args.Contains("--install") || args.Contains("--setup") || args.Contains("--installation-history");
         if (args.Contains("--remove-login-start"))
         {
             try { DesktopAutostart.RemoveOwned(); return 0; }

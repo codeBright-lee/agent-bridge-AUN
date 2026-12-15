@@ -60,6 +60,7 @@
     </StandardDirectory>
     <?ifdef DesktopEnabled?>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --install" Return="check" />
+    <CustomAction Id="ViewInstallationHistory" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --installation-history --install-root &quot;[INSTALLFOLDER].&quot;" Return="ignore" />
     <CustomAction Id="InitializeSilent" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; msi-initialize" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
     <CustomAction Id="CloseDesktop" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]desktop\agent-bridge-desktop.exe&quot; --close-for-update" Return="ignore" />
@@ -206,6 +207,9 @@
       </Dialog>
       <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
         <?ifdef DesktopEnabled?>
+        <Control Id="Back" Type="PushButton" X="200" Y="145" Width="75" Height="23" Text="上一步" HideCondition="REMOVE OR BRIDGE_ACTION=&quot;modify&quot;">
+          <Publish Event="DoAction" Value="ViewInstallationHistory" />
+        </Control>
         <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装与初始化已完成，已核验身份、连接及消息回复。&#xA;执行文件：[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&#xA;个人数据：[%USERPROFILE]\.agent-bridge\" />
         <?else?>
         <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装工具已就绪。安装或修复后，请在浏览器向导中完成后台下载、管理员初始化和桌面 Agent 绑定。以后可从开始菜单打开“agent-bridge-aun 安装维护”。" />

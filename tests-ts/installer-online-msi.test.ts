@@ -7,6 +7,14 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
 
+test("桌面 MSI 完成页可上一步只读回看初始化记录", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.match(wxs, /<CustomAction Id="ViewInstallationHistory"[^>]*--installation-history[^>]*Return="ignore"/);
+  const finished = wxs.match(/<Dialog Id="FinishedDlg"[\s\S]*?<\/Dialog>/)?.[0] ?? "";
+  assert.match(finished, /<Control Id="Back"[^>]*Text="上一步"[^>]*HideCondition="REMOVE OR BRIDGE_ACTION=&quot;modify&quot;"/);
+  assert.match(finished, /<Publish Event="DoAction" Value="ViewInstallationHistory"/);
+});
+
 const load = () => (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-installer.mjs")).href);
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
