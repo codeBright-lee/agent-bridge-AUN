@@ -69,6 +69,7 @@ export interface AunSdk {
     close(): void | Promise<void>;
   };
   AUNClient: new (aid: unknown) => AunOwnershipClient & {
+    readonly state?: string;
     on(event: string, handler: (payload: unknown) => void | Promise<void>): { unsubscribe(): void };
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;
@@ -81,13 +82,23 @@ export interface AunSdk {
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
+type AunConnection = {
+  client: InstanceType<AunSdk["AUNClient"]>;
+  subscription?: { unsubscribe(): void };
+  ownedSubscription?: { unsubscribe(): void };
+  stateSubscription?: { unsubscribe(): void };
+  recoveryTimer?: ReturnType<typeof setTimeout>;
+  recoveryDelay?: number;
+  recoveryRequired?: boolean;
+  reconnecting?: Promise<void>;
+};
 export interface AunManagement {
   list(): Promise<{ aids: string[]; bindings: Record<string, string> }>;
   create(input: { aid: string; ownerAid?: string }): Promise<{ aid: string; status: string; connection: "ready" | "degraded"; directorySync?: OwnerDirectorySyncResult; operation_id?: string }>;
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.93-test.20261214.4", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.95", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -209,8 +220,8 @@ export class AunPlugin implements Plugin {
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void }; ownedSubscription?: { unsubscribe(): void }; reconnecting?: Promise<void> }>();
-  private readonly ownerClients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
+  private readonly clients = new Map<string, AunConnection>();
+  private readonly ownerClients = new Map<string, AunConnection>();
   private ownerStore?: InstanceType<AunSdk["AIDStore"]>;
   private ownedProfiles?: OwnedProfileSync;
   private ownedProfileTimer?: ReturnType<typeof setInterval>;
@@ -672,6 +683,7 @@ export class AunPlugin implements Plugin {
         }
         if (!connection) {
           this.clients.get(aid)?.ownedSubscription?.unsubscribe();
+          this.stopConnectionRecovery(this.clients.get(aid));
           try { await this.clients.get(aid)?.client.close(); }
           catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
           finally {
@@ -721,6 +733,7 @@ export class AunPlugin implements Plugin {
       const connection = this.clients.get(aid);
       connection?.subscription?.unsubscribe();
       connection?.ownedSubscription?.unsubscribe();
+      this.stopConnectionRecovery(connection);
       try { await connection?.client.close(); }
       catch (error) { this.context?.logger.warn("AUN 解绑已完成，关闭连接失败", { aid, pluginId, error: safeError(error) }); }
       finally {
@@ -762,6 +775,7 @@ export class AunPlugin implements Plugin {
     if (connection) {
       connection.subscription?.unsubscribe();
       connection.ownedSubscription?.unsubscribe();
+      this.stopConnectionRecovery(connection);
       try { await connection.client.close(); notes.push("已停止连接"); }
       catch (error) { this.context?.logger.warn("AUN 禁用时关闭连接失败", { aid, error: safeError(error) }); notes.push("关闭连接失败，重启后不会再连接"); }
       this.clients.delete(aid);
@@ -1287,10 +1301,13 @@ export class AunPlugin implements Plugin {
       if (!loaded.ok || !loaded.data) throw new Error("Owner AID 不在本地密钥库，无法监听资料变更");
       const client = new this.sdk!.AUNClient(loaded.data.aid);
       const subscription = client.on("owned_agentmd.changed", payload => this.onOwnedProfile(ownerAid, payload));
-      this.ownerClients.set(ownerAid, { client, subscription });
+      const connection: AunConnection = { client, subscription };
+      this.ownerClients.set(ownerAid, connection);
+      this.watchConnection(ownerAid, connection);
       try { await client.connect({ auto_reconnect: true }); }
       catch (error) {
         this.ownerClients.delete(ownerAid);
+        this.stopConnectionRecovery(connection);
         subscription.unsubscribe();
         try { await client.close(); }
         catch (closeError) { this.context?.logger.warn("Owner 资料监听连接失败后的关闭也失败", { ownerAid, error: safeError(closeError) }); }
@@ -1356,6 +1373,66 @@ export class AunPlugin implements Plugin {
     void this.onMessage(payload, aid).catch(error => this.context?.logger.warn("AUN 入站消息处理失败", { aid, stage: "处理已接收消息", error: safeError(errorDetails(error)) }));
   }
 
+  private stopConnectionRecovery(connection?: AunConnection): void {
+    connection?.stateSubscription?.unsubscribe();
+    if (connection?.recoveryTimer) clearTimeout(connection.recoveryTimer);
+    if (connection) { connection.stateSubscription = undefined; connection.recoveryTimer = undefined; connection.recoveryRequired = false; }
+  }
+
+  private watchConnection(aid: string, connection: AunConnection): void {
+    // 旧 SDK 没有公开状态时保持兼容；现代 SDK 必须按真实状态判断，不能只看 Map。
+    if (connection.client.state === undefined) return;
+    connection.stateSubscription = connection.client.on("state_change", payload => {
+      const event = payload as { state?: string; error?: string } | undefined;
+      if (event?.state === "ready") {
+        if (connection.recoveryTimer) clearTimeout(connection.recoveryTimer);
+        connection.recoveryTimer = undefined;
+        connection.recoveryRequired = false;
+        connection.recoveryDelay = 30_000;
+      } else if (event?.state === "connection_failed" && isTransientAunConnectionFailure(event.error)) {
+        connection.recoveryRequired = true;
+        this.scheduleConnectionRecovery(aid, connection);
+      } else if (event?.state === "connection_failed" || event?.state === "closed") {
+        if (connection.recoveryTimer) clearTimeout(connection.recoveryTimer);
+        connection.recoveryTimer = undefined;
+        connection.recoveryRequired = false;
+      }
+    });
+  }
+
+  private scheduleConnectionRecovery(aid: string, connection: AunConnection): void {
+    const current = () => this.acceptingMessages && !this.disabledAids.has(aid) && !this.unbindingAids.has(aid)
+      && (this.clients.get(aid) === connection || this.ownerClients.get(aid) === connection);
+    if (!current() || !connection.recoveryRequired || connection.recoveryTimer || connection.reconnecting) return;
+    const delay = connection.recoveryDelay ?? 30_000;
+    connection.recoveryDelay = Math.min(delay * 2, 300_000);
+    this.context?.logger.warn("AUN 临时网关故障已停止 SDK 重连，将恢复收件连接", { aid, retryAfterMs: delay });
+    connection.recoveryTimer = setTimeout(() => {
+      connection.recoveryTimer = undefined;
+      if (!current() || !connection.recoveryRequired || connection.reconnecting) return;
+      if (!["connection_failed", "standby", "authenticated"].includes(connection.client.state ?? "")) {
+        this.scheduleConnectionRecovery(aid, connection);
+        return;
+      }
+      void this.reconnect(aid, connection).then(() => {
+        if (current()) this.context?.logger.info("AUN 收件连接已恢复，继续接收原请求", { aid });
+      }).catch(error => {
+        if (current()) this.context?.logger.warn("AUN 收件连接恢复失败", { aid, retry: connection.recoveryRequired, error: safeError(error) });
+      });
+    }, delay);
+    connection.recoveryTimer.unref?.();
+  }
+
+  private reconnect(aid: string, connection: AunConnection): Promise<void> {
+    return connection.reconnecting ??= Promise.resolve().then(() => connection.client.connect({ auto_reconnect: true }))
+      .then(() => { connection.recoveryRequired = false; connection.recoveryDelay = 30_000; })
+      .catch(error => { connection.recoveryRequired = isTransientAunConnectionFailure(error); throw error; })
+      .finally(() => {
+        connection.reconnecting = undefined;
+        if (connection.recoveryRequired) this.scheduleConnectionRecovery(aid, connection);
+      });
+  }
+
   private async connectAid(aid: string): Promise<string | undefined> {
     try {
       await this.prepareTrustRoots(aid);
@@ -1367,9 +1444,11 @@ export class AunPlugin implements Plugin {
       const subscription = this.bindings[aid]
         ? client.on("message.received", (payload) => this.enqueueMessage(payload, aid))
         : undefined;
-      this.clients.set(aid, { client, subscription, ownedSubscription });
+      const connection: AunConnection = { client, subscription, ownedSubscription };
+      this.clients.set(aid, connection);
+      this.watchConnection(aid, connection);
       try { await client.connect(); }
-      catch (error) { this.clients.delete(aid); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
+      catch (error) { this.clients.delete(aid); this.stopConnectionRecovery(connection); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
       this.status = "ready";
       this.healthMessage = "已连接";
     } catch (error) {
@@ -1408,8 +1487,9 @@ export class AunPlugin implements Plugin {
     this.ccMirrorStore = undefined;
     this.ownerProof.clear();
     this.abilityApprovalViews.clear();
-    for (const { subscription, ownedSubscription } of this.clients.values()) { subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); }
-    for (const { subscription } of this.ownerClients.values()) subscription.unsubscribe();
+    for (const connection of [...this.clients.values(), ...this.ownerClients.values()]) {
+      connection.subscription?.unsubscribe(); connection.ownedSubscription?.unsubscribe(); this.stopConnectionRecovery(connection);
+    }
     await this.friends?.close();
     this.friends = undefined;
     if (this.codexSyncRecovery) await this.codexSyncRecovery;
@@ -1453,7 +1533,10 @@ export class AunPlugin implements Plugin {
   }
 
   async health(): Promise<PluginHealth> {
-    return { status: this.bridgeBindingUnavailable ? "degraded" : this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.bridgeBindingUnavailable ? "管家绑定账本不可用，已停止 manager 新派发" : this.healthMessage, details: { aid: this.aid || undefined, connected: this.clients.size > 0, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending,
+    const states = (connections: Map<string, AunConnection>) => Object.fromEntries([...connections].map(([aid, { client }]) => [aid, client.state ?? "ready"]));
+    const connectionStates = states(this.clients), ownerConnectionStates = states(this.ownerClients);
+    const offline = [...Object.entries(connectionStates), ...Object.entries(ownerConnectionStates)].filter(([, state]) => state !== "ready");
+    return { status: this.bridgeBindingUnavailable || offline.length ? "degraded" : this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.bridgeBindingUnavailable ? "管家绑定账本不可用，已停止 manager 新派发" : offline.length ? `AUN 部分连接未就绪：${offline.map(([aid, state]) => `${aid}（${state}）`).join("、")}` : this.healthMessage, details: { aid: this.aid || undefined, connected: Object.values(connectionStates).some(state => state === "ready"), connectionStates, ownerConnectionStates, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending,
       bridgeAgentMd: Object.fromEntries([...this.bridgeAgentMd].filter(([aid]) => this.bindings[aid] === "manager" && this.clients.has(aid))),
       bridgeBindings: this.bridgeBindings && !this.bridgeBindingUnavailable ? "ready" : "unavailable", identityStorePath: this.path(), identityStoreSource: this.identityHomeSource } };
   }
@@ -4828,8 +4911,7 @@ export class AunPlugin implements Plugin {
       if (!isAunWriteNotStarted(error)) throw error;
       this.context?.logger.warn("AUN 发送前连接已断开，正在恢复 AUN 到 Peer 的连接并重试一次", { aid, peer: params.to, stage: "恢复 AUN 连接", error: safeError(errorDetails(error)) });
       try {
-        connection.reconnecting ??= connection.client.connect({ auto_reconnect: true }).finally(() => { connection.reconnecting = undefined; });
-        await connection.reconnecting;
+        await this.reconnect(aid, connection);
       } catch (cause) {
         throw new AgentOperationError("AUN_RECONNECT_FAILED", "恢复 AUN 到 Peer 的连接（消息确认未写出）", cause);
       }
@@ -4850,6 +4932,13 @@ export class AunPlugin implements Plugin {
     response.setHeader("content-type", "application/json; charset=utf-8");
     response.end(JSON.stringify(value));
   }
+}
+
+function isTransientAunConnectionFailure(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : typeof error === "string" ? error : "";
+  if (/LoginSecurityError|PermissionError|invalid.credentials|pending_approval|forbidden/i.test(message)) return false;
+  // SDK 将网关服务尚未就绪包装为不可重试 AuthError；只补偿临时服务或网络错误。
+  return /Service plane unavailable.*\bnot_ready\b|\b(?:ConnectionError|TimeoutError)\b/i.test(message);
 }
 
 export default AunPlugin;
