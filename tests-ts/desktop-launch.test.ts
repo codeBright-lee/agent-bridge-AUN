@@ -301,7 +301,7 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   });
   assert.match(script, /\.CommandLine/);
   assert.match(script, /remote-debugging/);
-  assert.match(script, /escapedTarget/);
+  assert.match(script, /\[regex\]::Escape\(\$_\.ExecutablePath\)/);
   assert.match(script, /--type/);
   assert.match(script, /browser-extension-relay-worker/);
   assert.doesNotMatch(script, /\$isQwen/);
