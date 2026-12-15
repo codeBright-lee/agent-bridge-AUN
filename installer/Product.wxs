@@ -79,10 +79,10 @@
     <CustomAction Id="OpenBridgeLogs" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]explorer.exe&quot; &quot;[LocalAppDataFolder]agent-bridge-aun&quot;" Return="ignore" />
     <CustomAction Id="OpenMsiLog" Directory="SystemFolder" ExeCommand="&quot;[System64Folder]notepad.exe&quot; &quot;[MsiLogFileLocation]&quot;" Return="ignore" />
     <UI>
-      <ProgressText Action="ReleaseMobileFiles">正在停止手机共享，保留手机授权与共享设置。</ProgressText>
-      <ProgressText Action="ReleaseBridgeFiles">正在停止旧后台并释放安装文件。</ProgressText>
-      <ProgressText Action="PreserveBridgePayload">正在备份旧后台，保留配置与身份。</ProgressText>
-      <ProgressText Action="RetireLegacyExe">正在完成安装并清理旧程序入口。</ProgressText>
+      <ProgressText Action="ReleaseMobileFiles" Message="正在停止手机共享，保留手机授权与共享设置。" />
+      <ProgressText Action="ReleaseBridgeFiles" Message="正在停止旧后台并释放安装文件。" />
+      <ProgressText Action="PreserveBridgePayload" Message="正在备份旧后台，保留配置与身份。" />
+      <ProgressText Action="RetireLegacyExe" Message="正在完成安装并清理旧程序入口。" />
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
       <Property Id="DefaultUIFont" Value="Normal" />
