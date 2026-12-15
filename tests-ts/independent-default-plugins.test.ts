@@ -150,6 +150,61 @@ test("在线安装兼容尚未返回托管标记的正式后台，保留已就�
   await ensureDefaultPlugins(api, { status() {} });
 });
 
+test("重装补回原绑定插件后重新连接 AUN，保留旧身份且不触发聊天", async () => {
+  const { restoreBoundPlugins } = require("../installer/node/plugin-packages");
+  const bindings = { "bridge-abc123.agentid.cn": "manager", "wb80648.agentid.cn": "workbuddy", "doubao-abc123.agentid.cn": "doubao" };
+  const plugins: any[] = ["aun", "abweb", "manager"].map(id => ({ id, packageName: id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`, status: "ready" }));
+  let connected: string[] = [], restarted = false;
+  const installed: string[] = [];
+  const api = { async request(path: string, method?: string, body?: any) {
+    if (path === "/api/plugins/aun/identities") return { bindings };
+    if (path === "/api/plugins") return { plugins };
+    assert.equal(method, "POST");
+    if (path === "/api/plugins/install") {
+      installed.push(body.packageName);
+      plugins.push({ id: body.packageName.slice("agent-bridge-".length), packageName: body.packageName, status: "discovered" });
+    } else if (path === "/api/plugins/aun/stop") restarted = true;
+    else if (path === "/api/plugins/aun/start") {
+      assert.equal(restarted, true);
+      connected = Object.entries(bindings).filter(([, id]) => plugins.some(p => p.id === id && p.status === "ready")).map(([aid]) => aid);
+    } else if (path.endsWith("/start")) plugins.find(p => p.id === path.split("/")[3]).status = "ready";
+    else assert.fail("不应新建身份、初始化桌面或发送聊天：" + path);
+    return {};
+  } };
+  await restoreBoundPlugins(api, { status() {} });
+  assert.deepEqual(installed.sort(), ["agent-bridge-doubao", "agent-bridge-workbuddy"]);
+  assert.deepEqual(connected.sort(), Object.keys(bindings).sort());
+});
+
+test("恢复关联插件失败或来源不符时停止维护，不重新注册旧身份", async () => {
+  const { restoreBoundPlugins } = require("../installer/node/plugin-packages");
+  for (const mode of ["failed", "source"]) {
+    const plugin = { id: "workbuddy", packageName: mode === "source" ? "other-workbuddy" : "agent-bridge-workbuddy", status: "failed" };
+    const api = { async request(path: string) {
+      if (path === "/api/plugins/aun/identities") return { bindings: { "wb80648.agentid.cn": "workbuddy" } };
+      if (path === "/api/plugins") return { plugins: [plugin] };
+      assert.equal(path, "/api/plugins/workbuddy/start");
+      return {};
+    } };
+    await assert.rejects(restoreBoundPlugins(api, { status() {} }), /来源|未就绪/);
+  }
+});
+
+test("没有原关联时不重启 AUN，未知关联插件不按名称自动下载", async () => {
+  const { restoreBoundPlugins } = require("../installer/node/plugin-packages");
+  const api = { async request(path: string) {
+    assert.equal(path, "/api/plugins/aun/identities");
+    return { bindings: {} };
+  } };
+  await restoreBoundPlugins(api, { status() {} });
+  api.request = async path => {
+    if (path === "/api/plugins/aun/identities") return { bindings: { "custom.agentid.cn": "custom" } };
+    assert.equal(path, "/api/plugins");
+    return { plugins: [] } as any;
+  };
+  await assert.rejects(restoreBoundPlugins(api, { status() {} }), /custom.*恢复/);
+});
+
 test("默认插件卸载先检查依赖，成功后保留配置且可重复执行", async () => {
   const { uninstallDefaultPlugins } = require("../installer/node/plugin-packages");
   let plugins: any[] = ["aun", "abweb", "manager"].map(id => ({ id, packageName: id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`, managed: true, manifest: {} }));

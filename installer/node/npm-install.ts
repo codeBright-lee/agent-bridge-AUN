@@ -7,7 +7,7 @@ import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
 import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
-import { ensureDefaultPlugins } from "./plugin-packages";
+import { ensureDefaultPlugins, restoreBoundPlugins } from "./plugin-packages";
 import { independentInstall } from "./independent";
 
 const help = "用法：node scripts/install.cjs [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--no-desktop-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。默认允许重启需要建立调试连接的办公客户端，请先保存工作。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
@@ -196,7 +196,10 @@ export async function installNpmBackend(context: Paths, source: string, options:
     wizard.status(`后台 ${download.version} 下载并校验完成，正在启动并核验健康状态。`);
     const worker = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log, wizard.signal);
     switching = true;
-    const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery, api => ensureDefaultPlugins(api, wizard));
+    const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery, async api => {
+      await ensureDefaultPlugins(api, wizard);
+      await restoreBoundPlugins(api, wizard);
+    });
     wizard.progress({ id: "backend", label: "1. 安装准备", status: "done", detail: `后台 ${download.version} 已启动并通过健康检查。` });
     const pluginFailures = await updatePlugins(api, wizard);
     return { api, worker, pluginFailures, version: download.version };

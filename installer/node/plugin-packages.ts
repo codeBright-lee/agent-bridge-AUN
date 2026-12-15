@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { BridgeApi, readJson, type Api } from "./common";
+import { aidPattern, BridgeApi, officeIds, readJson, type Api } from "./common";
 
 const defaults = [
   { id: "aun", packageName: "agent-bridge-auncore" },
@@ -11,25 +11,45 @@ type PluginApi = Pick<Api, "request">;
 type Progress = { status(message: string): void };
 
 export async function ensureDefaultPlugins(api: PluginApi, progress: Progress): Promise<void> {
-  for (const { id, packageName } of defaults) {
-    let { plugins } = await api.request<any>("/api/plugins");
-    let plugin = plugins.find((item: any) => item.id === id);
-    if (plugin && plugin.packageName !== packageName) throw new Error(`默认插件 ${id} 的 npm 来源不符，未覆盖。`);
-    if (!plugin) {
-      progress.status(`从 npm 安装默认插件 ${packageName}。`);
-      await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
-    } else if (plugin.managed === false) {
-      progress.status(`将默认插件 ${id}@${plugin.version} 迁入独立包目录。`);
-      await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
-    }
-    ({ plugins } = await api.request<any>("/api/plugins"));
-    plugin = plugins.find((item: any) => item.id === id);
-    if (!["ready", "degraded"].includes(plugin?.status)) await api.request(`/api/plugins/${id}/start`, "POST", undefined, 180_000);
-    ({ plugins } = await api.request<any>("/api/plugins"));
-    plugin = plugins.find((item: any) => item.id === id);
-    // 已发布的旧后台尚不返回 managed；它已有的默认插件由原更新流程维护。
-    if (plugin?.packageName !== packageName || plugin.managed === false || !["ready", "degraded"].includes(plugin.status)) throw new Error(`默认插件 ${id} 未就绪：${plugin?.error ?? plugin?.status ?? "未安装"}。`);
+  for (const plugin of defaults) await ensurePlugin(api, progress, plugin, "默认插件");
+}
+
+async function ensurePlugin(api: PluginApi, progress: Progress, { id, packageName }: { id: string; packageName: string }, label: string): Promise<void> {
+  let { plugins } = await api.request<any>("/api/plugins");
+  let plugin = plugins.find((item: any) => item.id === id);
+  if (plugin && plugin.packageName !== packageName) throw new Error(`${label} ${id} 的 npm 来源不符，未覆盖。`);
+  if (!plugin) {
+    progress.status(`从 npm 安装${label} ${packageName}。`);
+    await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
+  } else if (plugin.managed === false) {
+    progress.status(`将${label} ${id}@${plugin.version} 迁入独立包目录。`);
+    await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
   }
+  ({ plugins } = await api.request<any>("/api/plugins"));
+  plugin = plugins.find((item: any) => item.id === id);
+  if (!["ready", "degraded"].includes(plugin?.status)) await api.request(`/api/plugins/${id}/start`, "POST", undefined, 180_000);
+  ({ plugins } = await api.request<any>("/api/plugins"));
+  plugin = plugins.find((item: any) => item.id === id);
+  // 已发布的旧后台尚不返回 managed；它已有的默认插件由原更新流程维护。
+  if (plugin?.packageName !== packageName || plugin.managed === false || !["ready", "degraded"].includes(plugin.status)) throw new Error(`${label} ${id} 未就绪：${plugin?.error ?? plugin?.status ?? "未安装"}。`);
+}
+
+export async function restoreBoundPlugins(api: PluginApi, progress: Progress): Promise<void> {
+  const { bindings } = await api.request<any>("/api/plugins/aun/identities");
+  if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)
+    || Object.entries(bindings).some(([aid, id]) => !aidPattern.test(aid) || typeof id !== "string" || !id)) throw new Error("原 AID 关联列表无效，未恢复插件或重新注册身份。");
+  const ids = [...new Set(Object.values(bindings) as string[])];
+  if (!ids.length) return;
+  const { plugins } = await api.request<any>("/api/plugins");
+  for (const id of ids) {
+    const known = defaults.find(plugin => plugin.id === id) ?? (officeIds.includes(id) ? { id, packageName: `agent-bridge-${id}` } : undefined);
+    if (known) await ensurePlugin(api, progress, known, "原关联插件");
+    else if (!plugins.some((plugin: any) => plugin.id === id && ["ready", "degraded"].includes(plugin.status))) throw new Error(`原关联插件 ${id} 需要先恢复，未自动下载未知来源。`);
+  }
+  // AUN 首次启动时会跳过尚未安装的目标插件，补齐后必须重新连接原身份。
+  progress.status("原关联插件已恢复，正在重新连接原 AID；身份和历史记录保留。");
+  await api.request("/api/plugins/aun/stop", "POST", undefined, 180_000);
+  await api.request("/api/plugins/aun/start", "POST", undefined, 180_000);
 }
 
 export async function uninstallDefaultPlugins(api: PluginApi, progress: Progress): Promise<void> {
