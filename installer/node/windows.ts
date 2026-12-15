@@ -16,6 +16,14 @@ export function bridgeCli(command: string): string | undefined {
 }
 const xml = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 const unxml = (value: string) => value.replace(/&(lt|gt|quot|apos|amp);/g, (_m, key: string) => ({ lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" })[key]!);
+export function decodeTaskXml(encoded: string): string {
+  const value = encoded.trim();
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error("Windows 登录任务返回了无效的 Unicode XML 编码。");
+  const content = Buffer.from(value, "base64").toString("utf8");
+  if (!/<Task(?:\s|>)/.test(content) || !/<\/Task>/.test(content)) throw new Error("无法读取 Windows 登录任务的 Unicode XML。");
+  return content;
+}
+
 export class WindowsBridge {
   constructor(readonly context: Paths, readonly log: Journal, readonly signal?: AbortSignal) {}
   async processes(): Promise<Array<WindowsProcess & { cli: string }>> {
@@ -37,7 +45,13 @@ export class WindowsBridge {
   }
   async taskXml(name = "aba"): Promise<string | undefined> {
     // 无任务时只会有其他本工程进程或旧安装路径；查询错误作为诊断保存。
-    try { return await run(systemExe("schtasks.exe"), ["/Query", "/TN", name, "/XML"]); }
+    if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error("登录任务名称无效，未查询或修改任务。");
+    try {
+      // schtasks 的 XML 管道输出使用系统代码页，直接读取任务服务的 Unicode XML 以保留自选目录。
+      const script = `$ErrorActionPreference = 'Stop'; $service = New-Object -ComObject Schedule.Service; $service.Connect(); $task = $service.GetFolder('\\').GetTask('${name}'); [Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($task.Xml)))`;
+      const encoded = await run(systemExe("WindowsPowerShell\\v1.0\\powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]);
+      return decodeTaskXml(encoded);
+    }
     catch (error) {
       const csv = await run(systemExe("schtasks.exe"), ["/Query", "/FO", "CSV", "/NH"]);
       if (new RegExp(`"\\\\${name}"`, "i").test(csv)) throw error;

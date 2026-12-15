@@ -7,15 +7,23 @@ import { createServer } from "node:http";
 import { createContext, Script } from "node:vm";
 import test from "node:test";
 import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
-import { Api, BridgeApi, BridgeApiError, isValidOnboardingProgress, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
+import { Api, BridgeApi, BridgeApiError, isValidOnboardingProgress, Journal, paths, pause, readJson, run, saveJson, systemExe } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
 import { ConsoleWizard } from "../installer/node/console";
 import { isTopicId } from "../src-ts/plugins/aun/thread-types";
-import { WindowsBridge } from "../installer/node/windows";
+import { decodeTaskXml, WindowsBridge } from "../installer/node/windows";
 import { DesktopMaintenance, validateDesktopInput } from "../installer/node/desktop";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
+
+test("Unicode 任务 XML 可从 PowerShell 的 Base64 输出还原中文目录", () => {
+  const xml = "<Task><Command>C:\\Users\\molian\\Agent Bridge 自选目录\\node.exe</Command></Task>";
+  assert.equal(decodeTaskXml(Buffer.from(xml, "utf8").toString("base64")), xml);
+  assert.throws(() => decodeTaskXml(""), /无法读取/);
+  assert.throws(() => decodeTaskXml("not base64!"), /无效/);
+  assert.throws(() => decodeTaskXml(Buffer.from("任务读取失败").toString("base64")), /无法读取/);
+});
 
 test("新安装的临时目录与维护日志统一使用总包名", async () => {
   const f = await fixture();
@@ -922,6 +930,29 @@ test("任务迁移仅接受原有 Bridge 命令入口", async () => {
     assert.doesNotThrow(() => bridge.assertTask(xml, "aba"));
     assert.throws(() => bridge.assertTask(xml.replace("entry.js", "other.js"), "mab"), /未修改或删除/);
   } finally { await f.close(); }
+});
+
+test("Windows 登录任务回读保留中文及空格目录，登记后身份核验通过", { skip: process.platform !== "win32" }, async () => {
+  const f = await fixture();
+  const context = paths(join(f.root, "中文 空格目录"), { USERPROFILE: f.context.home, LOCALAPPDATA: f.context.local, TMPDIR: f.root });
+  const bridge = new WindowsBridge(context, f.log);
+  const name = `AgentBridge-Test-${createHash("sha256").update(f.root).digest("hex").slice(0, 12)}`;
+  const file = join(f.root, "中文任务.xml");
+  try {
+    await mkdir(context.install, { recursive: true });
+    await copyFile(f.context.host, context.host);
+    const sid = (await run(context.host, ["sid"])).trim();
+    const entry = `run-hidden &quot;${context.node}&quot; &quot;${join(context.install, "node", "entry.js")}&quot; daemon`;
+    await writeFile(file, `\uFEFF<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers/><Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Actions Context="Author"><Exec><Command>${context.host}</Command><Arguments>${entry}</Arguments></Exec></Actions></Task>`, "utf16le");
+    await run(systemExe("schtasks.exe"), ["/Create", "/TN", name, "/XML", file, "/F"]);
+    const actual = await bridge.taskXml(name);
+    assert.ok(actual);
+    assert.ok(actual.includes(context.host), "回读任务不得损坏中文安装路径");
+    assert.doesNotThrow(() => bridge.assertTask(actual, name));
+  } finally {
+    await run(systemExe("schtasks.exe"), ["/Delete", "/TN", name, "/F"]).catch(() => undefined);
+    await f.close();
+  }
 });
 
 test("Node 安装器保留用户已有关联，并且中断重试复用原计划 AID", async () => {
