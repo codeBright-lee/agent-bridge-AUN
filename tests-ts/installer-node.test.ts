@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -47,7 +47,8 @@ async function fixture() {
   const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), TMPDIR: root });
   if (process.platform === "win32") {
     assert.ok(process.env.MAB_INSTALLER_NATIVE_HELPER, "Windows 回归必须指定真实无窗口宿主");
-    context.host = process.env.MAB_INSTALLER_NATIVE_HELPER;
+    await mkdir(context.install, { recursive: true });
+    await copyFile(process.env.MAB_INSTALLER_NATIVE_HELPER, context.host);
   }
   const log = new Journal(context), controller = new AbortController();
   const questions: string[] = [], messages: string[] = [], steps: SetupStep[] = [];
