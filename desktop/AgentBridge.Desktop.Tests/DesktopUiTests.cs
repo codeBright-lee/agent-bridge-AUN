@@ -4,6 +4,8 @@ using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Reflection;
@@ -73,6 +75,15 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
             var history = string.Concat(progress.Inlines!.OfType<Run>().Select(run => run.Text));
             Check(installer.Succeeded && history.Contains("消息验证失败") && history.Contains("初始化验证完成"), "重试成功后仍保留前次失败和本次进度，便于选择复制历史");
             Check(Field(installer, "copyProgress") is Button, "安装历史提供复制全部记录按钮");
+            foreach (var foreground in new[] { Brushes.Black, Brushes.White })
+            {
+                progress.Foreground = foreground;
+                progress.Measure(new Size(700, double.PositiveInfinity));
+                progress.Arrange(new Rect(progress.DesiredSize));
+                var runs = progress.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
+                Check(runs.Any(run => run.Text.ToString().Contains("初始化验证完成") && Equals(run.Properties.ForegroundBrush, foreground)), "初始化正文在浅色和深色背景下都使用可见的文字画刷");
+                Check(runs.Any(run => run.Text.ToString().Contains("消息验证失败") && Equals(run.Properties.ForegroundBrush, Brushes.Firebrick)), "失败记录仍以红色突出显示");
+            }
             installer.Close();
 
             var entry = Path.Combine(root, "桌面测试.cjs");

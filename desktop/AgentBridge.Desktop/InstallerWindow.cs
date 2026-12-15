@@ -97,7 +97,10 @@ public sealed class InstallerWindow : Window
         var stamp = $"[{DateTime.Now:HH:mm:ss}] ";
         history.Append(stamp).AppendLine(message.Trim()).AppendLine();
         progress.Inlines!.Add(new Run { Text = stamp, Foreground = Brushes.Gray });
-        progress.Inlines.Add(new Run { Text = message.Trim() + "\n\n", Foreground = failed ? Brushes.Firebrick : null });
+        var text = new Run { Text = message.Trim() + "\n\n" };
+        // 普通记录继承主题文字颜色；显式设置 null 会使正文无法绘制。
+        if (failed) text.Foreground = Brushes.Firebrick;
+        progress.Inlines.Add(text);
         if (follow) Avalonia.Threading.Dispatcher.UIThread.Post(() => progressScroll.ScrollToEnd());
     }
 
