@@ -39,7 +39,9 @@ test("Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、自�
   }
   async function msi(operation: string, file: string, step: string, properties: string[] = []) {
     const log = join(root, step + ".log");
-    try { await run(msiexec, [operation, file, "/qn", "/norestart", "/l*v", log, ...properties], { env, timeout: 120_000 }); }
+    // MSI 的属性参数要求引号包住等号后的路径，不能由 Node 包住整个参数。
+    const quotedProperties = properties.map(property => { const at = property.indexOf("="); return property.slice(0, at + 1) + '"' + property.slice(at + 1) + '"'; });
+    try { await run(msiexec, [operation, '"' + file + '"', "/qn", "/norestart", "/l*v", '"' + log + '"', ...quotedProperties], { env, windowsVerbatimArguments: true, timeout: 120_000 }); }
     catch (error) { throw new Error("快捷方式 MSI 验证失败，日志：" + log, { cause: error }); }
   }
   function check(menu: boolean, desktop: boolean) { assert.deepEqual(shortcuts.map(existsSync), [menu, desktop]); }
