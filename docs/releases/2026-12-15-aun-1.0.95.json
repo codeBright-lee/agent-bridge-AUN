@@ -1,0 +1,103 @@
+{
+  "packageName": "agent-bridge-auncore",
+  "previousVersion": "1.0.92",
+  "version": "1.0.95",
+  "sourceCommit": "d651f455c0d9cb9946d1754aa467b298865576b9",
+  "sourceBranch": "main",
+  "registryIntegrity": "sha512-FdnWtYYJd8pAUs0ljXEj6vUnc86oX+7Yp1cbYiEqbhokJmFtn3LlYPKfcZLXDrk6gpy4OuAEUe95+LUUg2+DHQ==",
+  "shasum": "db4e52a80b57dabbeb4cf0112681a4b50499bcb4",
+  "fileDigest": "89b8c53230e3ff218793a4c482ce5bed66575ff0827efec634a998dcbe9048fd",
+  "fileCount": 56,
+  "versionGate": {
+    "registryHighest": "1.0.92",
+    "mainBeforeMerge": "1.0.93-test.20261214.4",
+    "host246BeforeUpgrade": "1.0.94",
+    "host225": "molian 常见安装目录与当前 Node 进程未发现本工程运行实例，未升级该主机"
+  },
+  "validation": {
+    "fullTest": {
+      "tests": 3585,
+      "pass": 3547,
+      "fail": 0,
+      "skip": 38,
+      "skipReason": "现有 Windows、PowerShell 或平台条件限制，详见测试输出"
+    },
+    "focusedTest": {
+      "tests": 121,
+      "pass": 121,
+      "fail": 0
+    },
+    "buildPackages": "通过",
+    "packagePreflight": "通过",
+    "packDryRun": "56 项预期文件，完整性与候选一致",
+    "candidateIsolatedInstall": "安装、版本、清单、配置 schema 和加载通过",
+    "registryIsolatedInstall": {
+      "loaded": true,
+      "files": 56,
+      "testPass": 121,
+      "testFail": 0
+    },
+    "diffCheck": "通过"
+  },
+  "host246": {
+    "hostname": "DESKTOP-HANKUMD",
+    "daemonPid": 9352,
+    "daemonVersion": "1.0.111",
+    "aunVersion": "1.0.95",
+    "managerVersion": "1.0.7",
+    "doubaoVersion": "1.0.55",
+    "fileDigest": "89b8c53230e3ff218793a4c482ce5bed66575ff0827efec634a998dcbe9048fd",
+    "connectionCount": 10,
+    "connectionState": "ready",
+    "doubaoLocalComputer": "READY",
+    "profile": "原默认用户目录，未创建第二套登录环境",
+    "call": {
+      "request": {
+        "time": "2026-12-15 11:01:37.231",
+        "ts": 1797303697231,
+        "msgId": "m-36dcf452892c41e69123b01da2f4dc1a",
+        "threadId": "main:bridge246.agentid.cn:devproj.agentid.cn",
+        "content": "/abcall doubao 请仅原样回复校验串 AB_AUN_95_20261215_B246_N8T6Q3，不要添加其他内容，不要调用工具、读取或修改文件。"
+      },
+      "reply": {
+        "time": "2026-12-15 11:01:46.596",
+        "ts": 1797303706596,
+        "msgId": "m-e94b2d4d71c84a96834c8e6a896f0f6a",
+        "threadId": "main:bridge246.agentid.cn:devproj.agentid.cn",
+        "replyTo": "m-36dcf452892c41e69123b01da2f4dc1a",
+        "content": "AB_AUN_95_20261215_B246_N8T6Q3"
+      },
+      "requestCount": 1,
+      "replyCount": 1,
+      "latencyMs": 9365
+    },
+    "autoReturn": true,
+    "checkEvery": "none",
+    "repeatedRequest": false
+  },
+  "previousRequest": {
+    "marker": "AB_AUN_94_20261214_B246_R7K4M2",
+    "requestMessageId": "m-95394cbfdaac40089a924fbcbf9b8011",
+    "automaticFailureReplyId": "m-00eb64dd3d8645d0817140a3ce9d4eae",
+    "resent": false
+  },
+  "packageDiff": {
+    "previous": "1.0.92",
+    "previousIntegrity": "sha512-Y1qkPtTwiI6dbZSjACWjeAHHQ1I/+mS7EA7dxAgg0QiOB3uKjXhGcyyZ7mSt7RY0GQUy9sgHwpOgyiZjZSlV4A==",
+    "added": [
+      "dist/src-ts/plugins/aun/friends.js"
+    ],
+    "removed": [],
+    "changed": [
+      "dist/src-ts/plugins/aun/bridge-agentmd.js",
+      "dist/src-ts/plugins/aun/index.js",
+      "dist/src-ts/plugins/aun/menu.js",
+      "dist/src-ts/plugins/aun/native-topics.js",
+      "dist/src-ts/plugins/aun/thread-service.js",
+      "dist/src-ts/plugins/aun/thread-store.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "publishResult": "npm 发布成功；registry 完整性复核及隔离安装 121 项专项通过"
+}
