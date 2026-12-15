@@ -2,6 +2,7 @@ using AgentBridge.Desktop;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -65,7 +66,13 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
             installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
             await installer.InitializeAsync();
             Check(!installer.Succeeded, "初始化或消息验证失败不能显示安装成功");
-            Check(((SelectableTextBlock)Field(installer, "progress")!).Text?.Contains("消息验证失败") == true, "安装失败窗口保留详细原因供重试");
+            Check((((SelectableTextBlock)Field(installer, "progress")!).Text ?? string.Concat(((SelectableTextBlock)Field(installer, "progress")!).Inlines!.OfType<Run>().Select(run => run.Text))).Contains("消息验证失败"), "安装失败窗口保留详细原因供重试");
+            File.Delete(installEntry + ".fail");
+            await installer.InitializeAsync();
+            var progress = (SelectableTextBlock)Field(installer, "progress")!;
+            var history = string.Concat(progress.Inlines!.OfType<Run>().Select(run => run.Text));
+            Check(installer.Succeeded && history.Contains("消息验证失败") && history.Contains("初始化验证完成"), "重试成功后仍保留前次失败和本次进度，便于选择复制历史");
+            Check(Field(installer, "copyProgress") is Button, "安装历史提供复制全部记录按钮");
             installer.Close();
 
             var entry = Path.Combine(root, "桌面测试.cjs");
