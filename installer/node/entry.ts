@@ -31,6 +31,12 @@ async function main(): Promise<void> {
       });
       return;
     }
+    if (operation === "msi-initialize") {
+      const { DesktopMaintenance } = await import("./desktop");
+      const service = new DesktopMaintenance(context, log);
+      await service.tasks.exclusive(() => service.work("setup", {}, new ConsoleWizard(log)));
+      return;
+    }
     if (operation === "retire-exe") { await windows.retireLegacy(); return; }
     if (["stop", "uninstall"].includes(operation)) {
       await closeExistingUi(context);

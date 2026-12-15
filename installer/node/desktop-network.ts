@@ -194,7 +194,17 @@ export class DesktopNetwork {
   async offline() {
     const occupied = await this.assertUnoccupied().then(() => undefined, error => error.message as string);
     const intent = await readJson<IdentityIntent | undefined>(this.identityFile, undefined);
-    return { installed: this.available(), available: this.available(), logPath: join(this.data, "server-stderr.log"), running: false, enabled: false, hostAid: intent?.hostAid, allowedPeers: [] as string[], state: occupied ? "error" : "disabled", ...(occupied ? { error: occupied } : this.available() ? {} : { error: "手机共享运行组件尚未安装，请修复或升级桌面安装包。" }) };
+    const settings = await readJson<any>(join(this.data, "userdata", "settings.json"), {});
+    let error = occupied ?? (this.available() ? undefined : "手机共享运行组件尚未安装，请修复或升级桌面安装包。");
+    if (!error && intent && this.api) {
+      const listed = await this.api.command<any>(["list"]);
+      if (!Array.isArray(listed.data?.aids)) throw new Error("后台 AUN 身份清单无效。");
+      if (!listed.data.aids.includes(intent.hostAid)) error = intent.creation === "ready"
+        ? "原共享身份已移除；重新开启共享将保留手机授权并申请新的六位后缀身份。"
+        : "共享身份创建尚未确认，请核对原 AID 后重试。";
+    }
+    const allowedPeers = Array.isArray(settings?.aunNetwork?.allowedPeers) ? settings.aunNetwork.allowedPeers.filter((aid: unknown) => typeof aid === "string" && aidPattern.test(aid)) as string[] : [];
+    return { installed: this.available(), available: this.available(), logPath: join(this.data, "server-stderr.log"), running: false, enabled: false, hostAid: intent?.hostAid, allowedPeers, state: error ? "error" : "disabled", ...(error ? { error } : {}) };
   }
   async identity(hostAid?: string) {
     if (!this.api) throw new Error("后台未运行，无法核验共享身份。");
@@ -211,6 +221,12 @@ export class DesktopNetwork {
     if (hostAid && bindings[hostAid]) throw new Error("共享宿主必须使用独立 AID，不能接管管理员或已绑定 Agent。");
     if (hostAid && saved && hostAid !== saved.hostAid) throw new Error("本环境已经选择独立共享 AID，请继续使用原身份。");
     let intent = saved;
+    if (intent?.creation === "ready" && !listed.data.aids.includes(intent.hostAid) && !hostAid) {
+      // 已确认创建过且现已移除的身份可以换新；未知创建结果仍只核对原申请。
+      await saveJson(join(this.data, "bridge-identity-previous.json"), intent);
+      intent = { hostAid: newAgentAid("mobile"), creation: "pending" };
+      await saveJson(this.identityFile, intent);
+    }
     if (!intent) {
       intent = { hostAid: hostAid ?? newAgentAid("mobile"), creation: hostAid ? "ready" : "pending" };
       if (hostAid && !listed.data.aids.includes(hostAid)) throw new Error("指定共享宿主不在本工程的本地 AID 列表中。");
@@ -225,7 +241,7 @@ export class DesktopNetwork {
         const ownership = await this.api.command<any>(["ownership", managerAid]);
         ownerAid = ownership.data?.declaredOwner;
       }
-      if (typeof ownerAid !== "string" || ownerAid.length > 254 || !aidPattern.test(ownerAid) || bindings[ownerAid]) throw new Error("无法确认用户 Owner，请先核验管理员归属或配置默认 Owner；未创建共享身份。");
+      if (typeof ownerAid !== "string" || ownerAid.length > 254 || !aidPattern.test(ownerAid) || bindings[ownerAid] && bindings[ownerAid] !== "manager") throw new Error("无法确认用户或 Bridge Owner，请先核验管理员归属或配置默认 Owner；未创建共享身份。");
       intent.creation = "unknown"; await saveJson(this.identityFile, intent);
       try { await this.api.command(["create", intent.hostAid, "--owner", ownerAid]); }
       catch (error) {
@@ -333,6 +349,15 @@ export class DesktopNetwork {
     if (!saved || isCurrentAgentAid("mobile", saved.hostAid)) return;
     if (!this.api || saved.creation !== "ready" || !aidPattern.test(saved.hostAid)) throw new Error("旧共享身份创建状态未确认，停止换新并保留原身份。");
     await this.stopForUpdate();
+    const current = await this.api.command<any>(["list"]);
+    if (!Array.isArray(current.data?.aids)) throw new Error("后台 AUN 身份清单无效。");
+    if (!current.data.aids.includes(saved.hostAid)) {
+      const detail = `旧共享身份 ${saved.hostAid} 已移除，保留授权并恢复六位后缀身份。`;
+      wizard.progress({ id: "mobile-aid-renewal", label: "恢复共享 AID", status: "running", detail });
+      const restored = await this.identity();
+      wizard.progress({ id: "mobile-aid-renewal", label: "恢复共享 AID", status: "done", detail: `${detail} 新身份：${restored.hostAid}` });
+      return;
+    }
     const file = join(this.data, "bridge-identity-renewal.json");
     let plan = await readJson<{ oldAid: string; hostAid: string; ownerAid: string } | undefined>(file, undefined);
     if (!plan) {

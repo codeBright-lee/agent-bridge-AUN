@@ -50,6 +50,24 @@ internal static class DesktopUiTests
         try
         {
             passed += await DesktopTableUiTests.VerifyAsync(node);
+            var installEntry = Path.Combine(root, "安装测试.cjs");
+            await File.WriteAllTextAsync(installEntry, """
+const fs=require('node:fs');
+JSON.parse(fs.readFileSync(0,'utf8'));
+const failed=fs.existsSync(__filename+'.fail');
+console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':'初始化验证完成',steps:[]}}}));
+""");
+            var installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
+            await installer.InitializeAsync();
+            Check(installer.Succeeded, "安装专用窗口等待 CLI 初始化成功");
+            installer.Close();
+            await File.WriteAllTextAsync(installEntry + ".fail", "");
+            installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
+            await installer.InitializeAsync();
+            Check(!installer.Succeeded, "初始化或消息验证失败不能显示安装成功");
+            Check(((SelectableTextBlock)Field(installer, "progress")!).Text?.Contains("消息验证失败") == true, "安装失败窗口保留详细原因供重试");
+            installer.Close();
+
             var entry = Path.Combine(root, "桌面测试.cjs");
             await File.WriteAllTextAsync(entry, """
 const fs=require('node:fs'),path=require('node:path');

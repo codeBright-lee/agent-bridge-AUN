@@ -12,7 +12,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        InstallationRequested = args.Contains("--setup");
+        InstallationRequested = args.Contains("--install") || args.Contains("--setup");
         if (args.Contains("--remove-login-start"))
         {
             try { DesktopAutostart.RemoveOwned(); return 0; }
@@ -29,7 +29,7 @@ internal static class Program
             return process.ExitCode;
         }
         Location = BridgeLocation.Resolve(args);
-        using var instance = new SingleInstance(Location.InstallRoot + "\0" + Environment.GetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR"));
+        using var instance = new SingleInstance(Location.InstallRoot + "\0" + Environment.GetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR") + (InstallationRequested ? "\0installer" : ""));
         Instance = instance;
         if (!instance.IsPrimary)
         {
@@ -46,7 +46,7 @@ internal static class Program
             catch { return 1; }
         }
         if (args.Contains("--close-for-update")) return 0;
-        try { BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); return 0; }
+        try { return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
         catch (Exception error)
         {
             var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun");

@@ -65,6 +65,7 @@ async function fixture(created = true) {
       calls.push(method + " " + path);
       if (path === "/api/plugins") return { plugins: [{ id: "dsh", status: agentReady ? "ready" : "installed" }] };
       if (path === "/api/plugins/dsh/config") return {};
+      if (path === "/api/plugins/dsh/health") return { status: agentReady ? "ready" : "degraded" };
       if (path === "/api/plugins/dsh/start") { agentReady = true; return { ok: true }; }
       if (path === "/api/plugins/dsh/aid") { await plugin.identity.bind("dsh", body.aid, 0); return { ok: true }; }
       return (await request(method, path, body)).body;

@@ -30,8 +30,7 @@ public partial class MainWindow : Window
         InitializeFriends();
         Opened += async (_, _) =>
         {
-            if (Program.InstallationRequested) await ExecuteAsync(async () => await BeginTaskAsync("setup", new JsonObject()));
-            else await RefreshAsync();
+            await RefreshAsync();
         };
         Pages.SelectionChanged += async (_, change) =>
         {

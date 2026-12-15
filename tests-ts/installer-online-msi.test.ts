@@ -150,17 +150,29 @@ test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", a
   assert.match(wxs, /<Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED"/);
   assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles"/);
   assert.match(wxs, /<Dialog Id="InstallWelcomeDlg"/);
-  assert.match(wxs, /联网下载后台.*管理员.*桌面 Agent/);
+  assert.match(wxs, /下载后台.*初始化身份.*桌面 Agent/);
   assert.match(wxs, /Name="ProductCode" Type="string" Value="\[ProductCode\]"/);
   assert.match(wxs, /Name="InstallLocation" Type="string" Value="\[INSTALLFOLDER\]"/);
   assert.ok(wxs.includes('<SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize"'), "安装路径属性必须在 MSI 解析目录后设置");
+});
+
+test("MSI 提供安装目录选择并在完成页之前等待独立初始化，静默安装也执行初始化", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.match(wxs, /Type="PathEdit"[^>]*Property="INSTALLFOLDER"/);
+  assert.match(wxs, /Type="DirectoryList"[^>]*Property="INSTALLFOLDER"/);
+  assert.match(wxs, /Event="SetTargetPath" Value="INSTALLFOLDER"/);
+  assert.match(wxs, /Text="[^\"]*\[INSTALLFOLDER\]desktop\\agent-bridge-desktop.exe/);
+  assert.match(wxs, /RegistrySearch[^>]*Key="Software\\agent-bridge-aun"[^>]*Name="InstallLocation"/);
+  assert.match(wxs, /<CustomAction Id="LaunchWizard"[^>]*--install[^>]*Return="check"/);
+  assert.match(wxs, /<Custom Action="InitializeSilent" After="InstallFinalize"/);
+  assert.doesNotMatch(wxs, /请在桌面程序中完成/);
 });
 
 test("MSI 的 Node 维护动作由包内无控制台宿主执行，升级前不依赖已安装的辅助程序", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
   const actions = [...wxs.matchAll(/<CustomAction\s[^>]*ExeCommand="([^"]*)"[^>]*\/>/g)]
     .filter(action => action[1].includes("runtime\\node.exe"));
-  assert.equal(actions.length, 9);
+  assert.equal(actions.length, 10);
   for (const action of actions) {
     assert.match(action[0], /BinaryRef="WindowsHost"/, "MSI 应从自身提取宿主，避免修复或升级时入口缺失");
     assert.ok(action[1].startsWith("run-hidden &quot;"), "MSI 不应直接创建 Node 控制台");

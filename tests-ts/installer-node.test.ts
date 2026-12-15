@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { createContext, Script } from "node:vm";
 import test from "node:test";
@@ -146,8 +147,10 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
   api.workbuddyTransport = "stdio";
   f.ui.identity = async initial => initial;
   try {
-    const state: any = await desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui);
-    assert.equal(state.completed, true);
+    await assert.rejects(desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui), /部分客户端配置未完成/);
+    const state: any = await readJson(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(state.completed, false);
+    assert.equal(state.failures.length, 1);
     assert.equal(state.ownerAid, state.bridgeAid);
     assert.match(state.agents.workbuddy.aid, /^workbuddy-[a-z0-9]{6}\.agentid\.cn$/);
     assert.match(state.agents.qwenwork.aid, /^qwenwork-[a-z0-9]{6}\.agentid\.cn$/);
@@ -166,6 +169,28 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
     assert.match(workbuddy.error!, /禁止办公客户端重启/);
     assert.equal(state.agents.chatgpt, undefined, "未发现的客户端不得创建身份");
   } finally { await f.close(); }
+});
+
+test("安装准备在返回成功前完成身份、连接及消息测试，任一测试失败不能报告安装完成", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const module = require("../installer/node/npm-install"), original = module.installNpmBackend;
+  module.installNpmBackend = async () => ({ api, version: "1.0.111", pluginFailures: [] });
+  f.ui.identity = async initial => initial;
+  try {
+    const service = desktopService(f, api);
+    const result: any = await service.work("setup", {}, f.ui);
+    assert.equal(result.version, "1.0.111");
+    assert.equal(api.messages.length, 2);
+    const state: any = await readJson(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(state.completed, true); assert.equal(state.ownerAid, state.bridgeAid);
+    for (const agent of Object.values(state.agents) as any[]) assert.equal(agent.messageTest.reply, agent.messageTest.token);
+    const request = api.request.bind(api);
+    api.request = async (path: string, method?: string, body?: any) => {
+      if (path === "/api/plugins/qwenwork/health") return { status: "degraded", details: { connected: false } } as any;
+      return request(path, method, body);
+    };
+    await assert.rejects(service.work("setup", {}, f.ui), /未完成|连接已失效/);
+  } finally { module.installNpmBackend = original; await f.close(); }
 });
 
 test("桌面自动发现只接受明确布尔选项，不混用手工选择或客户端重启", () => {
@@ -967,6 +992,7 @@ for (const scenario of ["恢复", "已运行但无CDP", "禁止重启", "重启�
         if (starts === 1 || scenario === "再次失败") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError(scenario === "其它错误" ? "HTTP 400 Bad Request\n配置文件损坏" : scenario === "CDP配置错误" ? "HTTP 400 Bad Request\nstartupArgs 无效，CDP 地址和端口由插件配置管理" : scenario === "未知结果" ? "请求超时，结果未知" : "HTTP 400 Bad Request\nDOUBAO_CDP_UNAVAILABLE：连接豆包 CDP 失败：ECONNREFUSED", undefined) });
         return {} as T;
       }
+      if (path === "/api/plugins/doubao/health") return { status: starts > 1 ? "ready" : "degraded" } as T;
       throw new Error(`未预期请求：${method} ${path}`);
     },
   };
@@ -1692,4 +1718,36 @@ test("后台接口保留 HTTP 状态并区分临时故障、授权失败和无�
       });
     }
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+
+test("清除个人数据同时清除对应手机共享，普通卸载保留授权", async () => {
+  const previous = process.env.APPDATA;
+  try {
+    for (const removeData of [false, true]) {
+      const f = await fixture();
+      process.env.APPDATA = join(f.root, "Roaming");
+      try {
+        const scope = createHash("sha256").update(resolve(f.context.state)).digest("hex").slice(0, 20);
+        const sharing = join(f.context.user, "mobile-environment", scope);
+        await saveJson(join(sharing, "bridge-identity.json"), { hostAid: "mobile-abc123.agentid.cn", creation: "ready" });
+        await saveJson(join(f.context.user, "mobile-environment", "other-scope", "settings.json"), { preserve: true });
+        class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
+        await new FixtureBridge(f.context, f.log).uninstall(removeData, false);
+        assert.equal(await readJson(join(sharing, "bridge-identity.json"), undefined) !== undefined, !removeData);
+        assert.deepEqual(await readJson(join(f.context.user, "mobile-environment", "other-scope", "settings.json")), { preserve: true });
+      } finally { await f.close(); }
+    }
+  } finally { if (previous === undefined) delete process.env.APPDATA; else process.env.APPDATA = previous; }
+});
+
+test("桌面共享状态查询取得后台接口以识别已删除身份", async () => {
+  const f = await fixture();
+  try {
+    const service = new DesktopMaintenance(f.context, f.log);
+    let queried = false;
+    service.api = async () => { queried = true; return undefined; };
+    await service.run("network-status", {});
+    assert.equal(queried, true);
+  } finally { await f.close(); }
 });

@@ -176,7 +176,9 @@ public partial class MainWindow
 
     private async void NetworkStartClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () =>
     {
-        ApplyNetworkStatus(await client.RunAsync("network-start", timeout: TimeSpan.FromMinutes(2)));
+        ClearNetworkQr(); NetworkStatus.Text = "正在核验共享身份并启动手机共享…";
+        try { ApplyNetworkStatus(await client.RunAsync("network-start", timeout: TimeSpan.FromMinutes(2))); }
+        catch (Exception error) { NetworkStatus.Text = "开启共享失败：" + error.Message; throw; }
         Feedback.Text = "手机共享已开启，状态就绪后可生成扫码凭证。";
     });
 

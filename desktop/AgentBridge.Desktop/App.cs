@@ -19,6 +19,14 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime)
         {
             lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            if (Program.InstallationRequested)
+            {
+                var installer = new InstallerWindow(Program.Location!);
+                lifetime.MainWindow = installer;
+                installer.Closed += (_, _) => lifetime.Shutdown(installer.Succeeded ? 0 : 1);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
             var window = new MainWindow(Program.Location!);
             lifetime.MainWindow = window;
             void Show() { window.Show(); window.WindowState = WindowState.Normal; window.Activate(); }

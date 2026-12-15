@@ -189,7 +189,7 @@ export class DesktopMaintenance {
     }
     if (operation.startsWith("network-")) {
       let api: BridgeApi | undefined;
-      if (operation === "network-start") api = await this.api();
+      if (["network-start", "network-status"].includes(operation)) api = await this.api();
       return new DesktopNetwork(api, this.context).run(operation, input);
     }
     if (operation.startsWith("inspection-")) {
@@ -261,6 +261,9 @@ export class DesktopMaintenance {
       if (result.pluginFailures.length) throw new Error("后台已准备，部分插件更新失败：" + result.pluginFailures.join("；"));
       await new AutomaticSetup(result.api, this.context, this.log, wizard, async () => undefined).renewLegacyAids();
       await new DesktopNetwork(result.api, this.context).renewLegacyIdentity(wizard);
+      const state = await new AutomaticSetup(result.api, this.context, this.log, wizard,
+        (id, configured) => this.windows.findExecutable(id, configured), { noDesktopRestart: false }).run();
+      if (!state.completed) throw new Error("安装初始化或消息测试未完成：" + (state.failures ?? []).join("；"));
       return { version: result.version };
     }
     const api = await this.api(wizard.signal); if (!api) throw new Error("后台未运行，未创建身份。");

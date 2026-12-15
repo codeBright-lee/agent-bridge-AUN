@@ -232,8 +232,8 @@ export class AutomaticSetup {
     const bindingTime = current.bindingTimes?.[aid];
     if (entry.messageTest && (entry.messageTest.selfAid !== state.bridgeAid || entry.messageTest.bindingTime !== bindingTime)) delete entry.messageTest;
     let check = entry.messageTest;
-    if (check && check.reply === check.token) return check.reply;
     await this.initialize(id);
+    if (check && check.reply === check.token) return check.reply;
     this.ui.progress({ id, label, status: "running", detail: `${state.bridgeAid} → ${aid}；正在发送或查询测试消息，等待桌面 Agent 回复。` });
     let record: any;
     if (!check) {
@@ -281,9 +281,9 @@ export class AutomaticSetup {
   async initialize(id: string): Promise<void> {
     const current = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);
     if (current?.status === "ready") {
-      if (id !== "workbuddy") return;
-      const health = await this.api.request<any>("/api/plugins/workbuddy/health");
-      if (health.status === "ready" && health.details?.transport === "cdp") { this.log.write("WorkBuddy CDP 已就绪，复用现有连接。"); return; }
+      const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+      if (health.status === "ready" && (id !== "workbuddy" || health.details?.transport === "cdp")) { this.log.write(`${id} 实时连接已就绪，复用现有连接。`); return; }
+      if (id !== "workbuddy") throw new Error(`客户端 ${id} 实时连接未就绪：${health.message ?? health.status ?? "未返回状态"}，请重新连接后重试。`);
     }
     const config = await this.api.request<any>(`/api/plugins/${id}/config`);
     const executablePath = await this.findExecutable(id, config.executablePath);
@@ -324,7 +324,8 @@ export class AutomaticSetup {
       }
     }
     const actual = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);
-    if (actual?.status !== "ready") throw new Error(`客户端 ${id} 尚未就绪：${actual?.message ?? actual?.status ?? "未返回状态"}`);
+    const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+    if (actual?.status !== "ready" || health.status !== "ready") throw new Error(`客户端 ${id} 尚未就绪：${health.message ?? health.status ?? actual?.message ?? actual?.status ?? "未返回状态"}`);
   }
   async run(): Promise<Progress> {
     this.ui.progress({ id: "bridge", label: "Bridge 身份与审批", status: "running", detail: "准备创建或恢复身份，等待 Owner 批准。" });
@@ -473,6 +474,7 @@ export class AutomaticSetup {
           if (this.options.deferDesktopConnection) {
             let connectionError: string | undefined;
             try { await this.initialize(id); } catch (error) { this.ui.signal.throwIfAborted(); connectionError = this.log.error(error); }
+            if (connectionError) failures.push(`${plugin.displayName}：${connectionError}`);
             report(connectionError ? "failed" : "preserved", `${existing[0]}；保留已有关联；${connectionError ? `桌面连接未就绪，之后可重试：${connectionError}` : "桌面连接已就绪，消息测试可稍后执行。"}`, connectionError); continue;
           }
           const reply = await this.testDesktop(state, id, plugin.displayName, file);
@@ -527,6 +529,7 @@ export class AutomaticSetup {
         if (this.options.deferDesktopConnection) {
           let connectionError: string | undefined;
           try { await this.initialize(id); } catch (error) { this.ui.signal.throwIfAborted(); connectionError = this.log.error(error); }
+          if (connectionError) failures.push(`${plugin.displayName}：${connectionError}`);
           report(connectionError ? "failed" : "done", `${aid}；已关联；${connectionError ? `桌面连接未就绪，之后可重试：${connectionError}` : "桌面连接已就绪，消息测试可稍后执行。"}`, connectionError); continue;
         }
         const reply = await this.testDesktop(state, id, plugin.displayName, file);

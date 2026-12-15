@@ -48,7 +48,7 @@ async function fixture(work: (service: any, state: any) => Promise<void>) {
   const websocket = new WebSocketServer({ server });
   websocket.on("connection", (socket: any, request: any) => {
     assert.equal(request.headers.authorization, "Bearer test-admin-token");
-    socket.on("message", (raw: any) => {
+    socket.on("message", async (raw: any) => {
       const value = JSON.parse(String(raw));
       if (value._tag !== "Request") return;
       requests.push(value);
@@ -60,6 +60,8 @@ async function fixture(work: (service: any, state: any) => Promise<void>) {
         const mutation = value.payload.providerInstanceMutation;
         if (mutation?.operation === "upsert") settings.providerInstances[mutation.instanceId] = mutation.instance;
         if (mutation?.operation === "remove") delete settings.providerInstances[mutation.instanceId];
+        await mkdir(join(service.data, "userdata"), { recursive: true });
+        await writeFile(join(service.data, "userdata", "settings.json"), JSON.stringify(settings));
       } else assert.equal(value.tag, "server.getSettings");
       socket.send(JSON.stringify({ _tag: "Exit", requestId: value.id, exit: { _tag: "Success", value: settings } }));
     });
@@ -78,6 +80,7 @@ async function fixture(work: (service: any, state: any) => Promise<void>) {
     async terminate() { alive = false; },
     async execute(_file: string, args: string[]) { commands.push(args); return args.includes("issue") ? JSON.stringify({ token: "test-admin-token", sessionId: "本次管理会话" }) : ""; },
     async launch(file: string, args: string[], options: any) {
+      alive = true;
       const base = args[args.indexOf("--base-dir") + 1];
       const settingsBeforeLaunch = await readFile(join(base, "userdata", "settings.json"), "utf8").then(JSON.parse, () => undefined);
       launches.push({ file, args, options, settingsBeforeLaunch });
@@ -214,12 +217,33 @@ test("默认 Owner 为空时核验管理员已声明的用户 Owner", async () =
   assert.equal(state.api.createArgs[0].at(-1), "owner.agentid.cn");
 }));
 
+test("Bridge 自身持有时可作为共享身份 Owner", async () => fixture(async (service, state) => {
+  state.api.config.owner_aid = ""; state.api.declaredOwner = "bridge.agentid.cn";
+  await service.run("network-start", {});
+  assert.equal(state.api.createArgs[0].at(-1), "bridge.agentid.cn");
+}));
+
+test("已完成的共享身份被移除后保留原记录，只申请一个新的六位身份并保留手机授权", async () => fixture(async (service, state) => {
+  await service.run("network-start", {});
+  await service.run("network-stop", {});
+  const original = JSON.parse(await readFile(service.identityFile, "utf8"));
+  state.api.aids = state.api.aids.filter((aid: string) => aid !== original.hostAid);
+  const offline = await service.run("network-status", {});
+  assert.equal(offline.state, "error"); assert.match(offline.error, /身份.*移除/);
+  assert.deepEqual(offline.allowedPeers, ["phone.agentid.cn"]);
+  const restarted = await service.run("network-start", {});
+  assert.notEqual(restarted.hostAid, original.hostAid); assert.match(restarted.hostAid, /^mobile-[a-z0-9]{6}\.agentid\.cn$/);
+  assert.deepEqual(restarted.allowedPeers, ["phone.agentid.cn"]);
+  assert.deepEqual(JSON.parse(await readFile(join(service.data, "bridge-identity-previous.json"), "utf8")), original);
+  await service.run("network-start", {}); assert.equal(state.api.created.length, 2);
+}));
+
 test("无法确认有效且未绑定的用户 Owner 时不提交创建，修正后仍可继续", async () => fixture(async (service, state) => {
   state.api.config.owner_aid = ""; state.api.declaredOwner = undefined;
   await assert.rejects(service.run("network-start", {}), /Owner/);
   state.api.config.owner_aid = "invalid-owner";
   await assert.rejects(service.run("network-start", {}), /Owner/);
-  state.api.config.owner_aid = "bridge.agentid.cn";
+  state.api.config.owner_aid = "doubao.agentid.cn";
   await assert.rejects(service.run("network-start", {}), /Owner/);
   assert.equal(state.api.created.length, 0);
   state.api.config.owner_aid = "owner.agentid.cn";
@@ -355,4 +379,18 @@ test("旧安装仍占用同一共享环境时明确报告，禁止重启覆盖�
   assert.equal(state.launches.length, 1);
   assert.equal(await readFile(service.ownerFile, "utf8"), owner);
   assert.equal(state.settings.aunNetwork.enabled, true);
+}));
+
+
+test("安装换新遇到已移除的旧格式共享身份时恢复六位身份而不阻断 setup", async () => fixture(async (service, state) => {
+  await mkdir(service.data, { recursive: true });
+  const original = { hostAid: "mobile-abc12.agentid.cn", creation: "ready" };
+  await writeFile(service.identityFile, JSON.stringify(original));
+  const wizard = { signal: new AbortController().signal, status() {}, progress() {}, async ask() { return ""; } };
+  await service.renewLegacyIdentity(wizard);
+  const saved = JSON.parse(await readFile(service.identityFile, "utf8"));
+  assert.match(saved.hostAid, /^mobile-[a-z0-9]{6}\.agentid\.cn$/);
+  assert.deepEqual(JSON.parse(await readFile(join(service.data, "bridge-identity-previous.json"), "utf8")), original);
+  await service.renewLegacyIdentity(wizard);
+  assert.equal(state.api.created.length, 1);
 }));

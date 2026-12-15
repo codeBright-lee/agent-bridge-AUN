@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { aidPattern, BridgeApi, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson, systemExe, verifyPayload } from "./common";
 
 export interface WindowsProcess { pid: number; created: string; exe: string; command: string; }
@@ -264,6 +264,9 @@ export class WindowsBridge {
       if (!independent(aunHome) || !independent(join(aunHome, "AIDs"))) throw new Error("AUN 数据目录必须与 .evolcore 完全分开，未清理身份。");
       const aidsRoot = resolve(aunHome, "AIDs");
       for (const aid of aids) { if (!independent(join(aidsRoot, aid))) throw new Error("AID 目录指向外部身份，未清理身份。"); await rm(join(aidsRoot, aid), { recursive: true, force: true, maxRetries: 3 }); this.log.write(`已清除本工程记录创建的 AID 本地密钥：${aid}`); }
+      const sharing = join(this.context.user, "mobile-environment", createHash("sha256").update(resolve(this.context.state)).digest("hex").slice(0, 20));
+      await rm(sharing, { recursive: true, force: true, maxRetries: 3 });
+      this.log.write(`已清除本工程对应的手机共享数据：${sharing}`);
       await rm(this.context.state, { recursive: true, force: true, maxRetries: 3 });
       for (const name of ["paths.json", "token.txt", "daemon.log", "daemon-error.log", "startup-error.log"]) await rm(join(this.context.user, name), { force: true, maxRetries: 3 });
       try { await rm(this.context.user, { recursive: false, force: true }); } catch { /* AUN 身份和后台状态仍位于统一根目录，保留非空根目录。 */ }

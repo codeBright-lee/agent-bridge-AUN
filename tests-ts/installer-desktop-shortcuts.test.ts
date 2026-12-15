@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 
-test("Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、修复、升级与卸载清理", { skip: process.platform !== "win32" || !process.env.MAB_WIX_EXE, timeout: 600_000 }, async () => {
+test("Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、自选目录、修复、升级与卸载清理", { skip: process.platform !== "win32" || !process.env.MAB_WIX_EXE, timeout: 600_000 }, async () => {
   assert.ok(process.env.TMPDIR); assert.ok(process.env.LOCALAPPDATA);
   const run = promisify(execFile), root = await mkdtemp(join(process.env.TMPDIR, "desktop-shortcuts-"));
   const name = root.split(/[\\/]/).at(-1)!, windows = process.env.SystemRoot ?? "C:\\Windows";
@@ -57,6 +57,22 @@ test("Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、修�
       }
       await msi("/x", installed, "uninstall-" + step); installed = undefined; check(false, false);
     }
+    const custom = join(root, "自选 程序目录");
+    await msi("/i", first, "custom-install", [`INSTALLFOLDER=${custom}`]); installed = first;
+    assert.ok(existsSync(join(custom, "desktop", "agent-bridge-desktop.exe")));
+    const target = async () => {
+      const escaped = shortcuts[1].replaceAll("'", "''");
+      const result = await run(shell, ["-NoProfile", "-Command", `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); (New-Object -ComObject WScript.Shell).CreateShortcut('${escaped}').TargetPath`]);
+      return result.stdout.trim();
+    };
+    assert.equal(await target(), join(custom, "desktop", "agent-bridge-desktop.exe"));
+    await msi("/fa", first, "custom-repair");
+    assert.equal(await target(), join(custom, "desktop", "agent-bridge-desktop.exe"));
+    await msi("/i", next, "custom-upgrade"); installed = next;
+    assert.equal(await target(), join(custom, "desktop", "agent-bridge-desktop.exe"));
+    await msi("/x", next, "custom-uninstall"); installed = undefined;
+    assert.equal(existsSync(join(custom, "desktop", "agent-bridge-desktop.exe")), false);
+    check(false, false);
   } finally {
     if (installed) await msi("/x", installed, "cleanup");
     for (const shortcut of [...shortcuts, ...oldShortcuts]) await rm(shortcut, { force: true });
