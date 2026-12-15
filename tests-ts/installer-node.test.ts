@@ -73,6 +73,33 @@ test("已配置且存在的豆包主程序优先于用户目录中的更新器",
     assert.equal(await new WindowsBridge(f.context, f.log).findExecutable("doubao", executable), executable);
   } finally { await f.close(); }
 });
+test("安装器识别已配置的 DSH NEXT 主程序", async () => {
+  const f = await fixture();
+  try {
+    const executable = join(f.context.local, "Programs", "DSH NEXT", "DSH NEXT.exe");
+    await mkdir(join(executable, ".."), { recursive: true });
+    await writeFile(executable, "仅供路径发现，不执行");
+    assert.equal(await new WindowsBridge(f.context, f.log).findExecutable("dsh", executable), executable);
+  } finally { await f.close(); }
+});
+
+test("安装初始化显示后台返回的实际端口，不使用配置端口代替", async () => {
+  const f = await fixture();
+  const api: Api = {
+    command: async () => { throw new Error("不应创建身份"); },
+    async request<T = any>(path: string): Promise<T> {
+      if (path === "/api/plugins") return { plugins: [{ id: "doubao", status: "ready" }] } as T;
+      if (path === "/api/plugins/doubao/health") return { status: "ready", details: { transport: "cdp", port: 52722 } } as T;
+      throw new Error(`不应猜测配置端口：${path}`);
+    },
+  };
+  try {
+    await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).initialize("doubao");
+    assert.match(await readFile(f.log.file, "utf8"), /52722/);
+    assert.doesNotMatch(await readFile(f.log.file, "utf8"), /9227|9230/);
+  } finally { await f.close(); }
+});
+
 class FakeApi implements Api {
   owners = new Map<string, string>();
   bindings: Record<string, string> = {};
@@ -1158,7 +1185,7 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
     assert.equal(state.error, undefined); assert.equal(state.partial, true); assert.equal(state.canRetry, true);
     assert.match(state.status, /关联或测试失败 1 个/);
     const failed = state.steps.find((s: SetupStep) => s.id === "chatgpt");
-    for (const detail of ["CDP", "9230", "HTTP 400", "fetch failed"]) assert.ok(failed.error.includes(detail), detail);
+    for (const detail of ["CDP", "后台健康接口", "HTTP 400", "fetch failed"]) assert.ok(failed.error.includes(detail), detail);
     assert.equal(state.steps.find((s: SetupStep) => s.id === "doubao").status, "done");
     const planned = (await readJson<any>(join(f.context.state, "installer-onboarding.json"))).agents.chatgpt.aid;
     const doubaoCreates = api.created.filter(args => args[1].startsWith("doubao-")); assert.equal(doubaoCreates.length, 1);

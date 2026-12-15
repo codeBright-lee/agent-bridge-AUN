@@ -573,3 +573,28 @@ test("Windows 端口归属查询不可用时保留所有桌面，不阻止已连
     assert.deepEqual(result, []);
   }
 });
+
+
+test("Windows 重启 WorkBuddy 启动器时清理同安装目录中的实际版本主进程", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "workbuddy-restart-version-"));
+  const children: ReturnType<typeof spawn>[] = [];
+  try {
+    for (const directory of ["selected", "other"]) {
+      const path = join(root, directory, "versions", "5.13.1", "WorkBuddy-app.exe");
+      await mkdir(join(path, ".."), { recursive: true });
+      await copyFile(process.execPath, path);
+      const child = spawn(path, ["-e", "setInterval(() => {}, 60000)", "--", "workbuddy://task-notification/?sessionId=installer-test"], { stdio: "ignore", windowsHide: true });
+      children.push(child);
+      await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+    }
+    assert.deepEqual(await terminateWindowsDesktop(join(root, "selected", "WorkBuddy.exe")), [children[0].pid]);
+    assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
+    assert.equal(children[1].exitCode, null);
+  } finally {
+    await Promise.all(children.map(async child => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const exited = new Promise<void>(resolve => child.once("exit", () => resolve())); child.kill(); await exited;
+    }));
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

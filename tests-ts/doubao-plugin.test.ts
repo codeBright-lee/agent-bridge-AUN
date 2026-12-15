@@ -1753,3 +1753,12 @@ for (const cleanupFails of [false, true]) test(`豆包已有实例未开放 CDP 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("豆包健康接口向调用方提供后台实际使用的 CDP 端口", async () => {
+  const plugin = new DoubaoPlugin({ connect: async () => undefined, close: async () => undefined, connected: () => true, direct: async () => "回复" });
+  try {
+    await plugin.activate({ config: {}, runtime: { ports: { doubao: 52722 } } });
+    assert.equal((await plugin.health()).details.port, 52722);
+  } finally { await plugin.deactivate(); }
+});

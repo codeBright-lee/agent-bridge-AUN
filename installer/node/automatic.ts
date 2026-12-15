@@ -278,11 +278,17 @@ export class AutomaticSetup {
       if (record !== undefined) { record = undefined; await delay(1000, undefined, { signal: this.ui.signal }); }
     }
   }
+  private reportConnection(id: string, health: any): void {
+    const port = health.details?.port;
+    const address = Number.isInteger(port) && port > 0 && port <= 65535 ? `；后台实际 CDP 地址：http://127.0.0.1:${port}` : "";
+    const message = `${id} 实时连接已就绪，使用后台连接${address}。`;
+    this.log.write(message); this.ui.status(message);
+  }
   async initialize(id: string): Promise<void> {
     const current = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);
     if (current?.status === "ready") {
       const health = await this.api.request<any>(`/api/plugins/${id}/health`);
-      if (health.status === "ready" && (id !== "workbuddy" || health.details?.transport === "cdp")) { this.log.write(`${id} 实时连接已就绪，复用现有连接。`); return; }
+      if (health.status === "ready" && (id !== "workbuddy" || health.details?.transport === "cdp")) { this.reportConnection(id, health); return; }
       if (id !== "workbuddy") throw new Error(`客户端 ${id} 实时连接未就绪：${health.message ?? health.status ?? "未返回状态"}，请重新连接后重试。`);
     }
     const config = await this.api.request<any>(`/api/plugins/${id}/config`);
@@ -299,12 +305,12 @@ export class AutomaticSetup {
       await this.api.request(`/api/plugins/${id}/config`, "PATCH", { executablePath }); needsStart = true;
     }
     if (needsStart) {
-      this.log.write(`启动 ${id}：程序=${executablePath ?? config.executablePath ?? "后台自动查找"}；自动启动=${config.autoStart !== false}；CDP端口=${config.localCdpPort ?? (id === "chatgpt" ? 9230 : "默认")}。`);
+      this.log.write(`启动 ${id}：程序=${executablePath ?? config.executablePath ?? "后台自动查找"}；自动启动=${config.autoStart !== false}；CDP 端口由后台分配并通过健康接口确认。`);
       try { await this.api.request(`/api/plugins/${id}/start`, "POST"); }
       catch (error) {
         const executable = executablePath;
         const detail = inspect(error, { depth: 6 });
-        const diagnostic = (cause: unknown) => id === "chatgpt" ? new Error(`ChatGPT（Codex）桌面连接未就绪。调试地址：http://127.0.0.1:${config.localCdpPort ?? 9230}/json；程序：${executable ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause }) : cause;
+        const diagnostic = (cause: unknown) => id === "chatgpt" ? new Error(`ChatGPT（Codex）桌面连接未就绪。请通过后台健康接口查询实际调试地址；程序：${executable ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause }) : cause;
         if (!this.options.noDesktopRestart && config.autoStart !== false && config.sshHost === undefined && config.sshUser === undefined && executable && ["qwenwork", "doubao", "dsh", "chatgpt", "zcode"].includes(id) && /HTTP 400\b/.test(detail) && /DOUBAO_CDP_UNAVAILABLE|客户端已运行但 CDP 不可用|CDP(?: WebSocket)? 连接(?:失败|超时)|ECONNREFUSED/i.test(detail)) {
           this.ui.signal.throwIfAborted();
           this.log.write(`客户端首次启动失败，准备重启一次：${detail}`);
@@ -326,6 +332,7 @@ export class AutomaticSetup {
     const actual = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);
     const health = await this.api.request<any>(`/api/plugins/${id}/health`);
     if (actual?.status !== "ready" || health.status !== "ready") throw new Error(`客户端 ${id} 尚未就绪：${health.message ?? health.status ?? actual?.message ?? actual?.status ?? "未返回状态"}`);
+    this.reportConnection(id, health);
   }
   async run(): Promise<Progress> {
     this.ui.progress({ id: "bridge", label: "Bridge 身份与审批", status: "running", detail: "准备创建或恢复身份，等待 Owner 批准。" });

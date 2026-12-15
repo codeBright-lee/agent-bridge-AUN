@@ -307,7 +307,7 @@ export class WindowsBridge {
   async findExecutable(id: string, configured?: string): Promise<string | undefined> {
     const products: Record<string, { names: string[]; pattern: RegExp }> = {
       workbuddy: { names: ["WorkBuddy.exe", "WorkBuddyAI.exe"], pattern: /workbuddy/i }, qwenwork: { names: ["QwenWorkCN.exe"], pattern: /qwen|qwwork|千问/i },
-      doubao: { names: ["Doubao.exe"], pattern: /doubao|豆包/i }, dsh: { names: ["DeepSeek Harness.exe"], pattern: /deepseek|harness|dsh/i },
+      doubao: { names: ["Doubao.exe"], pattern: /doubao|豆包/i }, dsh: { names: ["DSH NEXT.exe", "DeepSeek Harness.exe"], pattern: /deepseek|harness|dsh/i },
       chatgpt: { names: ["ChatGPT.exe", "Codex.exe"], pattern: /chatgpt|codex|openai/i }, zcode: { names: ["ZCode.exe"], pattern: /zcode/i },
     };
     const product = products[id]; if (!product) return undefined;

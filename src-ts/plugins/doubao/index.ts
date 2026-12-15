@@ -293,8 +293,8 @@ export class DoubaoPlugin {
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {
     return this.state === "ready" && this.client?.connected()
-      ? { status: "ready", details: { adapter: "doubao", cdp: true } }
-      : { status: "degraded", message: this.message || "豆包 CDP 未连接", details: { adapter: "doubao", cdp: false } };
+      ? { status: "ready", details: { adapter: "doubao", transport: "cdp", port: this.activeCdpPort, cdp: true } }
+      : { status: "degraded", message: this.message || "豆包 CDP 未连接", details: { adapter: "doubao", transport: "cdp", port: this.activeCdpPort, cdp: false } };
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {

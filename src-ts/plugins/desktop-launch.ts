@@ -251,10 +251,13 @@ $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $all = @(Get-CimInstance Win32_Process)
 $escapedTarget = [regex]::Escape($target)
 $isDoubao = [IO.Path]::GetFileName($target) -ieq 'Doubao.exe'
+$isWorkbuddy = [IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI|-app)?\\.exe$'
+$versions = if ([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$') { [IO.Path]::Combine([IO.Path]::GetDirectoryName($target), 'versions') + '\\' } else { $null }
 $processes = @($all | Where-Object {
   $command = [string]$_.CommandLine
-  $_.ExecutablePath -ieq $target -and $command -and
-    ($isDoubao -or $command -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' -or $command.Trim() -match ('^"?' + $escapedTarget + '"?\\s*$')) -and
+  $matchesTarget = $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions, [StringComparison]::OrdinalIgnoreCase))
+  $matchesTarget -and $command -and
+    ($isDoubao -or $isWorkbuddy -or $command -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' -or $command.Trim() -match ('^"?' + $escapedTarget + '"?\\s*$')) -and
     $command -notmatch '(?i)(?:^|[\\s"])--type(?:=|\\s|")|browser-extension-relay-worker'
 } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
 $ids = @($processes.ProcessId)
