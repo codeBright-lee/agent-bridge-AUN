@@ -112,7 +112,7 @@ async function main() {
     const { fragment, files } = await payloadFragment(staging);
     const fragmentPath = join(work, "NodePayload.wxs"); await writeFile(fragmentPath, fragment);
     await mkdir(dirname(destination), { recursive: true });
-    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, ...(options["desktop-portable"] ? ["-d", "DesktopEnabled=1"] : []), "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
+    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${join(staging, "windows-host.exe")}`, ...(options["desktop-portable"] ? ["-d", "DesktopEnabled=1"] : []), "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
     console.log(JSON.stringify({ file: destination, msiSha256: digest(await readFile(destination)), files, ...metadata }, null, 2));
   } finally { await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
 }

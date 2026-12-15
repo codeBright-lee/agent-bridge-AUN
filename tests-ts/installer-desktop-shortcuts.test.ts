@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 
@@ -34,7 +34,7 @@ test("Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、修�
   let installed: string | undefined;
   async function build(version: string) {
     const output = join(root, version + ".msi");
-    await run(process.env.MAB_WIX_EXE!, ["build", join(root, "Product.wxs"), join(root, "Payload.wxs"), "-arch", "x64", "-d", "DesktopEnabled=1", "-d", "ProductVersion=" + version, "-o", output], { env, timeout: 120_000 });
+    await run(process.env.MAB_WIX_EXE!, ["build", join(root, "Product.wxs"), join(root, "Payload.wxs"), "-arch", "x64", "-d", "NativeHelperPath=" + (process.env.MAB_INSTALLER_NATIVE_HELPER ?? resolve("installer/native/windows-host.exe")), "-d", "DesktopEnabled=1", "-d", "ProductVersion=" + version, "-o", output], { env, timeout: 120_000 });
     return output;
   }
   async function msi(operation: string, file: string, step: string, properties: string[] = []) {

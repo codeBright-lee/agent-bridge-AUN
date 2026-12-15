@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AutomaticSetup } from "./automatic";
@@ -31,8 +32,13 @@ async function main(): Promise<void> {
       return;
     }
     if (operation === "retire-exe") { await windows.retireLegacy(); return; }
-    if (operation === "stop") { await closeExistingUi(context); const noAutostart = argv.includes("--no-autostart"); await windows.stop(noAutostart, noAutostart ? true : undefined); return; }
-    if (operation === "uninstall") { await closeExistingUi(context); await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
+    if (["stop", "uninstall"].includes(operation)) {
+      await closeExistingUi(context);
+      // 轻量 Skill 安装工具不交付桌面共享模块，维护时按实际载荷加载。
+      if (existsSync(join(__dirname, "desktop-network.js"))) { const { DesktopNetwork } = await import("./desktop-network"); await new DesktopNetwork(undefined, context).stopForUpdate(); }
+    }
+    if (operation === "stop") { const noAutostart = argv.includes("--no-autostart"); await windows.stop(noAutostart, noAutostart ? true : undefined); return; }
+    if (operation === "uninstall") { await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
     if (operation === "daemon") { await windows.start(); return; }
     if (operation === "cli") {
       if (["start", "restart"].includes(argv[0])) { if (argv[0] === "restart") await windows.stop(); await windows.start(); return; }

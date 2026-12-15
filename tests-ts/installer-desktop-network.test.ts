@@ -96,6 +96,36 @@ test("共享网络输入严格限定操作、AID 和撤销目标", () => {
   assert.deepEqual(validateNetworkInput("network-start", {}), {});
 });
 
+test("安装维护停止已核验的手机共享进程，保留共享设置和授权", async () => fixture(async (service, state) => {
+  await service.run("network-start", {});
+  const settings = structuredClone(state.settings);
+  const identity = await readFile(service.identityFile, "utf8");
+  await (service as any).stopForUpdate();
+  assert.equal(await service.ownedRuntime(), undefined);
+  assert.deepEqual(state.settings, settings);
+  assert.equal(await readFile(service.identityFile, "utf8"), identity);
+  await (service as any).stopForUpdate();
+}));
+
+test("安装换新不合规共享身份，保留旧身份和手机授权，重复执行不再申请", async () => fixture(async (service, state) => {
+  const oldAid = "mobile-123456abcdef.agentid.cn";
+  state.api.aids.push(oldAid);
+  await mkdir(service.data, { recursive: true });
+  await writeFile(service.identityFile, JSON.stringify({ hostAid: oldAid, creation: "ready" }));
+  const original = state.api.command.bind(state.api);
+  state.api.command = async (args: string[]) => args[0] === "ownership"
+    ? { data: { type: "agent", declaredOwner: "owner.agentid.cn", ownership: { status: "consensus", owner_aid: "owner.agentid.cn" } } } : original(args);
+  const wizard = { signal: new AbortController().signal, status() {}, progress() {}, async ask() { return ""; } };
+  const settings = structuredClone(state.settings);
+  await service.renewLegacyIdentity(wizard);
+  const saved = JSON.parse(await readFile(service.identityFile, "utf8"));
+  assert.match(saved.hostAid, /^mobile-[a-z0-9]{6}\.agentid\.cn$/);
+  assert.ok(state.api.aids.includes(oldAid));
+  assert.deepEqual(state.settings, settings);
+  await service.renewLegacyIdentity(wizard);
+  assert.equal(state.api.created.length, 1);
+}));
+
 test("缺少 T3 交付运行时明确报告不可用，不伪造二维码", async () => fixture(async (service, state) => {
   await rm(join(state.context.install, "mobile"), { recursive: true });
   const status = await service.run("network-status", {}); assert.equal(status.available, false); assert.equal(status.running, false);

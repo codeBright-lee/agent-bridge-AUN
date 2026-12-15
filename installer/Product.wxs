@@ -8,6 +8,8 @@
   <Package Name="$(var.ProductName)" Manufacturer="agent-bridge-aun" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 $(var.ProductName)。" />
     <MediaTemplate EmbedCab="yes" />
+    <!-- 直接从 MSI 提取无控制台宿主，修复和卸载不依赖待替换的辅助程序。 -->
+    <Binary Id="WindowsHost" SourceFile="$(var.NativeHelperPath)" />
     <!-- 静默安装使用 1 创建、0 跳过；交互安装可分别取消两个选项。 -->
     <Property Id="BRIDGE_CREATE_STARTMENU" Value="1" Secure="yes" />
     <Property Id="BRIDGE_CREATE_DESKTOP" Value="1" Secure="yes" />
@@ -54,27 +56,33 @@
       </Directory>
     </StandardDirectory>
     <?ifdef DesktopEnabled?>
-    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --setup" Return="asyncNoWait" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
     <CustomAction Id="CloseDesktop" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]desktop\agent-bridge-desktop.exe&quot; --close-for-update" Return="ignore" />
     <CustomAction Id="RemoveDesktopLogin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --remove-login-start" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?else?>
-    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
-    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
+    <CustomAction Id="LaunchWizard" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
+    <CustomAction Id="LaunchConfiguration" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
     <?endif?>
+    <!-- 旧版停止入口只停止主后台，先按原有凭证关闭手机共享，保留授权与设置。 -->
+    <CustomAction Id="ReleaseMobileFiles" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; -e &quot;const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),n=p.join(r,'node','desktop-network.js');if(f.existsSync(n)){const c=require(p.join(r,'node','common.js')),s=new(require(n).DesktopNetwork)(undefined,c.paths(r)),log=new c.Journal(c.paths(r));(async()=>{log.write('安装维护：正在停止手机共享进程，保留授权与设置。');const v=await s.ownedRuntime();if(v)await s.stop(v);else await s.assertUnoccupied();log.write('安装维护：手机共享进程已停止。');})().catch(e=>{log.error(e);process.exitCode=1;});}&quot; &quot;[BRIDGE_ACTION_ROOT].&quot;" Return="check" />
     <!-- 在 Windows 检查文件占用前释放 Bridge 文件。旧入口缺失时仍允许修复。 -->
-    <CustomAction Id="ReleaseBridgeFiles" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; &quot;[BRIDGE_ACTION_ROOT]node\entry.js&quot; stop" Return="ignore" />
+    <CustomAction Id="ReleaseBridgeFiles" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; &quot;[BRIDGE_ACTION_ROOT]node\entry.js&quot; stop" Return="ignore" />
     <!-- 旧离线 MSI 会移除后台文件，先保留未登记的副本供在线安装失败时恢复。 -->
-    <CustomAction Id="PreserveBridgePayload" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; -e &quot;const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),d=p.join(process.argv.at(2),'.msi-upgrade'),a=p.join(r,'app'),b=p.join(r,'bundle.json');function check(){const m=JSON.parse(f.readFileSync(p.join(d,'bundle.json'),'utf8')),v=JSON.parse(f.readFileSync(p.join(d,'app','node_modules','agent-bridge-aun','package.json'),'utf8'));if(v.name!=='agent-bridge-aun'||typeof m.version!=='string'||v.version!==m.version||!f.statSync(p.join(d,'app','node_modules','agent-bridge-aun','dist','src-ts','cli.js')).isFile())throw new Error('升级备份不完整，请保留文件并检查。');if(f.existsSync(b)){const c=JSON.parse(f.readFileSync(b,'utf8'));if(c.version!==m.version||c.sourceCommit!==m.sourceCommit)throw new Error('升级备份与当前后台不一致，已保留原文件。');}}if(f.existsSync(d)){check();}else if(f.existsSync(a)&amp;&amp;f.existsSync(b)){f.mkdirSync(d,{recursive:true});try{f.cpSync(a,p.join(d,'app'),{recursive:true});f.copyFileSync(b,p.join(d,'bundle.json'));check();}catch(e){f.rmSync(d,{recursive:true,force:true});throw e;}}&quot; &quot;[BRIDGE_ACTION_ROOT].&quot; &quot;[INSTALLFOLDER].&quot;" Return="check" />
-    <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="PreserveBridgePayload" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; -e &quot;const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),d=p.join(process.argv.at(2),'.msi-upgrade'),a=p.join(r,'app'),b=p.join(r,'bundle.json');function check(){const m=JSON.parse(f.readFileSync(p.join(d,'bundle.json'),'utf8')),v=JSON.parse(f.readFileSync(p.join(d,'app','node_modules','agent-bridge-aun','package.json'),'utf8'));if(v.name!=='agent-bridge-aun'||typeof m.version!=='string'||v.version!==m.version||!f.statSync(p.join(d,'app','node_modules','agent-bridge-aun','dist','src-ts','cli.js')).isFile())throw new Error('升级备份不完整，请保留文件并检查。');if(f.existsSync(b)){const c=JSON.parse(f.readFileSync(b,'utf8'));if(c.version!==m.version||c.sourceCommit!==m.sourceCommit)throw new Error('升级备份与当前后台不一致，已保留原文件。');}}if(f.existsSync(d)){check();}else if(f.existsSync(a)&amp;&amp;f.existsSync(b)){f.mkdirSync(d,{recursive:true});try{f.cpSync(a,p.join(d,'app'),{recursive:true});f.copyFileSync(b,p.join(d,'bundle.json'));check();}catch(e){f.rmSync(d,{recursive:true,force:true});throw e;}}&quot; &quot;[BRIDGE_ACTION_ROOT].&quot; &quot;[INSTALLFOLDER].&quot;" Return="check" />
+    <CustomAction Id="StopBridgeForUpgrade" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="check" />
     <!-- 修复前释放包内运行文件；入口本身缺失时仍允许 MSI 恢复文件，失败详情留在 MSI 日志。 -->
-    <CustomAction Id="StopBridgeForRepair" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="StopBridgeForRepair" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="ignore" />
     <CustomAction Id="PrepareCleanupBridge" Property="CleanupBridge" Value="--remove-data=[BRIDGE_REMOVE_DATA] --remove-bindings=[BRIDGE_REMOVE_BINDINGS]" />
-    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; uninstall [CleanupBridge]" Execute="deferred" Impersonate="yes" Return="check" />
-    <CustomAction Id="RetireLegacyExe" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="CleanupBridge" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; uninstall [CleanupBridge]" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="RetireLegacyExe" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
     <CustomAction Id="OpenBridgeLogs" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]explorer.exe&quot; &quot;[LocalAppDataFolder]agent-bridge-aun&quot;" Return="ignore" />
     <CustomAction Id="OpenMsiLog" Directory="SystemFolder" ExeCommand="&quot;[System64Folder]notepad.exe&quot; &quot;[MsiLogFileLocation]&quot;" Return="ignore" />
     <UI>
+      <ProgressText Action="ReleaseMobileFiles">正在停止手机共享，保留手机授权与共享设置。</ProgressText>
+      <ProgressText Action="ReleaseBridgeFiles">正在停止旧后台并释放安装文件。</ProgressText>
+      <ProgressText Action="PreserveBridgePayload">正在备份旧后台，保留配置与身份。</ProgressText>
+      <ProgressText Action="RetireLegacyExe">正在完成安装并清理旧程序入口。</ProgressText>
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
       <Property Id="DefaultUIFont" Value="Normal" />
@@ -142,7 +150,10 @@
         </Control>
       </Dialog>
       <Dialog Id="ProgressDlg" Width="390" Height="170" Title="Bridge" Modeless="yes">
-        <Control Id="Info" Type="Text" X="20" Y="30" Width="350" Height="35" TabSkip="no" Text="正在执行操作，请稍候。" />
+        <Control Id="Info" Type="Text" X="20" Y="25" Width="350" Height="28" TabSkip="no" Text="正在执行操作，请稍候。" />
+        <Control Id="ActionText" Type="Text" X="20" Y="55" Width="350" Height="24">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
         <Control Id="Progress" Type="ProgressBar" X="20" Y="85" Width="350" Height="18" ProgressBlocks="yes">
           <Subscribe Event="SetProgress" Attribute="Progress" />
         </Control>
@@ -207,12 +218,13 @@
       <?ifdef DesktopEnabled?>
       <Custom Action="UseLegacyBridgeRoot" Before="CloseDesktop" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
       <?else?>
-      <Custom Action="UseLegacyBridgeRoot" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
+      <Custom Action="UseLegacyBridgeRoot" Before="ReleaseMobileFiles" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
       <?endif?>
       <?ifdef DesktopEnabled?>
-      <Custom Action="CloseDesktop" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="CloseDesktop" Before="ReleaseMobileFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="RemoveDesktopLogin" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <?endif?>
+      <Custom Action="ReleaseMobileFiles" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND REINSTALL AND NOT REMOVE" />

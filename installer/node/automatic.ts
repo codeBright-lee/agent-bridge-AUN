@@ -25,6 +25,7 @@ const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; generatedBridgeAid?: boolean; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
 class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id}-${randomInt(36 ** 6).toString(36).padStart(6, "0")}.agentid.cn`; }
+export function isCurrentAgentAid(id: string, aid: string): boolean { return aid.startsWith(id + "-") && /^[a-z0-9]{6}\.agentid\.cn$/.test(aid.slice(id.length + 1)); }
 function isAidNameConflict(error: unknown, aid: string): boolean { return error instanceof BridgeApiError && error.data?.code === "AID_NAME_TAKEN" && error.data?.stage === "register" && error.data?.created === false && error.data?.aid === aid; }
 export function hasHermesBackend(context: Paths, config: Record<string, any>): boolean {
   return existsSync(join(typeof config.hermesHome === "string" ? config.hermesHome : process.env.HERMES_HOME ?? join(context.local, "hermes"), "backend"));
@@ -35,6 +36,82 @@ export class AutomaticSetup {
     const { terminateWindowsDesktop } = require(join(context.install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "plugins", "desktop-launch.js"));
     await terminateWindowsDesktop(executable);
   }) {}
+  async renewLegacyAids(): Promise<void> {
+    const file = join(this.context.state, "installer-aid-renewal.json"), progressFile = join(this.context.state, "installer-onboarding.json");
+    type Entry = { pluginId: string; oldAid: string; aid: string; ownerAid: string; done?: boolean };
+    let plan = await readJson<{ schemaVersion: number; entries: Entry[]; originalProgress?: Progress } | undefined>(file, undefined);
+    if (plan && (plan.schemaVersion !== 1 || !Array.isArray(plan.entries) || plan.entries.some(entry => !entry || !["manager", ...officeIds].includes(entry.pluginId)
+      || !aidPattern.test(entry.oldAid) || !isCurrentAgentAid(entry.pluginId === "manager" ? "bridge" : entry.pluginId, entry.aid) || !aidPattern.test(entry.ownerAid)))) throw new Error("AID 换新进度无效，已保留原文件。");
+    const local = await this.localIdentities();
+    const managers = Object.keys(local.bindings).filter(aid => local.bindings[aid] === "manager");
+    if (!plan && managers.length !== 1) { if (managers.length > 1) throw new Error("存在多个桥接身份，停止自动换新。"); return; }
+    if (!plan) {
+      const oldBridge = managers[0], bridge = isCurrentAgentAid("bridge", oldBridge) ? oldBridge : newAgentAid("bridge");
+      const entries: Entry[] = [];
+      for (const [oldAid, pluginId] of Object.entries(local.bindings).sort((a, b) => Number(b[1] === "manager") - Number(a[1] === "manager"))) {
+        if (!["manager", ...officeIds].includes(pluginId)) continue;
+        const conforming = isCurrentAgentAid(pluginId === "manager" ? "bridge" : pluginId, oldAid);
+        if (conforming && bridge === oldBridge) continue;
+        const ownership = (await this.api.command<any>(["ownership", oldAid])).data;
+        // 桥接换新时，为其旧子身份申请新归属；同 Owner 修复命令不执行归属转移。
+        if (conforming && ownership?.declaredOwner !== oldBridge) continue;
+        if (!local.managedAids.includes(oldAid)) throw new Error("旧关联身份不在本工程创建账本中，未接管或换新：" + oldAid);
+        if (!ownership || !aidPattern.test(ownership.declaredOwner)) throw new Error("旧身份 Owner 无效，未换新：" + oldAid);
+        const aid = pluginId === "manager" ? bridge : newAgentAid(pluginId);
+        entries.push({ pluginId, oldAid, aid, ownerAid: pluginId === "manager" ? ownership.declaredOwner === oldAid ? aid : ownership.declaredOwner : bridge });
+      }
+      if (!entries.length) return;
+      const originalProgress = await readJson<Progress | undefined>(progressFile, undefined);
+      if (originalProgress && !isValidOnboardingProgress(originalProgress)) throw new Error("原安装进度无效，未换新身份。");
+      plan = { schemaVersion: 1, entries, originalProgress }; await saveJson(file, plan);
+    }
+    for (const entry of plan.entries) {
+      this.ui.signal.throwIfAborted();
+      const detail = `${entry.pluginId}：${entry.oldAid} → ${entry.aid}；Owner=${entry.ownerAid}`;
+      const report = (status: SetupStep["status"], message: string) => { this.ui.status(message); this.log.write(message); this.ui.progress({ id: "aid-renewal", label: "更新旧 AID", status, detail: message }); };
+      if (!entry.done) {
+        report("running", "正在向 Gateway 申请新身份：" + detail);
+        let current = await this.localIdentities();
+        if (!current.aids.includes(entry.oldAid) || !current.managedAids.includes(entry.oldAid)) throw new Error("旧身份或本地创建账本发生变化，停止换新。");
+        if (current.bindings[entry.oldAid] !== undefined && current.bindings[entry.oldAid] !== entry.pluginId
+          || current.bindings[entry.aid] !== undefined && current.bindings[entry.aid] !== entry.pluginId
+          || Object.entries(current.bindings).some(([aid, id]) => id === entry.pluginId && aid !== entry.oldAid && aid !== entry.aid)) throw new Error("等待换新时关联发生变化，保留现状。");
+        if (!current.aids.includes(entry.aid)) await this.api.command(["create", entry.aid, "--owner", entry.ownerAid]);
+        const ownership = (await this.api.command<any>(["ownership", entry.aid])).data;
+        if (ownership?.declaredOwner !== entry.ownerAid) throw new Error("新身份 Owner 与换新计划不同，未切换关联。");
+        if (ownership.ownership?.status === "single_sided" && (entry.ownerAid === entry.aid || current.managedAids.includes(entry.ownerAid))) {
+          report("running", "正在提交并确认新身份 Owner：" + detail);
+          await this.api.command(["repair-owner", entry.aid, "--owner", entry.ownerAid]);
+        }
+        await this.owner(entry.aid, entry.ownerAid, 120_000);
+        // 先验证新关联，再解除旧关联；申请失败时旧身份仍可使用。
+        await this.api.command(["bind", entry.aid, entry.pluginId, "--offline"]);
+        current = await this.localIdentities();
+        if (current.bindings[entry.aid] !== entry.pluginId) throw new Error("新身份关联回读失败，未解除旧关联。");
+        if (current.bindings[entry.oldAid] === entry.pluginId) await this.api.request("/api/plugins/aun/unbind", "POST", { aid: entry.oldAid });
+        current = await this.localIdentities();
+        if (current.bindings[entry.oldAid] || current.bindings[entry.aid] !== entry.pluginId) throw new Error("换新关联回读不一致，保留换新进度。");
+      }
+      const progress = await readJson<Progress | undefined>(progressFile, undefined);
+      if (progress) {
+        if (!isValidOnboardingProgress(progress)) throw new Error("安装进度已变化，未覆盖。");
+        if (entry.pluginId === "manager" && progress.bridgeAid === entry.oldAid) {
+          progress.bridgeAid = entry.aid; progress.ownerAid = entry.ownerAid; delete progress.ownerRequest;
+          for (const agent of Object.values(progress.agents)) delete agent.messageTest;
+        } else if (progress.agents[entry.pluginId]?.aid === entry.oldAid) progress.agents[entry.pluginId] = { aid: entry.aid, mode: "create", status: "bound" };
+        await saveJson(progressFile, progress);
+      }
+      entry.done = true; await saveJson(file, plan);
+      report("done", "新身份申请、Owner 和关联已确认；旧身份密钥与记录保留：" + detail);
+    }
+    const manager = plan.entries.find(entry => entry.pluginId === "manager");
+    if (manager) {
+      const defaults = await this.api.command<any>(["default-owner"]);
+      if (defaults.data?.owner_aid === manager.oldAid) await this.api.command(["default-owner", "set", manager.aid]);
+      const config = await this.api.request<any>("/api/plugins/manager/config");
+      await this.api.request("/api/plugins/manager/config", "PATCH", { allowedPeers: [...new Set([...(config.allowedPeers ?? []).map((aid: string) => aid === manager.oldAid ? manager.ownerAid : aid), manager.ownerAid])] });
+    }
+  }
   private validateOptions(): void {
     if (!this.options || typeof this.options !== "object" || Array.isArray(this.options)) throw new Error("安装选项无效，尚未创建身份。");
     for (const field of ["bridgeAid", "ownerAid"] as const) if (this.options[field] !== undefined && (typeof this.options[field] !== "string" || !aidPattern.test(this.options[field]!))) throw new Error("管理员或 Owner AID 格式无效，尚未创建身份。");

@@ -484,6 +484,70 @@ test("统一新名称规则后仍保留 WorkBuddy 和千问的旧五位 AID 与 
   } finally { await f.close(); }
 });
 
+test("安装升级重新申请不合规则的已关联身份，先确认新 Owner 再切换，重试复用新身份", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const bridge = "bridge-a1b2c3.agentid.cn", old = "wb12345.agentid.cn";
+  api.owners.set(bridge, bridge); api.owners.set(old, bridge);
+  api.bindings[bridge] = "manager"; api.bindings[old] = "workbuddy";
+  const progress = { schemaVersion: 1, bridgeAid: bridge, ownerAid: bridge, agents: { workbuddy: { aid: old, status: "bound" } }, completed: true };
+  await saveJson(join(f.context.state, "installer-onboarding.json"), progress);
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined);
+    await (setup as any).renewLegacyAids();
+    const current = Object.keys(api.bindings).find(aid => api.bindings[aid] === "workbuddy")!;
+    assert.match(current, /^workbuddy-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.equal(api.bindings[old], undefined);
+    assert.equal(api.owners.get(old), bridge, "旧身份密钥和归属保留");
+    assert.equal(api.owners.get(current), bridge);
+    assert.equal(api.bindings[bridge], "manager");
+    const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+    assert.equal(saved.agents.workbuddy.aid, current);
+    await (setup as any).renewLegacyAids();
+    assert.equal(api.created.length, 1);
+    assert.ok(f.steps.some(step => step.id === "aid-renewal" && step.detail.includes(old) && step.detail.includes(current)));
+  } finally { await f.close(); }
+});
+
+test("重新申请结果未知时保留旧绑定并复用原计划，不自动换名再申请", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.bindings["bridge-a1b2c3.agentid.cn"] = "manager";
+  api.owners.set("bridge-a1b2c3.agentid.cn", "bridge-a1b2c3.agentid.cn");
+  api.bindings["qw12345.agentid.cn"] = "qwenwork"; api.owners.set("qw12345.agentid.cn", "bridge-a1b2c3.agentid.cn");
+  api.failure = "create";
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined);
+    await assert.rejects((setup as any).renewLegacyAids(), /创建中断/);
+    assert.equal(api.bindings["qw12345.agentid.cn"], "qwenwork");
+    const target = api.created[0][1]; api.failure = undefined;
+    await (setup as any).renewLegacyAids();
+    assert.equal(api.bindings[target], "qwenwork");
+    assert.equal(new Set(api.created.map(args => args[1])).size, 1);
+  } finally { await f.close(); }
+});
+
+test("旧 Bridge 换新后仍由自己持有，其客户端重新申请身份且不冒用同 Owner 修复来转移归属", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.bindings["old-bridge.agentid.cn"] = "manager"; api.owners.set("old-bridge.agentid.cn", "old-bridge.agentid.cn");
+  api.bindings["doubao-a1b2c3.agentid.cn"] = "doubao"; api.owners.set("doubao-a1b2c3.agentid.cn", "old-bridge.agentid.cn");
+  const command = api.command.bind(api);
+  api.command = async <T = any>(args: string[]): Promise<T> => {
+    if (args[0] === "repair-owner") { assert.equal(api.owners.get(args[1]), args[3], "同 Owner 修复不能转移归属"); return { data: {} } as T; }
+    return command<T>(args);
+  };
+  try {
+    await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).renewLegacyAids();
+    const bridge = Object.keys(api.bindings).find(aid => api.bindings[aid] === "manager")!;
+    assert.match(bridge, /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.equal(api.owners.get(bridge), bridge);
+    const doubao = Object.keys(api.bindings).find(aid => api.bindings[aid] === "doubao")!;
+    assert.match(doubao, /^doubao-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.notEqual(doubao, "doubao-a1b2c3.agentid.cn");
+    assert.equal(api.owners.get(doubao), bridge);
+    assert.equal(api.owners.get("doubao-a1b2c3.agentid.cn"), "old-bridge.agentid.cn");
+    assert.equal(api.created.length, 2);
+  } finally { await f.close(); }
+});
+
 test("生成的 Bridge AID 明确重名时换名重试且同步自身 Owner", async () => {
   const f = await fixture(), api = new FakeApi(); api.bridgeNameConflicts = 1;
   f.ui.identity = async initial => initial;

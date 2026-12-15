@@ -8,7 +8,7 @@ import { aidPattern, Api, BridgeApiError, Journal, Paths, readJson, saveJson, sy
 import { createServer } from "node:net";
 import { DesktopTasks } from "./desktop-tasks";
 import { launchDesktopProcess } from "./desktop-process";
-import { newAgentAid } from "./automatic";
+import { AutomaticSetup, isCurrentAgentAid, newAgentAid, Wizard } from "./automatic";
 const { WebSocket } = require("ws");
 const qrcode = require("qrcode");
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -322,6 +322,37 @@ export class DesktopNetwork {
     await this.io.terminate(runtime.pid);
     for (let count = 0; count < 50; count++) { if (await this.io.stamp(runtime.pid) !== owner.stamp) { await rm(this.ownerFile, { force: true }); return; } await sleep(100); }
     throw new Error("手机共享进程尚未退出，已保留凭证；未强制结束其它进程。");
+  }
+  async stopForUpdate(): Promise<void> {
+    const runtime = await this.ownedRuntime();
+    if (runtime) await this.stop(runtime);
+    else await this.assertUnoccupied();
+  }
+  async renewLegacyIdentity(wizard: Wizard): Promise<void> {
+    const saved = await readJson<IdentityIntent | undefined>(this.identityFile, undefined);
+    if (!saved || isCurrentAgentAid("mobile", saved.hostAid)) return;
+    if (!this.api || saved.creation !== "ready" || !aidPattern.test(saved.hostAid)) throw new Error("旧共享身份创建状态未确认，停止换新并保留原身份。");
+    await this.stopForUpdate();
+    const file = join(this.data, "bridge-identity-renewal.json");
+    let plan = await readJson<{ oldAid: string; hostAid: string; ownerAid: string } | undefined>(file, undefined);
+    if (!plan) {
+      const data = (await this.api.command<any>(["ownership", saved.hostAid])).data;
+      if (data?.type !== "agent" || !aidPattern.test(data.declaredOwner)) throw new Error("旧共享身份 Owner 无效，未换新。");
+      const hostAid = newAgentAid("mobile");
+      plan = { oldAid: saved.hostAid, hostAid, ownerAid: data.declaredOwner === saved.hostAid ? hostAid : data.declaredOwner };
+      await saveJson(file, plan);
+    }
+    if (plan.oldAid !== saved.hostAid || !isCurrentAgentAid("mobile", plan.hostAid) || !aidPattern.test(plan.ownerAid)) throw new Error("共享身份换新进度无效，未另建身份。");
+    const detail = `共享身份：${plan.oldAid} → ${plan.hostAid}；Owner=${plan.ownerAid}`;
+    wizard.progress({ id: "mobile-aid-renewal", label: "更新共享 AID", status: "running", detail });
+    const listed = await this.api.command<any>(["list"]);
+    if (!Array.isArray(listed.data?.aids) || !listed.data.aids.includes(plan.oldAid)) throw new Error("旧共享身份已变化，未换新。");
+    if (!listed.data.aids.includes(plan.hostAid)) await this.api.command(["create", plan.hostAid, "--owner", plan.ownerAid]);
+    const log = new Journal(this.context);
+    await new AutomaticSetup(this.api, this.context, log, wizard, async () => undefined).owner(plan.hostAid, plan.ownerAid, 120_000);
+    await saveJson(this.identityFile, { hostAid: plan.hostAid, creation: "ready" });
+    log.write("共享新身份与 Owner 已确认，旧身份和手机授权保留：" + detail);
+    wizard.progress({ id: "mobile-aid-renewal", label: "更新共享 AID", status: "done", detail });
   }
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateNetworkInput(operation, raw);

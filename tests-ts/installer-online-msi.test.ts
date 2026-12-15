@@ -17,8 +17,8 @@ async function upgradeAction() {
   assert.match(action[0], /Return="check"/);
   assert.doesNotMatch(action[0], /Execute="deferred"/);
   const command = action[1].replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  const script = command.match(/^"\[BRIDGE_ACTION_ROOT\]runtime\\node\.exe" -e "([^"]+)" "\[BRIDGE_ACTION_ROOT\]\." "\[INSTALLFOLDER\]\."$/);
-  assert.ok(script, "必须直接调用旧版 Node.js，并避免安装目录尾反斜杠影响引号");
+  const script = command.match(/^run-hidden "\[BRIDGE_ACTION_ROOT\]runtime\\node\.exe" -e "([^"]+)" "\[BRIDGE_ACTION_ROOT\]\." "\[INSTALLFOLDER\]\."$/);
+  assert.ok(script, "必须通过无窗口宿主调用旧版 Node.js，并避免安装目录尾反斜杠影响引号");
   assert.doesNotMatch(script[1], /[\[\]]/, "备份脚本不能把 JS 方括号当作 MSI 属性展开");
   return (install: string, destination = install) => promisify(execFile)(process.execPath, ["-e", script[1], install, destination]);
 }
@@ -156,6 +156,18 @@ test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", a
   assert.ok(wxs.includes('<SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize"'), "安装路径属性必须在 MSI 解析目录后设置");
 });
 
+test("MSI 的 Node 维护动作由包内无控制台宿主执行，升级前不依赖已安装的辅助程序", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  const actions = [...wxs.matchAll(/<CustomAction\s[^>]*ExeCommand="([^"]*)"[^>]*\/>/g)]
+    .filter(action => action[1].includes("runtime\\node.exe"));
+  assert.equal(actions.length, 9);
+  for (const action of actions) {
+    assert.match(action[0], /BinaryRef="WindowsHost"/, "MSI 应从自身提取宿主，避免修复或升级时入口缺失");
+    assert.ok(action[1].startsWith("run-hidden &quot;"), "MSI 不应直接创建 Node 控制台");
+  }
+  assert.match(wxs, /<Binary Id="WindowsHost" SourceFile="\$\(var\.NativeHelperPath\)"/);
+});
+
 test("旧程序根的升级备份交给新目录恢复，不在新目录启动尚未安装的Node", async () => {
   const preserve = await upgradeAction();
   const f = await fixture(), old = join(f.directory, "mu-agent-bridge"), target = join(f.directory, "agent-bridge-aun");
@@ -166,7 +178,7 @@ test("旧程序根的升级备份交给新目录恢复，不在新目录启动�
     assert.ok(await readFile(join(old, "bundle.json")), "备份不删除旧根文件");
     const wxs = await readFile("installer/Product.wxs", "utf8");
     assert.match(wxs, /RegistrySearch[^>]*Key="Software\\mu-agent-bridge"[^>]*Name="InstallLocation"/);
-    assert.match(wxs, /Id="ReleaseBridgeFiles" Directory="BRIDGE_ACTION_ROOT"/);
+    assert.match(wxs, /Id="ReleaseBridgeFiles" BinaryRef="WindowsHost"/);
     assert.match(wxs, /Action="UseLegacyBridgeRoot" Before="CloseDesktop"/);
   } finally { await f.close(); }
 });

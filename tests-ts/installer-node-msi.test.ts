@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { paths, restoreMsiUpgrade } from "../installer/node/common";
 
@@ -21,7 +21,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   await writeFile(join(root, "Product.wxs"), wxs);
   await writeFile(join(root, "OldProduct.wxs"), oldWxs);
   await cp(process.execPath, join(root, "node.exe"));
-  await writeFile(join(root, "entry.js"), `require('node:fs').appendFileSync(${JSON.stringify(marker)},JSON.stringify(process.argv.slice(2))+'\\n');`);
+  await writeFile(join(root, "entry.js"), `require('node:fs').appendFileSync(${JSON.stringify(marker)},JSON.stringify({args:process.argv.slice(2),consoleAttached:!!(process.stdin.isTTY||process.stdout.isTTY||process.stderr.isTTY)})+'\\n');`);
   const oldCli = "旧离线 MSI 后台入口";
   const oldBundle = { version: "1.0.0", sourceCommit: "a".repeat(40) };
   const source = join(root, "offline");
@@ -42,7 +42,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     const file = join(root, version + ".msi");
     const payload = join(root, "Payload-" + version + ".wxs");
     await writeFile(payload, fragment(version === "1.0.0"));
-    await execute(process.env.MAB_WIX_EXE!, ["build", join(root, version === "1.0.0" ? "OldProduct.wxs" : "Product.wxs"), payload, "-arch", "x64", "-d", `ProductVersion=${version}`, "-o", file], { env: { ...process.env, DOTNET_ROLL_FORWARD: "Major" }, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }); return file;
+    await execute(process.env.MAB_WIX_EXE!, ["build", join(root, version === "1.0.0" ? "OldProduct.wxs" : "Product.wxs"), payload, "-arch", "x64", "-d", "NativeHelperPath=" + (process.env.MAB_INSTALLER_NATIVE_HELPER ?? resolve("installer/native/windows-host.exe")), "-d", `ProductVersion=${version}`, "-o", file], { env: { ...process.env, DOTNET_ROLL_FORWARD: "Major" }, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }); return file;
   }
   async function msi(operation: string, file: string, step: string, ...properties: string[]) {
     try { await execute(msiexec, [operation, file, "/qn", "/norestart", "/l*v", join(root, step + ".log"), ...properties], { env, timeout: 120_000 }); }
@@ -64,8 +64,8 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     const beforeRepair = (await readFile(marker, "utf8")).trim().split(/\r?\n/).length;
     await msi("/fa", older, "repair");
     await assertFilesReleasedBeforeValidation("repair");
-    const repairOperations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).slice(beforeRepair).map(line => JSON.parse(line) as string[]);
-    assert.ok(repairOperations.some(args => args[0] === "stop"), "修复前先释放包内 Node 及后台文件");
+    const repairOperations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).slice(beforeRepair).map(line => JSON.parse(line) as {args:string[];consoleAttached:boolean});
+    assert.ok(repairOperations.some(({args}) => args[0] === "stop"), "修复前先释放包内 Node 及后台文件");
     assert.equal(await readFile(join(oldInstall, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
     await msi("/i", newer, "upgrade"); installed = newer;
     await assertFilesReleasedBeforeValidation("upgrade");
@@ -81,11 +81,12 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     await msi("/x", newer, "remove", "BRIDGE_REMOVE_BINDINGS=1", "BRIDGE_REMOVE_DATA=1"); installed = undefined;
     await assertFilesReleasedBeforeValidation("remove");
     assert.equal(existsSync(join(install, "runtime", "node.exe")), false);
-    const operations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line) as string[]);
-    assert.ok(operations.some(args => args[0] === "retire-exe"));
-    assert.ok(operations.some(args => args[0] === "stop"));
-    assert.ok(operations.some(args => args[0] === "uninstall" && args.includes("--remove-data=1") && args.includes("--remove-bindings=1")));
-    assert.equal(operations.some(args => args.includes("--launch")), false);
+    const operations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line) as {args:string[];consoleAttached:boolean});
+    assert.ok(operations.every(entry => entry.consoleAttached === false), "MSI 维护动作不能创建控制台");
+    assert.ok(operations.some(({args}) => args[0] === "retire-exe"));
+    assert.ok(operations.some(({args}) => args[0] === "stop"));
+    assert.ok(operations.some(({args}) => args[0] === "uninstall" && args.includes("--remove-data=1") && args.includes("--remove-bindings=1")));
+    assert.equal(operations.some(({args}) => args.includes("--launch")), false);
   } finally {
     try { if (installed) await msi("/x", installed, "cleanup"); }
     finally {

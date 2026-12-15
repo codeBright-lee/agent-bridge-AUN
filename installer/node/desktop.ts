@@ -259,6 +259,8 @@ export class DesktopMaintenance {
       const options = { ...npmInstallOptions([]), noAutostart: input.noAutostart ?? false };
       const result = await installNpmBackend(this.context, this.context.install, options, this.log, wizard);
       if (result.pluginFailures.length) throw new Error("后台已准备，部分插件更新失败：" + result.pluginFailures.join("；"));
+      await new AutomaticSetup(result.api, this.context, this.log, wizard, async () => undefined).renewLegacyAids();
+      await new DesktopNetwork(result.api, this.context).renewLegacyIdentity(wizard);
       return { version: result.version };
     }
     const api = await this.api(wizard.signal); if (!api) throw new Error("后台未运行，未创建身份。");

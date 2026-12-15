@@ -8,9 +8,11 @@ internal static class Program
 {
     public static BridgeLocation? Location { get; private set; }
     public static SingleInstance? Instance { get; private set; }
+    public static bool InstallationRequested { get; private set; }
     [STAThread]
     public static int Main(string[] args)
     {
+        InstallationRequested = args.Contains("--setup");
         if (args.Contains("--remove-login-start"))
         {
             try { DesktopAutostart.RemoveOwned(); return 0; }

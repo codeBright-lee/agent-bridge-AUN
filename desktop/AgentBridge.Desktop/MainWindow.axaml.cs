@@ -28,7 +28,11 @@ public partial class MainWindow : Window
         InitializeAgents();
         InitializeServices();
         InitializeFriends();
-        Opened += async (_, _) => await RefreshAsync();
+        Opened += async (_, _) =>
+        {
+            if (Program.InstallationRequested) await ExecuteAsync(async () => await BeginTaskAsync("setup", new JsonObject()));
+            else await RefreshAsync();
+        };
         Pages.SelectionChanged += async (_, change) =>
         {
             if (change.Source == Pages && Pages.SelectedIndex == 0 && !busy) await RefreshAsync();
