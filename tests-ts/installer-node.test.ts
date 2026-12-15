@@ -106,7 +106,7 @@ class FakeApi implements Api {
       if (this.foreignBridgeAids.has(argv[1])) throw new BridgeApiError("AID 名称已被占用", { code: "AID_NAME_TAKEN", stage: "register", created: false, aid: argv[1] });
       if (argv[1].startsWith("bridge-") && this.bridgeCreateFailure) throw new Error("模拟连接超时，创建结果未确认");
       if (!this.owners.has(argv[1])) this.owners.set(argv[1], argv[3]); this.created.push(argv);
-      if (this.failure === "create" && argv[1].startsWith("qw")) throw new Error("模拟创建中断，保留 planned AID。");
+      if (this.failure === "create" && argv[1].startsWith("qwenwork-")) throw new Error("模拟创建中断，保留 planned AID。");
       return { ok: true, data: { status: "existing", operationId: argv[3] === "owner.agentid.cn" ? "owner-op-1" : `child-op-${this.created.length}` } } as T;
     }
     if (argv[0] === "ownership") { this.ownerQueries++; return { data: { type: "agent", declaredOwner: this.failure === "owner" ? "changed.agentid.cn" : this.owners.get(argv[1]), ownership: { status: "consensus", owner_aid: this.owners.get(argv[1]), cached: false } } } as T; }
@@ -149,8 +149,8 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
     const state: any = await desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui);
     assert.equal(state.completed, true);
     assert.equal(state.ownerAid, state.bridgeAid);
-    assert.match(state.agents.workbuddy.aid, /^wb\d{5}\.agentid\.cn$/);
-    assert.match(state.agents.qwenwork.aid, /^qw\d{5}\.agentid\.cn$/);
+    assert.match(state.agents.workbuddy.aid, /^workbuddy-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.match(state.agents.qwenwork.aid, /^qwenwork-[a-z0-9]{6}\.agentid\.cn$/);
     assert.match(state.agents.doubao.aid, /^doubao-[a-z0-9]{6}\.agentid\.cn$/);
     for (const id of ["workbuddy", "qwenwork", "doubao"]) {
       assert.equal(api.bindings[state.agents[id].aid], id);
@@ -313,7 +313,7 @@ test("桌面按显式选择范围配置，不触碰未选择的客户端", async
       { selectedAgentIds: ["qwenwork"] }).run();
     assert.equal(state.completed, true);
     assert.equal(api.calls.some(([path]) => path.startsWith("/api/plugins/workbuddy/")), false);
-    assert.equal(api.created.some(args => args[1].startsWith("wb")), false);
+    assert.equal(api.created.some(args => args[1].startsWith("workbuddy-")), false);
     assert.equal(api.bindings[Object.keys(api.bindings).find(aid => aid.startsWith("qw"))!], "qwenwork");
   } finally { await f.close(); }
 });
@@ -354,7 +354,7 @@ for (const mode of ["pending", "wrong"] as const) test(`桌面测试${mode === "
     assert.equal(repeated.completed, true);
     assert.equal(api.messages.length, 1);
     assert.ok(api.messageQueries > 0);
-    assert.equal(api.created.filter(args => args[1].startsWith("wb")).length, 1);
+    assert.equal(api.created.filter(args => args[1].startsWith("workbuddy-")).length, 1);
   } finally { await f.close(); }
 });
 
@@ -458,12 +458,30 @@ test("默认 Bridge 使用六位随机后缀", () => {
   for (let i = 0; i < 30; i++) assert.match(newAgentAid("bridge"), /^bridge-[a-z0-9]{6}\.agentid\.cn$/);
 });
 
-test("所有自动桌面身份与共享身份只在名称后添加最多六位字母数字", () => {
+test("所有自动桌面身份与共享身份统一使用名称加六位字母数字", () => {
   for (const id of ["bridge", "workbuddy", "qwenwork", "doubao", "dsh", "chatgpt", "zcode", "hermes", "mobile"]) {
-    const prefix = id === "workbuddy" ? "wb" : id === "qwenwork" ? "qw" : id + "-";
-    const pattern = new RegExp(`^${prefix}[a-z0-9]{1,6}\\.agentid\\.cn$`);
+    const prefix = id + "-";
+    const pattern = new RegExp(`^${prefix}[a-z0-9]{6}\\.agentid\\.cn$`);
     for (let index = 0; index < 30; index++) assert.match(newAgentAid(id), pattern);
   }
+});
+
+test("统一新名称规则后仍保留 WorkBuddy 和千问的旧五位 AID 与 Owner", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const bindings = { "wb12345.agentid.cn": "workbuddy", "qw54321.agentid.cn": "qwenwork" };
+  Object.assign(api.bindings, bindings);
+  for (const aid of Object.keys(bindings)) api.owners.set(aid, "existing-owner.agentid.cn");
+  try {
+    const state = await new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).run();
+    assert.equal(state.completed, true);
+    assert.equal(api.created.length, 1);
+    for (const [aid, id] of Object.entries(bindings)) {
+      assert.equal(state.agents[id].aid, aid);
+      assert.equal(state.agents[id].status, "preserved");
+      assert.equal(api.bindings[aid], id);
+      assert.equal(api.owners.get(aid), "existing-owner.agentid.cn");
+    }
+  } finally { await f.close(); }
 });
 
 test("生成的 Bridge AID 明确重名时换名重试且同步自身 Owner", async () => {
@@ -596,8 +614,8 @@ test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重�
     assert.equal(saved.ownerRequest.operationId, "owner-op-1");
     assert.match(await readFile(f.log.file, "utf8"), /Owner 请求已提交.*owner-op-1/);
     assert.equal(api.created[0][3], "owner.agentid.cn");
-    assert.match(result.agents.workbuddy.aid!, /^wb\d{5}\.agentid\.cn$/);
-    assert.match(result.agents.qwenwork.aid!, /^qw\d{5}\.agentid\.cn$/);
+    assert.match(result.agents.workbuddy.aid!, /^workbuddy-[a-z0-9]{6}\.agentid\.cn$/);
+    assert.match(result.agents.qwenwork.aid!, /^qwenwork-[a-z0-9]{6}\.agentid\.cn$/);
     for (const child of api.created.slice(1)) assert.equal(child[3], result.bridgeAid);
     assert.equal(api.bindings[result.bridgeAid], "manager");
     assert.equal(f.questions.length, 1);
@@ -821,9 +839,9 @@ test("Node 安装器保留用户已有关联，并且中断重试复用原计划
     assert.equal(state.agents.workbuddy.aid, "existing.agentid.cn"); assert.equal(state.agents.workbuddy.status, "preserved");
     assert.equal(state.agents.qwenwork.status, "planned");
     api.failure = undefined; await setup.run();
-    const attempted = api.created.filter(argv => argv[1].startsWith("qw"));
+    const attempted = api.created.filter(argv => argv[1].startsWith("qwenwork-"));
     assert.equal(attempted.length, 2); assert.equal(attempted[0][1], attempted[1][1]);
-    assert.equal(api.created.some(argv => argv[1].startsWith("wb")), false);
+    assert.equal(api.created.some(argv => argv[1].startsWith("workbuddy-")), false);
   } finally { await f.close(); }
 });
 
@@ -970,7 +988,7 @@ test("Node 进度支持中文路径和旧 PowerShell BOM，写入后无临时文
   try {
     const file = join(f.root, "中文目录", "progress.json"); await mkdir(join(f.root, "中文目录"));
     await writeFile(file, '\uFEFF{"schemaVersion":1}', "utf8"); assert.equal((await readJson<any>(file)).schemaVersion, 1);
-    await saveJson(file, { aid: newAgentAid("workbuddy") }); assert.match((await readJson<any>(file)).aid, /^wb\d{5}/);
+    await saveJson(file, { aid: newAgentAid("workbuddy") }); assert.match((await readJson<any>(file)).aid, /^workbuddy-[a-z0-9]{6}\.agentid\.cn$/);
   } finally { await f.close(); }
 });
 
@@ -1047,12 +1065,12 @@ test("办公处理期间 Owner 变化仍中止，不作为可跳过的客户端�
   const f = await fixture(), api = new FakeApi();
   const original = api.command.bind(api);
   api.command = async (args: string[]) => {
-    if (args[0] === "create" && args[1].startsWith("qw")) api.failure = "owner";
+    if (args[0] === "create" && args[1].startsWith("qwenwork-")) api.failure = "owner";
     return original(args);
   };
   try {
     await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined).run(), /Owner 声明已改变/);
-    assert.equal(api.created.some(args => args[1].startsWith("wb")), false);
+    assert.equal(api.created.some(args => args[1].startsWith("workbuddy-")), false);
   } finally { await f.close(); }
 });
 
@@ -1130,9 +1148,9 @@ test("桌面表单默认预填新 AID，可绑定本地身份或持久跳过且�
     const state = await setup.run();
     assert.equal(state.completed, true); assert.equal(inputs.length, 2);
     assert.ok(inputs.every(input => input.existingAids.includes("local.agentid.cn") || input.id === "workbuddy"));
-    assert.match(inputs.find(input => input.id === "qwenwork").aid, /^qw\d{5}\.agentid\.cn$/);
+    assert.match(inputs.find(input => input.id === "qwenwork").aid, /^qwenwork-[a-z0-9]{6}\.agentid\.cn$/);
     assert.equal(api.bindings["local.agentid.cn"], "qwenwork");
-    assert.equal(api.created.some(args => args[1] === "local.agentid.cn" || args[1].startsWith("wb")), false);
+    assert.equal(api.created.some(args => args[1] === "local.agentid.cn" || args[1].startsWith("workbuddy-")), false);
     assert.equal(state.agents.workbuddy.status, "skipped");
     await setup.run(); assert.equal(inputs.length, 2);
     assert.equal((await readJson<any>(join(f.context.state, "installer-onboarding.json"))).agents.workbuddy.status, "skipped");

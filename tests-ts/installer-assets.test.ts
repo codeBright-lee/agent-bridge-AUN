@@ -203,8 +203,7 @@ test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => 
   assert.match(automatic, /\$Id \+ '-' \+ \(-join \(1\.\.6/);
   assert.match(automatic, /AID_NAME_TAKEN/);
   assert.match(setup, /\$failure\.Data\['AunData'\] = \$result\.data/);
-  assert.match(automatic, /'workbuddy' \{ 'wb' \}/);
-  assert.match(automatic, /'qwenwork' \{ 'qw' \}/);
+  assert.doesNotMatch(automatic, /'workbuddy' \{ 'wb' \}|\bqw\d{5}/);
   assert.match(automatic, /Wait-AutomaticOwner \$entry.aid \$state.bridgeAid/);
   assert.match(automatic, /Set-AutomaticBinding \$entry.aid \$id/);
   assert.match(automatic, /installer-onboarding.json/);

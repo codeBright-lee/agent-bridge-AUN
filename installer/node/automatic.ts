@@ -24,7 +24,7 @@ interface OwnerRequest { operationId: string; submittedAt: string; }
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; generatedBridgeAid?: boolean; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
 class OwnershipError extends Error {}
-export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id + "-" + randomInt(36 ** 6).toString(36).padStart(6, "0")}.agentid.cn`; }
+export function newAgentAid(id: string): string { return `${id}-${randomInt(36 ** 6).toString(36).padStart(6, "0")}.agentid.cn`; }
 function isAidNameConflict(error: unknown, aid: string): boolean { return error instanceof BridgeApiError && error.data?.code === "AID_NAME_TAKEN" && error.data?.stage === "register" && error.data?.created === false && error.data?.aid === aid; }
 export function hasHermesBackend(context: Paths, config: Record<string, any>): boolean {
   return existsSync(join(typeof config.hermesHome === "string" ? config.hermesHome : process.env.HERMES_HOME ?? join(context.local, "hermes"), "backend"));
