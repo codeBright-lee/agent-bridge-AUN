@@ -45,6 +45,10 @@ async function fixture() {
   assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");
   const root = await mkdtemp(join(process.env.TMPDIR, "node-installer-"));
   const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), TMPDIR: root });
+  if (process.platform === "win32") {
+    assert.ok(process.env.MAB_INSTALLER_NATIVE_HELPER, "Windows 回归必须指定真实无窗口宿主");
+    context.host = process.env.MAB_INSTALLER_NATIVE_HELPER;
+  }
   const log = new Journal(context), controller = new AbortController();
   const questions: string[] = [], messages: string[] = [], steps: SetupStep[] = [];
   const ui: Wizard = { signal: controller.signal, status: message => messages.push(message), progress: step => steps.push(step), async ask(message) { questions.push(message); return message.includes("WorkBuddy") ? "yes" : "owner.agentid.cn"; } };

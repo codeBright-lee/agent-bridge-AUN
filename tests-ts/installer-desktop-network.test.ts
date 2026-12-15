@@ -36,6 +36,10 @@ async function fixture(work: (service: any, state: any) => Promise<void>) {
   const { DesktopNetwork } = require("../installer/node/desktop-network");
   const root = await mkdtemp(join(process.env.TMPDIR ?? "/tmp", "desktop-network-中文-"));
   const context = paths(join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+  if (process.platform === "win32") {
+    assert.ok(process.env.MAB_INSTALLER_NATIVE_HELPER, "Windows 回归必须指定真实无窗口宿主");
+    context.host = process.env.MAB_INSTALLER_NATIVE_HELPER;
+  }
   const api = new NetworkApi(), requests: any[] = [], commands: string[][] = [], launches: any[] = [];
   let settings: any = { providerInstances: { retained: { driver: "codex", enabled: false } }, aunNetwork: { enabled: false, aid: "", allowedPeers: ["phone.agentid.cn"] } };
   const server = createServer((request, response) => {
