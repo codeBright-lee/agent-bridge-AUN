@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -17,10 +17,10 @@ async function upgradeAction() {
   assert.match(action[0], /Return="check"/);
   assert.doesNotMatch(action[0], /Execute="deferred"/);
   const command = action[1].replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  const script = command.match(/^"\[INSTALLFOLDER\]runtime\\node\.exe" -e "([^"]+)" "\[INSTALLFOLDER\]\."$/);
+  const script = command.match(/^"\[BRIDGE_ACTION_ROOT\]runtime\\node\.exe" -e "([^"]+)" "\[BRIDGE_ACTION_ROOT\]\." "\[INSTALLFOLDER\]\."$/);
   assert.ok(script, "必须直接调用旧版 Node.js，并避免安装目录尾反斜杠影响引号");
   assert.doesNotMatch(script[1], /[\[\]]/, "备份脚本不能把 JS 方括号当作 MSI 属性展开");
-  return (install: string) => promisify(execFile)(process.execPath, ["-e", script[1], install]);
+  return (install: string, destination = install) => promisify(execFile)(process.execPath, ["-e", script[1], install, destination]);
 }
 
 async function fixture() {
@@ -41,6 +41,45 @@ async function fixture() {
   await writeFile(native + ".json", JSON.stringify({ sourceSha256: digest("原生程序源码"), binarySha256: digest("原生程序测试文件") }));
   const options = { "source-commit": "a".repeat(40), "installer-version": "1.0.113", "native-helper": native };
   return { directory, project, runtime, staging, native, options, close: () => rm(directory, { recursive: true, force: true }) };
+}
+
+async function portableFixture() {
+  const f = await fixture(), execute = promisify(execFile), desktop = join(f.directory, "desktop"), portable = join(f.directory, "portable"), mobile = join(f.directory, "mobile");
+  const scripts = join(f.project, "scripts"); await mkdir(scripts);
+  for (const name of ["build-installer.mjs", "build-desktop.mjs", "build-desktop-portable.mjs", "build-desktop-mobile.mjs"]) await cp(join("scripts", name), join(scripts, name));
+  const lock = { protocolVersion: 1, rid: "win-x64", sourceCommit: "b".repeat(40), serverFiles: { "bin.mjs": digest("export {};"), "claude-history-worker.mjs": digest("export {};") }, runtime: { files: { "node.exe": digest("手机运行时") } }, sourceFiles: { LICENSE: digest("许可"), "apps/server/dist/client/third-party-licenses.json": digest("{}") }, roots: {}, packages: {} };
+  await writeFile(join(scripts, "desktop-mobile.lock.json"), JSON.stringify(lock));
+  const mobileFiles: Record<string, string> = { "server/bin.mjs": "export {};", "server/claude-history-worker.mjs": "export {};", "runtime/node.exe": "手机运行时", "licenses/T3-LICENSE": "许可", "licenses/third-party-licenses.json": "{}" };
+  for (const [name, value] of Object.entries(mobileFiles)) { await mkdir(join(mobile, name, ".."), { recursive: true }); await writeFile(join(mobile, name), value); }
+  await writeFile(join(mobile, "provenance.json"), JSON.stringify({ protocolVersion: 1, rid: lock.rid, sourceCommit: lock.sourceCommit, manifestSha256: digest(JSON.stringify(lock)), files: Object.fromEntries(Object.entries(mobileFiles).map(([name, value]) => [name, digest(value)])) }));
+  await mkdir(join(f.project, "installer/node")); await mkdir(join(f.project, "desktop/AgentBridge.Desktop"), { recursive: true });
+  await writeFile(join(f.project, "desktop/AgentBridge.Desktop/Program.cs"), "桌面源码");
+  const desktopProject = "<Project><Version>1.0.113</Version></Project>";
+  await writeFile(join(f.project, "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"), desktopProject);
+  await writeFile(join(f.project, "package.json"), '{"version":"1.0.113"}'); await writeFile(join(f.project, ".gitignore"), "dist/\n");
+  for (const name of ["entry", "desktop"]) {
+    await writeFile(join(f.project, "installer/node", name + ".ts"), "export {};");
+    await writeFile(join(f.project, "dist/installer/node", name + ".js"), "module.exports={ws:require('ws'),qrcode:require('qrcode')};");
+  }
+  await writeFile(join(f.project, "dist/installer/node/nested/extra.js"), "module.exports={};");
+  const dependencies = join(f.directory, "dependencies");
+  for (const name of ["ws", "qrcode"]) {
+    await mkdir(join(dependencies, name), { recursive: true });
+    await writeFile(join(dependencies, name, "package.json"), JSON.stringify({ name, version: "1.0.0", main: "index.js" }));
+    await writeFile(join(dependencies, name, "index.js"), "module.exports={loaded:true};");
+  }
+  await execute("git", ["init", "--quiet"], { cwd: f.project }); await execute("git", ["add", "."], { cwd: f.project });
+  await execute("git", ["-c", "user.name=MSI测试", "-c", "user.email=msi@example.invalid", "commit", "--quiet", "-m", "建立完整载荷测试"], { cwd: f.project });
+  f.options["source-commit"] = (await execute("git", ["rev-parse", "HEAD"], { cwd: f.project })).stdout.trim();
+  await mkdir(desktop);
+  const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+  for (const name of names) await writeFile(join(desktop, name), name);
+  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ version: "1.0.113", protocolVersion: 1, rid: "win-x64", sourceCommit: f.options["source-commit"], sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(desktopProject), "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: Object.fromEntries(names.map(name => [name, digest(name)])) }));
+  const importer = new Function("url", "return import(url)") as (url: string) => Promise<any>;
+  const builder = await importer(pathToFileURL(join(scripts, "build-desktop-portable.mjs")).href);
+  await builder.prepareDesktopPortable(f.project, { desktop, runtime: f.runtime, dependencies, mobile, output: portable, "native-helper": f.native, "source-commit": f.options["source-commit"] });
+  const installer = await importer(pathToFileURL(join(scripts, "build-installer.mjs")).href);
+  return { ...f, portable, installer, execute };
 }
 
 async function offlinePayload(install: string) {
@@ -83,10 +122,10 @@ test("在线 MSI 只准备运行时、编译安装脚本、辅助程序、卸载
     const { fragment, files } = await payloadFragment(f.staging);
     assert.equal(files, 7);
     assert.equal((fragment.match(/<RegistryValue /g) ?? []).length, files, "每个文件都由 MSI 的独立组件维护");
-    assert.match(fragment, /Guid="f0082e62-3166-1d03-b467-06e13c658ac2"/, "保留旧离线 MSI 的 Node 组件标识");
+    assert.match(fragment, /Guid="1f366dce-c437-af99-32c8-7a6ed0aa6aab"/, "新目录使用新的 Node 组件标识");
     assert.match(fragment, /uninstall\.ps1/);
     assert.match(fragment, /install-source\.json/);
-    assert.doesNotMatch(fragment, /bundle\.json|agent-bridge-aun|entry\.js\.map/);
+    assert.doesNotMatch(fragment, /bundle\.json|app\/node_modules|entry\.js\.map/);
   } finally { await f.close(); }
 });
 
@@ -105,7 +144,7 @@ test("在线 MSI 拒绝原生辅助程序与源码或校验标记不一致", asy
 test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
   assert.match(wxs, /UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83"/);
-  assert.match(wxs, /Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140"/);
+  assert.match(wxs, /Id="Launcher" Guid="C285FE6B-7D66-4913-91D0-A7BE182B1CD0"/);
   assert.match(wxs, /<CustomAction Id="LaunchWizard"[^>]*--launch setup/);
   assert.match(wxs, /<Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload"/);
   assert.match(wxs, /<Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED"/);
@@ -115,6 +154,21 @@ test("MSI 在线维护保留升级标识、可见向导和文件释放顺序", a
   assert.match(wxs, /Name="ProductCode" Type="string" Value="\[ProductCode\]"/);
   assert.match(wxs, /Name="InstallLocation" Type="string" Value="\[INSTALLFOLDER\]"/);
   assert.ok(wxs.includes('<SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize"'), "安装路径属性必须在 MSI 解析目录后设置");
+});
+
+test("旧程序根的升级备份交给新目录恢复，不在新目录启动尚未安装的Node", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture(), old = join(f.directory, "mu-agent-bridge"), target = join(f.directory, "agent-bridge-aun");
+  try {
+    await offlinePayload(old);
+    await preserve(old, target);
+    assert.ok(await readFile(join(target, ".msi-upgrade", "app", "node_modules", "agent-bridge-aun", "package.json")));
+    assert.ok(await readFile(join(old, "bundle.json")), "备份不删除旧根文件");
+    const wxs = await readFile("installer/Product.wxs", "utf8");
+    assert.match(wxs, /RegistrySearch[^>]*Key="Software\\mu-agent-bridge"[^>]*Name="InstallLocation"/);
+    assert.match(wxs, /Id="ReleaseBridgeFiles" Directory="BRIDGE_ACTION_ROOT"/);
+    assert.match(wxs, /Action="UseLegacyBridgeRoot" Before="CloseDesktop"/);
+  } finally { await f.close(); }
 });
 
 test("旧 MSI 升级备份可在失败后复用，保留原文件且不覆盖完整备份", async () => {
@@ -195,5 +249,78 @@ test("升级备份复制失败会清除本次不完整备份，保留原载荷�
     await writeFile(join(install, "bundle.json"), JSON.stringify(bundle));
     await preserve(install);
     assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
+  } finally { await f.close(); }
+});
+
+test("MSI 拒绝只提供裸桌面且没有依赖和共享服务端的载荷", async () => {
+  const { prepareOnlinePayload } = await load(), f = await fixture();
+  try { await assert.rejects(prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, desktop: f.directory }), /desktop-portable|完整便携/); }
+  finally { await f.close(); }
+});
+
+test("MSI 使用完整便携载荷并真实加载维护模块，保留自己的运行时、来源和卸载脚本", async () => {
+  const f = await portableFixture();
+  try {
+    await writeFile(join(f.runtime, "node.exe"), "MSI 专用运行时");
+    const metadata = await f.installer.prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, "desktop-portable": f.portable });
+    assert.equal(await readFile(join(f.staging, "runtime/node.exe"), "utf8"), "MSI 专用运行时");
+    assert.equal(await readFile(join(f.staging, "uninstall.ps1"), "utf8"), "卸载入口");
+    assert.equal(metadata.packaging, "msi-online"); assert.equal(metadata.desktop.sourceCommit, f.options["source-commit"]);
+    assert.equal(JSON.parse(await readFile(join(f.staging, "install-source.json"), "utf8")).packaging, "msi-online");
+    for (const name of ["desktop/agent-bridge-desktop.exe", "node_modules/ws/index.js", "node_modules/qrcode/index.js", "mobile/provenance.json", "mobile/server/bin.mjs", "windows-host.exe.json"]) assert.ok((await readFile(join(f.staging, name))).length, name);
+    const result = await f.execute(process.execPath, ["-e", "const d=require('./node/desktop.js');if(!d.ws.loaded||!d.qrcode.loaded)process.exit(1);"], { cwd: f.staging });
+    assert.equal(result.stderr, "");
+  } finally { await f.close(); }
+});
+
+test("MSI 完整载荷拒绝缺手机、错误来源和不可加载依赖", async () => {
+  for (const invalid of ["mobile", "source", "dependency"]) {
+    const f = await portableFixture();
+    try {
+      const path = join(f.portable, "portable-build.json"), manifest = JSON.parse(await readFile(path, "utf8"));
+      if (invalid === "mobile") { await rm(join(f.portable, "mobile"), { recursive: true }); delete manifest.mobile; for (const name of Object.keys(manifest.files)) if (name.startsWith("mobile/")) delete manifest.files[name]; }
+      if (invalid === "source") manifest.sourceCommit = "f".repeat(40);
+      if (invalid === "dependency") { const content = "require('./缺少配套');"; await writeFile(join(f.portable, "node_modules/ws/index.js"), content); manifest.files["node_modules/ws/index.js"] = digest(content); }
+      await writeFile(path, JSON.stringify(manifest));
+      await assert.rejects(f.installer.prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, "desktop-portable": f.portable }), /手机|源码|提交|无法加载/);
+    } finally { await f.close(); }
+  }
+});
+
+test("桌面登录入口仅在真正卸载清理，大版本升级保留用户设置", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.doesNotMatch(wxs, /<RemoveRegistryValue[^>]*Name="AgentBridge\.Desktop"/);
+  assert.match(wxs, /<CustomAction Id="RemoveDesktopLogin"[^>]*--remove-login-start/);
+  assert.match(wxs, /<Custom Action="RemoveDesktopLogin"[^>]*Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/);
+});
+
+test("MSI 两种快捷方式独立默认勾选并支持静默关闭，卸载清理和升级去除旧入口", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  for (const [option, component, folder] of [["STARTMENU", "StartMenuShortcut", "ProgramMenuFolder"], ["DESKTOP", "DesktopShortcut", "DesktopFolder"]]) {
+    assert.match(wxs, new RegExp(`<Property Id="BRIDGE_CREATE_${option}" Value="1" Secure="yes"`));
+    assert.equal((wxs.match(new RegExp(` Property="BRIDGE_CREATE_${option}"`, "g")) ?? []).length, 1, "同一 MSI CheckBox 属性只能定义一次，其它页面引用已有属性");
+    assert.match(wxs, new RegExp(`<Component Id="${component}"[^>]*Condition="BRIDGE_CREATE_${option}=&quot;1&quot;"`));
+    assert.match(wxs, new RegExp(`<Shortcut Id="${component}" Directory="${folder}" Name="Agent Bridge 桌面" Target="\\[INSTALLFOLDER\\]desktop\\\\agent-bridge-desktop.exe"`));
+    for (const dialog of ["InstallWelcomeDlg", "UpgradeWelcomeDlg"]) {
+      const body = wxs.match(new RegExp(`<Dialog Id="${dialog}"[\\s\\S]*?<\\/Dialog>`))![0];
+      assert.match(body, new RegExp(`Type="CheckBox"[^>]*(?:Property|CheckBoxPropertyRef)="BRIDGE_CREATE_${option}"`));
+    }
+    assert.match(wxs, new RegExp(`<ComponentRef Id="${component}"`));
+  }
+  assert.match(wxs, /<RemoveFile [^>]*Name="Agent Bridge 管理器.lnk"[^>]*Directory="ProgramMenuFolder"[^>]*On="both"/);
+  assert.match(wxs, /<RemoveFile [^>]*Name="Agent Bridge 管理器.lnk"[^>]*Directory="DesktopFolder"[^>]*On="both"/);
+  for (const folder of ["ProgramMenuFolder", "DesktopFolder"]) assert.match(wxs, new RegExp(`<RemoveFile [^>]*Name="Agent Bridge 桌面管理器.lnk"[^>]*Directory="${folder}"[^>]*On="both"`));
+  assert.doesNotMatch(wxs, /AgentBridge\.Desktop\.exe/);
+  const wrapper = await readFile("scripts/build-installer.ps1", "utf8");
+  assert.match(wrapper, /\$DesktopPath/); assert.match(wrapper, /'--desktop', \$DesktopPath/);
+  assert.match(wrapper, /\$WixPath/); assert.match(wrapper, /'--wix', \$WixPath/);
+  assert.match(wrapper, /'--desktop-portable', \$DesktopPortablePath/);
+});
+
+
+test("MSI 版本不得与内含桌面版本不一致", async () => {
+  const f = await portableFixture();
+  try {
+    await assert.rejects(f.installer.prepareOnlinePayload(f.project, f.runtime, f.staging, { ...f.options, "installer-version": "1.0.127", "desktop-portable": f.portable }), /版本/);
   } finally { await f.close(); }
 });

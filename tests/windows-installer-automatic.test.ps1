@@ -5,6 +5,12 @@ Add-Type -AssemblyName System.Windows.Forms
 if (-not $env:TMPDIR) { throw '测试必须设置 TMPDIR。' }
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'installer\automatic.ps1')
+foreach ($id in @('bridge', 'workbuddy', 'qwenwork', 'doubao', 'dsh', 'chatgpt', 'zcode', 'hermes', 'mobile')) {
+    $prefix = $id + '-'
+    1..30 | ForEach-Object {
+        if ((New-AutomaticAgentAid $id) -cnotmatch ('^' + [regex]::Escape($prefix) + '[a-z0-9]{6}\.agentid\.cn$')) { throw "$id 的自动 AID 未使用名称加六位字母数字后缀。" }
+    }
+}
 $automaticAgent = (Get-Command Initialize-AutomaticAgent).ScriptBlock
 $setupPath = Join-Path $root 'installer\setup.ps1'
 $tokens = $null; $errors = $null
@@ -147,7 +153,7 @@ try {
     $state = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
     if ($state.bridgeAid -notmatch '^bridge-[a-z0-9]{6}\.agentid\.cn$') { throw 'Bridge 没有使用六位随机数字字母。' }
     if (-not $state.completed -or $script:registered -ne 4 -or $script:bindings.Count -ne 4 -or $script:waits -eq 0) { throw '未完成 Bridge 审批后自动创建三个客户端的闭环' }
-    if ($state.agents.workbuddy.aid -notmatch '^wb[0-9]{5}\.agentid\.cn$' -or $state.agents.qwenwork.aid -notmatch '^qw[0-9]{5}\.agentid\.cn$') { throw 'WorkBuddy 或千问办公没有使用指定 AID 命名。' }
+    if ($state.agents.workbuddy.aid -notmatch '^workbuddy-[a-z0-9]{6}\.agentid\.cn$' -or $state.agents.qwenwork.aid -notmatch '^qwenwork-[a-z0-9]{6}\.agentid\.cn$') { throw 'WorkBuddy 或千问办公没有使用指定 AID 命名。' }
     $original = $state | ConvertTo-Json -Depth 10
     $resumed = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
     if ($script:registered -ne 4 -or ($resumed | ConvertTo-Json -Depth 10) -ne $original) { throw '重复运行创建了重复身份或改变了原映射' }

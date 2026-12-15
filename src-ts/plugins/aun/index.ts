@@ -55,6 +55,7 @@ import { AunNativeTopics, NativeTaskNotStartedError, hasUnstartedDoubaoReceipt, 
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
+import { AunFriends, FriendError, type FriendBinding } from "./friends";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -157,7 +158,7 @@ const cliCommands = [
   { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "aba aun agents" },
   { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "aba aun default-owner [set <owner-aid>]", examples: ["aba aun default-owner", "aba aun default-owner set owner.agentid.cn"] },
   { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "aba aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["aba aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
-  { name: "bind", summary: "将 AID 关联到 Agent", usage: "aba aun bind <aid> <plugin-id>", examples: ["aba aun bind new.agentid.cn qwenwork"] },
+  { name: "bind", summary: "将 AID 关联到 Agent；自动发现可显式离线关联", usage: "aba aun bind <aid> <plugin-id> [--offline]", examples: ["aba aun bind new.agentid.cn qwenwork", "aba aun bind new.agentid.cn qwenwork --offline"] },
   { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "aba aun unbind <aid>", examples: ["aba aun unbind old.agentid.cn"] },
   { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "aba aun disable <aid> [--json]", examples: ["aba aun disable legacy_aid.agentid.cn"] },
   { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "aba aun enable <aid> [--json]", examples: ["aba aun enable old.agentid.cn"] },
@@ -166,6 +167,8 @@ const cliCommands = [
   { name: "message", summary: "通过本工程 AUN 身份发送或查询已落账消息", usage: AUN_MESSAGE_USAGE },
   { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "aba aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
+  { name: "desktop-owner", summary: "为桌面管理员提交首次用户归属或自身 Owner 转移", usage: "aba aun desktop-owner <已连接管理员 AID> --owner <用户 Owner AID> [--json]" },
+  { name: "friends", summary: "查看各 Agent 好友白名单及审批外部联系申请", usage: "aba aun friends list | approve|reject <申请ID> --self <Agent AID> [--json]" },
   { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "aba aun repair-old-aids [--json]" },
   { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["aba fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "aba aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
@@ -273,6 +276,8 @@ export class AunPlugin implements Plugin {
   private readonly toolDeliveries = new Set<Promise<void>>();
   private acceptingMessages = false;
   private menu?: AunMenu;
+  private friends?: AunFriends;
+  private friendsTimer?: ReturnType<typeof setInterval>;
   private readonly agentMdMenu = new AgentMdMenu();
   private readonly bridgeAgentMd = new Map<string, { status: "ready" | "pending"; message?: string }>();
   private readonly bridgeAgentMdTasks = new Map<string, Promise<void>>();
@@ -634,63 +639,66 @@ export class AunPlugin implements Plugin {
         return { aid, status, connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}), ...(operationId ? { operation_id: operationId } : {}), directorySync };
       } finally { ownerApproval?.close(); this.creating = false; }
     },
-    bind: async (pluginId, aid) => {
-      if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
-      if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) throw new AunCommandError("该 AID 正在解除关联，请稍后重试", 409);
-      this.bindingAids.add(aid);
-      try {
-        if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
-        if (!this.isBridgeAid(aid)) throw new Error("未由本工程创建的身份不能关联 Agent，请使用本工程创建的 AID");
-        if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
-        if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
-        if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
-        if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
-        const previous = this.bindings;
-        const previousTimes = this.bindingTimes;
-        const connection = this.clients.get(aid);
-        const hadIdentity = this.identities.has(aid);
-        const hadSubscription = Boolean(connection?.subscription);
-        try {
-          const loaded = this.store!.load(aid);
-          if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
-          this.identities.add(aid);
-          if (!connection) await this.connectAid(aid);
-          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-          this.bindings = { ...this.bindings, [aid]: pluginId };
-          this.bindingTimes = { ...this.bindingTimes, [aid]: new Date().toISOString() };
-          this.subscribeAid(aid);
-          await this.persist();
-        } catch (error) {
-          this.bindings = { ...this.bindings }; this.bindingTimes = { ...this.bindingTimes };
-          if (previous[aid] === undefined) delete this.bindings[aid]; else this.bindings[aid] = previous[aid];
-          if (previousTimes[aid] === undefined) delete this.bindingTimes[aid]; else this.bindingTimes[aid] = previousTimes[aid];
-          this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
-          if (!hadIdentity) this.identities.delete(aid);
-          this.config.identities = [...this.identities].sort();
-          if (!hadSubscription) {
-            this.clients.get(aid)?.subscription?.unsubscribe();
-            if (connection) connection.subscription = undefined;
-          }
-          if (!connection) {
-            this.clients.get(aid)?.ownedSubscription?.unsubscribe();
-            this.stopConnectionRecovery(this.clients.get(aid));
-            try { await this.clients.get(aid)?.client.close(); }
-            catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
-            finally {
-              this.clients.delete(aid);
-              if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
-            }
-          }
-          this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
-          throw error;
-        }
-        this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
-        if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
-        if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
-      } finally { this.bindingAids.delete(aid); }
-    },
+    bind: async (pluginId, aid) => this.bindIdentity(pluginId, aid),
     unbind: async (pluginId, aid) => this.unbindIdentity(pluginId, aid),
   };
+
+  private async bindIdentity(pluginId: string, aid: string, offline = false): Promise<void> {
+    if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
+    if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) throw new AunCommandError("该 AID 正在解除关联，请稍后重试", 409);
+    this.bindingAids.add(aid);
+    try {
+      if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
+      if (!this.isBridgeAid(aid)) throw new Error("未由本工程创建的身份不能关联 Agent，请使用本工程创建的 AID");
+      if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
+      if (offline) await this.requireAgent(pluginId, false);
+      else if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
+      if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
+      if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
+      const previous = this.bindings;
+      const previousTimes = this.bindingTimes;
+      const connection = this.clients.get(aid);
+      const hadIdentity = this.identities.has(aid);
+      const hadSubscription = Boolean(connection?.subscription);
+      try {
+        const loaded = this.store!.load(aid);
+        if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
+        this.identities.add(aid);
+        if (!connection) await this.connectAid(aid);
+        if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
+        this.bindings = { ...this.bindings, [aid]: pluginId };
+        this.bindingTimes = { ...this.bindingTimes, [aid]: new Date().toISOString() };
+        this.subscribeAid(aid);
+        await this.persist();
+      } catch (error) {
+        this.bindings = { ...this.bindings }; this.bindingTimes = { ...this.bindingTimes };
+        if (previous[aid] === undefined) delete this.bindings[aid]; else this.bindings[aid] = previous[aid];
+        if (previousTimes[aid] === undefined) delete this.bindingTimes[aid]; else this.bindingTimes[aid] = previousTimes[aid];
+        this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
+        if (!hadIdentity) this.identities.delete(aid);
+        this.config.identities = [...this.identities].sort();
+        if (!hadSubscription) {
+          this.clients.get(aid)?.subscription?.unsubscribe();
+          if (connection) connection.subscription = undefined;
+        }
+        if (!connection) {
+          this.clients.get(aid)?.ownedSubscription?.unsubscribe();
+          this.stopConnectionRecovery(this.clients.get(aid));
+          try { await this.clients.get(aid)?.client.close(); }
+          catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
+          finally {
+            this.clients.delete(aid);
+            if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
+          }
+        }
+        this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
+        throw error;
+      }
+      this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+      if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
+      if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
+    } finally { this.bindingAids.delete(aid); }
+  }
 
   private async unbindIdentity(pluginId: string, aid: string, force = false): Promise<void> {
     if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
@@ -1161,7 +1169,7 @@ export class AunPlugin implements Plugin {
         await guard(); return result;
       },
       log: (message, fields) => context.logger.info(message, fields),
-      internalPeerOwner: (aid, peer) => this.bindings[aid] === "manager" ? this.resolveAunOwner(peer, aid) : Promise.resolve(""),
+      internalPeerOwner: (aid, peer) => this.resolveAunOwner(peer, aid),
       owner: async aid => {
         try { return await this.threadOwner(aid); }
         catch (error) {
@@ -1183,6 +1191,18 @@ export class AunPlugin implements Plugin {
       },
     });
     await this.menu.load();
+    this.friends = new AunFriends(context.dataDir, {
+      agents: () => Object.entries(this.bindings).map(([aid, pluginId]) => ({ aid, pluginId })),
+      binding: aid => this.friendBinding(aid), peerOwner: (peer, viaAid) => this.resolveAunOwner(peer, viaAid), menu: this.menu,
+      send: (from, to, payload, params, guard) => {
+        const sending: Record<string, unknown> = { ...params, to, payload };
+        return this.callAunWithRecovery(from, sending, async () => {
+          await guard(); sending.message_id = `friend-${randomUUID()}`;
+        });
+      },
+      log: (message, fields) => context.logger.info(message, fields),
+    });
+    await this.friends.load();
     this.acceptingMessages = true;
     this.codexSyncTimer = setInterval(() => { void this.restoreCodexSyncs(); }, 2_000);
     this.codexSyncTimer.unref?.();
@@ -1200,6 +1220,9 @@ export class AunPlugin implements Plugin {
         if (target === "manager" && this.clients.has(aid)) await this.ensureBridgeAgentMd(aid);
       }
     }
+    void this.friends.flush().catch(error => context.logger.warn("好友待办恢复失败", { error: safeError(error) }));
+    this.friendsTimer = setInterval(() => { void this.friends?.flush().catch(error => context.logger.warn("好友待办恢复失败", { error: safeError(error) })); }, 30_000);
+    this.friendsTimer.unref?.();
     if (this.ownedProfiles) {
       try { await this.retryOwnedProfiles(); }
       catch (error) { context.logger.warn("Owner 资料同步恢复失败，将继续重试；普通聊天仍可用", { stage: "恢复资料同步账本", error: safeError(error) }); }
@@ -1340,7 +1363,12 @@ export class AunPlugin implements Plugin {
     connection.subscription = connection.client.on("message.received", (payload) => this.enqueueMessage(payload, aid));
   }
 
-  private enqueueMessage(payload: unknown, aid: string): void {
+  private enqueueMessage(payload: unknown, aid: string): void | Promise<void> {
+    const raw = payload && typeof payload === "object" ? payload as Record<string, any> : undefined;
+    if (typeof raw?.payload?.type === "string" && raw.payload.type.startsWith("friend.")) {
+      if (!this.friends || !this.acceptingMessages) return Promise.reject(new FriendError("FRIEND_STOPPED", "好友收件服务尚未就绪"));
+      return this.friends.capture(aid, raw).then(() => undefined);
+    }
     // SDK 串行等待事件回调；任务由现有入站账本排空，不能占住 SDK 的消息分发队列。
     void this.onMessage(payload, aid).catch(error => this.context?.logger.warn("AUN 入站消息处理失败", { aid, stage: "处理已接收消息", error: safeError(errorDetails(error)) }));
   }
@@ -1446,6 +1474,8 @@ export class AunPlugin implements Plugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
     this.acceptingMessages = false;
+    if (this.friendsTimer) clearInterval(this.friendsTimer);
+    this.friendsTimer = undefined;
     if (this.codexSyncTimer) clearInterval(this.codexSyncTimer);
     this.codexSyncTimer = undefined;
     for (const watch of this.codexGoalWatches.values()) watch.controller.abort();
@@ -1460,6 +1490,8 @@ export class AunPlugin implements Plugin {
     for (const connection of [...this.clients.values(), ...this.ownerClients.values()]) {
       connection.subscription?.unsubscribe(); connection.ownedSubscription?.unsubscribe(); this.stopConnectionRecovery(connection);
     }
+    await this.friends?.close();
+    this.friends = undefined;
     if (this.codexSyncRecovery) await this.codexSyncRecovery;
     await Promise.allSettled([...this.codexGoalWatches.values()].map(watch => watch.done));
     this.codexGoalWatches.clear();
@@ -2149,8 +2181,8 @@ export class AunPlugin implements Plugin {
         throw new AunCommandError("命令请求格式无效");
       }
       const command = input.argv[0];
-      const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
-      if (["pair", "fs", "directory", "bridge", "message", "ability", "repair-owner", "repair-old-aids", "agentmd", "thread", "ownership"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录、Bridge、消息、能力及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "desktop-owner", "friends", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
+      if (["pair", "fs", "directory", "bridge", "message", "ability", "repair-owner", "desktop-owner", "friends", "repair-old-aids", "agentmd", "thread", "ownership"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录、Bridge、消息、能力及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = command === "pair" ? await this.pairCommand(input.argv.slice(1), request, controller.signal) : await this.executeCommand(input.argv, controller.signal);
       const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
       this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
@@ -2214,6 +2246,8 @@ export class AunPlugin implements Plugin {
     if (command === "message") return this.messageCommand(args, signal);
     if (command === "ability") return this.remoteAbilityCommand(args, signal);
     if (command === "repair-owner") return this.repairOwnerCommand(args);
+    if (command === "desktop-owner") return this.desktopOwnerCommand(args);
+    if (command === "friends") return this.friendsCommand(args);
     if (command === "repair-old-aids") return this.repairOldAidsCommand(args, signal);
     if (command === "fs") {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_FS_USAGE };
@@ -2237,12 +2271,16 @@ export class AunPlugin implements Plugin {
     }
     if (command === "default-owner") return this.defaultOwnerCommand(args);
     if (command === "create") return this.createCommand(args);
-    if (command === "bind" && args.length === 2) {
+    if (command === "bind" && (args.length === 2 || args.length === 3 && args[2] === "--offline")) {
       const [aid, pluginId] = args;
+      const offline = args[2] === "--offline";
       if (!aidPattern.test(aid)) throw new AunCommandError("AID 格式无效");
       this.validatePluginId(pluginId);
-      await this.requireAgent(pluginId);
-      try { await this.patchAgentAid(pluginId, aid); }
+      if (!offline) await this.requireAgent(pluginId);
+      try {
+        if (offline) await this.bindIdentity(pluginId, aid, true);
+        else await this.patchAgentAid(pluginId, aid);
+      }
       catch (error) {
         const bindingState = await this.bindingState(pluginId).catch(() => undefined);
         throw new AunCommandError(`AID 关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { aid, agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
@@ -2410,7 +2448,97 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async repairOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
+  private async desktopOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
+    const [aid, flag, ownerAid] = args;
+    if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid ?? "") || !aidPattern.test(ownerAid ?? "")) throw new AunFsError("INVALID_REQUEST", "用法：aba aun desktop-owner <已连接管理员 AID> --owner <用户 Owner AID>");
+    const client = this.clients.get(aid)?.client, store = this.store, context = this.context, bindingTime = this.bindingTimes[aid];
+    const guard = () => {
+      if (!client || !store || !this.acceptingMessages || this.context !== context || this.store !== store || this.clients.get(aid)?.client !== client
+        || this.unbindingAids.has(aid) || this.bindings[aid] !== "manager" || this.bindingTimes[aid] !== bindingTime || !this.isBridgeAid(aid) || !this.listStoreAids().includes(aid)) throw new AunFsError("OWNERSHIP_CONFLICT", "桌面归属仅支持本工程当前已连接并绑定管理员的本地 AID");
+    };
+    guard();
+    let verified = await readAunOwnership(store!, client!, aid);
+    guard();
+    const unlocked = ["unbound", "single_sided"].includes(verified.ownership.status) && verified.ownership.lock === "unlocked" && verified.ownership.owner_aid == null;
+    if (verified.type !== "agent" || !["consensus", "single_sided", "unbound"].includes(verified.ownership.status)
+      || verified.declaredOwner && verified.declaredOwner !== aid && verified.declaredOwner !== ownerAid && !unlocked) throw new AunFsError("OWNERSHIP_CONFLICT", "桌面归属不能改写已锁定的外部 Owner，需由原 Owner 正式转移");
+    if (verified.declaredOwner === ownerAid) {
+      let data: Record<string, unknown> | undefined;
+      try {
+        const result = await this.repairOwnerCommand(args, guard);
+        data = result.data as Record<string, unknown>;
+        guard();
+        if (data.status === "pending" && (typeof data.operationId !== "string" || !operationIdPattern.test(data.operationId))) throw new AunCommandError("SDK 未返回有效的操作凭证", 502, data);
+        return { ...result, data: { ...data, directorySync: data.directorySync ?? { status: "not_synced", error: "等待用户 Owner 审批" } } };
+      } catch (error) {
+        if (!(error instanceof AunCommandError) && !data) throw error;
+        const details = error instanceof AunCommandError && error.data && typeof error.data === "object" ? error.data as Record<string, unknown> : data;
+        throw new AunCommandError(`桌面归属结果未知，请凭原操作查询，不能自动重发：${safeError(error)}`, 502,
+          { ownership: verified.ownership, ...details, code: "OWNERSHIP_RESULT_UNKNOWN", aid, ownerAid, resendAllowed: false });
+      }
+    }
+    const transfer = verified.declaredOwner === aid && !unlocked;
+    if (transfer && (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== aid)) throw new AunFsError("OWNERSHIP_CONFLICT", "自身 Owner 尚无有效共识，请先核验原归属，未发起转移");
+    if (transfer ? !client!.transferSubaid : !client!.bindOwneraid) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持桌面用户归属操作");
+    if (this.repairingOwners.has(aid)) throw new AunFsError("OWNERSHIP_BUSY", "此 AID 正在处理归属，请先查询原结果，不要重复提交");
+    this.repairingOwners.add(aid);
+    let task: AunOwnershipTask | undefined, operationError: unknown;
+    try {
+      // self-owner 同时承担原 Owner 与 sub；SDK 在同一次标准转移中签署本人的全部角色，不伪造审批事件。
+      try { task = transfer ? await client!.transferSubaid!(aid, ownerAid) : await client!.bindOwneraid!(ownerAid); }
+      catch (error) { operationError = error; }
+      const errorOperation = (operationError as { operation_id?: unknown } | undefined)?.operation_id;
+      const operationId = typeof task?.operation_id === "string" && operationIdPattern.test(task.operation_id) ? task.operation_id
+        : typeof errorOperation === "string" && operationIdPattern.test(errorOperation) ? errorOperation : undefined;
+      const unknown = (error: unknown, stage: string): never => {
+        throw new AunCommandError(`桌面归属结果未知，请凭原操作查询，不能自动重发：${safeError(error)}`, 502,
+          { code: "OWNERSHIP_RESULT_UNKNOWN", stage, aid, ownerAid, operationId, ownership: verified.ownership, resendAllowed: false });
+      };
+      try { guard(); verified = await readAunOwnership(store!, client!, aid); guard(); }
+      catch (error) { return unknown(error, "verify"); }
+      if (verified.ownership.status === "consensus" && verified.ownership.owner_aid === ownerAid) {
+        let directorySync: OwnerDirectorySyncResult;
+        try { await this.syncOwnerDirectory(aid, ownerAid); directorySync = { status: "synced" }; }
+        catch (error) { directorySync = { status: "not_synced", error: safeError(error) }; }
+        return { message: "桌面用户归属已核验", data: { aid, ownerAid, status: "repaired", operationId, ownership: verified.ownership, directorySync } };
+      }
+      if (operationError || !task || !["pending", "completed"].includes(task.status) || !operationId) return unknown(operationError ?? task?.reason ?? "SDK 未返回有效的操作凭证", transfer ? "transfer" : "bind");
+      const original = transfer && verified.ownership.status === "consensus" && verified.ownership.owner_aid === aid;
+      const candidate = verified.declaredOwner === ownerAid && ["single_sided", "unbound"].includes(verified.ownership.status);
+      if (!original && !candidate) return unknown("当前归属与原请求不一致，请先核验", "verify");
+      return { message: "用户 Owner 审批请求已提交，请在用户端确认；尚未形成目标共识", data: { aid, ownerAid, status: "pending", operationId, ownership: verified.ownership, directorySync: { status: "not_synced", error: "等待用户 Owner 审批" } } };
+    } finally { this.repairingOwners.delete(aid); }
+  }
+
+  private async friendBinding(aid: string): Promise<FriendBinding> {
+    const connection = this.clients.get(aid), pluginId = this.bindings[aid], association = JSON.stringify([pluginId, this.bindingTimes[aid] ?? ""]);
+    if (!this.acceptingMessages || !connection || !this.store || !pluginId || !this.isBridgeAid(aid) || this.unbindingAids.has(aid)) throw new FriendError("FRIEND_AGENT_UNAVAILABLE", "好友目标不是本工程当前已连接的受管 Agent");
+    const verified = await readAunOwnership(this.store, connection.client, aid), snapshot = verified.ownership;
+    if (verified.type !== "agent" || snapshot.status !== "consensus" || snapshot.lock !== "locked" || !snapshot.owner_aid
+      || !Number.isSafeInteger(snapshot.relation_version) || snapshot.relation_version! < 1) throw new FriendError("FRIEND_OWNERSHIP_UNAVAILABLE", "好友目标尚无可验证的锁定 Owner 与关系版本");
+    if (!this.acceptingMessages || this.clients.get(aid) !== connection || JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) !== association || this.unbindingAids.has(aid)) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "好友核验期间 Agent 关联已变化");
+    const ownerAid = snapshot.owner_aid;
+    let canApprove = false;
+    if (this.bindings[ownerAid] === "manager" && this.clients.has(ownerAid) && this.isBridgeAid(ownerAid)
+      && !this.unbindingAids.has(ownerAid) && this.listStoreAids().includes(ownerAid)) {
+      const loaded = this.store.load(ownerAid); canApprove = loaded.ok && !!loaded.data;
+    }
+    return { aid, pluginId, ownerAid, relationVersion: snapshot.relation_version!, association, canApprove };
+  }
+
+  private async friendsCommand(args: string[]): Promise<{ message: string; data: unknown }> {
+    if (!this.friends) throw new AunCommandError("好友待办服务尚未就绪", 503, { code: "FRIEND_UNAVAILABLE" });
+    try {
+      if (args.length === 1 && args[0] === "list") return { message: "已读取各 Agent 好友白名单与待办", data: await this.friends.list() };
+      if ([4, 8].includes(args.length) && (args.length === 4 || args[4] === "--owner" && aidPattern.test(args[5]) && args[6] === "--revision" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(args[7])) && ["approve", "reject"].includes(args[0]) && args[2] === "--self" && aidPattern.test(args[3])) {
+        const data = await this.friends.decide(args[3], args[1], args[0] as "approve" | "reject", args.length === 8 ? { ownerAid: args[5], revision: args[7] } : undefined);
+        return { message: data.state === "approved" ? "该 Agent 好友白名单已保存并回读确认" : "该 Agent 好友申请已拒绝", data };
+      }
+      throw new FriendError("FRIEND_ARGUMENT_INVALID", "用法：aba aun friends list 或 approve|reject <申请ID> --self <Agent AID>");
+    } catch (error) { throw new AunCommandError(safeError(error), 409, { code: error instanceof FriendError ? error.code : "FRIEND_FAILED" }); }
+  }
+
+  private async repairOwnerCommand(args: string[], guard?: () => void): Promise<{ message: string; data: unknown }> {
     const [aid, flag, ownerAid] = args;
     if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid) || !aidPattern.test(ownerAid)) throw new AunFsError("INVALID_REQUEST", "用法：aba aun repair-owner <已连接 AID> --owner <Owner AID>");
     const client = this.clients.get(aid)?.client;
@@ -2419,6 +2547,7 @@ export class AunPlugin implements Plugin {
     this.repairingOwners.add(aid);
     try {
       let verified = await readAunOwnership(this.store!, client, aid);
+      guard?.();
       if (verified.type !== "agent" || !["consensus", "single_sided", "unbound"].includes(verified.ownership.status)) throw new AunFsError("OWNERSHIP_CONFLICT", "仅支持 agent 旧身份的同 Owner 修复，当前类型或归属状态不允许此操作");
       if (verified.declaredOwner && verified.declaredOwner !== ownerAid) throw new AunFsError("OWNERSHIP_CONFLICT", "指定 Owner 与已验签的现有 Owner 不同，修复命令不执行归属转移");
       let task: AunOwnershipTask | undefined;
@@ -2441,15 +2570,15 @@ export class AunPlugin implements Plugin {
           if (temporary) try { await temporary.close(); }
           catch (error) { this.context?.logger.warn("关闭临时归属客户端失败", { error: safeError(error) }); }
         }
-        try { verified = await readAunOwnership(this.store!, client, aid); }
+        try { verified = await readAunOwnership(this.store!, client, aid); guard?.(); }
         catch (error) {
-          throw new AunCommandError(`归属请求后核验失败，结果未知，请先核验后再决定是否重试：${safeError(error)}`, 502, { code: "OWNERSHIP_RESULT_UNKNOWN", stage: "verify", aid, ownerAid, operationId: task?.operation_id });
+          throw new AunCommandError(`归属请求后核验失败，结果未知，请先核验后再决定是否重试：${safeError(error)}`, 502, { code: "OWNERSHIP_RESULT_UNKNOWN", stage: "verify", aid, ownerAid, operationId: task?.operation_id ?? (operationError as { operation_id?: unknown } | undefined)?.operation_id });
         }
       }
       if (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== ownerAid) {
         if (operationError || task && !["pending", "completed"].includes(task.status) || verified.declaredOwner !== ownerAid) {
           const sdkError = operationError as { stringCode?: string; code?: string | number } | undefined;
-          throw new AunCommandError(`Owner 归属修复未完成：${operationError ? safeError(operationError) : `${task?.code ?? verified.ownership.status}：${task?.reason ?? "当前材料未形成目标 Owner 共识"}`}`, 502, { code: sdkError?.stringCode || sdkError?.code || task?.code || "OWNERSHIP_REPAIR_FAILED", stage: "bind", aid, ownerAid, operationId: task?.operation_id, ownership: verified.ownership });
+          throw new AunCommandError(`Owner 归属修复未完成：${operationError ? safeError(operationError) : `${task?.code ?? verified.ownership.status}：${task?.reason ?? "当前材料未形成目标 Owner 共识"}`}`, 502, { code: sdkError?.stringCode || sdkError?.code || task?.code || "OWNERSHIP_REPAIR_FAILED", stage: "bind", aid, ownerAid, operationId: task?.operation_id ?? (operationError as { operation_id?: unknown } | undefined)?.operation_id, ownership: verified.ownership });
         }
         return { message: "归属请求已提交，等待合法 Owner 确认；尚未达成双边共识", data: { aid, ownerAid, status: "pending", operationId: task?.operation_id, ownership: verified.ownership } };
       }
@@ -3268,7 +3397,7 @@ export class AunPlugin implements Plugin {
     try {
       await guard();
       if (current.nativeTask?.association === association && current.nativeTask.agentPlugin === agentPlugin && hasUnstartedDoubaoReceipt(current)) {
-        await threads.resetUnstartedNativeTask(current, guard);
+        await threads.resetUnstartedNativeTask(current, { agentPlugin, association }, guard);
         current.nativeTask = { ...current.nativeTask, state: "unstarted" };
       }
       if (!current.nativeTask) {
@@ -3294,14 +3423,13 @@ export class AunPlugin implements Plugin {
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
-          try {
-            result = await output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected));
-          } catch (error) {
-            if (error instanceof NativeTaskNotStartedError) {
-              await threads.resetUnstartedNativeTask({ ...topic, nativeTask: { agentPlugin, association, state: "unknown" } }, guard);
-            }
+          let created: NativeTaskResult;
+          try { created = await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected); }
+          catch (error) {
+            if (error instanceof NativeTaskNotStartedError) await threads.resetUnstartedNativeTask(topic, { agentPlugin, association }, guard);
             throw error;
           }
+          result = await output.finish(created);
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } }, false);

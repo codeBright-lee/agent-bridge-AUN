@@ -105,14 +105,7 @@ function Set-AutomaticBinding {
 
 function New-AutomaticAgentAid {
     param([string]$Id)
-    $prefix = switch ($Id) {
-        'workbuddy' { 'wb' }
-        'qwenwork' { 'qw' }
-        default { $null }
-    }
-    if ($prefix) { return "$prefix$(Get-Random -Minimum 10000 -Maximum 100000).agentid.cn" }
-    if ($Id -eq 'bridge') { return ('bridge-' + (-join (1..6 | ForEach-Object { '0123456789abcdefghijklmnopqrstuvwxyz'[(Get-Random -Minimum 0 -Maximum 36)] })) + '.agentid.cn') }
-    return ($Id + '-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.agentid.cn')
+    return ($Id + '-' + (-join (1..6 | ForEach-Object { '0123456789abcdefghijklmnopqrstuvwxyz'[(Get-Random -Minimum 0 -Maximum 36)] })) + '.agentid.cn')
 }
 
 function Get-AutomaticAgents {

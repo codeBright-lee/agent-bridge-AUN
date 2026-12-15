@@ -23,7 +23,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.56-rc.1",
+  version: "1.0.56-test.20261214.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -61,7 +61,8 @@ export class DoubaoPlugin {
       return this.enqueue(() => this.client!.probeLayout!(profile, operation, signal));
     },
   };
-  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal, allowDraft = false): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+    signal?.throwIfAborted();
     const client = this.client;
     if (!this.layouts || !client?.desktopIdentity) return;
     if (await this.layouts.enabled?.() === false) { client.setLayoutProfile?.(undefined); return; }
@@ -70,7 +71,7 @@ export class DoubaoPlugin {
     const result = await this.layouts.resolve(identity, signal);
     if (result.status === "disabled") { client.setLayoutProfile?.(undefined); return; }
     for (const candidate of result.candidates) {
-      if ((await client.probeLayout?.(candidate.profile, operation, signal))?.ok) {
+      if ((await client.probeLayout?.(candidate.profile, operation, signal, allowDraft))?.ok) {
         client.setLayoutProfile?.(candidate.profile);
         if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
         return { identity, hash: candidate.sha256 };
@@ -81,8 +82,13 @@ export class DoubaoPlugin {
     throw new AgentOperationError(result.guidance === "upgrade-required" ? "DESKTOP_VERSION_UPGRADE_REQUIRED" : result.guidance === "adaptation-pending" ? "DESKTOP_VERSION_ADAPTATION_PENDING" : "LAYOUT_COMPATIBILITY_UNCONFIRMED", "检查豆包布局", new Error(result.guidance === "upgrade-required" ? `请升级豆包桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `豆包布局暂不可用：${result.errorCode ?? "控件或原生页面检查未通过"}`));
   }
   private async createLayoutSession(name?: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.client?.recoverDraft) {
+      await this.prepareLayout("new-session", signal, true);
+      await this.client.recoverDraft(signal);
+    }
     const selected = await this.prepareLayout("new-session", signal);
-    await this.client!.createSession!(name);
+    await this.client!.createSession!(name, signal);
     if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
   }
   private readonly taskAbilities = new AgentTaskAbilities({
@@ -208,6 +214,7 @@ export class DoubaoPlugin {
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     }
     this.client = this.injectedClient ?? new DoubaoCdpClient({
+      dataDir: context.dataDir,
       port: this.activeCdpPort,
       conversationId: typeof context.config.conversationId === "string" ? context.config.conversationId : undefined,
       botId: typeof context.config.botId === "string" ? context.config.botId : undefined,
@@ -359,7 +366,12 @@ export class DoubaoPlugin {
   }
 
   private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+    signal?.throwIfAborted();
     const operation = attachments?.length ? "attachment" : "chat";
+    if (!expectedBlankToken && client.recoverDraft) {
+      await this.prepareLayout(operation, signal, true);
+      await client.recoverDraft(signal);
+    }
     const selected = await this.prepareLayout(operation, signal);
     let response: AgentResponse;
     try { response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage); }

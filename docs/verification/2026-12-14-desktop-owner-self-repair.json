@@ -1,0 +1,589 @@
+{
+  "sourceCommit": "8c0453b51ffc999f35209b1824d7a8812057b9e2",
+  "desktopVersion": "1.0.135",
+  "aunCandidateVersion": "1.0.93-test.20261214.2",
+  "npmPublished": false,
+  "localValidation": {
+    "full": {
+      "tests": 3530,
+      "passed": 3492,
+      "failed": 0,
+      "skipped": 38
+    },
+    "targetedPassed": 168,
+    "independentReviewPassed": 98,
+    "desktopUiPassed": 78,
+    "desktopCliPassed": 23,
+    "dotnetBuildWarnings": 0,
+    "dotnetBuildErrors": 0,
+    "packagePreflightPassed": true,
+    "isolatedPackageLoadPassed": true
+  },
+  "gateway246": {
+    "passed": true,
+    "build": {
+      "packageName": "agent-bridge-auncore",
+      "packageVersion": "1.0.93-test.20261214.2",
+      "sdkVersion": "0.5.47",
+      "node": "v22.16.0",
+      "pluginSha256": "7e6b794f23d817f519c4dc6c84dda152bdf61bd8494ef88f7a360355f2484675",
+      "desktopFriendsSha256": "76221a0d0a3acafba87606c613c2c331795eb9467537070237e7ccee6ab8a151",
+      "protocolSha256": "df6f63b3cb430d86ab0f83681071c539cd63a24ca58a862e51824399176d1f3a",
+      "scriptSha256": "0f0b1c1d0b51e67ed6b47189311e88b6d63c0a184665f8bf0875d77892fa4bbb"
+    },
+    "identities": {
+      "managerOwnerAid": "brt-131512.agentid.cn",
+      "targetAid": "agt-131512.agentid.cn",
+      "otherManagedAid": "ago-131512.agentid.cn",
+      "externalApplicantAid": "apt-131512.agentid.cn"
+    },
+    "ownerRepair": {
+      "before": {
+        "declaredOwner": "lihui7.agentid.cn",
+        "status": "single_sided",
+        "lock": "unlocked"
+      },
+      "repaired": {
+        "status": "confirmed",
+        "aid": "brt-131512.agentid.cn",
+        "ownerAid": "brt-131512.agentid.cn",
+        "operationId": "aec6efe4-693b-49ba-a9a0-a7165bdffa47",
+        "retainedPeers": []
+      },
+      "after": {
+        "declaredOwner": "brt-131512.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "brt-131512.agentid.cn",
+          "owner_aid": "brt-131512.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"cee4df87727d42bce0a68b8c1fd0ccf1b518c32784c2066cb0fe934b49a037e9\"",
+          "agent_md_sha256": "cee4df87727d42bce0a68b8c1fd0ccf1b518c32784c2066cb0fe934b49a037e9",
+          "archive_revision": 5010,
+          "owner_md_sha256": "2c9f6bbe742eb34c8c6437a20462b10636743c32d3b8acd3620f66daa426fcb7",
+          "owner_md_etag": "\"2c9f6bbe742eb34c8c6437a20462b10636743c32d3b8acd3620f66daa426fcb7\"",
+          "valid_until": 1828758547,
+          "owner_md": {
+            "owner_aid": "brt-131512.agentid.cn",
+            "bucket": "default",
+            "path": "sub_aids/brt-131512.agentid.cn/owner.md",
+            "exists": true,
+            "content": "---\nowner_aid: brt-131512.agentid.cn\nsub_aid: brt-131512.agentid.cn\nownership: {\"statement\":{\"version\":2,\"declaration_id\":\"c744b9a7-158e-4e33-aea7-9019b3e44b80\",\"owner_aid\":\"brt-131512.agentid.cn\",\"sub_aid\":\"brt-131512.agentid.cn\",\"relation_version\":1,\"declared_at\":1797222558},\"action\":\"declare\"}\n---\n<!-- AUN-SIGNATURE-OWNERSHIP-V2\ncert_fingerprint: sha256:ec8beacb5bd18c49748876af834735c2e2a9b2118ce8735f5288800713db333e\npublic_key_fingerprint: sha256:2b8275bf3d6851e7a65832c0c4c042c0eead9c7e8b76e9b0af88c2b2e3acfb49\ntimestamp: 1797222558\nsignature: MEUCIQCQ8+Zovi4ZsVok1SHLoBRzuw8oG4qZleqxYjj7h6JrjwIgbBbiSOF9HT+TBAFo+W0lxi9o2WtU2Q8dTEPnxFtTejo=\n-->",
+            "sha256": "2c9f6bbe742eb34c8c6437a20462b10636743c32d3b8acd3620f66daa426fcb7",
+            "observed_at": 1797222559
+          },
+          "checked_at": 1797222559685,
+          "cached": true
+        }
+      },
+      "steps": [
+        {
+          "id": "owner-send",
+          "label": "发送通知",
+          "status": "running",
+          "detail": "发送 Owner 通知：brt-131512.agentid.cn → brt-131512.agentid.cn；发送意图已保存。"
+        },
+        {
+          "id": "owner-send",
+          "label": "发送通知",
+          "status": "done",
+          "detail": "Owner 通知已提交或沿用原请求：brt-131512.agentid.cn → brt-131512.agentid.cn；未重复发送。"
+        },
+        {
+          "id": "owner-operation",
+          "label": "已取得 operation_id",
+          "status": "done",
+          "detail": "已取得 operation_id=aec6efe4-693b-49ba-a9a0-a7165bdffa47；提交时间=2026-12-14T04:29:20.129Z。"
+        },
+        {
+          "id": "owner-wait",
+          "label": "等待合法 Owner 确认",
+          "status": "running",
+          "detail": "等待合法 Owner brt-131512.agentid.cn 确认 brt-131512.agentid.cn；operation_id=aec6efe4-693b-49ba-a9a0-a7165bdffa47；取消后可恢复原请求。"
+        },
+        {
+          "id": "owner-wait",
+          "label": "等待合法 Owner 确认",
+          "status": "done",
+          "detail": "合法 Owner brt-131512.agentid.cn 的声明和归属共识已确认。"
+        },
+        {
+          "id": "owner-confirmed",
+          "label": "已确认",
+          "status": "done",
+          "detail": "已确认 brt-131512.agentid.cn 的声明与归属共识均为 brt-131512.agentid.cn；原 Agent 绑定保留。原允许列表未删除，请自行核对旧 Owner 的额外访问权限。"
+        }
+      ]
+    },
+    "managerSelfOwnership": {
+      "status": "consensus",
+      "ownerAid": "brt-131512.agentid.cn",
+      "relationVersion": 1,
+      "lock": "locked"
+    },
+    "relations": [
+      {
+        "subAid": "agt-131512.agentid.cn",
+        "ownerAid": "brt-131512.agentid.cn",
+        "status": "consensus",
+        "relationVersion": 1,
+        "lock": "locked"
+      },
+      {
+        "subAid": "ago-131512.agentid.cn",
+        "ownerAid": "brt-131512.agentid.cn",
+        "status": "consensus",
+        "relationVersion": 1,
+        "lock": "locked"
+      }
+    ],
+    "sameOwnerAdmission": {
+      "targetAid": "agt-131512.agentid.cn",
+      "peerAid": "ago-131512.agentid.cn",
+      "ownerAid": "brt-131512.agentid.cn",
+      "allowedByPolicy": true,
+      "chatSent": false
+    },
+    "approval": {
+      "inviteId": "friend-live-f5ccfa59-a6b1-433b-9c4f-a9343ada4022",
+      "messageId": "friend-live-message-c1fcd21e-fed7-43c2-bbf4-0ee8279c8e30",
+      "requestId": "201f9e0b1c634ad170551249c81bf0e5e31349b97997d0fb81d8cf3c58fb5c54",
+      "decision": "approve",
+      "requestState": "approved",
+      "allowedAids": {
+        "target": [
+          "friend-live-retained-131512.agentid.cn",
+          "apt-131512.agentid.cn"
+        ],
+        "otherManagedAgent": [
+          "friend-live-other-retained-131512.agentid.cn"
+        ]
+      },
+      "authenticatedEncryptedResult": {
+        "at": "2026-12-14T04:29:48.910Z",
+        "from": "brt-131512.agentid.cn",
+        "to": "apt-131512.agentid.cn",
+        "encrypted": true,
+        "invite_id": "friend-live-f5ccfa59-a6b1-433b-9c4f-a9343ada4022",
+        "applicant_aid": "apt-131512.agentid.cn",
+        "target_aid": "agt-131512.agentid.cn",
+        "responder_aid": "brt-131512.agentid.cn",
+        "status": "accepted",
+        "decision_id": "friend-decision-4359aac6-31f4-4473-99a6-c4dfb60f419a",
+        "decided_at_ms": 1797222587848,
+        "relation_version": 1
+      }
+    },
+    "rejection": {
+      "inviteId": "friend-live-8e147101-aa43-45e6-8998-6f52a405e714",
+      "messageId": "friend-live-message-ae7f1428-21ea-471e-a694-c0f3955972f1",
+      "requestId": "b09f05a73737e9011284e1cbf66f22bbfa71018ca3079afc5b0e9e3fcd1c9852",
+      "decision": "reject",
+      "requestState": "rejected",
+      "allowedAids": {
+        "target": [
+          "friend-live-retained-131512.agentid.cn"
+        ],
+        "otherManagedAgent": [
+          "friend-live-other-retained-131512.agentid.cn"
+        ]
+      },
+      "authenticatedEncryptedResult": {
+        "at": "2026-12-14T04:29:46.681Z",
+        "from": "brt-131512.agentid.cn",
+        "to": "apt-131512.agentid.cn",
+        "encrypted": true,
+        "invite_id": "friend-live-8e147101-aa43-45e6-8998-6f52a405e714",
+        "applicant_aid": "apt-131512.agentid.cn",
+        "target_aid": "agt-131512.agentid.cn",
+        "responder_aid": "brt-131512.agentid.cn",
+        "status": "rejected",
+        "decision_id": "friend-decision-367a0aa0-91f4-4995-afab-435c07489d27",
+        "decided_at_ms": 1797222585723,
+        "relation_version": 1
+      }
+    },
+    "restartRecovery": {
+      "targetAllowedAids": [
+        "friend-live-retained-131512.agentid.cn",
+        "apt-131512.agentid.cn"
+      ],
+      "otherAllowedAids": [
+        "friend-live-other-retained-131512.agentid.cn"
+      ],
+      "targetRequests": [
+        {
+          "id": "b09f05a73737e9011284e1cbf66f22bbfa71018ca3079afc5b0e9e3fcd1c9852",
+          "peer": "apt-131512.agentid.cn",
+          "state": "rejected"
+        },
+        {
+          "id": "201f9e0b1c634ad170551249c81bf0e5e31349b97997d0fb81d8cf3c58fb5c54",
+          "peer": "apt-131512.agentid.cn",
+          "state": "approved"
+        }
+      ]
+    },
+    "cleanupErrors": []
+  },
+  "runtime246": {
+    "passed": true,
+    "host": "DESKTOP-HANKUMD",
+    "sourceCommit": "8c0453b51ffc999f35209b1824d7a8812057b9e2",
+    "before": {
+      "pid": 2864,
+      "version": "1.0.92",
+      "status": "ready",
+      "bindings": {
+        "dshfor246.agentid.cn": "dsh",
+        "pa246.agentid.cn": "personal-assistant",
+        "qw246.agentid.cn": "qwenwork",
+        "zcode246.agentid.cn": "zcode",
+        "hms246.agentid.cn": "hermes",
+        "workbuddy246.agentid.cn": "workbuddy",
+        "doubao246.agentid.cn": "doubao",
+        "bridge246.agentid.cn": "manager",
+        "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+        "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+        "feishu246.agentid.cn": "feishu-desktop"
+      },
+      "groups": {
+        "muAgentBridge": [
+          "bridge246-verify-1116-v2.agentid.cn",
+          "bridge246-verify-1116.agentid.cn",
+          "bridge246.agentid.cn",
+          "cc-tunnel-246-20261120.agentid.cn",
+          "codex-tunnel246-1120.agentid.cn",
+          "doubao-0976f9f132da.agentid.cn",
+          "doubao246-auto-1116.agentid.cn",
+          "doubao246.agentid.cn",
+          "dsh-chrome-caef7ccf9864.agentid.cn",
+          "dsh-chrome-d6fc963062f5.agentid.cn",
+          "dshfor246.agentid.cn",
+          "feishu246.agentid.cn",
+          "hms246.agentid.cn",
+          "mobile-585df30b929c.agentid.cn",
+          "pa246.agentid.cn",
+          "qw246.agentid.cn",
+          "sdk31-246-100932.agentid.cn",
+          "workbuddy246.agentid.cn",
+          "zcode246.agentid.cn"
+        ],
+        "localMuAgentBridge": []
+      },
+      "policySha256": "D9ADB742D2EC986D6AE63B41C2C648B24930F7CB5170D0860D3AC63C702DD916"
+    },
+    "after": {
+      "pid": 4188,
+      "version": "1.0.93-test.20261214.2",
+      "status": "ready",
+      "bindings": {
+        "dshfor246.agentid.cn": "dsh",
+        "pa246.agentid.cn": "personal-assistant",
+        "qw246.agentid.cn": "qwenwork",
+        "zcode246.agentid.cn": "zcode",
+        "hms246.agentid.cn": "hermes",
+        "workbuddy246.agentid.cn": "workbuddy",
+        "doubao246.agentid.cn": "doubao",
+        "bridge246.agentid.cn": "manager",
+        "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+        "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel",
+        "feishu246.agentid.cn": "feishu-desktop"
+      },
+      "groups": {
+        "muAgentBridge": [
+          "bridge246-verify-1116-v2.agentid.cn",
+          "bridge246-verify-1116.agentid.cn",
+          "bridge246.agentid.cn",
+          "cc-tunnel-246-20261120.agentid.cn",
+          "codex-tunnel246-1120.agentid.cn",
+          "doubao-0976f9f132da.agentid.cn",
+          "doubao246-auto-1116.agentid.cn",
+          "doubao246.agentid.cn",
+          "dsh-chrome-caef7ccf9864.agentid.cn",
+          "dsh-chrome-d6fc963062f5.agentid.cn",
+          "dshfor246.agentid.cn",
+          "feishu246.agentid.cn",
+          "hms246.agentid.cn",
+          "mobile-585df30b929c.agentid.cn",
+          "pa246.agentid.cn",
+          "qw246.agentid.cn",
+          "sdk31-246-100932.agentid.cn",
+          "workbuddy246.agentid.cn",
+          "zcode246.agentid.cn"
+        ],
+        "localMuAgentBridge": []
+      },
+      "policySha256": "D9ADB742D2EC986D6AE63B41C2C648B24930F7CB5170D0860D3AC63C702DD916"
+    },
+    "persistentUserSession": {
+      "health": "ok",
+      "aun": {
+        "id": "aun",
+        "version": "1.0.93-test.20261214.2",
+        "status": "ready",
+        "type": "channel"
+      },
+      "bindingsPreserved": true,
+      "desktopMsi135Installed": false,
+      "note": "已恢复原 aba 用户会话计划任务，独立 SSH 会话核验后台常驻；只更新 AUN 候选，未安装 1.0.135 桌面。"
+    }
+  },
+  "msi193": {
+    "passed": true,
+    "stage": "普通用户安装、真实快捷方式、Owner 编辑和 JSON 接口验证通过",
+    "sourceCommit": "8c0453b51ffc999f35209b1824d7a8812057b9e2",
+    "version": "1.0.135",
+    "host": "DESKTOP-56VQH0B",
+    "msiSha256": "535e5200e7e8d54620f3969e3f27825970d7e6beb3bd151dc641e7d90e728623",
+    "bytes": 115065899,
+    "elevated": false,
+    "msiExitCode": 0,
+    "verifiedPortableFiles": 3331,
+    "verifiedDesktopFiles": 218,
+    "shortcuts": [
+      {
+        "path": "C:\\Users\\molian\\Desktop\\Agent Bridge 桌面.lnk",
+        "target": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\desktop\\agent-bridge-desktop.exe"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Agent Bridge 桌面.lnk",
+        "target": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\desktop\\agent-bridge-desktop.exe"
+      }
+    ],
+    "coreVersionPreserved": "1.0.111",
+    "gui": {
+      "passed": true,
+      "version": "1.0.135",
+      "startedAt": "2026-12-14T12:51:25.4494866+08:00",
+      "originalDraft": "",
+      "editAndClear": true,
+      "draftSurvivesRefresh": true,
+      "blankSubmissionConfirmed": true,
+      "operationId": "7d9c2293-970f-4632-bbe9-ffffd85df044",
+      "ownerAid": "bridge-a1b2c3.agentid.cn",
+      "checkedRows": [
+        "doubao",
+        "workbuddy"
+      ],
+      "finishedAt": "2026-12-14T12:52:02.5629113+08:00"
+    },
+    "final": {
+      "passed": true,
+      "at": "2026-12-14T12:51:25.6749814+08:00",
+      "elevated": false,
+      "process": [
+        {
+          "Id": 19444,
+          "SessionId": 3,
+          "MainWindowTitle": "Agent Bridge 桌面 1.0.135"
+        }
+      ],
+      "json": {
+        "status": {
+          "ok": true,
+          "protocolVersion": 1,
+          "bridgeAid": "bridge-a1b2c3.agentid.cn",
+          "ownerAid": "bridge-a1b2c3.agentid.cn",
+          "running": true,
+          "error": null
+        },
+        "scan": {
+          "ok": true,
+          "protocolVersion": 1,
+          "agents": [
+            {
+              "id": "workbuddy",
+              "bound": true,
+              "aid": "wb80648.agentid.cn",
+              "status": "ready"
+            },
+            {
+              "id": "qwenwork",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "doubao",
+              "bound": true,
+              "aid": "doubao-dkzsl0.agentid.cn",
+              "status": "ready"
+            },
+            {
+              "id": "dsh",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "dsh-chrome",
+              "bound": false,
+              "aid": null,
+              "status": "manual-only"
+            },
+            {
+              "id": "chatgpt",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "zcode",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "hermes",
+              "bound": false,
+              "aid": null,
+              "status": null
+            },
+            {
+              "id": "feishu-desktop",
+              "bound": false,
+              "aid": null,
+              "status": "manual-only"
+            }
+          ]
+        },
+        "inspection-status": {
+          "ok": true,
+          "protocolVersion": 1
+        },
+        "network-status": {
+          "ok": true,
+          "protocolVersion": 1
+        }
+      },
+      "fileVersion": "1.0.135+8c0453b51ffc999f35209b1824d7a8812057b9e2",
+      "desktopErrorLog": {
+        "exists": false
+      },
+      "desktopMsi": [
+        {
+          "Name": "agent-bridge-desktop-1.0.135.msi",
+          "Length": 115065899
+        }
+      ],
+      "msiSha256": "535e5200e7e8d54620f3969e3f27825970d7e6beb3bd151dc641e7d90e728623"
+    },
+    "delivery": {
+      "passed": true,
+      "desktop": "C:\\Users\\molian\\Desktop",
+      "msi": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.135.msi",
+      "msiSha256": "535e5200e7e8d54620f3969e3f27825970d7e6beb3bd151dc641e7d90e728623",
+      "removed": [
+        "agent-bridge-desktop-1.0.132.msi"
+      ],
+      "desktopMsi": [
+        {
+          "Name": "agent-bridge-desktop-1.0.135.msi",
+          "Length": 115065899
+        }
+      ]
+    },
+    "previousAttempts": [
+      {
+        "stage": "前置后台探测",
+        "passed": false,
+        "msiExecuted": false,
+        "reason": "后台地址残留但进程已退出，恢复后台后重新安装。"
+      },
+      {
+        "stage": "安装后启动检查",
+        "passed": false,
+        "msiExitCode": 0,
+        "reason": "验收脚本仅等待 3 秒即判断未运行；随后真实快捷方式和 UI 验证通过，保留原失败记录。"
+      }
+    ]
+  },
+  "friendsAndAgent193": {
+    "passed": true,
+    "chat": {
+      "passed": true,
+      "stage": "调用桌面 Agent",
+      "checks": [],
+      "manager": "bridge-a1b2c3.agentid.cn",
+      "target": "wb80648.agentid.cn",
+      "caller": "chk-f0aeba.agentid.cn",
+      "requestId": "e2f9921a9e6b21f3f854cc6f66896804be8f7b35aeb26802aa983f34cdb10b6a",
+      "friendResult": {
+        "at": "2026-12-14T04:50:12.199Z",
+        "from": "bridge-a1b2c3.agentid.cn",
+        "to": "chk-f0aeba.agentid.cn",
+        "encrypted": true,
+        "invite_id": "friend-live-6c167cc2-6f2b-4598-8e72-d783b57cfd73",
+        "applicant_aid": "chk-f0aeba.agentid.cn",
+        "target_aid": "wb80648.agentid.cn",
+        "responder_aid": "bridge-a1b2c3.agentid.cn",
+        "status": "accepted",
+        "decision_id": "friend-decision-fa267744-b844-409d-a8c3-97ab8d917238",
+        "decided_at_ms": 1797223809686,
+        "relation_version": 1
+      },
+      "reply": {
+        "text": "巡检通过a7ee02",
+        "thread_id": "check-8d4a6a6c-81c9-4a08-b616-b0e934c3815a",
+        "role": "reply"
+      }
+    },
+    "finalReadback": {
+      "passed": true,
+      "at": "2026-12-14T12:54:49.0757736+08:00",
+      "removedTasks": [
+        "AgentBridge-Desktop-Owner-135",
+        "AgentBridge-Desktop-Final-135"
+      ],
+      "agents": [
+        {
+          "aid": "doubao-dkzsl0.agentid.cn",
+          "ownerAid": "bridge-a1b2c3.agentid.cn",
+          "canApprove": true,
+          "allowedAids": [],
+          "requests": [],
+          "error": null
+        },
+        {
+          "aid": "wb80648.agentid.cn",
+          "ownerAid": "bridge-a1b2c3.agentid.cn",
+          "canApprove": true,
+          "allowedAids": [
+            "chk-f0aeba.agentid.cn"
+          ],
+          "requests": [
+            {
+              "id": "e2f9921a9e6b21f3f854cc6f66896804be8f7b35aeb26802aa983f34cdb10b6a",
+              "peer": "chk-f0aeba.agentid.cn",
+              "state": "approved",
+              "createdAt": 1797223804225,
+              "expiresAt": 1797483004225,
+              "revision": "e17a54d1-1f1b-4d90-92d7-34eaa63ab33a",
+              "introduction": "隔离验收：请允许该测试身份联系目标 Agent"
+            }
+          ],
+          "error": null
+        }
+      ],
+      "remainingTemporaryTasks": []
+    },
+    "note": "外部身份直接请求 WorkBuddy AID，由 Bridge Owner 审批；已收到加密 accepted 与真实回复，豆包白名单未混入。手机实体 App 本轮未重测。"
+  },
+  "onboarding193": {
+    "passed": false,
+    "taskId": "d9719ba3-010b-4075-98d9-c84af57b06df",
+    "taskStatus": "failed",
+    "errorCode": "EPERM",
+    "operation": "rename status.json.<pid>.new → status.json",
+    "location": "installer/node/desktop-tasks.ts 的 persist",
+    "note": "安装器续跑自带消息测试时写进度文件失败；两项关联已保存，独立 WorkBuddy 好友调用验证成功。未修复该文件占用问题，不把该任务标为通过。"
+  },
+  "limitations": [
+    "未发布 npm，未合并主线；AUN 为候选测试版本。",
+    ".246 未安装 1.0.135 桌面 MSI；桌面界面验收在 .193 完成。",
+    "安装器续跑任务因进度文件 EPERM 仍报告失败，不能据此声称全新安装全部自动步骤验收通过。",
+    "手机实体 App 本轮未重测，未修改 ACP-APP 或 EvolCore。"
+  ]
+}

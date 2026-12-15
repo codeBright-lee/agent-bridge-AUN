@@ -43,7 +43,7 @@ export class InstallerUi implements Wizard {
   private work?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private readonly server = createServer((req, res) => void this.handle(req, res));
-  constructor(readonly context: Paths, readonly log: Journal) { this.marker = join(context.local, "mu-agent-bridge", "installer-ui.json"); }
+  constructor(readonly context: Paths, readonly log: Journal) { this.marker = join(context.local, "agent-bridge-aun", "installer-ui.json"); }
   status(message: string): void { this.heading = message; this.log.write(message); }
   progress(step: SetupStep): void { this.steps.set(step.id, { ...step }); }
   ask(message: string, initial = "", confirm = false): Promise<string> {
@@ -136,7 +136,7 @@ export class InstallerUi implements Wizard {
   }
 }
 export async function closeExistingUi(context: Paths): Promise<void> {
-  const file = join(context.local, "mu-agent-bridge", "installer-ui.json");
+  const file = join(context.local, "agent-bridge-aun", "installer-ui.json");
   let value: any;
   try { value = JSON.parse(await readFile(file, "utf8")); } catch { return; }
   if (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535 || !/^[a-f0-9]{64}$/.test(value.token ?? "")) return;

@@ -33,7 +33,7 @@ export interface Paths { install: string; state: string; user: string; local: st
 export function paths(install = resolve(__dirname, ".."), env = process.env): Paths {
   const home = env.USERPROFILE ?? homedir();
   const local = env.LOCALAPPDATA ?? join(home, "AppData", "Local");
-  const temp = env.TMPDIR ?? join(local, "mu-agent-bridge", "temporary", randomUUID());
+  const temp = env.TMPDIR ?? join(local, "agent-bridge-aun", "temporary", randomUUID());
   return { install, home, local, temp, user: join(home, ".agent-bridge"), state: resolve(env.AGENT_BRIDGE_STATE_DIR ?? join(home, ".agent-bridge", "state")), node: join(install, "runtime", "node.exe"), cli: join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), host: join(install, "windows-host.exe") };
 }
 export async function migrateLegacyUserConfig(home: string): Promise<void> {
@@ -98,7 +98,7 @@ export class Journal {
   readonly file: string;
   offset: number;
   step = "准备";
-  constructor(readonly context: Paths) { this.file = join(context.local, "mu-agent-bridge", "maintenance.log"); mkdirSync(dirname(this.file), { recursive: true }); appendFileSync(this.file, "", "utf8"); this.offset = statSync(this.file).size; }
+  constructor(readonly context: Paths) { this.file = join(context.local, "agent-bridge-aun", "maintenance.log"); mkdirSync(dirname(this.file), { recursive: true }); appendFileSync(this.file, "", "utf8"); this.offset = statSync(this.file).size; }
   write(message: string): void {
     const limit = 2 * 1024 * 1024;
     const line = Buffer.from(`${new Date().toISOString()} [${this.step}] ${message}\r\n`);

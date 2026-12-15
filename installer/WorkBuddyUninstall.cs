@@ -33,7 +33,7 @@ internal sealed class PackageInfo
 internal static class WorkBuddyUninstall
 {
     private static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    private static readonly string InstallRoot = Path.GetFullPath(Path.Combine(Local, "mu-agent-bridge"));
+    private static readonly string InstallRoot = Path.GetFullPath(Path.Combine(Local, "agent-bridge-aun"));
     private static readonly string LogFile = Path.Combine(Local, "agent-bridge-uninstall.log");
     private static readonly object LogLock = new object();
     private static Form form;

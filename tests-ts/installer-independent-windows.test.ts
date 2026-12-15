@@ -34,7 +34,7 @@ const { paths } = require(${JSON.stringify(common)});
     const local = join(directory, "Local"); await mkdir(local);
     const aunHome = join(directory, "AUN"), hermesHome = join(directory, "Hermes");
     caller = spawn(process.execPath, [launcher], { stdio: "ignore", env: { ...process.env, USERPROFILE: directory, LOCALAPPDATA: local, APPDATA: join(directory, "Roaming"), TMPDIR: directory, AUN_HOME: aunHome, HERMES_HOME: hermesHome, MAB_INSTALLER_TASK_WORKER: "" } });
-    const runs = join(local, "mu-agent-bridge", "install-runs");
+    const runs = join(local, "agent-bridge-aun", "install-runs");
     let result: { code: number } | undefined, output = "";
     for (let i = 0; i < 120; i++) {
       const names = await readdir(runs).catch(() => []);

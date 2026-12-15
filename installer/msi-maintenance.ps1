@@ -11,7 +11,7 @@ $request = @{ Operation = $Operation; RemoveUserData = $RemoveUserData; RemoveBi
 $Operation = $request.Operation
 $RemoveUserData = $request.RemoveUserData
 $RemoveBindings = $request.RemoveBindings
-$log = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\maintenance.log'
+$log = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\maintenance.log'
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 try {
     Add-Content -LiteralPath $log -Encoding UTF8 -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') 开始 $Operation，清除数据=$RemoveUserData，清除关联=$RemoveBindings。"

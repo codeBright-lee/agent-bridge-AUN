@@ -11,7 +11,7 @@ const xml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;"
 export async function independentInstall(context: Paths, source: string): Promise<boolean> {
   if (process.platform !== "win32" || process.env.MAB_INSTALLER_TASK_WORKER === "1") return false;
   const name = `AgentBridge-Install-${randomUUID()}`;
-  const directory = join(context.local, "mu-agent-bridge", "install-runs", name);
+  const directory = join(context.local, "agent-bridge-aun", "install-runs", name);
   const runner = join(directory, "worker.cjs"), output = join(directory, "output.log"), result = join(directory, "result.json");
   const cancellation = join(directory, "cancel");
   await mkdir(directory, { recursive: true });

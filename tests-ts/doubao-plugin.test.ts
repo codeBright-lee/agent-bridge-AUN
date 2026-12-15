@@ -940,7 +940,11 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
     }
     assert.equal(typeof (client as any).createSession, "function");
     draft = "用户尚未发送的内容";
-    await assert.rejects((client as any).createSession(), /未发送内容/);
+    const draftUrl = page.location.pathname, draftRequests = bodies.length;
+    await assert.rejects((client as any).createSession(), (error: any) => error.code === "DOUBAO_DRAFT_PENDING" && /草稿.*尚未新建或发送/.test(error.message));
+    assert.equal(draft, "用户尚未发送的内容");
+    assert.equal(page.location.pathname, draftUrl);
+    assert.equal(bodies.length, draftRequests);
     draft = "";
     const count = bodies.length;
     await (client as any).createSession();
@@ -959,6 +963,129 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
 
+test("豆包新建和续聊先只读预检再处理草稿与复检，空白任务句柄不重复清理", async () => {
+  const calls: string[] = [];
+  const client: any = { recoverDraft: async () => { calls.push("清理"); }, createSession: async () => { calls.push("新建"); },
+    complete: async () => { calls.push("发送"); return { text: "回复", sessionId: "123" }; } };
+  const plugin = new DoubaoPlugin(client) as any;
+  plugin.client = client;
+  plugin.prepareLayout = async (_operation: unknown, _signal: unknown, allowDraft: boolean) => { calls.push(allowDraft ? "预检" : "布局"); };
+  await plugin.createLayoutSession();
+  assert.deepEqual(calls.splice(0), ["预检", "清理", "布局", "新建"]);
+  await plugin.completeWithSandboxRecovery(client, "续聊");
+  assert.deepEqual(calls.splice(0), ["预检", "清理", "布局", "发送"]);
+  await plugin.completeWithSandboxRecovery(client, "已绑定空白任务", undefined, undefined, "", "blank-token");
+  assert.deepEqual(calls, ["布局", "发送"]);
+});
+
+test("豆包只读预检拒绝布局时不备份清空草稿", async () => {
+  let clears = 0;
+  const client: any = { recoverDraft: async () => { clears++; }, createSession: async () => {}, complete: async () => {} };
+  const plugin = new DoubaoPlugin(client) as any; plugin.client = client;
+  plugin.prepareLayout = async () => { throw new Error("布局未通过"); };
+  await assert.rejects(plugin.createLayoutSession(), /布局未通过/);
+  await assert.rejects(plugin.completeWithSandboxRecovery(client, "新问题"), /布局未通过/);
+  assert.equal(clears, 0);
+});
+
+function draftPage(dataDir: string, issue = "") {
+  let text = "残留引用和未发送内容", clicks = 0, clears = 0, submissions = 0;
+  const original = { type: "doc", content: [{ type: "paragraph", content: [{ type: "mention", attrs: { id: "引用-id", label: "引用" } }, { type: "text", text }] }] };
+  let doc: any = original;
+  const bodies: any[] = [];
+  const editor = { getJSON: () => doc, getHTML: () => "<p>完整引用</p>", get isEmpty() { return !text; },
+    commands: { clearContent: () => {
+      const saved = JSON.parse(readFileSync(join(dataDir, "draft-recovery.jsonl"), "utf8").trim().split("\n").at(-1)!);
+      assert.deepEqual(saved.doc, original, "清理前必须完整备份引用节点");
+      assert.equal(saved.html, "<p>完整引用</p>");
+      clears++;
+      if (issue === "清理失败") return false;
+      text = ""; doc = { type: "doc", content: [{ type: "paragraph" }] }; return true;
+    } },
+  };
+  const editable = { editor };
+  const input = { get innerText() { return text; }, querySelector: () => editable, querySelectorAll: () => [editable] };
+  const page: any = { location: { pathname: "/chat/123", href: "chrome://doubao-chat/chat/123" }, window: {},
+    URL, AbortController, TextDecoder, navigator: { userAgent: "SamanthaDoubao/2.39.20" }, performance: { getEntriesByType: () => [] },
+    document: { querySelector: (selector: string) => selector.includes("create_conversation_button")
+      ? { getAttribute: () => null, click: () => { clicks++; page.location.pathname = "/chat"; page.location.href = "chrome://doubao-chat/chat"; } }
+      : selector.includes("停止生成") || selector.includes("stop_button") ? issue === "生成中" ? {} : null : input,
+      querySelectorAll: (selector: string) => selector.includes("chat_input_input") ? issue === "重复控件" ? [input, input] : [input] : [] },
+    fetch: async (_url: string, options: { body: string }) => { bodies.push(JSON.parse(options.body)); submissions++; return new Response('event: SSE_ACK\ndata: {"ack_client_meta":{"conversation_id":"456"}}\n\nevent: CHUNK_DELTA\ndata: {"text":"本轮回复"}\n\n'); },
+  };
+  page.window['@flow-web/desktop:stable'] = issue === "缺少原生模块" ? undefined : [];
+  if (issue === "错误页面") page.location.pathname = "/settings";
+  const client = new DoubaoCdpClient({ mode: "chat", dataDir, timeoutMs: 5000 } as any) as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => {
+    const result = runInNewContext(expression, page);
+    if (issue === "并发输入" && result && typeof result === "object" && "doc" in result) text = "稍后新输入";
+    return result;
+  };
+  return { client, original, bodies, state: () => ({ text, clicks, clears, submissions }) };
+}
+
+test("豆包完整备份富文本草稿后清空并继续新建发送，草稿不混入新消息", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-draft-"));
+  const f = draftPage(root);
+  try {
+    await f.client.createSession();
+    assert.deepEqual(f.state(), { text: "", clicks: 1, clears: 1, submissions: 0 });
+    const result = await f.client.complete("本轮新问题", undefined, undefined, "");
+    assert.equal(result.text, "本轮回复"); assert.equal(f.state().submissions, 1);
+    assert.equal(f.bodies[0].messages[0].content_block[0].content.text_block.text, "本轮新问题");
+    const saved = JSON.parse((await readFile(join(root, "draft-recovery.jsonl"), "utf8")).trim());
+    assert.equal(saved.url, "chrome://doubao-chat/chat/123"); assert.deepEqual(saved.doc, f.original);
+  } finally { await f.client.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("豆包续聊也先备份并清除残留输入，只发送本轮正文", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-draft-continue-"));
+  const f = draftPage(root);
+  try {
+    const plugin = new DoubaoPlugin(f.client);
+    const result = await (plugin as any).completeWithSandboxRecovery(f.client, "本轮续聊", undefined, undefined, "123");
+    assert.equal(result.text, "本轮回复"); assert.deepEqual(f.state(), { text: "", clicks: 0, clears: 1, submissions: 1 });
+    assert.equal(f.bodies[0].client_meta.conversation_id, "123");
+  } finally { await f.client.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+for (const issue of ["备份失败", "并发输入", "生成中", "清理失败"]) test(`豆包草稿${issue}时保留输入，不新建或发送且返回明确未开始码`, async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-draft-fail-"));
+  const dir = issue === "备份失败" ? join(root, "blocked") : root;
+  if (issue === "备份失败") await writeFile(dir, "不可作为目录");
+  const f = draftPage(dir, issue);
+  try {
+    await assert.rejects(f.client.createSession(), (error: any) => error.code === "DOUBAO_DRAFT_PENDING");
+    assert.equal(f.state().clicks, 0); assert.equal(f.state().submissions, 0);
+    assert.ok(f.state().text); assert.equal(f.state().clears, issue === "清理失败" ? 1 : 0);
+  } finally { await f.client.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+for (const issue of ["重复控件", "错误页面", "缺少原生模块"]) test(`豆包草稿清理遇到${issue}时保持原输入`, async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-draft-layout-")), f = draftPage(root, issue);
+  try {
+    await assert.rejects(f.client.recoverDraft(), (error: any) => error.code === "DOUBAO_DRAFT_PENDING");
+    assert.equal(f.state().clears, 0); assert.ok(f.state().text);
+    assert.equal(f.state().clicks, 0); assert.equal(f.state().submissions, 0);
+  } finally { await f.client.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("豆包草稿备份完成时取消请求，不继续清空或发送", async t => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-draft-abort-")), f = draftPage(root), controller = new AbortController();
+  const append = fsPromises.appendFile;
+  t.mock.method(fsPromises, "appendFile", async (...args: Parameters<typeof append>) => {
+    await append(...args); controller.abort(new Error("请求已撤销"));
+  });
+  try {
+    const plugin = new DoubaoPlugin(f.client);
+    await assert.rejects((plugin as any).completeWithSandboxRecovery(f.client, "新问题", controller.signal), /请求已(?:撤销|取消)/);
+    assert.equal(f.state().clears, 0); assert.ok(f.state().text);
+    assert.equal(f.state().clicks, 0); assert.equal(f.state().submissions, 0);
+    assert.deepEqual(JSON.parse((await readFile(join(root, "draft-recovery.jsonl"), "utf8")).trim()).doc, f.original);
+  } finally { await f.client.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("豆包新会话等待最多 30 秒且仍受 timeoutMs 限制", async () => {
   const originalNow = Date.now;
   const originalSetTimeout = globalThis.setTimeout;
@@ -973,6 +1100,7 @@ test("豆包新会话等待最多 30 秒且仍受 timeoutMs 限制", async () =>
   clients.push(client);
   let snapshots = 0;
   (client as any).connect = async () => {};
+  (client as any).recoverDraft = async () => {};
   (client as any).evaluate = async (expression: string) => expression.includes("create_conversation_button")
     ? true
     : (++snapshots < 3 ? { blank: false, input: "", messages: 1 } : { blank: true, input: "", messages: 0 });
@@ -981,6 +1109,7 @@ test("豆包新会话等待最多 30 秒且仍受 timeoutMs 限制", async () =>
   clients.push(shortClient);
   let shortSnapshots = 0;
   (shortClient as any).connect = async () => {};
+  (shortClient as any).recoverDraft = async () => {};
   (shortClient as any).evaluate = async (expression: string) => expression.includes("create_conversation_button")
     ? true
     : (++shortSnapshots, { blank: false, input: "", messages: 1 });
@@ -1337,12 +1466,13 @@ test("豆包非端口连接错误不结束人工进程", async () => {
   }
 });
 
-test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原会话", async () => {
+test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原会话", async t => {
   const root = await mkdtemp(join(tmpdir(), "doubao-cleanup-error-"));
   const executable = join(root, "Doubao.exe");
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   await writeFile(executable, "");
   let connected = true, connections = 0, restarted = false;
+  t.mock.method(DoubaoCdpClient.prototype, "recoverDraft", async () => {});
   const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => { connections++; if (!connected) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" }); });
   const connectionState = mock.method(DoubaoCdpClient.prototype, "connected", () => connected);
   const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async (path: string, keepPort?: number) => {

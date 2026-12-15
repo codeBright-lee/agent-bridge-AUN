@@ -42,7 +42,7 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     const environment = { ...process.env, PATH: "", LOCALAPPDATA: local, USERPROFILE: directory, APPDATA: join(directory, "Roaming"), MAB_SCRIPT_TRACE: trace, TMPDIR: directory };
     const preview = await execute(process.execPath, [script, "--preview"], { env: environment });
     assert.match(preview.stdout, /预览验证通过/);
-    assert.equal(existsSync(join(local, "mu-agent-bridge", "runtime", "node.exe")), false);
+    assert.equal(existsSync(join(local, "agent-bridge-aun", "runtime", "node.exe")), false);
     assert.deepEqual((await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [["self-test"]]);
     await execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: environment });
     const calls = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line));
@@ -50,7 +50,7 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     await execute(process.execPath, [script, "--owner", "owner.agentid.cn", "--no-desktop-restart"], { env: environment });
     const noRestartCalls = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(noRestartCalls.at(-1), ["automatic", "--owner", "owner.agentid.cn", "--no-desktop-restart"]);
-    const installed = join(local, "mu-agent-bridge");
+    const installed = join(local, "agent-bridge-aun");
     assert.ok(existsSync(join(installed, "runtime", "node.exe")));
     assert.equal(await readFile(join(installed, chinesePath), "utf8"), "校验中文文件名与内容");
     await assert.rejects(execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: { ...environment, MAB_SCRIPT_RESULT: "2" } }), (error: any) => error.code === 2 && /部分办公 AI 关联未完成/.test(error.stdout));

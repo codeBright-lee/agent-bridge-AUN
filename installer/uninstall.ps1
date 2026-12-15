@@ -18,10 +18,12 @@ function Get-MabCli {
     param([string]$CommandLine)
     $tokens = @([regex]::Matches($CommandLine, '"([^"]*)"|(\S+)') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
     if ($tokens.Count -lt 3) { return }
-    if ($tokens.Count -eq 5 -and $tokens[1] -eq 'run-hidden' -and [IO.Path]::GetFullPath($tokens[0]) -ieq (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\windows-host.exe')) { $tokens = @($tokens[2..4]) }
+    if ($tokens.Count -eq 5 -and $tokens[1] -eq 'run-hidden' -and [IO.Path]::GetFullPath($tokens[0]) -iin @((Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\windows-host.exe'), (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\windows-host.exe'))) { $tokens = @($tokens[2..4]) }
     if ([IO.Path]::GetFileName($tokens[0]) -ine 'node.exe') { return }
     if ($tokens[2] -eq 'daemon') {
-        $install = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge'
+        $install = Split-Path (Split-Path ([IO.Path]::GetFullPath($tokens[1])) -Parent) -Parent
+        $roots = @((Join-Path $env:LOCALAPPDATA 'agent-bridge-aun'), (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge'))
+        if ($install -notin $roots) { return }
         if ([IO.Path]::GetFullPath($tokens[0]) -ine (Join-Path $install 'runtime\node.exe') -or [IO.Path]::GetFullPath($tokens[1]) -ine (Join-Path $install 'node\entry.js')) { return }
         foreach ($name in @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge')) {
             $cli = Join-Path $install "app\node_modules\$name\dist\src-ts\cli.js"
@@ -85,7 +87,11 @@ function Get-BridgeProgramInstallation {
     param([string]$Directory)
     $sourcePath = Join-Path $Directory 'install-source.json'
     $source = if (Test-Path -LiteralPath $sourcePath -PathType Leaf) { Read-UninstallJson $sourcePath } else { $null }
-    $registration = Get-ItemProperty -LiteralPath 'HKCU:\Software\mu-agent-bridge' -ErrorAction SilentlyContinue
+    $registration = $null
+    foreach ($key in @('HKCU:\Software\agent-bridge-aun', 'HKCU:\Software\mu-agent-bridge')) {
+        $candidate = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        if ($candidate.InstallLocation -and [IO.Path]::GetFullPath([string]$candidate.InstallLocation).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath($Directory).TrimEnd('\', '/')) { $registration = $candidate; break }
+    }
     if ($source.packaging -eq 'msi-online' -or $registration.ProductCode) {
         if ($registration.ProductCode -notmatch '^\{[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\}$' -or -not $registration.InstallLocation -or
             [IO.Path]::GetFullPath([string]$registration.InstallLocation).TrimEnd('\', '/') -ine [IO.Path]::GetFullPath($Directory).TrimEnd('\', '/')) {
@@ -131,7 +137,10 @@ function Remove-BridgeProgramFiles {
 function New-BridgeUninstallPlan {
     param([switch]$StopOnly)
     $state = Get-BridgeMaintenanceState
-    $install = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge'
+    $install = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun'
+    foreach ($candidate in @($install, (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge'))) {
+        if ((Test-Path -LiteralPath (Join-Path $candidate 'install-source.json')) -or (Test-Path -LiteralPath (Join-Path $candidate 'bundle.json'))) { $install = $candidate; break }
+    }
     foreach ($path in @($install, (Join-Path $install 'app'), (Join-Path $install 'app\node_modules'), $state.Root, (Join-Path $state.Root 'npm'), (Join-Path $env:USERPROFILE '.mab'), (Join-Path $env:USERPROFILE '.agent-bridge'))) { Assert-BridgeDirectory $path }
     $packages = @{}
     $unverified = @()
@@ -160,7 +169,7 @@ function New-BridgeUninstallPlan {
     }
     # 只处理本项目已知包名，npm 目录中其它工具保留。
     $names = @('mu-agent-daemon', 'mu-agent-bridge', 'agent-bridge-abweb', 'agent-bridge-aun', 'agent-bridge-auncore', 'agent-bridge-chatgpt', 'agent-bridge-claude-cli', 'agent-bridge-codex-cli', 'agent-bridge-cc-tunnel', 'agent-bridge-codex-tunnel', 'agent-bridge-doubao', 'agent-bridge-dsh', 'agent-bridge-dsh-chrome', 'agent-bridge-feishu', 'agent-bridge-feishu-desktop', 'agent-bridge-hermes', 'agent-bridge-manager', 'agent-bridge-pa', 'agent-bridge-personal-assistant', 'agent-bridge-qwenwork', 'agent-bridge-workbuddy', 'agent-bridge-zcode')
-    $modules += Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\app\node_modules'
+    $modules += Join-Path $install 'app\node_modules'
     foreach ($name in $names) {
         Assert-BridgeDirectory (Join-Path $state.Root "npm\$name")
         Assert-BridgeDirectory (Join-Path $state.Root "npm\$name\node_modules")
@@ -183,22 +192,25 @@ function New-BridgeUninstallPlan {
     foreach ($protected in @($env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, $env:WINDIR, $env:ProgramFiles, [IO.Path]::GetPathRoot($rootPath))) {
         if ($protected -and $rootPath -ieq ([IO.Path]::GetFullPath($protected).TrimEnd('\'))) { throw 'Bridge 状态路径指向系统或用户根目录，已停止卸载。' }
     }
+    $maintenanceName = 'agent-bridge-aun'
+    if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\agent-bridge-aun\Maintenance.exe')) -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon\Maintenance.exe'))) { $maintenanceName = 'mu-agent-daemon' }
     return [pscustomobject]@{
         State = $state; Packages = @($packages.Values); UnverifiedDirectories = $unverified; Processes = $processes; Tasks = @($tasks | ForEach-Object { $_.Name })
         Prefixes = @($modules | ForEach-Object { Split-Path $_ -Parent } | Select-Object -Unique)
         UserDirectory = (Join-Path $env:USERPROFILE '.agent-bridge')
         LegacyUserDirectory = (Join-Path $env:USERPROFILE '.mab')
         AgentDirectory = (Join-Path $env:USERPROFILE '.agent-bridge')
-        InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon')
-        LegacyDirectory = (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge')
+        InstallDirectory = (Join-Path $env:LOCALAPPDATA ('Programs\' + $maintenanceName))
+        LegacyDirectory = $install
         ProgramInstallation = $programInstallation
-        RegistryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mu-agent-daemon'
-        Shortcut = (Join-Path (Get-BridgeProgramsDirectory) 'mu-agent-daemon 安装维护.lnk')
+        RegistryKey = ('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\' + $maintenanceName)
+        Shortcut = (Join-Path (Get-BridgeProgramsDirectory) ($maintenanceName + ' 安装维护.lnk'))
     }
 }
 
 function Close-BridgeInstallerUi {
-    $path = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\installer-ui.json'
+    $path = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\installer-ui.json'
+    if (-not (Test-Path -LiteralPath $path)) { $path = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\installer-ui.json' }
     if (-not (Test-Path -LiteralPath $path)) { return }
     $ui = Read-UninstallJson $path
     if ($ui.port -lt 1 -or $ui.port -gt 65535 -or $ui.token -notmatch '^[a-f0-9]{64}$') { throw '安装界面记录无效，未继续卸载。' }
@@ -285,7 +297,7 @@ function Remove-BridgePath {
     # Node.js 的递归删除支持长路径，并且不会沿目录链接删除其它位置的内容。
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     if ($node) {
-        if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('mu-agent-bridge\temporary\' + [guid]::NewGuid().ToString('N')) }
+        if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('agent-bridge-aun\temporary\' + [guid]::NewGuid().ToString('N')) }
         New-Item -ItemType Directory -Force $env:TMPDIR | Out-Null
         $scriptPath = Join-Path $env:TMPDIR ('uninstall-cleanup-' + [guid]::NewGuid().ToString('N') + '.cjs')
         try {
@@ -389,7 +401,7 @@ function Invoke-BridgeUninstall {
     foreach ($prefix in $Plan.Prefixes) {
         foreach ($name in @('aba', 'aba.cmd', 'aba.ps1', 'mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
             $path = Join-Path $prefix $name
-            if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi')) { Remove-BridgePath $path }
+            if ((Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '(?:mu-agent-(?:bridge|daemon)|agent-bridge-aun)[\\/]dist[\\/]src-ts[\\/]cli\.js|(?:mu-agent-bridge|agent-bridge-aun)-msi')) { Remove-BridgePath $path }
         }
         foreach ($backup in @(Get-ChildItem -LiteralPath $prefix -Directory -Filter '.aba-migration-*' -ErrorAction SilentlyContinue)) {
             # 迁移备份中只删除已核验的本工程包和命令，不递归删除未知文件。

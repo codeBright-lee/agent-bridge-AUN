@@ -1,45 +1,90 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="agent-bridge-aun" Manufacturer="agent-bridge-aun" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 agent-bridge-aun。" />
+  <?ifdef DesktopEnabled?>
+  <?define ProductName="Agent Bridge 桌面"?>
+  <?else?>
+  <?define ProductName="agent-bridge-aun"?>
+  <?endif?>
+  <Package Name="$(var.ProductName)" Manufacturer="agent-bridge-aun" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 $(var.ProductName)。" />
     <MediaTemplate EmbedCab="yes" />
+    <!-- 静默安装使用 1 创建、0 跳过；交互安装可分别取消两个选项。 -->
+    <Property Id="BRIDGE_CREATE_STARTMENU" Value="1" Secure="yes" />
+    <Property Id="BRIDGE_CREATE_DESKTOP" Value="1" Secure="yes" />
     <Property Id="BRIDGE_REMOVE_DATA" Secure="yes" />
     <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
     <Property Id="MsiLogging" Value="voicewarmup" />
     <Property Id="ARPCOMMENTS" Value="Bridge 后台与办公 AI 连接；支持修改配置、修复重装及可选数据清理卸载。" />
+    <Property Id="BRIDGE_PREVIOUS_ROOT">
+      <RegistrySearch Id="PreviousBridgeRoot" Root="HKCU" Key="Software\mu-agent-bridge" Name="InstallLocation" Type="raw" />
+    </Property>
+    <CustomAction Id="SetBridgeActionRoot" Directory="BRIDGE_ACTION_ROOT" Value="[INSTALLFOLDER]" />
+    <CustomAction Id="UseLegacyBridgeRoot" Directory="BRIDGE_ACTION_ROOT" Value="[BRIDGE_PREVIOUS_ROOT]" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
     <StandardDirectory Id="LocalAppDataFolder">
-      <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
-        <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
+      <Directory Id="BRIDGE_ACTION_ROOT" Name="." />
+      <Directory Id="INSTALLFOLDER" Name="agent-bridge-aun">
+        <Component Id="Launcher" Guid="C285FE6B-7D66-4913-91D0-A7BE182B1CD0">
+          <?ifdef DesktopEnabled?>
+          <RemoveFile Id="RemoveLegacyStartMenu" Name="Agent Bridge 管理器.lnk" Directory="ProgramMenuFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyDesktop" Name="Agent Bridge 管理器.lnk" Directory="DesktopFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyDesktopManagerMenu" Name="Agent Bridge 桌面管理器.lnk" Directory="ProgramMenuFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyDesktopManagerDesktop" Name="Agent Bridge 桌面管理器.lnk" Directory="DesktopFolder" On="both" />
+          <RemoveFile Id="RemoveLegacyMaintenance" Name="agent-bridge-aun 安装维护.lnk" Directory="ProgramMenuFolder" On="both" />
+          <?endif?>
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
-          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
-          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="ProductCode" Type="string" Value="[ProductCode]" />
-          <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+          <RegistryValue Root="HKCU" Key="Software\agent-bridge-aun" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+          <RegistryValue Root="HKCU" Key="Software\agent-bridge-aun" Name="ProductCode" Type="string" Value="[ProductCode]" />
+          <RegistryValue Root="HKCU" Key="Software\agent-bridge-aun" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
         </Component>
+        <Component Id="StartMenuShortcut" Guid="39A9324C-7C89-48E8-BF87-360815E56D53" Condition="BRIDGE_CREATE_STARTMENU=&quot;1&quot;">
+          <?ifdef DesktopEnabled?>
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Agent Bridge 桌面" Target="[INSTALLFOLDER]desktop\agent-bridge-desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+          <?else?>
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="agent-bridge-aun 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
+          <?endif?>
+          <RegistryValue Root="HKCU" Key="Software\agent-bridge-aun" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+        <?ifdef DesktopEnabled?>
+        <Component Id="DesktopShortcut" Guid="117CF852-570D-4F10-9652-01710B68EBEF" Condition="BRIDGE_CREATE_DESKTOP=&quot;1&quot;">
+          <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Agent Bridge 桌面" Target="[INSTALLFOLDER]desktop\agent-bridge-desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="Software\agent-bridge-aun" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+        <?endif?>
       </Directory>
     </StandardDirectory>
+    <?ifdef DesktopEnabled?>
+    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="CloseDesktop" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]desktop\agent-bridge-desktop.exe&quot; --close-for-update" Return="ignore" />
+    <CustomAction Id="RemoveDesktopLogin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --remove-login-start" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <?else?>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
+    <?endif?>
     <!-- 在 Windows 检查文件占用前释放 Bridge 文件。旧入口缺失时仍允许修复。 -->
-    <CustomAction Id="ReleaseBridgeFiles" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Return="ignore" />
+    <CustomAction Id="ReleaseBridgeFiles" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; &quot;[BRIDGE_ACTION_ROOT]node\entry.js&quot; stop" Return="ignore" />
     <!-- 旧离线 MSI 会移除后台文件，先保留未登记的副本供在线安装失败时恢复。 -->
-    <CustomAction Id="PreserveBridgePayload" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; -e &quot;const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),d=p.join(r,'.msi-upgrade'),a=p.join(r,'app'),b=p.join(r,'bundle.json');function check(){const m=JSON.parse(f.readFileSync(p.join(d,'bundle.json'),'utf8')),v=JSON.parse(f.readFileSync(p.join(d,'app','node_modules','agent-bridge-aun','package.json'),'utf8'));if(v.name!=='agent-bridge-aun'||typeof m.version!=='string'||v.version!==m.version||!f.statSync(p.join(d,'app','node_modules','agent-bridge-aun','dist','src-ts','cli.js')).isFile())throw new Error('升级备份不完整，请保留文件并检查。');if(f.existsSync(b)){const c=JSON.parse(f.readFileSync(b,'utf8'));if(c.version!==m.version||c.sourceCommit!==m.sourceCommit)throw new Error('升级备份与当前后台不一致，已保留原文件。');}}if(f.existsSync(d)){check();}else if(f.existsSync(a)&amp;&amp;f.existsSync(b)){f.mkdirSync(d);try{f.cpSync(a,p.join(d,'app'),{recursive:true});f.copyFileSync(b,p.join(d,'bundle.json'));check();}catch(e){f.rmSync(d,{recursive:true,force:true});throw e;}}&quot; &quot;[INSTALLFOLDER].&quot;" Return="check" />
+    <CustomAction Id="PreserveBridgePayload" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; -e &quot;const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),d=p.join(process.argv.at(2),'.msi-upgrade'),a=p.join(r,'app'),b=p.join(r,'bundle.json');function check(){const m=JSON.parse(f.readFileSync(p.join(d,'bundle.json'),'utf8')),v=JSON.parse(f.readFileSync(p.join(d,'app','node_modules','agent-bridge-aun','package.json'),'utf8'));if(v.name!=='agent-bridge-aun'||typeof m.version!=='string'||v.version!==m.version||!f.statSync(p.join(d,'app','node_modules','agent-bridge-aun','dist','src-ts','cli.js')).isFile())throw new Error('升级备份不完整，请保留文件并检查。');if(f.existsSync(b)){const c=JSON.parse(f.readFileSync(b,'utf8'));if(c.version!==m.version||c.sourceCommit!==m.sourceCommit)throw new Error('升级备份与当前后台不一致，已保留原文件。');}}if(f.existsSync(d)){check();}else if(f.existsSync(a)&amp;&amp;f.existsSync(b)){f.mkdirSync(d,{recursive:true});try{f.cpSync(a,p.join(d,'app'),{recursive:true});f.copyFileSync(b,p.join(d,'bundle.json'));check();}catch(e){f.rmSync(d,{recursive:true,force:true});throw e;}}&quot; &quot;[BRIDGE_ACTION_ROOT].&quot; &quot;[INSTALLFOLDER].&quot;" Return="check" />
     <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="check" />
     <!-- 修复前释放包内运行文件；入口本身缺失时仍允许 MSI 恢复文件，失败详情留在 MSI 日志。 -->
     <CustomAction Id="StopBridgeForRepair" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="ignore" />
     <CustomAction Id="PrepareCleanupBridge" Property="CleanupBridge" Value="--remove-data=[BRIDGE_REMOVE_DATA] --remove-bindings=[BRIDGE_REMOVE_BINDINGS]" />
     <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; uninstall [CleanupBridge]" Execute="deferred" Impersonate="yes" Return="check" />
     <CustomAction Id="RetireLegacyExe" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
-    <CustomAction Id="OpenBridgeLogs" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]explorer.exe&quot; &quot;[LocalAppDataFolder]mu-agent-bridge&quot;" Return="ignore" />
+    <CustomAction Id="OpenBridgeLogs" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]explorer.exe&quot; &quot;[LocalAppDataFolder]agent-bridge-aun&quot;" Return="ignore" />
     <CustomAction Id="OpenMsiLog" Directory="SystemFolder" ExeCommand="&quot;[System64Folder]notepad.exe&quot; &quot;[MsiLogFileLocation]&quot;" Return="ignore" />
     <UI>
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
       <Property Id="DefaultUIFont" Value="Normal" />
-      <Dialog Id="InstallWelcomeDlg" Width="390" Height="240" Title="Bridge 安装">
-        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="安装后打开向导，分三步完成：1. 联网下载后台；2. 初始化管理员；3. 绑定桌面 Agent。请保持网络连接，已有配置和关联会保留。" />
+      <Dialog Id="InstallWelcomeDlg" Width="390" Height="240" Title="$(var.ProductName) 安装">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 $(var.ProductName)" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="70" Text="安装后打开向导，分三步完成：1. 联网下载后台；2. 初始化管理员；3. 绑定桌面 Agent。请保持网络连接，已有配置和关联会保留。" />
+        <Control Id="CreateStartMenu" Type="CheckBox" X="22" Y="143" Width="345" Height="20" Property="BRIDGE_CREATE_STARTMENU" CheckBoxValue="1" Text="创建开始菜单快捷方式" />
+        <?ifdef DesktopEnabled?>
+        <Control Id="CreateDesktop" Type="CheckBox" X="22" Y="169" Width="345" Height="20" Property="BRIDGE_CREATE_DESKTOP" CheckBoxValue="1" Text="创建桌面快捷方式" />
+        <?endif?>
         <Control Id="Install" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="安装">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -47,9 +92,13 @@
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
       </Dialog>
-      <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="Bridge 升级">
-        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 Bridge" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="升级安装工具后打开在线向导，联网下载最新后台，并沿用管理员和桌面 Agent 关联。个人数据会保留，请保持网络连接。" />
+      <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="$(var.ProductName) 升级">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 $(var.ProductName)" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="70" Text="升级安装工具后打开在线向导，联网下载最新后台，并沿用管理员和桌面 Agent 关联。个人数据会保留，请保持网络连接。" />
+        <Control Id="CreateStartMenu" Type="CheckBox" X="22" Y="143" Width="345" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_STARTMENU" Text="创建开始菜单快捷方式" />
+        <?ifdef DesktopEnabled?>
+        <Control Id="CreateDesktop" Type="CheckBox" X="22" Y="169" Width="345" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_DESKTOP" Text="创建桌面快捷方式" />
+        <?endif?>
         <Control Id="Upgrade" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="升级">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -119,14 +168,18 @@
         </Control>
       </Dialog>
       <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
+        <?ifdef DesktopEnabled?>
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="Agent Bridge 桌面已安装。请在桌面程序中完成后台下载、管理员初始化和桌面 Agent 绑定。可从选中的快捷方式打开，也可直接运行安装目录中的 desktop\agent-bridge-desktop.exe。" />
+        <?else?>
         <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装工具已就绪。安装或修复后，请在浏览器向导中完成后台下载、管理员初始化和桌面 Agent 绑定。以后可从开始菜单打开“agent-bridge-aun 安装维护”。" />
+        <?endif?>
         <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="完成">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
       <Dialog Id="FailedDlg" Width="520" Height="300" Title="Bridge 操作未完成">
         <Control Id="Title" Type="Text" X="20" Y="18" Width="480" Height="30" Text="{\Heading}操作未完成" />
-        <Control Id="Info" Type="Text" X="20" Y="58" Width="475" Height="145" Text="安装器未能完成本次操作。MSI 日志包含失败动作、程序路径及 Windows 错误：&#xA;[MsiLogFileLocation]&#xA;&#xA;Node.js 维护入口的详细异常和执行步骤：&#xA;[LocalAppDataFolder]mu-agent-bridge\maintenance.log&#xA;&#xA;若尚未启动维护入口，请先查看 MSI 日志。" />
+        <Control Id="Info" Type="Text" X="20" Y="58" Width="475" Height="145" Text="安装器未能完成本次操作。MSI 日志包含失败动作、程序路径及 Windows 错误：&#xA;[MsiLogFileLocation]&#xA;&#xA;Node.js 维护入口的详细异常和执行步骤：&#xA;[LocalAppDataFolder]agent-bridge-aun\maintenance.log&#xA;&#xA;若尚未启动维护入口，请先查看 MSI 日志。" />
         <Control Id="OpenMsiLog" Type="PushButton" X="80" Y="245" Width="120" Height="23" Text="打开安装日志">
           <Publish Event="DoAction" Value="OpenMsiLog" />
         </Control>
@@ -150,6 +203,16 @@
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
+      <Custom Action="SetBridgeActionRoot" Before="UseLegacyBridgeRoot" Condition="1" />
+      <?ifdef DesktopEnabled?>
+      <Custom Action="UseLegacyBridgeRoot" Before="CloseDesktop" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
+      <?else?>
+      <Custom Action="UseLegacyBridgeRoot" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
+      <?endif?>
+      <?ifdef DesktopEnabled?>
+      <Custom Action="CloseDesktop" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="RemoveDesktopLogin" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <?endif?>
       <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND REINSTALL AND NOT REMOVE" />
@@ -158,8 +221,12 @@
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
-    <Feature Id="Main" Title="agent-bridge-aun" Level="1">
+    <Feature Id="Main" Title="$(var.ProductName)" Level="1">
       <ComponentRef Id="Launcher" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <?ifdef DesktopEnabled?>
+      <ComponentRef Id="DesktopShortcut" />
+      <?endif?>
       <ComponentGroupRef Id="NodePayload" />
     </Feature>
   </Package>

@@ -3,7 +3,7 @@ param([string]$TaskName = 'mab')
 
 $ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName $TaskName
-$backupRoot = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\task-backups'
+$backupRoot = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\task-backups'
 New-Item -ItemType Directory -Force $backupRoot | Out-Null
 $backup = Join-Path $backupRoot ("{0}-{1}.xml" -f $task.TaskName, (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 Export-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath | Set-Content -LiteralPath $backup -Encoding UTF8

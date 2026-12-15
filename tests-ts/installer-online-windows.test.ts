@@ -22,7 +22,7 @@ test("Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新�
   t.diagnostic(`真机验收目录与身份日志保留：${root}`);
   const env = { USERPROFILE: join(root, "profile"), LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), AGENT_BRIDGE_STATE_DIR: join(root, "profile", ".agent-bridge", "state"), TMPDIR: join(root, "temporary"), AUN_HOME: join(root, "profile", ".agent-bridge", "aun"), WORKBUDDY_CDP_PORT: "9229", AGENT_BRIDGE_WORKBUDDY_CDP_PORT: "9229" };
   const previous = Object.fromEntries([...Object.keys(env), "EVOLCORE_HOME"].map(key => [key, process.env[key]]));
-  const context = paths(join(env.LOCALAPPDATA, "mu-agent-bridge"), env);
+  const context = paths(join(env.LOCALAPPDATA, "agent-bridge-aun"), env);
   const helper = resolve(process.env.MAB_INSTALLER_NATIVE_HELPER!);
   context.host = helper;
   const nativeSha256 = createHash("sha256").update(await readFile(helper)).digest("hex");

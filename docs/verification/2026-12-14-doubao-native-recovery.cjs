@@ -128,14 +128,28 @@ async function chat() {
       temporaryDraft = await evaluate(capture);
     }
     const session = await acp.request("session/new", {}); report.sessionId = session.sessionId;
-    const refused = await prompt(session.sessionId, "这是草稿保护验收，请只回复测试通过。");
-    assert.ok(refused.includes("NATIVE_TASK_NOT_STARTED") && refused.includes("草稿"), "没有收到明确未启动回执");
-    const selected = await acp.session(session.sessionId), thread = selected.targets[0].threadId;
-    const stored = (await read(path.join(state, "aun/threads.json"))).records.find(item => item.self === peer && item.threadId === thread);
-    assert.equal(stored.nativeTask.state, "unstarted");
-    await evaluate(`(()=>{const e=document.querySelector('[data-testid="chat_input_input"] [contenteditable="true"]').editor;e.commands.clearContent(true);if(!e.isEmpty)throw Error('草稿未清空');return true})()`); cleared = true;
     const marker = "共享恢复-" + randomUUID().slice(0, 8);
-    assert.ok((await prompt(session.sessionId, `这是共享聊天连通性测试。请记住口令“${marker}”，现在只回复该口令，不执行其他操作。`)).includes(marker));
+    const task = `这是共享聊天连通性测试。请记住口令“${marker}”，现在只回复该口令，不执行其他操作。`;
+    const automatic = process.env.BRIDGE_TEST_AUTO_DRAFT === "1";
+    if (automatic) {
+      cleared = true;
+      assert.ok((await prompt(session.sessionId, task)).includes(marker), "自动清理草稿后没有收到本次口令");
+      const expected = temporaryDraft || before;
+      const backups = (await fs.readFile(path.join(state, "doubao/draft-recovery.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
+      assert.ok(backups.some(item => item.url === expected.url && item.html === expected.html
+        && JSON.stringify(item.doc) === JSON.stringify(expected.doc) && item.text === expected.text), "未找到完整原草稿备份");
+      report.automaticDraftBackedUp = true;
+    } else {
+      const refused = await prompt(session.sessionId, "这是草稿保护验收，请只回复测试通过。");
+      assert.ok(refused.includes("NATIVE_TASK_NOT_STARTED") && refused.includes("草稿"), "没有收到明确未启动回执");
+    }
+    const selected = await acp.session(session.sessionId), thread = selected.targets[0].threadId;
+    if (!automatic) {
+      const stored = (await read(path.join(state, "aun/threads.json"))).records.find(item => item.self === peer && item.threadId === thread);
+      assert.equal(stored.nativeTask.state, "unstarted");
+      await evaluate(`(()=>{const e=document.querySelector('[data-testid="chat_input_input"] [contenteditable="true"]').editor;e.commands.clearContent(true);if(!e.isEmpty)throw Error('草稿未清空');return true})()`); cleared = true;
+      assert.ok((await prompt(session.sessionId, task)).includes(marker));
+    }
     const mapped = (await read(path.join(state, "aun/threads.json"))).records.find(item => item.self === peer && item.threadId === thread);
     assert.equal(mapped.nativeTask.state, "ready"); report.threadId = thread; report.nativeSessionId = mapped.nativeTask.sessionId;
     await api("/api/plugins/aun/stop", {}); await api("/api/plugins/aun/start", {});

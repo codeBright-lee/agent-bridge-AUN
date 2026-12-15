@@ -12,11 +12,14 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   assert.ok(process.env.TMPDIR); assert.ok(process.env.LOCALAPPDATA);
   const root = await mkdtemp(join(process.env.TMPDIR, "node-msi-test-"));
   const name = root.split(/[\\/]/).at(-1)!;
-  const install = join(process.env.LOCALAPPDATA, name);
+  const install = join(process.env.LOCALAPPDATA, name), oldName = name + "-legacy", oldInstall = join(process.env.LOCALAPPDATA, oldName);
   const marker = join(root, "operations.jsonl");
   const encode = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
-  const wxs = (await readFile("installer/Product.wxs", "utf8")).replaceAll("mu-agent-bridge", name).replaceAll("28B171A4-6783-4AE7-ABCB-5A88BB740C83", randomUUID()).replaceAll("CA8D644B-5E40-4DB8-A234-45DC0CCCD140", randomUUID()).replaceAll('Name="agent-bridge-aun"', `Name="${name}"`).replaceAll('Name="agent-bridge-aun 安装维护"', `Name="${name} 安装维护"`);
+  const wxs = (await readFile("installer/Product.wxs", "utf8")).replaceAll('Name="agent-bridge-aun"', `Name="${name}"`).replaceAll('Key="Software\\agent-bridge-aun', `Key="Software\\${name}`).replaceAll('Key="Software\\mu-agent-bridge', `Key="Software\\${name}-legacy`).replaceAll("28B171A4-6783-4AE7-ABCB-5A88BB740C83", randomUUID()).replaceAll("C285FE6B-7D66-4913-91D0-A7BE182B1CD0", randomUUID()).replaceAll("39A9324C-7C89-48E8-BF87-360815E56D53", randomUUID()).replaceAll("117CF852-570D-4F10-9652-01710B68EBEF", randomUUID()).replaceAll('ProductName="agent-bridge-aun"', `ProductName="${name}"`).replaceAll('Name="agent-bridge-aun 安装维护"', `Name="${name} 安装维护"`);
+  assert.ok(wxs.includes("'agent-bridge-aun'"), "隔离测试保留备份协议中的真实后台包名");
+  const oldWxs = wxs.replace(`Id="INSTALLFOLDER" Name="${name}"`, `Id="INSTALLFOLDER" Name="${oldName}"`).replaceAll(`Key="Software\\${name}"`, `Key="Software\\${oldName}"`).replace(/Guid="[A-Fa-f0-9-]+"/g, () => `Guid="${randomUUID()}"`);
   await writeFile(join(root, "Product.wxs"), wxs);
+  await writeFile(join(root, "OldProduct.wxs"), oldWxs);
   await cp(process.execPath, join(root, "node.exe"));
   await writeFile(join(root, "entry.js"), `require('node:fs').appendFileSync(${JSON.stringify(marker)},JSON.stringify(process.argv.slice(2))+'\\n');`);
   const oldCli = "旧离线 MSI 后台入口";
@@ -29,7 +32,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   const runtimeGuid = randomUUID(), scriptGuid = randomUUID();
   const component = (id: string, file: string) => `<Component Id="${id}" Guid="${randomUUID()}"><File Source="${encode(join(source, file))}"/><RegistryValue Root="HKCU" Key="Software\\${name}" Name="${id}" Type="integer" Value="1" KeyPath="yes"/></Component>`;
   const offline = `<Directory Id="App" Name="app"><Directory Id="Modules" Name="node_modules"><Directory Id="Backend" Name="agent-bridge-aun">${component("PackageC", "package.json")}<Directory Id="Dist" Name="dist"><Directory Id="SourceTs" Name="src-ts">${component("CliC", "cli.js")}</Directory></Directory></Directory></Directory></Directory>${component("BundleC", "bundle.json")}`;
-  const fragment = (includeOffline: boolean) => `<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment><DirectoryRef Id="INSTALLFOLDER"><Directory Id="Runtime" Name="runtime"><Component Id="RuntimeC" Guid="${runtimeGuid}"><File Source="${encode(join(root, "node.exe"))}"/><RegistryValue Root="HKCU" Key="Software\\${name}" Name="Runtime" Type="integer" Value="1" KeyPath="yes"/></Component></Directory><Directory Id="Scripts" Name="node"><Component Id="ScriptC" Guid="${scriptGuid}"><File Source="${encode(join(root, "entry.js"))}"/><RegistryValue Root="HKCU" Key="Software\\${name}" Name="Script" Type="integer" Value="1" KeyPath="yes"/></Component></Directory>${includeOffline ? offline : ""}</DirectoryRef><ComponentGroup Id="NodePayload"><ComponentRef Id="RuntimeC"/><ComponentRef Id="ScriptC"/>${includeOffline ? '<ComponentRef Id="PackageC"/><ComponentRef Id="CliC"/><ComponentRef Id="BundleC"/>' : ""}</ComponentGroup></Fragment></Wix>`;
+  const fragment = (includeOffline: boolean) => `<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment><DirectoryRef Id="INSTALLFOLDER"><Directory Id="Runtime" Name="runtime"><Component Id="RuntimeC" Guid="${includeOffline ? randomUUID() : runtimeGuid}"><File Source="${encode(join(root, "node.exe"))}"/><RegistryValue Root="HKCU" Key="Software\\${name}" Name="Runtime" Type="integer" Value="1" KeyPath="yes"/></Component></Directory><Directory Id="Scripts" Name="node"><Component Id="ScriptC" Guid="${includeOffline ? randomUUID() : scriptGuid}"><File Source="${encode(join(root, "entry.js"))}"/><RegistryValue Root="HKCU" Key="Software\\${name}" Name="Script" Type="integer" Value="1" KeyPath="yes"/></Component></Directory>${includeOffline ? offline : ""}</DirectoryRef><ComponentGroup Id="NodePayload"><ComponentRef Id="RuntimeC"/><ComponentRef Id="ScriptC"/>${includeOffline ? '<ComponentRef Id="PackageC"/><ComponentRef Id="CliC"/><ComponentRef Id="BundleC"/>' : ""}</ComponentGroup></Fragment></Wix>`;
   const execute = promisify(execFile);
   const windows = process.env.SystemRoot ?? "C:\\Windows";
   const msiexec = join(windows, "System32", "msiexec.exe");
@@ -39,7 +42,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     const file = join(root, version + ".msi");
     const payload = join(root, "Payload-" + version + ".wxs");
     await writeFile(payload, fragment(version === "1.0.0"));
-    await execute(process.env.MAB_WIX_EXE!, ["build", join(root, "Product.wxs"), payload, "-arch", "x64", "-d", `ProductVersion=${version}`, "-o", file], { env: { ...process.env, DOTNET_ROLL_FORWARD: "Major" }, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }); return file;
+    await execute(process.env.MAB_WIX_EXE!, ["build", join(root, version === "1.0.0" ? "OldProduct.wxs" : "Product.wxs"), payload, "-arch", "x64", "-d", `ProductVersion=${version}`, "-o", file], { env: { ...process.env, DOTNET_ROLL_FORWARD: "Major" }, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }); return file;
   }
   async function msi(operation: string, file: string, step: string, ...properties: string[]) {
     try { await execute(msiexec, [operation, file, "/qn", "/norestart", "/l*v", join(root, step + ".log"), ...properties], { env, timeout: 120_000 }); }
@@ -56,14 +59,14 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   try {
     const older = await build("1.0.0"), newer = await build("1.0.1");
     await msi("/i", older, "install"); installed = older;
-    assert.ok(existsSync(join(install, "runtime", "node.exe")));
-    assert.equal(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
+    assert.ok(existsSync(join(oldInstall, "runtime", "node.exe")));
+    assert.equal(await readFile(join(oldInstall, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
     const beforeRepair = (await readFile(marker, "utf8")).trim().split(/\r?\n/).length;
     await msi("/fa", older, "repair");
     await assertFilesReleasedBeforeValidation("repair");
     const repairOperations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).slice(beforeRepair).map(line => JSON.parse(line) as string[]);
     assert.ok(repairOperations.some(args => args[0] === "stop"), "修复前先释放包内 Node 及后台文件");
-    assert.equal(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
+    assert.equal(await readFile(join(oldInstall, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
     await msi("/i", newer, "upgrade"); installed = newer;
     await assertFilesReleasedBeforeValidation("upgrade");
     assert.equal(existsSync(join(install, "app", "node_modules", "agent-bridge-aun", "package.json")), false, "旧版 MSI 应移除自己登记的后台文件");

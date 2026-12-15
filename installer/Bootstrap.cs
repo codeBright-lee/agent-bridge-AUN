@@ -25,7 +25,7 @@ internal static class Bootstrap
                 string temporary = Environment.GetEnvironmentVariable("TMPDIR");
                 if (String.IsNullOrWhiteSpace(temporary))
                 {
-                    temporary = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge", "temporary", Guid.NewGuid().ToString("N"));
+                    temporary = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun", "temporary", Guid.NewGuid().ToString("N"));
                     Environment.SetEnvironmentVariable("TMPDIR", temporary);
                 }
                 Directory.CreateDirectory(temporary);
@@ -68,7 +68,7 @@ internal static class Bootstrap
                     string detail = output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult();
                     if (child.ExitCode != 0)
                     {
-                        string logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge");
+                        string logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun");
                         Directory.CreateDirectory(logDirectory);
                         string log = Path.Combine(logDirectory, "maintenance-error.log");
                         File.AppendAllText(log, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " 维护退出码：" + child.ExitCode + Environment.NewLine + detail + Environment.NewLine, Encoding.UTF8);
