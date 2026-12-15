@@ -1,0 +1,112 @@
+{
+  "test193": {
+    "passed": true,
+    "bridgeAid": "bridge-u6t3ro.agentid.cn",
+    "ownerAid": "bridge-u6t3ro.agentid.cn",
+    "desktop": {
+      "version": "1.0.142",
+      "commit": "6e2f51a6bfbd6677ea6f6acea2859b5bf7ae5a82"
+    },
+    "agents": [
+      {
+        "id": "doubao",
+        "aid": "doubao-b1svb4.agentid.cn",
+        "owner": "bridge-u6t3ro.agentid.cn",
+        "health": {
+          "status": "ready",
+          "details": {
+            "adapter": "doubao",
+            "transport": "cdp",
+            "port": 52722,
+            "cdp": true
+          }
+        },
+        "messageTest": {
+          "selfAid": "bridge-u6t3ro.agentid.cn",
+          "threadId": "thread-1797330678726-c168-e53b",
+          "token": "安装测试通过-5909c0e645fb",
+          "bindingTime": "2026-12-15T10:06:18.807Z",
+          "requestId": "task-424c7e24-cd57-4f34-8857-40328ec1a6d5",
+          "reply": "安装测试通过-5909c0e645fb"
+        },
+        "reply": "安装测试通过-5909c0e645fb"
+      },
+      {
+        "id": "dsh",
+        "aid": "dsh-yr733l.agentid.cn",
+        "owner": "bridge-u6t3ro.agentid.cn",
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 9226,
+            "connected": true
+          }
+        },
+        "messageTest": {
+          "selfAid": "bridge-u6t3ro.agentid.cn",
+          "threadId": "thread-1797330687365-2fad-cfe2",
+          "token": "安装测试通过-43ccf12028c7",
+          "bindingTime": "2026-12-15T10:13:30.653Z",
+          "requestId": "task-04c357e5-5474-48f3-b01e-a84374a306f8",
+          "reply": "安装测试通过-43ccf12028c7"
+        },
+        "reply": "安装测试通过-43ccf12028c7"
+      },
+      {
+        "id": "workbuddy",
+        "aid": "workbuddy-nau61m.agentid.cn",
+        "owner": "bridge-u6t3ro.agentid.cn",
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 9229
+          }
+        },
+        "messageTest": {
+          "selfAid": "bridge-u6t3ro.agentid.cn",
+          "threadId": "thread-1797330691827-c58c-abf7",
+          "token": "安装测试通过-d4b234aeacc4",
+          "bindingTime": "2026-12-15T10:11:11.520Z",
+          "requestId": "task-4ed8809b-59b2-4b97-9300-c29994155e18",
+          "reply": "安装测试通过-d4b234aeacc4"
+        },
+        "reply": "安装测试通过-d4b234aeacc4"
+      }
+    ],
+    "network": {
+      "running": true,
+      "state": "ready",
+      "hostAid": "mobile-du1e50.agentid.cn"
+    },
+    "qrGenerated": true,
+    "finishedAt": "2026-12-15T10:31:55.780Z"
+  },
+  "test246": {
+    "passed": true,
+    "commit": "92f4772cbdb2d9eba685a052a5eb000d0f3ffbfe",
+    "bridgeAid": "bridge246.agentid.cn",
+    "aid": "workbuddy246.agentid.cn",
+    "killed": [
+      7520
+    ],
+    "workbuddy": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 61013
+      }
+    },
+    "reply": "安装测试通过-99215e3badfb",
+    "doubao": {
+      "status": "ready",
+      "details": {
+        "adapter": "doubao",
+        "transport": "cdp",
+        "port": 59553,
+        "cdp": true
+      }
+    }
+  }
+}
