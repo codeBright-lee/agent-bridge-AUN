@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="AgentBridge.Desktop.MainWindow" Width="960" Height="710" MinWidth="730" MinHeight="540"
-        Title="Agent Bridge 桌面" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+        Title="Agent Bridge 桌面" Icon="/Assets/agent-bridge.ico" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
   <Window.Styles>
     <Style Selector="Button"><Setter Property="Padding" Value="16,9" /><Setter Property="CornerRadius" Value="7" /></Style>
     <Style Selector="TextBox"><Setter Property="CornerRadius" Value="7" /></Style>

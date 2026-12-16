@@ -1,9 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Layout;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -54,10 +52,9 @@ public sealed class App : Application
             Separator();
             Item("退出桌面（后台继续运行）", Exit);
             Item("停止后台并退出", async () => { if (await window.ControlAsync("stop")) Exit(); });
-            using var bitmap = new RenderTargetBitmap(new PixelSize(32, 32));
-            var badge = new Border { Width = 32, Height = 32, Background = new SolidColorBrush(Color.Parse("#315D9E")), Child = new TextBlock { Text = "AB", Foreground = Brushes.White, FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-            badge.Measure(new Size(32, 32)); badge.Arrange(new Rect(0, 0, 32, 32)); bitmap.Render(badge);
-            using var image = new MemoryStream(); bitmap.Save(image); image.Position = 0;
+            using var image = new MemoryStream();
+            using (var resource = AssetLoader.Open(new Uri("avares://agent-bridge-desktop/Assets/agent-bridge-tray.png"))) resource.CopyTo(image);
+            image.Position = 0;
             var tooltip = "Agent Bridge 桌面 " + MainWindow.DesktopVersion;
             WindowsTray? windowsTray = null;
             TrayIcon? tray = null;

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Avalonia.Platform;
 using System.Text;
 using System.Security.Cryptography;
 using Avalonia.Layout;
@@ -37,6 +38,7 @@ public sealed class InstallerWindow : Window
         var recordRoot = !string.IsNullOrEmpty(state) ? state : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agent-bridge-aun");
         historyPath = Path.Combine(recordRoot, "desktop-installation", key + ".log");
         Title = "Agent Bridge 桌面 · 安装初始化";
+        using (var icon = AssetLoader.Open(new Uri("avares://agent-bridge-desktop/Assets/agent-bridge.ico"))) Icon = new WindowIcon(icon);
         Width = 760; Height = 620; MinWidth = 600; MinHeight = 460;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var paths = new SelectableTextBlock

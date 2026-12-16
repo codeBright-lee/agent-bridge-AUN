@@ -62,6 +62,7 @@ fs.appendFileSync(__filename+'.calls',process.argv.at(-1)+'\n');
 console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':pending?'身份初始化完成；CDP 连接待处理':'初始化验证完成',steps:[]}}}));
 """);
             var installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
+            Check(installer.Icon is not null, "安装初始化窗口加载内嵌 AB 图标");
             await installer.InitializeAsync();
             Check(installer.Succeeded, "安装专用窗口等待 CLI 初始化成功");
             Check(((Button)Field(installer, "finish")!).Content?.ToString() == "下一步", "关联完成后使用下一步进入安装完成页");
@@ -133,6 +134,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             {
                 Directory.CreateDirectory(Path.Combine(root, install));
                 var window = new MainWindow(new BridgeLocation(Path.Combine(root, install), node, entry));
+                Check(window.Icon is not null, "主窗口加载内嵌 AB 图标");
                 ((DispatcherTimer)Field(window, "refresh")!).Stop(); windows.Add(window); return window;
             }
             await Save(new JsonObject
