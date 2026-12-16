@@ -1,3 +1,5 @@
+import { AunTaskInteractions } from "./task-interactions";
+import { isInteractionResponse, type AgentInteractionResponse } from "../../agent-interaction";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -243,6 +245,7 @@ export class AunPlugin implements Plugin {
   private readonly abilityOwnerVerificationWrites = new Map<string, Promise<void>>();
   private abilityOperations?: AbilityOperationStore;
   private peerMessages?: AunPeerMessagingStore;
+  private taskInteractions?: AunTaskInteractions;
   private readonly collaborationServices = new Map<string, { service: AunCollaborationService; context: PluginContext; store: object; messages: object; connection: object; manager: object }>();
   private readonly collaborationCalls = new AsyncLocalStorage<{ readContext: () => Readonly<CollaborationSessionSnapshot>; signal?: AbortSignal }>();
   private readonly collaborationConnections = new WeakMap<object, string>();
@@ -724,6 +727,7 @@ export class AunPlugin implements Plugin {
         this.config.bindings = this.bindings; this.config.binding_times = this.bindingTimes;
         throw error;
       }
+      this.taskInteractions?.closeAid(aid);
       // 只移除通道队列，不取消已交给桌面执行的任务。
       for (const key of this.pendingMessages.keys()) if (JSON.parse(key)[0] === aid) {
         this.pendingMessages.delete(key);
@@ -1029,6 +1033,7 @@ export class AunPlugin implements Plugin {
       this.abilityAuditUnavailable = true;
       context.logger.error("AUN Ability 操作账本不可读，已停用 Ability 发布与执行；普通聊天仍可用", { code: "operation_store_corrupt", error: safeError(error) });
     }
+    this.taskInteractions = new AunTaskInteractions(context.dataDir);
     try { this.peerMessages = await AunPeerMessagingStore.open(join(context.dataDir, "peer-requests.json")); }
     catch (error) {
       this.peerMessages = undefined;
@@ -1483,6 +1488,8 @@ export class AunPlugin implements Plugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
     this.acceptingMessages = false;
+    this.taskInteractions?.closeAll();
+    this.taskInteractions = undefined;
     if (this.friendsTimer) clearInterval(this.friendsTimer);
     this.friendsTimer = undefined;
     if (this.codexSyncTimer) clearInterval(this.codexSyncTimer);
@@ -3043,6 +3050,23 @@ export class AunPlugin implements Plugin {
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
     const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
+    if (body && Object.hasOwn(body, "interaction_response")) {
+      let consumed = false;
+      try {
+        if (!raw || !sender || !agentPlugin || !currentBinding() || !this.directThreadMessage(raw, aid, sender)
+          || !await this.menu?.allowsChat(aid, sender) || body.type !== "text" || body.text !== "" || typeof body.thread_id !== "string"
+          || !isInteractionResponse(body.interaction_response) || body.request_id !== body.interaction_response.responseId || !this.taskInteractions) throw new Error("交互响应身份、话题或字段无效");
+        const response = body.interaction_response;
+        const status = await this.taskInteractions.respond({ selfAid: aid, peerAid: sender, threadId: body.thread_id,
+          requestId: response.requestId, association: association ?? "" }, response);
+        consumed = true;
+        await this.sendText(aid, sender, status === "accepted" ? "原任务确认已接收。" : "该确认已处理，未再次执行。", body.thread_id, true, undefined, undefined, undefined, "completed");
+      } catch (error) {
+        this.context?.logger.warn(consumed ? "AUN 确认已接收但回执未送达，未再次执行" : "AUN 结构化交互响应已拒绝", { aid, error: safeError(errorDetails(error)) });
+        if (!consumed && raw && sender && this.directThreadMessage(raw, aid, sender)) await this.sendText(aid, sender, `确认未执行：${safeError(errorDetails(error))}`, typeof body.thread_id === "string" ? body.thread_id : undefined, true, undefined, undefined, undefined, "failed");
+      }
+      return;
+    }
     if (raw && agentPlugin && this.threads && (body?.type === "topic-renamed" || body?.type === "event" && body.event === "topic.renamed")) {
       try {
         if (!sender || !this.directThreadMessage(raw, aid, sender) || !await this.menu?.allowsChat(aid, sender)) return;
@@ -3384,7 +3408,7 @@ export class AunPlugin implements Plugin {
     if (!current || current.deleted || current.sessionId !== topic.sessionId) { signal.throwIfAborted(); return true; }
     if (!current.nativeTask && !codexMain && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
     if (!current.nativeTask && (!context.listPluginAbilities || !context.callPluginAbility)) return false;
-    const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+    const nativeContext: NativeTopicsContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
     const connection = this.clients.get(aid);
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string, error?: unknown) => {
       if (connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && (this.bindingTimes[aid] ?? "") === association && !this.unbindingAids.has(aid)) this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, status, text, error);
@@ -3422,6 +3446,7 @@ export class AunPlugin implements Plugin {
       if (current.nativeTask && (current.nativeTask.agentPlugin !== agentPlugin || current.nativeTask.association !== association)) throw new AunThreadError("INVALID_STATE", "话题原生任务的身份关联已变化，请新建话题");
       const progressTimer = this.startNativeTaskStatus(notifyStatus);
       const output = this.nativeTaskOutput(aid, message, topic, signal, guard);
+      if (message.taskBoundInteraction) nativeContext.onInteraction = result => this.awaitTaskInteraction(aid, message, topic, result, signal, guard, association, output);
       try {
         let result: NativeTaskResult;
         if (current.nativeTask && current.nativeTask.state !== "unstarted") {
@@ -3464,6 +3489,26 @@ export class AunPlugin implements Plugin {
       notifyStatus("error", text, error);
     }
     return true;
+  }
+
+  private async awaitTaskInteraction(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, result: NativeTaskResult,
+    signal: AbortSignal, guard: () => Promise<void>, association: string,
+    output: { finish(result: NativeTaskResult, continuing?: boolean): Promise<NativeTaskResult> }): Promise<AgentInteractionResponse> {
+    if (!message.requestId || !message.threadId || !result.interaction || !this.taskInteractions) throw new Error("结构化交互缺少原请求或话题绑定");
+    const service = this.taskInteractions;
+    const pending = service.wait({ selfAid: aid, peerAid: message.peerId, threadId: message.threadId, requestId: message.requestId, association }, result.interaction, signal);
+    try {
+      const finished = await output.finish(result, true);
+      await this.replyContext.run({ ...this.replyContext.getStore(), aid, peer: message.peerId, requestId: message.requestId, replyState: "streaming" }, async () => {
+        if (finished.text.trim() || finished.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, finished, signal, guard);
+        await guard(); signal.throwIfAborted();
+        await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: { type: "text", text: "", thread_id: message.threadId,
+          interaction: result.interaction, reply_state: "streaming" } }, guard);
+      });
+      const response = await pending.result;
+      await guard(); signal.throwIfAborted();
+      return response;
+    } finally { pending.close(); }
   }
 
   private nativeTaskOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, signal: AbortSignal, guard: () => Promise<void>) {
@@ -3516,13 +3561,15 @@ export class AunPlugin implements Plugin {
         await streaming(() => this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard));
         forwarded.add(text);
       },
-      finish: async (result: NativeTaskResult): Promise<NativeTaskResult> => {
+      finish: async (result: NativeTaskResult, continuing = false): Promise<NativeTaskResult> => {
         stopped = true; clearTimer();
         await delivery;
         if (failure) throw failure;
         if (sentText && !result.text.startsWith(sentText)) throw new Error("流式正文已被目标改写，未重复回传完整结果");
         const text = result.text.slice(sentText.length);
-        return { ...result, text: forwarded.has(text) ? "" : text };
+        const finished = { ...result, text: forwarded.has(text) ? "" : text };
+        if (continuing) { stopped = false; sentText = ""; pendingDelta = ""; forwarded.clear(); }
+        return finished;
       },
       completed: async () => {
         const reply = this.replyContext.getStore();
@@ -3676,6 +3723,7 @@ export class AunPlugin implements Plugin {
         timestamp: Date.now(), time: new Date().toISOString(), msgType: attachments.length ? "attachment" : "text", content: message.text });
       const progressTimer = this.startNativeTaskStatus(notifyStatus);
       const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
+      if (message.taskBoundInteraction) nativeContext.onInteraction = result => this.awaitTaskInteraction(aid, message, topic, result, executionSignal, guard, topic.nativeAssociation!, output);
       try {
         stage = "恢复及执行原生任务";
         if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(topic, false);
@@ -4022,7 +4070,7 @@ export class AunPlugin implements Plugin {
       }
       if (isControl || isGoal) {
         stage = isGoal ? `${agent} 原生目标接口` : `${agent} 会话状态及退出`;
-        const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+        const nativeContext: NativeTopicsContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
         let createdTitle: string | undefined;
         if (!sessionId) {
           if (!mayCreateSession) throw new AunThreadError("NOT_FOUND", `请先选择已关联 ${agent} 原生线程的话题，再使用命令`);
@@ -4908,7 +4956,7 @@ export class AunPlugin implements Plugin {
       const reply = this.replyContext.getStore();
       const matchingReply = reply?.aid === aid && reply.peer === params.to ? reply : undefined;
       const requestId = typeof matchingReply?.requestId === "string" ? matchingReply.requestId : undefined;
-      params = { ...params, payload: { ...body, role: "reply", ...(requestId ? { request_id: requestId } : {}),
+      params = { ...params, payload: { ...body, role: "reply", ...(requestId ? { request_id: requestId, ...(body.type === "text" && body.chunk_id === undefined ? { chunk_id: randomUUID() } : {}) } : {}),
         ...(body.ref_message_id === undefined && matchingReply?.messageId ? { ref_message_id: matchingReply.messageId } : {}),
         ...(body.task_id === undefined && matchingReply?.taskId ? { task_id: matchingReply.taskId } : {}),
         ...(body.reply_state === undefined && matchingReply?.replyState ? { reply_state: matchingReply.replyState } : {}) } };

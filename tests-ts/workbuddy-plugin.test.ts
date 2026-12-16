@@ -988,7 +988,7 @@ test("workbuddy 完成后读取桌面会话标识失败，不覆盖最终回复�
   assert.match(JSON.stringify(warnings[0]?.fields), /Failed to fetch/);
 });
 
-test("workbuddy CDP 多条可见消息逐条回传，不只取最新一条", async () => {
+test("workbuddy CDP 多条可见消息保留分隔并返回完整正文", async () => {
   const client = new WorkbuddyCdpClient();
   const forwarded: string[] = [];
   let polls = 0;
@@ -1004,8 +1004,8 @@ test("workbuddy CDP 多条可见消息逐条回传，不只取最新一条", asy
     }
     return "null";
   };
-  assert.deepEqual(await internal.waitForReply(new Set(), 4_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "第二条结果" });
-  assert.deepEqual(forwarded, ["第一条结果", "第二条处理中"]);
+  assert.deepEqual(await internal.waitForReply(new Set(), 4_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "第一条结果\n\n第二条结果" });
+  assert.deepEqual(forwarded, ["第一条结果\n\n第二条处理中"]);
 });
 
 test("workbuddy CDP 只过滤思考区域，保留全部可见正文", async () => {
@@ -1028,7 +1028,7 @@ test("workbuddy CDP 选择框不截断同轮可见正文", async () => {
   internal.evaluate = async expression => expression.includes("finished:")
     ? JSON.stringify([{ id: "new", text: "已准备好，请选择项目", finished: false, stopped: false }])
     : JSON.stringify({ prompt: "选择项目", options: ["项目甲", "项目乙"] });
-  assert.deepEqual(await internal.waitForReply(new Set(), 2_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "选择项目\n1. 项目甲\n2. 项目乙" });
+  assert.deepEqual(await internal.waitForReply(new Set(), 2_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "已准备好，请选择项目\n\n选择项目\n1. 项目甲\n2. 项目乙" });
   assert.deepEqual(forwarded, ["已准备好，请选择项目"]);
 });
 

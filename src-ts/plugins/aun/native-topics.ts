@@ -1,3 +1,4 @@
+import { isInteraction, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PluginAbilityDefinition, PluginContext } from "../../plugin";
 import type { SessionHistoryTurn } from "../../session-history";
@@ -13,9 +14,11 @@ export interface NativeTopicsContext {
   callerAid?: string;
   association: string;
   readonly aunExecution?: AgentRequest["aunExecution"];
+  onInteraction?: (result: NativeTaskResult) => Promise<AgentInteractionResponse>;
 }
 
 export interface NativeTaskResult {
+  interaction?: AgentInteraction;
   sessionId: string;
   text: string;
   title?: string;
@@ -117,12 +120,12 @@ export class AunNativeTopics {
       this.selection(selected, String(selected.sessionId));
       onSelected?.(String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
       if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(sessionId)) || /^(?:[a-z0-9-]+-)?pending:/.test(String(sessionId))) throw new Error("桌面 Agent 首轮未返回真实原生会话 ID");
-      return { ...this.taskResult(result, String(sessionId)), ...(snapshot.agentPlugin === "codex-tunnel" ? { title: String(selected.title) } : {}) };
+      return { ...await this.completeInteractions(ctx, this.taskResult(result, String(sessionId)), signal, guard, onMessage), ...(snapshot.agentPlugin === "codex-tunnel" ? { title: String(selected.title) } : {}) };
     });
   }
 
@@ -170,7 +173,7 @@ export class AunNativeTopics {
       if (abilities.has("agent/session/run")) {
         const result = await this.invoke(ctx, snapshot, signal, "agent/session/run", { sessionId, task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
         await this.guarded(ctx, snapshot, signal, guard);
-        return this.taskResult(result, sessionId);
+        return this.completeInteractions(ctx, this.taskResult(result, sessionId), signal, guard, onMessage);
       }
     }
     return this.serial(snapshot, signal, async () => {
@@ -180,10 +183,23 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
       this.selection(selected, sessionId);
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
-      return this.taskResult(result, sessionId);
+      return this.completeInteractions(ctx, this.taskResult(result, sessionId), signal, guard, onMessage);
     });
+  }
+
+  private async completeInteractions(ctx: NativeTopicsContext, result: NativeTaskResult, signal: AbortSignal, guard?: NativeTopicsGuard, onMessage?: AgentRequest["onMessage"]): Promise<NativeTaskResult> {
+    while (result.interaction && ctx.onInteraction) {
+      const snapshot = this.snapshot(ctx);
+      await this.guarded(ctx, snapshot, signal, guard);
+      const response = await ctx.onInteraction(result);
+      await this.guarded(ctx, snapshot, signal, guard);
+      const abilities = await this.require(snapshot, ctx, signal, ["agent/session/interaction/respond"]);
+      const value = await this.invoke(ctx, snapshot, signal, "agent/session/interaction/respond", { ...response }, abilities, undefined, undefined, undefined, onMessage);
+      result = this.taskResult(value, response.sessionId);
+    }
+    return result;
   }
 
   async read(ctx: NativeTopicsContext, sessionId: string, limit: number, cursor: string | undefined, signal: AbortSignal,
@@ -296,15 +312,15 @@ export class AunNativeTopics {
     if (typeof ctx.providerAid !== "string" || !AID_PATTERN.test(ctx.providerAid)) throw new Error("AUN 话题 Provider AID 无效");
     if (typeof ctx.callerAid !== "string" || !AID_PATTERN.test(ctx.callerAid)) throw new Error("缺少有效的 AUN Peer 调用者 AID");
     if (typeof ctx.association !== "string" || ctx.association.length > 512 || /[\u0000-\u001f\u007f]/.test(ctx.association)) throw new Error("AUN 话题绑定关联无效");
-    return { agentPlugin: ctx.agentPlugin, providerAid: ctx.providerAid, callerAid: ctx.callerAid, association: ctx.association, ...(ctx.aunExecution ? { aunExecution: ctx.aunExecution } : {}) };
+    return { agentPlugin: ctx.agentPlugin, providerAid: ctx.providerAid, callerAid: ctx.callerAid, association: ctx.association, ...(ctx.aunExecution ? { aunExecution: ctx.aunExecution } : {}), ...(ctx.onInteraction ? { onInteraction: ctx.onInteraction } : {}) };
   }
 
   private async guarded(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal, guard?: NativeTopicsGuard): Promise<void> {
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     await guard?.();
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
   }
 
   private serial<T>(ctx: NativeTopicsContext, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
@@ -340,7 +356,7 @@ export class AunNativeTopics {
       if (!record(item) || typeof item.path !== "string" || paths.has(item.path)) throw new Error("桌面 Agent 能力列表结构无效或包含重复路径");
       paths.add(item.path);
     }
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     return paths;
   }
 
@@ -405,7 +421,7 @@ export class AunNativeTopics {
     path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void | Promise<void>, expiresAt?: number, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<unknown> {
     if (!abilities.has(path)) throw new Error(`桌面 Agent 未声明能力：${path}`);
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     let result: unknown;
     try {
       result = await this.context.callPluginAbility!(snapshot.agentPlugin, path, params, {
@@ -425,7 +441,7 @@ export class AunNativeTopics {
       throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`, { cause: error }), code ? { code } : {});
     }
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     return result;
   }
 
@@ -461,7 +477,7 @@ export class AunNativeTopics {
   }
 
   private taskResult(value: unknown, sessionId: string): NativeTaskResult {
-    if (!record(value) || !exactKeys(value, ["sessionId", "text", "attachments"]) || value.sessionId !== sessionId
+    if (!record(value) || !exactKeys(value, ["sessionId", "text", "attachments", "interaction"]) || value.sessionId !== sessionId
       || typeof value.text !== "string" || value.text.length < 1 || value.text.length > 60_000
       || value.attachments !== undefined && (!Array.isArray(value.attachments) || value.attachments.length < 1 || value.attachments.length > 8)) throw new Error("桌面 Agent 任务结果结构、话题身份或大小无效");
     if (!value.text.trim() && !value.attachments?.length) throw new Error("桌面 Agent 任务未返回文字或附件");
@@ -472,6 +488,7 @@ export class AunNativeTopics {
       parseAunAttachment(item);
       return item;
     });
-    return { sessionId, text: value.text, ...(attachments ? { attachments } : {}) };
+    if (value.interaction !== undefined && (!isInteraction(value.interaction) || value.interaction.sessionId !== sessionId)) throw new Error("桌面 Agent 待确认快照无效");
+    return { sessionId, text: value.text, ...(attachments ? { attachments } : {}), ...(value.interaction ? { interaction: value.interaction as AgentInteraction } : {}) };
   }
 }

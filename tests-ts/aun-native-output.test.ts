@@ -57,3 +57,18 @@ test("AUN 增量投递失败后不重试，最终结果报告原投递错误", a
     assert.equal(attempts, 1);
   } finally { await f.output.close?.(); }
 });
+
+for (const flushed of [false, true]) test(`AUN WorkBuddy 待选择结果在${flushed ? "已交付" : "待交付"}增量后只返回剩余正文和选项`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  try {
+    await f.output.onMessage("已准备素材\n\n视频", { delta: true });
+    if (flushed) { t.mock.timers.tick(1000); await setImmediate(); }
+    await f.output.onMessage("已准备", { delta: true });
+    const remaining = await f.output.finish({ sessionId: "native-original", text: "已准备素材\n\n视频已准备\n\n确认消费积分？\n1. 确认\n2. 拒绝" });
+    assert.equal(f.sent.join("") + remaining.text, "已准备素材\n\n视频已准备\n\n确认消费积分？\n1. 确认\n2. 拒绝");
+    assert.deepEqual(f.sent, flushed ? ["已准备素材\n\n视频"] : []);
+    t.mock.timers.tick(1000); await setImmediate();
+    assert.deepEqual(f.sent, flushed ? ["已准备素材\n\n视频"] : []);
+  } finally { await f.output.close?.(); }
+});

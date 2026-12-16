@@ -536,7 +536,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { interaction?: import("../src-ts/agent-interaction").AgentInteraction; interactionResponse?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -595,13 +595,14 @@ async function fixture(options: { signal?: AbortSignal; resolveError?: () => { c
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
   }, logger: { info() {}, warn(message: string, fields?: Record<string, unknown>) { warnings.push(message); warningEntries.push({ message, fields }); }, error(message: string) { warnings.push(message); } }, pluginStatus: options.pluginStatus ?? (() => "ready"), pluginVersion: () => "1.0.0",
   callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => [...definitions,
-    { ...definitions[0], path: "agent/task/new" }, { ...definitions[0], path: "agent/session/run" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
+    { ...definitions[0], path: "agent/task/new" }, { ...definitions[0], path: "agent/session/run" }, { ...definitions[0], path: "agent/session/interaction/respond" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
   callPluginAbility: async (targetPluginId: string, path: string, rawParams: unknown, invocation: any) => {
     assert.equal(targetPluginId, pluginId);
     const params = rawParams as Record<string, unknown>;
     abilityCalls.push({ path, params, callerAid: invocation.callerAid });
     await options.beforeAbilityStart?.(path);
     await invocation.beforeStart?.();
+    if (path === "agent/session/interaction/respond") return options.interactionResponse!(params);
     if (path === "agent/session/files") return options.fileDelivery ? options.fileDelivery(params) : { sessionId: params.sessionId, text: params.text };
     if (path === "agent/session/events") return options.goalEvents ? options.goalEvents(params) : { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "complete", running: false, events: [] };
     if (path === "agent/session/status" || path === "agent/session/exit" || path === "agent/session/goal") return { sessionId: params.sessionId,
@@ -626,7 +627,7 @@ async function fixture(options: { signal?: AbortSignal; resolveError?: () => { c
       if (path === "agent/session/run") selected = String(params.sessionId);
       await options.beforeRun?.();
       await options.runStream?.(invocation.onMessage);
-      return { sessionId: selected, text: options.runText ?? `原生回复：${String(params.task)}`, ...(options.runAttachments ? { attachments: options.runAttachments } : {}) };
+      return { sessionId: selected, text: options.runText ?? `原生回复：${String(params.task)}`, ...(options.interaction ? { interaction: { ...options.interaction, sessionId: selected } } : {}), ...(options.runAttachments ? { attachments: options.runAttachments } : {}) };
     }
     throw new Error(`未知测试能力：${path}`);
   }, http: { register() {}, unregister() {} },
@@ -2150,4 +2151,34 @@ for (const pluginId of ["dsh", "doubao", "workbuddy", "qwenwork"]) test(`${plugi
     assert.equal(f.abilityCalls.filter(item => item.path === "agent/task/run").length, 1);
     assert.ok(f.sent.filter(item => item.payload?.type === "text").every(item => item.encrypt && item.to === owner));
   } finally { release.resolve(); await running; await f.close(); }
+});
+
+
+test("AUN 结构化确认沿原请求续传，错误与重复响应不进入普通任务", async () => {
+  const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-a", prompt: "是否开始视频生成？", options: [{ optionId: "native-yes", label: "开始生成" }] };
+  let continued = 0, announced!: () => void;
+  const displayed = new Promise<void>(resolve => { announced = resolve; });
+  const f = await fixture({ available: [...abilityPaths, "agent/session/interaction/respond"], interaction, beforeSend: async () => {},
+    interactionResponse: async params => { continued++; assert.equal(params.optionId, "native-yes"); return { sessionId: params.sessionId, text: "原视频任务已生成" }; } });
+  const originalCall = (f.plugin as any).callAunWithRecovery.bind(f.plugin);
+  (f.plugin as any).callAunWithRecovery = async (...args: any[]) => { const result = await originalCall(...args); if (args[1].payload.interaction) announced(); return result; };
+  let running: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    running = f.raw({ type: "text", text: "生成视频", thread_id: topic, request_id: "original-video", interaction_mode: "task-bound" });
+    await displayed;
+    const snapshot = f.sent.find(item => item.payload.interaction)!.payload.interaction;
+    const response = { requestId: "original-video", interactionId: snapshot.interactionId, revision: snapshot.revision, sessionId: snapshot.sessionId, optionId: "native-yes", responseId: "response-one" };
+    await f.raw({ type: "text", text: "", thread_id: topic, request_id: "response-stale", interaction_response: { ...response, revision: "stale", responseId: "response-stale" } });
+    assert.equal(continued, 0);
+    await f.raw({ type: "text", text: "", thread_id: topic, request_id: "response-one", interaction_response: response });
+    await running;
+    await f.raw({ type: "text", text: "", thread_id: topic, request_id: "response-one", interaction_response: response });
+    await f.raw({ type: "text", text: "这是不可回落的普通正文", thread_id: topic, request_id: "bad-response", interaction_response: { invalid: true } });
+    assert.equal(continued, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/run").length, 1);
+    assert.equal(f.ingressCalls.length, 0);
+    assert.ok(f.sent.some(item => item.payload.request_id === "original-video" && item.payload.text === "原视频任务已生成"));
+    assert.ok(f.sent.some(item => item.payload.request_id === "original-video" && item.payload.reply_state === "completed"));
+  } finally { await f.close(); await running; }
 });

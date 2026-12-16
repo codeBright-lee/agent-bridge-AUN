@@ -29,6 +29,7 @@ export interface AunExecutionContext extends Readonly<AunExecutionInput> { reado
 
 export interface AgentRequest {
   task: string;
+  interactionMode?: "task-bound";
   readonly aunExecution?: AunExecutionContext;
   sessionId?: string;
   /** 首轮由后端分配真实会话 ID，不能把逻辑 ID 当作续聊目标。 */
@@ -55,6 +56,7 @@ export interface AgentImage {
 }
 
 export interface AgentResponse {
+  interaction?: import("./agent-interaction").AgentInteraction;
   text: string;
   sessionId?: string;
   attachments?: AgentAttachment[];

@@ -1,3 +1,4 @@
+import { isInteraction, isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "./agent-interaction";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -24,9 +25,10 @@ interface Session {
   managerTime?: string;
   peers?: PeerSession[];
   targets?: PeerSession[];
-  pending?: { batchId: string; textHash: string; peerAids?: string[]; outcomes?: Record<string, string>; delivered?: Record<string, string[]> };
+  pending?: { batchId: string; textHash: string; peerAids?: string[]; outcomes?: Record<string, string>; delivered?: Record<string, string[]>; interactionMode?: "task-bound"; interactions?: Record<string, { requestId: string; revision: string; sessionId: string; response?: AgentInteractionResponse; dismissed?: boolean }> };
 }
 interface PeerSession { peerAid: string; threadId: string; binding: string; bindingTime?: string; managerTime?: string; }
+type ServerRequest = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 type Notify = (message: { method: string; params: unknown }) => void;
 class AcpError extends Error {
   constructor(message: string, readonly code = -32000) { super(message); }
@@ -47,6 +49,7 @@ export class DesktopAcp {
   readonly root: string;
   readonly peerAid: string | string[];
   readonly peerAids: string[];
+  private formElicitation = false;
   private readonly active = new Map<string, AbortController>();
   private readonly pollMs: number;
   private readonly maxWaitMs: number;
@@ -115,6 +118,11 @@ export class DesktopAcp {
           || Object.entries(pending.delivered).some(([aid, ids]) => !selected.includes(aid) || !Array.isArray(ids) || ids.some(id => typeof id !== "string")))) {
         throw new AcpError("ACP 原批次核对凭证无效，未恢复。");
       }
+      if (pending.interactionMode !== undefined && (pending.interactionMode !== "task-bound" || targets.length !== 1)
+        || pending.interactions !== undefined && (!object(pending.interactions) || Object.entries(pending.interactions).some(([id, receipt]: [string, any]) => !object(receipt)
+          || typeof receipt.requestId !== "string" || typeof receipt.revision !== "string" || typeof receipt.sessionId !== "string"
+          || receipt.response !== undefined && (!isInteractionResponse(receipt.response) || receipt.response.interactionId !== id
+            || receipt.response.requestId !== receipt.requestId || receipt.response.revision !== receipt.revision || receipt.response.sessionId !== receipt.sessionId)))) throw new AcpError("ACP 确认凭证无效，未恢复。");
       pending.peerAids = selected;
     }
     return { schemaVersion: targets.length === 1 ? 1 : 2, sessionId, selfAid: saved.selfAid, targets, ...(saved.pending ? { pending: saved.pending } : {}) };
@@ -172,6 +180,7 @@ export class DesktopAcp {
             const current = replies.map(reply => reply.id).join("\n");
             if (current !== previous) { previous = current; lastReplyAt = Date.now(); }
             for (const reply of replies) { signal.throwIfAborted(); await this.emitOnce(session, target, reply.id, reply.text, notify); }
+            if (pending.interactionMode === "task-bound" && turn?.interaction) break;
             // 流式原批次等待明确终态；旧版普通文字沿用两秒静默收集规则。
             if (!(turn?.streaming && turn.status === "pending")
               && (turn?.status !== "completed" || !turn.collecting || !replies.length || Date.now() - lastReplyAt >= 2000)) break;
@@ -212,7 +221,7 @@ export class DesktopAcp {
       throw new AcpError("/to 只能选择本组内不重复的 Agent 目标。", -32602);
     return { text: text.slice(newline + 1), peerAids: this.peerAids.filter(aid => selected.includes(aid)) };
   }
-  private async prompt(sessionId: string, blocks: unknown, notify: Notify): Promise<{ stopReason: "end_turn" }> {
+  private async prompt(sessionId: string, blocks: unknown, notify: Notify, serverRequest?: ServerRequest): Promise<{ stopReason: "end_turn" }> {
     if (!Array.isArray(blocks) || !blocks.length || blocks.some(block => !object(block) || block.type !== "text" || typeof block.text !== "string")) {
       throw new AcpError("ACP 仅支持文本正文，不支持图片、附件或资源块。", -32602);
     }
@@ -225,7 +234,7 @@ export class DesktopAcp {
     const waitingPeers = new Set(selection.peerAids);
     const startedAt = Date.now(); let lastProgressAt = startedAt;
     const timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复；原批次保留，不会自动重发。`, -32002);
-    const timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
+    let timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
     try {
       session = await waiting(this.session(sessionId), signal);
       const targets = this.sessionPeers(session).filter(target => selection.peerAids.includes(target.peerAid));
@@ -233,7 +242,12 @@ export class DesktopAcp {
         || (session.pending.peerAids ?? [targets[0].peerAid]).slice().sort().join("\n") !== selection.peerAids.slice().sort().join("\n"))) {
         await this.reconcile(session, notify, signal);
         signal.throwIfAborted();
-        if (session.pending) throw new AcpError("原批次未完成核对，状态可能未知；已查询原会话，不能覆盖原正文或选择，不会发送新消息。");
+        if (session.pending) {
+          const canResumeInput = this.peerAids.length === 1 && this.formElicitation && serverRequest && session.pending.interactionMode === "task-bound"
+            && Object.values(session.pending.interactions ?? {}).some(interaction => !interaction.response);
+          if (!canResumeInput) throw new AcpError("原批次未完成核对，状态可能未知；已查询原会话，不能覆盖原正文或选择，不会发送新消息。");
+          this.emit(sessionId, targets[0].peerAid, "继续原任务的待确认操作；本次正文尚未发送。", notify);
+        }
       }
       if (!session.pending) {
         const ready: PeerSession[] = [], initialOutcomes: Record<string, string> = {};
@@ -244,10 +258,11 @@ export class DesktopAcp {
             initialOutcomes[target.peerAid] = "failed";
           }
         }
-        session.pending = { batchId: randomUUID(), textHash: digest(text), peerAids: selection.peerAids, outcomes: initialOutcomes, delivered: {} };
+        session.pending = { batchId: randomUUID(), textHash: digest(text), peerAids: selection.peerAids, outcomes: initialOutcomes, delivered: {},
+          ...(this.peerAids.length === 1 && this.formElicitation && serverRequest ? { interactionMode: "task-bound" as const } : {}) };
         createdPending = true; await this.saveSession(session); signal.throwIfAborted(); submitted = true;
         try {
-          const sent = ready.length ? await waiting(this.chat.run("chat-send", { batchId: session.pending.batchId, text,
+          const sent = ready.length ? await waiting(this.chat.run("chat-send", { batchId: session.pending.batchId, text, ...(session.pending.interactionMode ? { interactionMode: session.pending.interactionMode } : {}),
             targets: ready.map(target => ({ peerAid: target.peerAid, threadId: target.threadId })) }), signal) : { results: [] };
           for (const target of ready) {
             const result = sent?.results?.find((item: any) => item.peerAid === target.peerAid && item.threadId === target.threadId);
@@ -291,6 +306,42 @@ export class DesktopAcp {
               this.stderr("ACP 收到新增回复 " + JSON.stringify({ sessionId, batchId, peerAid: target.peerAid, elapsedMs: lastProgressAt - startedAt }));
             }
           }
+          if (turn?.interaction !== undefined) {
+            if (this.peerAids.length !== 1 || pending.interactionMode !== "task-bound" || !serverRequest || !this.formElicitation
+              || !isInteraction(turn.interaction) || typeof turn.requestId !== "string") throw new AcpError("收到未协商或无效的原任务交互，未执行确认。");
+            const interaction: AgentInteraction = turn.interaction;
+            pending.interactions ??= {};
+            const previous = Object.hasOwn(pending.interactions, interaction.interactionId) ? pending.interactions[interaction.interactionId] : undefined;
+            if (previous && (previous.requestId !== turn.requestId || previous.revision !== interaction.revision || previous.sessionId !== interaction.sessionId)) throw new AcpError("原任务交互快照变化，未重复确认。");
+            if (!previous?.response) {
+              pending.interactions[interaction.interactionId] = { requestId: turn.requestId, revision: interaction.revision, sessionId: interaction.sessionId };
+              await this.saveSession(session);
+              clearTimeout(timer);
+              let result: unknown;
+              try {
+                result = await waiting(serverRequest("elicitation/create", { sessionId, mode: "form", message: interaction.prompt || "请选择原任务的处理方式。",
+                  requestedSchema: { type: "object", properties: { option: { type: "string", title: "请选择", oneOf: interaction.options.map(option => ({ const: option.optionId, title: option.label })) } }, required: ["option"] } }, signal), signal);
+              } finally { if (!signal.aborted) timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs); }
+              signal.throwIfAborted();
+              // 选择返回后重新读取同一已认证请求，不能把旧表单用于新的确认。
+              const latestRead = await this.readWithRecovery(session, target, signal);
+              const latest = latestRead.messages.find((item: any) => item.id === batchId && item.role === "user");
+              if (!latest || latest.requestId !== turn.requestId || !isInteraction(latest.interaction)
+                || JSON.stringify(latest.interaction) !== JSON.stringify(interaction)) throw new AcpError("交互已经变化或过期，未执行确认。");
+              if (!object(result) || result.action !== "accept") {
+                pending.interactions[interaction.interactionId].dismissed = true;
+                await this.saveSession(session);
+                throw new AcpError("已取消确认；原任务仍待处理，未点击桌面选项。", -32001);
+              }
+              if (!object(result.content) || Object.keys(result.content).length !== 1 || !interaction.options.some(option => option.optionId === result.content.option)) throw new AcpError("确认返回了未知选项，未点击桌面选项。");
+              const response: AgentInteractionResponse = { requestId: turn.requestId, interactionId: interaction.interactionId, revision: interaction.revision,
+                sessionId: interaction.sessionId, optionId: result.content.option, responseId: randomUUID() };
+              pending.interactions[interaction.interactionId].response = response;
+              await this.saveSession(session);
+              await waiting(this.chat.run("chat-interaction-respond", { peerAid: target.peerAid, threadId: target.threadId, batchId, response }), signal);
+              lastProgressAt = Date.now(); timer.refresh();
+            }
+          }
           const status = turn?.status ?? pending.outcomes[target.peerAid] ?? "unknown";
           pending.outcomes[target.peerAid] = ["pending", "completed", "failed", "unknown"].includes(status) ? status : "unknown";
           if (status === "failed") {
@@ -331,11 +382,12 @@ export class DesktopAcp {
       throw error;
     } finally { clearTimeout(timer); this.active.delete(sessionId); }
   }
-  async request(method: string, raw: unknown = {}, notify: Notify = () => {}): Promise<any> {
+  async request(method: string, raw: unknown = {}, notify: Notify = () => {}, serverRequest?: ServerRequest): Promise<any> {
     if (!object(raw)) throw new AcpError("ACP 参数必须是对象。", -32602);
     if (method === "initialize") {
       // 新版客户端可协商降级，响应明确选择本适配器支持的协议 1。
       if (!Number.isSafeInteger(raw.protocolVersion) || raw.protocolVersion < 1) throw new AcpError("ACP 协议编号无效。", -32602);
+      this.formElicitation = object(raw.clientCapabilities?.elicitation?.form);
       return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: false } },
         authMethods: [], agentInfo: { name: "agent-bridge-desktop", version: "1", title: "Agent Bridge 桌面聊天" } };
     }
@@ -360,7 +412,7 @@ export class DesktopAcp {
       await this.saveSession(session); return { sessionId: session.sessionId, models };
     }
     if (method === "session/load") return this.load(this.id(raw.sessionId), notify);
-    if (method === "session/prompt") return this.prompt(this.id(raw.sessionId), raw.prompt, notify);
+    if (method === "session/prompt") return this.prompt(this.id(raw.sessionId), raw.prompt, notify, serverRequest);
     if (method === "session/cancel") {
       const sessionId = this.id(raw.sessionId), active = this.active.get(sessionId);
       if (active) { this.stderr(cancelMessage); active.abort(new AcpError(cancelMessage, -32001)); }
@@ -386,12 +438,31 @@ export class DesktopAcp {
 /** 保留并发读取以处理 session/cancel；每条输入独立限长，不累计整个长连接。 */
 export async function runDesktopAcp(service: DesktopAcp, input: Readable = process.stdin, output: Writable = process.stdout): Promise<void> {
   const tasks = new Set<Promise<void>>();
+  const outgoing = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; close(): void }>();
+  let nextRequest = 0;
   const send = (message: unknown) => { output.write(JSON.stringify({ jsonrpc: "2.0", ...message as object }) + "\n"); };
   const error = (id: unknown, code: number, message: string) => send({ id, error: { code, message } });
+  const serverRequest: ServerRequest = (method, params, signal) => new Promise((resolve, reject) => {
+    const id = "bridge-input-" + (++nextRequest);
+    const abort = () => { outgoing.delete(id); reject(signal.reason instanceof Error ? signal.reason : new AcpError(cancelMessage, -32001)); };
+    const close = () => signal.removeEventListener("abort", abort);
+    if (signal.aborted) { abort(); return; }
+    outgoing.set(id, { resolve, reject, close }); signal.addEventListener("abort", abort, { once: true });
+    send({ id, method, params });
+  });
   const dispatch = (line: string) => {
     if (!line.trim()) return;
     let request: any;
     try { request = JSON.parse(line); } catch { error(null, -32700, "ACP 输入不是有效 JSON。"); return; }
+    if (object(request) && request.jsonrpc === "2.0" && typeof request.id === "string" && request.method === undefined
+      && (Object.hasOwn(request, "result") !== Object.hasOwn(request, "error"))) {
+      const pending = outgoing.get(request.id);
+      if (!pending) return;
+      outgoing.delete(request.id); pending.close();
+      if (Object.hasOwn(request, "error")) pending.reject(new AcpError("客户端确认请求失败，未点击桌面选项。"));
+      else pending.resolve(request.result);
+      return;
+    }
     const hasId = object(request) && Object.hasOwn(request, "id");
     if (!object(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string"
       || hasId && !(request.id === null || typeof request.id === "string" || typeof request.id === "number" && Number.isFinite(request.id))) {
@@ -399,7 +470,7 @@ export async function runDesktopAcp(service: DesktopAcp, input: Readable = proce
     }
     const task = (async () => {
       try {
-        const result = await service.request(request.method, Object.hasOwn(request, "params") ? request.params : {}, message => send(message));
+        const result = await service.request(request.method, Object.hasOwn(request, "params") ? request.params : {}, message => send(message), serverRequest);
         if (hasId) send({ id: request.id, result });
       } catch (failure) {
         if (hasId) error(request.id, failure instanceof AcpError ? failure.code : -32000, failure instanceof Error ? failure.message : String(failure));
@@ -426,7 +497,9 @@ export async function runDesktopAcp(service: DesktopAcp, input: Readable = proce
       }
     }
     if (!dropping && length) dispatch(Buffer.concat(parts, length).toString("utf8"));
-  } finally { service.close(); await Promise.all(tasks); }
+  } finally { service.close();
+    for (const pending of outgoing.values()) { pending.close(); pending.reject(new AcpError(cancelMessage, -32001)); }
+    outgoing.clear(); await Promise.all(tasks); }
 }
 
 export async function desktopAcpMain(context: Paths = paths(), argv = process.argv.slice(2)): Promise<void> {

@@ -5,6 +5,8 @@ export interface NormalizedAunMessage {
   peerId: string;
   messageId?: string;
   text: string;
+  requestId?: string;
+  taskBoundInteraction?: boolean;
   threadId?: string;
   topicName?: string;
   topicStatus?: unknown;
@@ -47,6 +49,8 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
     peerId,
     ...(typeof data.message_id === "string" ? { messageId: data.message_id } : {}),
     text,
+    ...(typeof body.request_id === "string" ? { requestId: body.request_id } : {}),
+    ...(body.interaction_mode === "task-bound" ? { taskBoundInteraction: true } : {}),
     ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}),
     ...(typeof body.topicName === "string" ? { topicName: body.topicName } : {}),
     ...(body.topicStatus !== undefined ? { topicStatus: body.topicStatus } : {}),

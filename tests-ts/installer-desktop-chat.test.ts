@@ -170,3 +170,57 @@ test("发送已投递但保存失败或意图暂未写完时均返回未知，�
   assert.equal((await service.run("chat-send", { ...input, batchId: partialId })).results[0].status, "unknown");
   assert.equal(api.sent.length, 1);
 }));
+
+test("聊天按认证 chunk_id 保留相同增量正文，轮询和最终回执不重复显示", async () => fixture(async (service, api) => {
+  const { thread } = await service.run("chat-create", { peerAid: "doubao.agentid.cn" });
+  const target = { peerAid: thread.peerAid, threadId: thread.threadId }, batchId = randomUUID();
+  await service.run("chat-send", { batchId, text: "原任务", targets: [target] });
+  const record = api.sent[0]; let complete = false;
+  const command = api.command.bind(api);
+  api.command = async function<T>(argv: string[]): Promise<T> {
+    if (argv[0] !== "message" || argv[1] !== "query") return command(argv);
+    const replies = ["chunk-one", "chunk-two"].map(chunk_id => ({ payload: { type: "text", text: "重复段", role: "reply", thread_id: target.threadId, request_id: record.requestId, reply_state: "streaming", chunk_id }, receivedAt: Date.now() }));
+    if (complete) replies.push({ payload: { type: "text", text: "结束", role: "reply", thread_id: target.threadId, request_id: record.requestId, reply_state: "completed", chunk_id: "chunk-final" }, receivedAt: Date.now() });
+    return { data: { record: { ...record, status: complete ? "completed" : "pending", replies, response: replies.at(-1)!.payload } } } as T;
+  };
+  const middle = await service.run("chat-read", target);
+  assert.deepEqual(middle.messages.filter((item: any) => item.role === "assistant").map((item: any) => item.text), ["重复段", "重复段"]);
+  assert.equal(new Set(middle.messages.map((item: any) => item.id)).size, 3);
+  complete = true;
+  for (let i = 0; i < 2; i++) {
+    const read = await service.run("chat-read", target);
+    assert.equal(read.messages.filter((item: any) => item.role === "assistant").map((item: any) => item.text).join(""), "重复段重复段结束");
+  }
+  assert.equal(api.sent.length, 1);
+}));
+
+test("聊天确认仅使用原批次凭证，重启与重复调用不再次发送", async () => fixture(async (service, api, context, Type) => {
+  const { thread } = await service.run("chat-create", { peerAid: "doubao.agentid.cn" });
+  const target = { peerAid: thread.peerAid, threadId: thread.threadId }, batchId = randomUUID();
+  const command = api.command.bind(api); const commands: string[][] = [];
+  const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", prompt: "确认？", options: [{ optionId: "native-yes", label: "开始生成" }] };
+  api.command = async function<T>(argv: string[]): Promise<T> {
+    if (argv[0] === "message" && argv[1] === "interaction-respond") {
+      commands.push(argv); const option = (name: string) => argv[argv.indexOf("--" + name) + 1];
+      const response = JSON.parse(option("response"));
+      return { data: { record: { requestId: response.responseId, selfAid: option("self"), peerAid: option("to"), status: "pending" } } } as T;
+    }
+    const result = await command<any>(argv);
+    if (argv[0] === "message" && argv[1] === "query") {
+      const record = result.data.record; record.status = "pending";
+      record.replies = [{ payload: { type: "text", text: "", role: "reply", reply_state: "streaming", thread_id: target.threadId, request_id: record.requestId, interaction } }];
+    }
+    return result;
+  };
+  await service.run("chat-send", { batchId, text: "原任务", targets: [target], interactionMode: "task-bound" });
+  const read = await service.run("chat-read", target), original = read.messages.find((item: any) => item.id === batchId);
+  assert.deepEqual(original.interaction, interaction);
+  const response = { requestId: original.requestId, interactionId: interaction.interactionId, revision: interaction.revision, sessionId: interaction.sessionId, optionId: "native-yes", responseId: "response-one" };
+  await assert.rejects(service.run("chat-interaction-respond", { ...target, batchId, response: { ...response, requestId: "other-request" } }), /原始|不属于/);
+  await service.run("chat-interaction-respond", { ...target, batchId, response });
+  const restarted = new Type(api, context);
+  assert.deepEqual(await restarted.run("chat-interaction-respond", { ...target, batchId, response }), { status: "consumed" });
+  await assert.rejects(restarted.run("chat-interaction-respond", { ...target, batchId, response: { ...response, responseId: "other-response" } }), /处理|不一致/);
+  assert.equal(commands.length, 1); assert.equal(api.sent.length, 1);
+  assert.equal(commands[0].includes("--text"), false);
+}));
