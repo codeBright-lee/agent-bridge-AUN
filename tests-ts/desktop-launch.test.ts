@@ -301,10 +301,51 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   });
   assert.match(script, /\.CommandLine/);
   assert.match(script, /remote-debugging/);
-  assert.match(script, /\[regex\]::Escape\(\$_\.ExecutablePath\)/);
-  assert.match(script, /--type/);
+  assert.match(script, /\$mainCommand = .*\.StartsWith/);
+  assert.match(script, /\[char\]92/);
+  assert.match(script, /--type\(\?:=\| \)/);
+  assert.doesNotMatch(script, /--type\(\?:=\|s\)/);
   assert.match(script, /browser-extension-relay-worker/);
   assert.doesNotMatch(script, /\$isQwen/);
+});
+
+test("Codex 清理匹配桌面主进程参数但排除 CLI 子命令，并报告跨用户权限阻塞", async () => {
+  let script = "";
+  await terminateWindowsDesktop("C:\\Users\\xbox\\AppData\\Local\\OpenAI\\Codex\\bin\\codex.exe", undefined, "win32", async (_file, args) => {
+    script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
+    return { stdout: "[]" };
+  });
+  assert.match(script, /\$mainCommand/);
+  assert.match(script, /\$codexDesktopCommand = -not \$isCodex -or \(\$mainCommand -and/);
+  assert.doesNotMatch(script, /\$isDoubao -or \$isCodex/);
+  assert.match(script, /app-server\|exec\|resume\|mcp-server\|--headless/);
+  assert.match(script, /GetOwnerSid/);
+  assert.match(script, /其它 Windows 用户/);
+  assert.match(script, /PID=/);
+  assert.match(script, /taskkill.*错误/);
+});
+
+test("Windows 重启诊断执行真实 PowerShell，主进程参数、CLI 排除与权限错误分别验证", { skip: process.platform !== "win32" }, async () => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const run = promisify(execFile), executable = join(tmpdir(), "bridge-cdp-fixture", "codex.exe");
+  for (const mode of ["desktop", "cli", "foreign", "denied"]) {
+    const invoke = () => terminateWindowsDesktop(executable, undefined, "win32", async (_file, args) => {
+      const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+      // 只执行进程选择和诊断逻辑；所有进程查询与终止均由固定样本替代。
+      const fixture = `
+$sample = [pscustomobject]@{ ProcessId=987654; ParentProcessId=1; CreationDate=[datetime]'2026-12-16'; ExecutablePath='${executable.replace(/'/g, "''")}'; Name='codex.exe'; CommandLine='"${executable.replace(/'/g, "''")}" ${mode === "cli" ? "exec" : "--user-data-dir desktop-profile"}' }
+function Get-CimInstance { param($ClassName,$Filter); $sample }
+function Invoke-CimMethod { param($InputObject,$MethodName,$ErrorAction); [pscustomobject]@{ ReturnValue=0; Sid=${mode === "foreign" ? "'S-1-0-0'" : "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"} } }
+function taskkill.exe { ${mode === "denied" ? "Write-Error '拒绝访问'; $global:LASTEXITCODE=5" : "$script:stopped=$true; $global:LASTEXITCODE=0"} }
+function Get-Process { param($Id,$ErrorAction); if (-not $script:stopped) { [pscustomobject]@{ Id=987654 } } }
+`;
+      return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(fixture + script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
+    });
+    if (mode === "foreign") await assert.rejects(invoke(), /其它 Windows 用户.*PID=987654/);
+    else if (mode === "denied") await assert.rejects(invoke(), /PID=987654.*退出码=5.*拒绝访问/s);
+    else assert.deepEqual(await invoke(), mode === "cli" ? [] : [987654]);
+  }
 });
 
 test("管理式启动沿用客户端默认用户目录并记录本次启动进程", async () => {

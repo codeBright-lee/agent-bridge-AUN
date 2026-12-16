@@ -187,7 +187,8 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
   api.workbuddyTransport = "stdio";
   f.ui.identity = async initial => initial;
   try {
-    await assert.rejects(desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui), /部分客户端配置未完成/);
+    const result: any = await desktopService(f, api).work("onboard", { agents: {}, autoDiscover: true, noDesktopRestart: true } as any, f.ui);
+    assert.equal(result.partial, true);
     const state: any = await readJson(join(f.context.state, "installer-onboarding.json"));
     assert.equal(state.completed, false);
     assert.equal(state.failures.length, 1);
@@ -206,31 +207,121 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
     const workbuddy = f.steps.filter(step => step.id === "workbuddy").at(-1)!;
     assert.equal(workbuddy.status, "failed", "CDP 连接异常必须作为非阻断步骤显示");
     assert.match(workbuddy.detail, /已关联.*桌面连接未就绪/);
-    assert.match(workbuddy.error!, /禁止办公客户端重启/);
+    assert.match(workbuddy.error!, /本次未重启或发送测试消息/);
     assert.equal(state.agents.chatgpt, undefined, "未发现的客户端不得创建身份");
   } finally { await f.close(); }
 });
 
-test("安装准备在返回成功前完成身份、连接及消息测试，任一测试失败不能报告安装完成", async () => {
+test("安装先保留全部关联并结束初始化，CDP 问题和消息测试留给桌面管理页", async () => {
   const f = await fixture(), api = new FakeApi();
   const module = require("../installer/node/npm-install"), original = module.installNpmBackend;
   module.installNpmBackend = async () => ({ api, version: "1.0.111", pluginFailures: [] });
+  const request = api.request.bind(api);
+  api.request = async (path: string, method?: string, body?: any) => {
+    if (path === "/api/plugins/qwenwork/health") return { status: "degraded", message: "CDP 不可用" } as any;
+    return request(path, method, body);
+  };
   f.ui.identity = async initial => initial;
   try {
     const service = desktopService(f, api);
     const result: any = await service.work("setup", {}, f.ui);
     assert.equal(result.version, "1.0.111");
-    assert.equal(api.messages.length, 2);
+    assert.equal(result.partial, true);
+    assert.match(result.message, /连接待处理/);
+    assert.equal(api.messages.length, 0, "初始化不能代替用户重启客户端或发送消息测试");
+    assert.equal(api.calls.some(([path]) => /\/(?:start|stop|restart-desktop)$/.test(path) && !path.includes("/manager/")), false);
     const state: any = await readJson(join(f.context.state, "installer-onboarding.json"));
-    assert.equal(state.completed, true); assert.equal(state.ownerAid, state.bridgeAid);
-    for (const agent of Object.values(state.agents) as any[]) assert.equal(agent.messageTest.reply, agent.messageTest.token);
-    const request = api.request.bind(api);
-    api.request = async (path: string, method?: string, body?: any) => {
-      if (path === "/api/plugins/qwenwork/health") return { status: "degraded", details: { connected: false } } as any;
-      return request(path, method, body);
-    };
-    await assert.rejects(service.work("setup", {}, f.ui), /未完成|连接已失效/);
+    assert.equal(state.completed, false); assert.equal(state.ownerAid, state.bridgeAid);
+    for (const id of ["qwenwork", "workbuddy"]) {
+      assert.ok(api.bindings[state.agents[id].aid], `${id} 的身份关联必须保留`);
+      assert.equal(state.agents[id].messageTest, undefined);
+    }
+    assert.equal(result.failures.length, 1);
   } finally { module.installNpmBackend = original; await f.close(); }
+});
+
+test("桌面页重连只处理已关联 Agent，并在启动后核验实时连接", async () => {
+  const f = await fixture(), api = new FakeApi(), aid = "qw12345.agentid.cn";
+  api.owners.set("bridge.agentid.cn", "bridge.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  api.owners.set(aid, "bridge.agentid.cn"); api.bindings[aid] = "qwenwork";
+  let terminated: string | undefined;
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "QwenWork.exe", {}, async executable => { terminated = executable; return [4321]; });
+    const result: any = await (setup as any).reconnectBoundAgent("qwenwork");
+    assert.equal(terminated, "QwenWork.exe");
+    assert.equal(result.aid, aid);
+    assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/stop" && method === "POST"));
+    assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/start" && method === "POST"));
+    assert.match(await readFile(f.log.file, "utf8"), /PID=4321/);
+    assert.equal(api.bindings[aid], "qwenwork");
+  } finally { await f.close(); }
+});
+
+test("桌面页连通性测试复用当前绑定，单独发送一次消息", async () => {
+  const f = await fixture(), api = new FakeApi(), aid = "qw12345.agentid.cn";
+  api.owners.set("bridge.agentid.cn", "bridge.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  api.owners.set(aid, "bridge.agentid.cn"); api.bindings[aid] = "qwenwork";
+  await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid: "bridge.agentid.cn", ownerAid: "bridge.agentid.cn", agents: { qwenwork: { aid, status: "bound" } }, completed: false });
+  const service = desktopService(f, api);
+  try {
+    const result: any = await service.work("agent-test" as any, { pluginId: "qwenwork" } as any, f.ui);
+    assert.equal(result.aid, aid);
+    assert.equal(api.messages.length, 1);
+    assert.equal(api.messages[0].record.peerAid, aid);
+    assert.ok(api.bindings[aid], "测试不得改动原关联");
+  } finally { await f.close(); }
+});
+
+test("桌面批量重连逐项执行，权限失败不丢失关联且继续其它客户端", async () => {
+  const f = await fixture(), api = new FakeApi();
+  api.owners.set("bridge.agentid.cn", "bridge.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  for (const id of ["qwenwork", "workbuddy"]) { const aid = `${id}.agentid.cn`; api.owners.set(aid, "bridge.agentid.cn"); api.bindings[aid] = id; }
+  class Service extends DesktopMaintenance { async api() { return api as unknown as BridgeApi; } }
+  class Bridge extends WindowsBridge { async findExecutable(id: string) { return `${id}.exe`; } }
+  const service = new Service(f.context, f.log, new Bridge(f.context, f.log), "win32", async executable => {
+    if (executable === "qwenwork.exe") throw new Error("taskkill 失败：PID=9876；用户 SID=当前用户；系统错误=拒绝访问");
+    return [4321];
+  });
+  try {
+    const result: any = await service.work("agent-connect", { pluginIds: ["qwenwork", "workbuddy"] } as any, f.ui);
+    assert.equal(result.partial, true);
+    assert.match(result.failures[0], /PID=9876.*拒绝访问/);
+    assert.match(result.message, /成功 1 个，失败 1 个/);
+    assert.equal(result.connected[0].pluginId, "workbuddy");
+    assert.equal(api.bindings["qwenwork.agentid.cn"], "qwenwork");
+    assert.equal(api.messages.length, 0);
+  } finally { await f.close(); }
+});
+
+test("连接未就绪的单独测试不发送消息，扫描展示连接及旧测试状态", async () => {
+  const f = await fixture(), api = new FakeApi(), aid = "qwenwork.agentid.cn";
+  api.owners.set("bridge.agentid.cn", "bridge.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
+  api.owners.set(aid, "bridge.agentid.cn"); api.bindings[aid] = "qwenwork";
+  const request = api.request.bind(api);
+  api.request = async (path, method, body) => path === "/api/plugins/qwenwork/health" ? { status: "degraded", message: "CDP 不可用" } as any : request(path, method, body);
+  try {
+    const service = desktopService(f, api);
+    await assert.rejects(service.work("agent-test", { pluginId: "qwenwork" }, f.ui), /先执行.*重启并连接/);
+    assert.equal(api.messages.length, 0);
+    const qwen = (await service.scan(api)).find(agent => agent.id === "qwenwork")!;
+    assert.equal(qwen.connectionStatus, "unavailable");
+    assert.match(qwen.connectionError!, /CDP/);
+    assert.equal(qwen.testPassed, false);
+  } finally { await f.close(); }
+});
+
+test("桌面手工关联同样保留 CDP 失败项，不重启也不发送测试消息", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const request = api.request.bind(api);
+  api.request = async (path, method, body) => path === "/api/plugins/qwenwork/health"
+    ? { status: "degraded", message: "CDP 不可用" } as any : request(path, method, body);
+  try {
+    const result: any = await desktopService(f, api).work("onboard", { agents: { qwenwork: { mode: "create" } }, noDesktopRestart: true }, f.ui);
+    assert.equal(result.partial, true);
+    assert.equal(api.bindings[result.agents.qwenwork.aid], "qwenwork");
+    assert.equal(api.messages.length, 0);
+    assert.equal(api.calls.some(([path]) => /\/qwenwork\/(?:start|stop|restart-desktop)$/.test(path)), false);
+  } finally { await f.close(); }
 });
 
 test("桌面自动发现只接受明确布尔选项，不混用手工选择或客户端重启", () => {

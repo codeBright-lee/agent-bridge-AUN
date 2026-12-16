@@ -42,7 +42,7 @@
             <Border BorderBrush="#30000000" BorderThickness="1" CornerRadius="8">
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel>
                 <Grid x:Name="AgentTableHeader" ColumnDefinitions="48,140,130,260,210" ColumnSpacing="8" Margin="8,0" Background="#10000000" Height="42">
-                  <TextBlock Text="关联" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="客户端" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="状态" VerticalAlignment="Center" /><TextBlock Grid.Column="3" Text="Agent AID" VerticalAlignment="Center" /><TextBlock Grid.Column="4" Text="接入方式" VerticalAlignment="Center" />
+                  <TextBlock Text="关联" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="客户端" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="状态" VerticalAlignment="Center" /><TextBlock Grid.Column="3" Text="Agent AID" VerticalAlignment="Center" /><TextBlock Grid.Column="4" Text="连接与验证" VerticalAlignment="Center" />
                 </Grid>
                 <StackPanel x:Name="AgentRows" Spacing="0"><TextBlock Text="正在读取本机客户端…" Margin="12" /></StackPanel>
               </StackPanel></ScrollViewer>
@@ -53,8 +53,8 @@
             <StackPanel x:Name="FriendRows" Spacing="12" />
           </StackPanel></ScrollViewer>
           <StackPanel Grid.Row="2" Spacing="9">
-            <CheckBox x:Name="AllowRestart" Content="允许重启所选客户端以建立连接（请先保存工作）" />
-            <TextBlock Text="接入会发送一次要求回复固定短语的测试消息，不调用工具或修改文件。" Opacity="0.65" TextWrapping="Wrap" />
+            <Button Content="重启并连接所选客户端…" Click="ReconnectSelectedClicked" HorizontalAlignment="Left" />
+            <TextBlock Text="连接未就绪的客户端默认选择重启；确认后才执行。连接成功后，可在对应行单独发送一次固定短语测试，不调用工具或修改文件。" Opacity="0.65" TextWrapping="Wrap" />
             <TextBlock Text="解除关联保留身份和会话；关联任务的执行进度会显示在下方状态栏。" Opacity="0.65" TextWrapping="Wrap" />
           </StackPanel>
         </Grid>

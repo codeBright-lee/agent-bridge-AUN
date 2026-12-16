@@ -23,6 +23,7 @@ interface DesktopMessageTest { selfAid: string; threadId: string; token: string;
 interface OwnerRequest { operationId: string; submittedAt: string; }
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; generatedBridgeAid?: boolean; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
+export type DesktopProcessStop = (executable: string) => Promise<unknown>;
 class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id}-${randomInt(36 ** 6).toString(36).padStart(6, "0")}.agentid.cn`; }
 export function isCurrentAgentAid(id: string, aid: string): boolean { return aid.startsWith(id + "-") && /^[a-z0-9]{6}\.agentid\.cn$/.test(aid.slice(id.length + 1)); }
@@ -31,10 +32,10 @@ export function hasHermesBackend(context: Paths, config: Record<string, any>): b
   return existsSync(join(typeof config.hermesHome === "string" ? config.hermesHome : process.env.HERMES_HOME ?? join(context.local, "hermes"), "backend"));
 }
 export class AutomaticSetup {
-  constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}, readonly stopDesktop: (executable: string) => Promise<unknown> = async executable => {
+  constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}, readonly stopDesktop: DesktopProcessStop = async executable => {
     // 复用实际安装后台中的同用户、同程序路径核验，避免按进程名结束其它客户端。
     const { terminateWindowsDesktop } = require(join(context.install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "plugins", "desktop-launch.js"));
-    await terminateWindowsDesktop(executable);
+    return terminateWindowsDesktop(executable);
   }) {}
   async renewLegacyAids(): Promise<void> {
     const file = join(this.context.state, "installer-aid-renewal.json"), progressFile = join(this.context.state, "installer-onboarding.json");
@@ -225,14 +226,14 @@ export class AutomaticSetup {
       throw error;
     }
   }
-  private async testDesktop(state: Progress, id: string, label: string, file: string): Promise<string> {
+  private async testDesktop(state: Progress, id: string, label: string, file: string, connectionVerified = false): Promise<string> {
     const entry = state.agents[id], aid = entry.aid!;
     const current = await this.identities(`测试 ${id} 前核验`);
     if (current.bindings?.[aid] !== id) throw new Error("测试前桌面关联已改变，未发送消息。");
     const bindingTime = current.bindingTimes?.[aid];
     if (entry.messageTest && (entry.messageTest.selfAid !== state.bridgeAid || entry.messageTest.bindingTime !== bindingTime)) delete entry.messageTest;
     let check = entry.messageTest;
-    await this.initialize(id);
+    if (!connectionVerified) await this.initialize(id);
     if (check && check.reply === check.token) return check.reply;
     this.ui.progress({ id, label, status: "running", detail: `${state.bridgeAid} → ${aid}；正在发送或查询测试消息，等待桌面 Agent 回复。` });
     let record: any;
@@ -284,7 +285,81 @@ export class AutomaticSetup {
     const message = `${id} 实时连接已就绪，使用后台连接${address}。`;
     this.log.write(message); this.ui.status(message);
   }
+  private async boundAgentProgress(id: string): Promise<{ state: Progress; aid: string; file: string }> {
+    if (!officeIds.includes(id) || id === "dsh-chrome") throw new Error(`不支持恢复桌面 Agent：${id}`);
+    const file = join(this.context.state, "installer-onboarding.json");
+    const current = await this.identities(`恢复 ${id} 前核验关联`);
+    const aids = Object.keys(current.bindings ?? {}).filter(aid => current.bindings![aid] === id);
+    if (aids.length !== 1) throw new Error(`客户端 ${id} 必须恰好关联一个 AID，当前 ${aids.length} 个；未重启或发送测试消息。`);
+    const managers = Object.keys(current.bindings ?? {}).filter(aid => current.bindings![aid] === "manager");
+    if (managers.length !== 1) throw new Error(`Bridge 管理身份数量异常：${managers.length}；未重启或发送测试消息。`);
+    const ownership = (await this.api.command<any>(["ownership", managers[0]])).data;
+    if (ownership?.type !== "agent" || !aidPattern.test(ownership.declaredOwner ?? "")) throw new Error("Bridge Owner 无法核验，未重启或发送测试消息。");
+    let state = await readJson<Progress | undefined>(file, undefined);
+    if (state !== undefined && !isValidOnboardingProgress(state)) throw new Error("自动安装进度无效，已保留原文件，未重启或发送测试消息。");
+    if (state && (state.bridgeAid !== managers[0] || state.ownerAid !== ownership.declaredOwner)) throw new Error("当前 Bridge 或 Owner 与安装进度不一致，已保留原关联，未重启或发送测试消息。");
+    state ??= { schemaVersion: 1, bridgeAid: managers[0], ownerAid: ownership.declaredOwner, agents: {}, completed: false };
+    const entry = state.agents[id];
+    if (!entry || entry.aid !== aids[0]) state.agents[id] = { aid: aids[0], status: "preserved" };
+    await saveJson(file, state);
+    return { state, aid: aids[0], file };
+  }
+  async reconnectBoundAgent(id: string): Promise<{ pluginId: string; aid: string; executable: string; processIds: number[] }> {
+    this.ui.signal.throwIfAborted();
+    const { state, aid, file } = await this.boundAgentProgress(id);
+    const plugins = (await this.api.request<any>("/api/plugins")).plugins;
+    const plugin = Array.isArray(plugins) ? plugins.find((item: any) => item.id === id) : undefined;
+    if (!plugin) throw new Error(`后台未安装桌面 Agent 插件：${id}`);
+    const config = await this.api.request<any>(`/api/plugins/${id}/config`);
+    if (config.sshHost !== undefined || config.sshUser !== undefined || config.autoStart === false)
+      throw new Error("此客户端使用远程启动或已禁止自动启动，未结束本机桌面进程；请先在 ABWeb 中核对配置。");
+    const executable = await this.findExecutable(id, config.executablePath);
+    if (!executable) throw new Error(`没有找到 ${id} 的桌面程序，未重启；请在 ABWeb 中核对程序路径。`);
+    this.ui.progress({ id, label: plugin.displayName ?? id, status: "running", detail: `正在重启 ${aid} 对应的桌面客户端；用户数据和 AID 关联保留。` });
+    this.ui.signal.throwIfAborted();
+    this.log.write(`桌面重启诊断：Agent=${id}；AID=${aid}；程序=${executable}；仅处理当前 Windows 用户的同路径主进程。`);
+    await this.api.request(`/api/plugins/${id}/stop`, "POST");
+    this.ui.signal.throwIfAborted();
+    const stopped = await this.stopDesktop(executable);
+    const processIds = Array.isArray(stopped) ? stopped.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
+    this.log.write(`桌面重启诊断：Agent=${id}；AID=${aid}；程序=${executable}；当前登录用户范围；结束 PID=${processIds.join(",") || "未发现同用户待结束进程"}`);
+    this.ui.signal.throwIfAborted();
+    if (id === "workbuddy" && config.transport !== "cdp") {
+      await this.api.request(`/api/plugins/${id}/config`, "PATCH", { transport: "cdp", executablePath: executable });
+    } else if (executable.toLowerCase() !== String(config.executablePath ?? "").toLowerCase()) {
+      await this.api.request(`/api/plugins/${id}/config`, "PATCH", { executablePath: executable });
+    }
+    await this.api.request(`/api/plugins/${id}/start`, "POST");
+    const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+    if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
+      throw new Error(`${id} 重启后 CDP 仍未就绪：${health.message ?? health.details?.transport ?? health.status ?? "后台未返回状态"}；已保留 AID ${aid}，可查看维护日志中的 PID 与权限诊断后重试。`);
+    const current = await this.identities(`重启 ${id} 后核验关联`);
+    if (current.bindings?.[aid] !== id) throw new Error("重启期间 AID 关联已变化，请刷新核对；未改绑。");
+    await saveJson(file, state);
+    this.reportConnection(id, health);
+    this.ui.progress({ id, label: plugin.displayName ?? id, status: "preserved", detail: `已保留关联 ${aid}；桌面连接已恢复。连通性消息测试尚未执行。` });
+    return { pluginId: id, aid, executable, processIds };
+  }
+  async testBoundAgent(id: string): Promise<{ pluginId: string; aid: string; reply: string }> {
+    const { state, aid, file } = await this.boundAgentProgress(id);
+    const plugins = (await this.api.request<any>("/api/plugins")).plugins;
+    const plugin = Array.isArray(plugins) ? plugins.find((item: any) => item.id === id) : undefined;
+    if (!plugin) throw new Error(`后台未安装桌面 Agent 插件：${id}`);
+    const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+    if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
+      throw new Error(`${id} 的桌面连接未就绪，本次未发送连通性消息；请先执行“重启并连接”。`);
+    const reply = await this.testDesktop(state, id, plugin.displayName ?? id, file, true);
+    this.ui.progress({ id, label: plugin.displayName ?? id, status: "done", detail: `${aid}；连通性消息测试通过，回复：${reply}` });
+    return { pluginId: id, aid, reply };
+  }
   async initialize(id: string): Promise<void> {
+    if (this.options.deferDesktopConnection) {
+      const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+      if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
+        throw new Error(`${id} 桌面连接未就绪：${health.message ?? health.details?.transport ?? health.status ?? "连接状态未知"}；请在桌面 Agent 页确认“重启并连接”，本次未重启或发送测试消息。`);
+      this.reportConnection(id, health);
+      return;
+    }
     const current = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);
     if (current?.status === "ready") {
       const health = await this.api.request<any>(`/api/plugins/${id}/health`);
@@ -488,7 +563,7 @@ export class AutomaticSetup {
           report("preserved", `${existing[0]}；保留已有关联，消息测试通过，回复：${reply}。`); continue;
         }
         if (state.agents[id]?.status === "preserved" || this.options.deferDesktopConnection && state.agents[id]?.status === "bound") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
-        if (!this.options.deferDesktopConnection && this.options.selectedAgentIds?.includes(id) && state.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode !== undefined && this.options.agents[id].mode !== "skip") {
+        if (this.options.selectedAgentIds?.includes(id) && state.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode !== undefined && this.options.agents[id].mode !== "skip") {
           delete state.agents[id]; await saveJson(file, state);
         }
         if (state.agents[id]?.status === "skipped") { report("skipped", "已选择暂不绑定，保留原选择。"); continue; }

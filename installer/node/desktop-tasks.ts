@@ -7,7 +7,7 @@ import { Journal, Paths, readJson, run, saveJson, systemExe } from "./common";
 import { WindowsBridge } from "./windows";
 
 export interface Task { id: string; operation?: DesktopOperation; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; }
-const operations = ["setup", "onboard", "owner-repair"] as const;
+const operations = ["setup", "onboard", "owner-repair", "agent-connect", "agent-test"] as const;
 export type DesktopOperation = typeof operations[number];
 interface RecordFile { task: Task; operation: DesktopOperation; pid?: number; createdAt: number; processCreated?: string; processCommand?: string; }
 interface Lock { taskId: string; ownerId: string; pid: number; createdAt: number; processCreated?: string; processCommand?: string; }
@@ -212,7 +212,8 @@ export class DesktopTasks {
       const result = await operation(request.operation, request.input, wizard);
       await saveJson(join(directory, "result.json"), result);
       record.task.status = existsSync(cancellation) ? "cancelled" : "completed";
-      record.task.message = record.task.status === "completed" ? "任务完成。" : "已在安全边界取消，后台和身份进度保留。";
+      const resultMessage = result && typeof result === "object" && "message" in result && typeof result.message === "string" ? result.message.trim().slice(0, 2000) : "";
+      record.task.message = record.task.status === "completed" ? resultMessage || "任务完成。" : "已在安全边界取消，后台和身份进度保留。";
     } catch (error) {
       record.task.status = existsSync(cancellation) || controller.signal.aborted ? "cancelled" : "failed";
       record.task.error = error instanceof Error ? error.message : String(error); record.task.message = record.task.error;
