@@ -57,9 +57,9 @@ internal static class DesktopUiTests
             await File.WriteAllTextAsync(installEntry, """
 const fs=require('node:fs');
 JSON.parse(fs.readFileSync(0,'utf8'));
-const failed=fs.existsSync(__filename+'.fail');
+const failed=fs.existsSync(__filename+'.fail'),pending=fs.existsSync(__filename+'.pending');
 fs.appendFileSync(__filename+'.calls',process.argv.at(-1)+'\n');
-console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':'初始化验证完成',steps:[]}}}));
+console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':pending?'身份初始化完成；CDP 连接待处理':'初始化验证完成',steps:[]}}}));
 """);
             var installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
             await installer.InitializeAsync();
@@ -100,6 +100,11 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
             Check(((SelectableTextBlock)Field(missingHistory, "progress")!).Text?.Contains("未能读取") == true && await File.ReadAllTextAsync(installEntry + ".calls") == setupCalls, "记录缺失时只说明原因，不重新初始化");
             missingHistory.Close();
             installer.Close();
+            await File.WriteAllTextAsync(installEntry + ".pending", "");
+            var pendingInstaller = new InstallerWindow(new BridgeLocation(root, node, installEntry));
+            await pendingInstaller.InitializeAsync();
+            Check(pendingInstaller.Succeeded && ((TextBlock)Field(pendingInstaller, "heading")!).Text!.Contains("连接待处理") && ((Button)Field(pendingInstaller, "finish")!).Content?.ToString() == "下一步", "CDP 未连接不困在初始化失败页，可进入桌面管理后重连");
+            pendingInstaller.Close();
 
             var entry = Path.Combine(root, "桌面测试.cjs");
             await File.WriteAllTextAsync(entry, """

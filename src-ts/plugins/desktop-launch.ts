@@ -250,15 +250,29 @@ $target = '${resolve(executable).replace(/'/g, "''")}'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $all = @(Get-CimInstance Win32_Process)
 $isDoubao = [IO.Path]::GetFileName($target) -ieq 'Doubao.exe'
+$isCodex = [IO.Path]::GetFileName($target) -match '^(?:codex|chatgpt)(?:-desktop)?\\.exe$'
 $isWorkbuddy = [IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI|-app)?\\.exe$'
-$versions = if ([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$') { [IO.Path]::Combine([IO.Path]::GetDirectoryName($target), 'versions') + '\\' } else { $null }
-$processes = @($all | Where-Object {
+$versions = if ([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$') { [IO.Path]::Combine([IO.Path]::GetDirectoryName($target), 'versions') + [char]92 } else { $null }
+$candidates = @($all | Where-Object {
   $command = [string]$_.CommandLine
   $matchesTarget = $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions, [StringComparison]::OrdinalIgnoreCase))
+  $mainCommand = $command.Trim().Trim('"') -ieq $_.ExecutablePath -or $command.TrimStart().StartsWith('"' + $_.ExecutablePath + '" ', [StringComparison]::OrdinalIgnoreCase) -or $command.TrimStart().StartsWith($_.ExecutablePath + ' ', [StringComparison]::OrdinalIgnoreCase)
+  $hasCdpArguments = $command -match '(?i)--remote-debugging-(port|address)'
+  $codexDesktopCommand = -not $isCodex -or ($mainCommand -and $command -notmatch '(?i)(?:^|[ "])(?:app-server|exec|resume|mcp-server|--headless)(?:$|[ "])')
   $matchesTarget -and $command -and
-    ($isDoubao -or ($isWorkbuddy -and $command -match '(?i)(?:^|[\\s\"])workbuddy://') -or $command -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' -or $command.Trim() -match ('^"?' + [regex]::Escape($_.ExecutablePath) + '"?\\s*$')) -and
-    $command -notmatch '(?i)(?:^|[\\s"])--type(?:=|\\s|")|browser-extension-relay-worker'
-} | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
+    ($isDoubao -or ($isWorkbuddy -and $command -match '(?i)workbuddy://') -or $hasCdpArguments -or $mainCommand) -and
+    $codexDesktopCommand -and
+    $command -notmatch '(?i)--type(?:=| )|browser-extension-relay-worker'
+})
+$processes = @(); $foreign = @()
+foreach ($item in $candidates) {
+  try {
+    $owner = Invoke-CimMethod -InputObject $item -MethodName GetOwnerSid -ErrorAction Stop
+    if ($owner.ReturnValue -ne 0 -or -not $owner.Sid) { throw "GetOwnerSid 返回码=$($owner.ReturnValue)" }
+  } catch { throw "无法读取桌面进程用户：PID=$($item.ProcessId)；当前用户 SID=$sid；系统错误=$($_.Exception.Message)" }
+  if ($owner.Sid -eq $sid) { $processes += $item } else { $foreign += [pscustomobject]@{ ProcessId = $item.ProcessId; Sid = $owner.Sid } }
+}
+if ($foreign.Count) { $details = ($foreign | ForEach-Object { "PID=$($_.ProcessId),SID=$($_.Sid)" }) -join ';'; throw "桌面进程属于其它 Windows 用户，未跨用户终止：$details；当前用户 SID=$sid" }
 $ids = @($processes.ProcessId)
 $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
 ${keepPort === undefined ? "" : `
@@ -285,10 +299,15 @@ $terminated = @()
 foreach ($item in $roots) {
   $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($item.ProcessId)"
   if (-not $current -or $current.CreationDate -ne $item.CreationDate) { continue }
-  & taskkill.exe /PID $item.ProcessId /T /F | Out-Null
-  if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue)) { throw "无法结束桌面进程 $($item.ProcessId)" }
+  $previousPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $output = & taskkill.exe /PID $item.ProcessId /T /F 2>&1
+    $exitCode = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $previousPreference }
+  if ($exitCode -ne 0 -and (Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue)) { throw "taskkill 结束桌面进程失败：PID=$($item.ProcessId)；用户 SID=$sid；退出码=$exitCode；系统错误=$($output -join ' ')" }
   $remaining = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
-  if ($remaining -and -not $remaining.WaitForExit(10000)) { throw "等待桌面进程退出超时 $($item.ProcessId)" }
+  if ($remaining -and -not $remaining.WaitForExit(10000)) { throw "等待桌面进程退出超时：PID=$($item.ProcessId)；用户 SID=$sid；请核对进程权限。" }
   $terminated += [int]$item.ProcessId
 }
 ConvertTo-Json -Compress -InputObject @($terminated)

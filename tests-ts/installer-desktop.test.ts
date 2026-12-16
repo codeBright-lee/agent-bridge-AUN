@@ -37,10 +37,22 @@ test("桌面维护拒绝非对象、超限输入与路径越界任务", async ()
 });
 
 test("桌面维护在非 Windows 明确拒绝修改操作", { skip: process.platform === "win32" }, async () => {
-  for (const [operation, input] of [["start", "{}"], ["autostart", '{"enabled":false}'], ["onboard", '{"agents":{},"noDesktopRestart":true}']]) {
+  for (const [operation, input] of [["start", "{}"], ["autostart", '{"enabled":false}'], ["onboard", '{"agents":{},"noDesktopRestart":true}'], ["agent-connect", '{"pluginId":"chatgpt"}'], ["agent-test", '{"pluginId":"chatgpt"}']]) {
     const result = await cli(operation, input), response = JSON.parse(result.stdout);
     assert.notEqual(result.code, 0); assert.equal(response.ok, false); assert.match(response.message, /Windows/);
   }
+});
+
+test("桌面 Agent 连接恢复和消息测试只接受受支持的 Agent", async () => {
+  const { validateDesktopInput } = await import("../installer/node/desktop");
+  for (const operation of ["agent-connect", "agent-test"]) {
+    const input = { pluginId: "chatgpt" };
+    assert.deepEqual(validateDesktopInput(operation, input), input);
+    assert.throws(() => validateDesktopInput(operation, { pluginId: "../manager" }));
+    assert.throws(() => validateDesktopInput(operation, { pluginId: "dsh-chrome" }));
+  }
+  assert.throws(() => validateDesktopInput("agent-test", { pluginIds: ["chatgpt"] }), /参数无效/);
+  assert.deepEqual(validateDesktopInput("agent-connect", { pluginIds: ["chatgpt", "workbuddy"] }), { pluginIds: ["chatgpt", "workbuddy"] });
 });
 
 test("状态轮询不扫描磁盘或安装注册表", async () => {
@@ -106,11 +118,12 @@ test("任务持久化步骤结果并互斥，取消不会强杀安装切换", as
     await tasks.work(first.id, async (_operation, input, wizard) => {
       assert.deepEqual(input, { agents: {} });
       wizard.progress({ id: "bridge", label: "管理员", status: "done", detail: "已核验" });
-      return { aid: "bridge.agentid.cn" };
+      return { aid: "bridge.agentid.cn", message: "安装完成；ChatGPT 连接待处理。" };
     });
     assert.equal((await tasks.get(first.id)).status, "completed");
+    assert.equal((await tasks.get(first.id)).message, "安装完成；ChatGPT 连接待处理。", "有待处理 Agent 时任务仍应完成并离开初始化页");
     assert.equal((await tasks.get(first.id)).steps[0].detail, "已核验");
-    assert.deepEqual(await readJson(join(tasks.directory(first.id), "result.json")), { aid: "bridge.agentid.cn" });
+    assert.deepEqual(await readJson(join(tasks.directory(first.id), "result.json")), { aid: "bridge.agentid.cn", message: "安装完成；ChatGPT 连接待处理。" });
     const second = await tasks.start("setup", {});
     await tasks.work(second.id, async (_operation, _input, wizard) => {
       await tasks.cancel(second.id);

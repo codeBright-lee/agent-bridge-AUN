@@ -81,6 +81,7 @@ public partial class MainWindow : Window
         AutoStart.IsChecked = Flag(status, "autostart") && DesktopAutostart.IsEnabled;
         AutoStart.IsEnabled = Flag(status, "autostartAvailable") && taskId is null;
         Details.Text = $"安装目录：{location.InstallRoot}\nCLI：{location.Entry}\n界面：Avalonia 11.3.23 / .NET {Environment.Version}\n平台：{System.Runtime.InteropServices.RuntimeInformation.OSDescription}\n{Text(status, "error") ?? Text(status, "message")}";
+        var previousTask = taskId;
         if (status["task"] is JsonObject current) UpdateTask(current);
         if (taskId is not null)
         {
@@ -89,6 +90,7 @@ public partial class MainWindow : Window
         }
         await ContinueAutomaticInitializationAsync();
         await DiscoverAgentsIfNeededAsync();
+        if (previousTask is not null && taskId is null && agentsLoaded) await LoadAgentsAsync(showPage: false);
         SynchronizeBoundChoices(status["agents"] as JsonArray);
         if (Pages.SelectedIndex == 1 && !agentsLoaded) await LoadAgentsAsync();
         if (string.IsNullOrEmpty(Feedback.Text) || Feedback.Text.StartsWith("正在读取")) Feedback.Text = "状态已刷新；关闭窗口后后台继续运行。";
@@ -114,7 +116,7 @@ public partial class MainWindow : Window
         Feedback.Text = operation == "setup" ? "正在准备后台安装任务…" : "正在提交身份与接入任务…";
         var data = await client.RunAsync(operation, request, TimeSpan.FromMinutes(2));
         if (data["task"] is not JsonObject task) throw new InvalidOperationException("CLI 未返回任务凭证，请刷新状态核对，不要重复提交。");
-        UpdateTask(task); Pages.SelectedIndex = operation == "onboard" && request["agents"] is JsonObject { Count: > 0 } ? 1 : 0;
+        UpdateTask(task); Pages.SelectedIndex = operation is "agent-connect" or "agent-test" || operation == "onboard" && request["agents"] is JsonObject { Count: > 0 } ? 1 : 0;
     }
 
     private JsonObject IdentityRequest()

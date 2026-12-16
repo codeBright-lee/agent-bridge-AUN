@@ -66,7 +66,7 @@ public sealed class InstallerWindow : Window
         finish.Content = "关闭";
         heading.Text = "正在下载后台并初始化，请保持联网";
         previousMessage = null; previousSteps.Clear();
-        AppendProgress($"第 {++attempts} 次初始化：随后将创建 Bridge 身份、连接已发现的 Agent，并逐个发送验证消息。可能重启对应客户端。");
+        AppendProgress($"第 {++attempts} 次初始化：创建 Bridge 身份并关联已发现的 Agent；不重启客户端、不发送测试消息。连接待处理项可在安装结束后进入“桌面 Agent”确认重启，再单独测试。");
         try
         {
             var result = await client.RunAsync("setup", new JsonObject());
@@ -91,7 +91,11 @@ public sealed class InstallerWindow : Window
                     Directory.CreateDirectory(Path.GetDirectoryName(historyPath)!);
                     await File.WriteAllTextAsync(historyPath + ".tmp", history.ToString());
                     File.Move(historyPath + ".tmp", historyPath, true);
-                    Succeeded = true; heading.Text = "安装初始化及消息验证已完成"; finish.Content = "下一步"; return;
+                    Succeeded = true;
+                    heading.Text = message?.Contains("连接待处理", StringComparison.Ordinal) == true
+                        ? "安装已完成；部分桌面连接待处理"
+                        : "安装与身份初始化已完成";
+                    finish.Content = "下一步"; return;
                 }
                 if (state != "running") throw new InvalidOperationException(Text(task, "error") ?? Text(task, "message") ?? "初始化未完成。");
                 var id = Text(task, "id") ?? throw new InvalidOperationException("安装任务编号缺失。");

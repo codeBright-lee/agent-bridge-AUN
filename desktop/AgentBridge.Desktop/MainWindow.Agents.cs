@@ -16,6 +16,7 @@ public partial class MainWindow
     private bool agentsLoaded;
     private bool automaticDiscoveryChecked;
     private readonly HashSet<string> automaticDiscoveryAttempts = new();
+    private readonly Dictionary<string, CheckBox> reconnectChoices = new();
 
     private void InitializeAgents()
     {
@@ -38,8 +39,8 @@ public partial class MainWindow
     private async Task LoadAgentsAsync(bool showPage = true)
     {
         var data = await client.RunAsync("scan", timeout: TimeSpan.FromMinutes(3));
-        choices.Clear(); AgentRows.Children.Clear();
-        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>().Where(agent => Flag(agent, "detected")))
+        choices.Clear(); reconnectChoices.Clear(); AgentRows.Children.Clear();
+        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>().Where(agent => Flag(agent, "detected") || Flag(agent, "bound")))
         {
             var id = Text(agent, "id")!; var aid = Text(agent, "aid"); var detected = Flag(agent, "detected"); var bound = Flag(agent, "bound");
             var manualOnly = Text(agent, "status") == "manual-only";
@@ -52,10 +53,24 @@ public partial class MainWindow
             name.Children.Add(new TextBlock { Text = Text(agent, "label") ?? id, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
             name.Children.Add(new TextBlock { Text = detected ? "已发现程序" : "未发现程序", Opacity = 0.6 });
             ToolTip.SetTip(name, Text(agent, "executablePath") ?? "由现有适配器确认连接");
-            var state = new TextBlock { Text = bound ? "已关联" : manualOnly ? "需单独配置" : detected ? "尚未关联" : "等待选择程序", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-            if (Text(agent, "error") is { } error) ToolTip.SetTip(state, error);
+            var state = new TextBlock { Text = AgentState(agent), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            ToolTip.SetTip(state, Text(agent, "connectionError") ?? Text(agent, "error"));
             var controls = new StackPanel { Spacing = 5, Margin = new Thickness(0, 8), VerticalAlignment = VerticalAlignment.Center };
             controls.Children.Add(mode);
+            if (bound)
+            {
+                if (id is "qwenwork" or "doubao" or "workbuddy" or "dsh" or "chatgpt" or "zcode")
+                {
+                    var reconnect = new CheckBox { Content = "选择重启并连接", IsChecked = Text(agent, "connectionStatus") != "ready" };
+                    reconnectChoices[id] = reconnect; controls.Children.Add(reconnect);
+                    var retry = new Button { Content = "重启并连接", HorizontalAlignment = HorizontalAlignment.Stretch };
+                    retry.Click += async (_, _) => await ExecuteAsync(() => ReconnectAgentsAsync([id]));
+                    controls.Children.Add(retry);
+                }
+                var test = new Button { Content = Flag(agent, "testPassed") ? "连通性测试已通过" : "单独测试消息连通性", IsEnabled = Text(agent, "connectionStatus") == "ready", HorizontalAlignment = HorizontalAlignment.Stretch };
+                test.Click += async (_, _) => await ExecuteAsync(() => BeginTaskAsync("agent-test", new JsonObject { ["pluginId"] = id }));
+                controls.Children.Add(test);
+            }
             if (OperatingSystem.IsWindows() && !detected && !manualOnly)
             {
                 var choose = new Button { Content = "选择程序位置…", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -82,7 +97,7 @@ public partial class MainWindow
         }
         if (choices.Count == 0) AgentRows.Children.Add(new TextBlock { Text = "当前未发现已安装的受支持桌面 Agent；安装程序后点击“重新扫描”。", Margin = new Thickness(12) });
         agentsLoaded = true; if (showPage) Pages.SelectedIndex = 1;
-        Feedback.Text = "勾选以关联，取消勾选以解除关联；解除关联保留 AID 和会话记录。";
+        Feedback.Text = "关联与连接分开管理；连接待处理可确认后重启，消息连通性测试单独执行。";
         var discovered = (data["agents"] as JsonArray ?? []).OfType<JsonObject>()
             .Where(agent => Flag(agent, "detected") && Flag(agent, "autoBindEligible") && !Flag(agent, "bound"))
             .Select(agent => Text(agent, "id")).OfType<string>().Where(id => !automaticDiscoveryAttempts.Contains(id)).ToArray();
@@ -92,6 +107,32 @@ public partial class MainWindow
             var request = IdentityRequest(); request["agents"] = new JsonObject(); request["autoDiscover"] = true; request["noDesktopRestart"] = true;
             await BeginTaskAsync("onboard", request);
         }
+    }
+
+    private static string AgentState(JsonObject agent) => !Flag(agent, "bound")
+        ? Text(agent, "status") == "manual-only" ? "需单独配置" : "尚未关联"
+        : "已关联\n" + (Text(agent, "connectionStatus") switch { "ready" => "连接已就绪", "unavailable" => "连接待处理", _ => "连接待检查" })
+            + (Flag(agent, "testPassed") ? "\n消息测试已通过" : "\n消息测试未验证");
+
+    private async void ReconnectSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        await ExecuteAsync(() => ReconnectAgentsAsync(reconnectChoices.Where(item => item.Value.IsChecked == true).Select(item => item.Key)));
+
+    private async Task ReconnectAgentsAsync(IEnumerable<string> selected)
+    {
+        var ids = selected.ToArray();
+        if (ids.Length == 0) throw new InvalidOperationException("请先选择需要重启连接的客户端。");
+        var dialog = new Window { Title = "确认重启桌面 Agent", Width = 510, Height = 260, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var confirm = new Button { Content = "已保存工作，重启并连接" };
+        var cancel = new Button { Content = "取消" };
+        dialog.Content = new StackPanel { Margin = new Thickness(24), Spacing = 20, Children =
+        {
+            new TextBlock { Text = "即将关闭并重新打开：" + string.Join("、", ids.Select(id => choices[id].aid.Text is { } aid ? id + "（" + aid + "）" : id)) + "。\n请先保存工作。会保留用户数据、AID 和会话记录；此步骤不发送测试消息。", TextWrapping = TextWrapping.Wrap },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { cancel, confirm } }
+        } };
+        confirm.Click += (_, _) => dialog.Close(true);
+        cancel.Click += (_, _) => dialog.Close(false);
+        if (!await dialog.ShowDialog<bool>(this)) return;
+        await BeginTaskAsync("agent-connect", new JsonObject { ["pluginIds"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
     }
 
     private async Task ChangeAgentAsync(string id)
@@ -131,7 +172,7 @@ public partial class MainWindow
             agents[id] = selection;
         }
         if (agents.Count == 0) throw new InvalidOperationException("请勾选尚未关联的客户端。");
-        var request = IdentityRequest(); request["agents"] = agents; request["noDesktopRestart"] = AllowRestart.IsChecked != true;
+        var request = IdentityRequest(); request["agents"] = agents; request["noDesktopRestart"] = true;
         foreach (var id in agents.Select(item => item.Key)) { pendingAgents.Add(id); choices[id].state.Text = "正在关联…"; }
         try { await BeginTaskAsync("onboard", request); }
         catch { foreach (var id in agents.Select(item => item.Key)) pendingAgents.Remove(id); throw; }
@@ -150,7 +191,7 @@ public partial class MainWindow
             if (bound) { choice.aid.Text = string.Join(", ", aids); choice.mode.SelectedIndex = 1; }
             else if (choice.bound) { choice.aid.Text = choice.aids.FirstOrDefault(); choice.mode.SelectedIndex = string.IsNullOrEmpty(choice.aid.Text) ? 0 : 1; }
             choice.aid.IsReadOnly = bound; choice.mode.IsEnabled = !bound && !choice.manualOnly;
-            choice.state.Text = pending && !bound ? "正在关联…" : bound ? "已关联" : choice.manualOnly ? "需单独配置" : "尚未关联";
+            if (agent["connectionStatus"] is not null || !bound) choice.state.Text = pending && !bound ? "正在关联…" : AgentState(agent);
             choices[id] = choice with { bound = bound, aids = aids };
             if (!pending) pendingAgents.Remove(id);
         }

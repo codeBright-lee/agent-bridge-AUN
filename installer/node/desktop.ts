@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { AutomaticSetup, DesktopSelection, hasHermesBackend, SetupOptions } from "./automatic";
+import { AutomaticSetup, DesktopProcessStop, DesktopSelection, hasHermesBackend, SetupOptions } from "./automatic";
 import { aidPattern, Api, BridgeApi, isValidOnboardingProgress, Journal, officeIds, Paths, readJson, saveJson } from "./common";
 import { installNpmBackend, npmInstallOptions } from "./npm-install";
 import { WindowsBridge } from "./windows";
@@ -12,10 +12,11 @@ import { DesktopInspection, validateInspectionInput } from "./desktop-inspection
 import { DesktopOwner, validateOwnerInput } from "./desktop-owner";
 import { DesktopFriends, validateFriendsInput } from "./desktop-friends";
 
-export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; autoBindEligible?: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; error?: string; }
-export interface DesktopInput extends SetupOptions { noAutostart?: boolean; autoDiscover?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
+export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; autoBindEligible?: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; connectionStatus?: "ready" | "unavailable" | "unknown"; connectionError?: string; testPassed?: boolean; error?: string; }
+export interface DesktopInput extends SetupOptions { pluginId?: string; pluginIds?: string[]; noAutostart?: boolean; autoDiscover?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
 const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千问", doubao: "豆包", dsh: "DeepSeek Harness", chatgpt: "ChatGPT（Codex）", zcode: "ZCode", hermes: "Hermes", "dsh-chrome": "DSH Chrome", "feishu-desktop": "飞书桌面" };
-const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind"];
+const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test"];
+const reconnectableAgentIds = ["qwenwork", "doubao", "workbuddy", "dsh", "chatgpt", "zcode"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 export function validateDesktopInput(operation: string, value: unknown): Record<string, any> {
   if (operation.startsWith("chat-")) return validateChatInput(operation, value);
@@ -28,6 +29,16 @@ export function validateDesktopInput(operation: string, value: unknown): Record<
       || typeof value.pluginId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.pluginId) || value.pluginId === "manager"
       || !Array.isArray(value.aids) || value.aids.length === 0 || value.aids.length > 100 || new Set(value.aids).size !== value.aids.length
       || value.aids.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid))) throw new Error("解除关联参数无效。");
+    return value;
+  }
+  if (["agent-connect", "agent-test"].includes(operation)) {
+    if (!object(value) || Object.keys(value).some(key => !["pluginId", "pluginIds"].includes(key))) throw new Error("桌面 Agent 操作参数无效。");
+    if (operation === "agent-test" && value.pluginIds !== undefined) throw new Error("桌面 Agent 操作参数无效，消息测试每次只处理一个客户端。");
+    const ids = value.pluginIds ?? (typeof value.pluginId === "string" ? [value.pluginId] : []);
+    if (value.pluginIds !== undefined && (!Array.isArray(value.pluginIds) || value.pluginId !== undefined)
+      || !ids.length || ids.length > officeIds.length || new Set(ids).size !== ids.length
+      || ids.some((id: unknown) => typeof id !== "string" || !officeIds.includes(id) || id === "dsh-chrome" || operation === "agent-connect" && !reconnectableAgentIds.includes(id)))
+      throw new Error("桌面 Agent 操作参数无效。");
     return value;
   }
   if (!operations.includes(operation)) throw new Error("未知桌面维护操作：" + operation);
@@ -65,8 +76,14 @@ export async function readDesktopInput(input: Readable): Promise<unknown> {
 
 export class DesktopMaintenance {
   readonly tasks: DesktopTasks;
-  constructor(readonly context: Paths, readonly log: Journal, readonly windows = new WindowsBridge(context, log), readonly platform = process.platform) {
+  constructor(readonly context: Paths, readonly log: Journal, readonly windows = new WindowsBridge(context, log), readonly platform = process.platform, readonly stopDesktop?: DesktopProcessStop) {
     this.tasks = new DesktopTasks(context, log);
+  }
+  private automaticSetup(api: Api, wizard: import("./automatic").Wizard, options: SetupOptions): AutomaticSetup {
+    const find = (id: string, configured?: string) => this.windows.findExecutable(id, configured);
+    return this.stopDesktop
+      ? new AutomaticSetup(api, this.context, this.log, wizard, find, options, this.stopDesktop)
+      : new AutomaticSetup(api, this.context, this.log, wizard, find, options);
   }
   async api(signal?: AbortSignal): Promise<BridgeApi | undefined> {
     if (this.platform !== "win32") return undefined;
@@ -112,6 +129,16 @@ export class DesktopMaintenance {
       agent.bound = aids.length > 0; agent.aids = aids;
       if (aids.length === 1) agent.aid = aids[0];
       if (aids.length > 1) errors.push("客户端存在多个 AID 关联，请在管理页核对。");
+      const saved = progress?.agents?.[id];
+      agent.testPassed = saved?.aid === agent.aid && saved?.messageTest?.reply === saved?.messageTest?.token && !!saved?.messageTest?.token;
+      if (agent.bound && api && plugin) {
+        try {
+          const health = await api.request<any>(`/api/plugins/${id}/health`);
+          const ready = health.status === "ready" && (id !== "workbuddy" || health.details?.transport === "cdp");
+          agent.connectionStatus = ready ? "ready" : "unavailable";
+          if (!ready) agent.connectionError = health.message ?? health.details?.transport ?? health.status ?? "连接状态未知";
+        } catch (error) { agent.connectionStatus = "unknown"; agent.connectionError = String(error); }
+      }
       if (!officeIds.includes(id) || id === "dsh-chrome") agent.status = "manual-only";
       if (errors.length) { agent.error = errors.join("；"); if (!agent.detected) agent.status = "unknown"; }
       agent.autoBindEligible = !!api && agent.detected && !agent.bound && !agent.error && officeIds.includes(id) && id !== "dsh-chrome" && !progress?.agents[id];
@@ -231,7 +258,7 @@ export class DesktopMaintenance {
       return { pluginId: input.pluginId, aids: input.aids };
     });
     if (operation === "cancel") return { task: await this.tasks.cancel(input.taskId) };
-    if (["setup", "onboard", "owner-repair"].includes(operation)) {
+    if (["setup", "onboard", "owner-repair", "agent-connect", "agent-test"].includes(operation)) {
       if (operation !== "setup" && !await this.api()) throw new Error("后台未运行，请先安装或启动后台。");
       return { task: await this.tasks.start(operation as DesktopOperation, input) };
     }
@@ -261,14 +288,23 @@ export class DesktopMaintenance {
       if (result.pluginFailures.length) throw new Error("后台已准备，部分插件更新失败：" + result.pluginFailures.join("；"));
       await new AutomaticSetup(result.api, this.context, this.log, wizard, async () => undefined).renewLegacyAids();
       await new DesktopNetwork(result.api, this.context).renewLegacyIdentity(wizard);
-      const state = await new AutomaticSetup(result.api, this.context, this.log, wizard,
-        (id, configured) => this.windows.findExecutable(id, configured), { noDesktopRestart: false }).run();
-      if (!state.completed) throw new Error("安装初始化或消息测试未完成：" + (state.failures ?? []).join("；"));
-      return { version: result.version };
+      const state = await this.automaticSetup(result.api, wizard, { noDesktopRestart: true, deferDesktopConnection: true }).run();
+      return { ...state, version: result.version, partial: !state.completed,
+        message: `后台安装与身份初始化已完成${state.failures?.length ? "；部分客户端连接待处理" : ""}。请进入“桌面 Agent”确认重启并连接，再单独执行连通性测试。` };
     }
     const api = await this.api(wizard.signal); if (!api) throw new Error("后台未运行，未创建身份。");
     if (operation === "owner-repair") return new DesktopOwner(api, this.context, this.log).repair(input.ownerAid!, wizard);
-    const options: SetupOptions = { ...input, selectedAgentIds: input.autoDiscover ? undefined : Object.keys(input.agents ?? {}), noDesktopRestart: input.noDesktopRestart ?? true, deferDesktopConnection: input.autoDiscover === true };
+    if (operation === "agent-connect") {
+      const connected: unknown[] = [], failures: string[] = [];
+      for (const id of input.pluginIds ?? [input.pluginId!]) {
+        try { connected.push(await this.automaticSetup(api, wizard, {}).reconnectBoundAgent(id)); }
+        catch (error) { wizard.signal.throwIfAborted(); const detail = this.log.error(error); failures.push(`${id}：${detail}`); }
+      }
+      return { connected, failures, partial: failures.length > 0,
+        message: failures.length ? `重连完成：成功 ${connected.length} 个，失败 ${failures.length} 个；关联均已保留。${failures.join("；")}` : `重连成功：${connected.length} 个桌面 Agent 已连接；连通性消息测试尚未执行。` };
+    }
+    if (operation === "agent-test") return this.automaticSetup(api, wizard, {}).testBoundAgent(input.pluginId!);
+    const options: SetupOptions = { ...input, selectedAgentIds: input.autoDiscover ? undefined : Object.keys(input.agents ?? {}), noDesktopRestart: true, deferDesktopConnection: true };
     const executablePaths = new Map<string, string>();
     for (const [id, choice] of Object.entries(input.agents ?? {})) if (choice.executablePath !== undefined) {
       const actual = await this.windows.findExecutable(id, choice.executablePath);
@@ -277,8 +313,7 @@ export class DesktopMaintenance {
     }
     const find = (id: string, configured?: string) => this.windows.findExecutable(id, executablePaths.get(id) ?? configured);
     const result = await new AutomaticSetup(api, this.context, this.log, wizard, find, options).run();
-    if (!result.completed) throw new Error("部分客户端配置未完成：" + (result.failures ?? []).join("；"));
-    return result;
+    return { ...result, partial: !result.completed, message: `身份发现与关联已完成${result.failures?.length ? "；部分客户端连接待处理" : ""}，可在“桌面 Agent”中确认重启连接并单独执行连通性测试。` };
   }
 }
 export async function desktopMain(context: Paths, log: Journal, operation: string | undefined): Promise<void> {
