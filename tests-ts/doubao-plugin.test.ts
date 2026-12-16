@@ -878,7 +878,7 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   const page: any = {
     location: { pathname: "/chat/123", href: "chrome://doubao-chat/chat/123" },
     document: {
-      querySelector: (selector: string) => selector.includes("create_conversation_button")
+      querySelector: (selector: string) => selector.includes("create_office_task_button") ? null : selector.includes("create_conversation_button")
         ? { getAttribute() { return null; }, click() { page.location.pathname = "/chat"; messages = 0; } }
         : { get innerText() { return draft; } },
       querySelectorAll: () => Array.from({ length: messages }),
@@ -1007,7 +1007,7 @@ function draftPage(dataDir: string, issue = "") {
   const input = { get innerText() { return text; }, querySelector: () => editable, querySelectorAll: () => [editable] };
   const page: any = { location: { pathname: "/chat/123", href: "chrome://doubao-chat/chat/123" }, window: {},
     URL, AbortController, TextDecoder, navigator: { userAgent: "SamanthaDoubao/2.39.20" }, performance: { getEntriesByType: () => [] },
-    document: { querySelector: (selector: string) => selector.includes("create_conversation_button")
+    document: { querySelector: (selector: string) => selector.includes("create_office_task_button") ? null : selector.includes("create_conversation_button")
       ? { getAttribute: () => null, click: () => { clicks++; page.location.pathname = "/chat"; page.location.href = "chrome://doubao-chat/chat"; } }
       : selector.includes("停止生成") || selector.includes("stop_button") ? issue === "生成中" ? {} : null : input,
       querySelectorAll: (selector: string) => selector.includes("chat_input_input") ? issue === "重复控件" ? [input, input] : [input] : [] },

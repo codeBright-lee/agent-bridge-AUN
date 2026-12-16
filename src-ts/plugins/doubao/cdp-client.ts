@@ -9,7 +9,7 @@ import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_A
 import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
 import { nativeTaskScript } from "./native-task";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
-import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
+import type { LayoutControl, LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 
 export interface DoubaoClient {
   recoverDraft?(signal?: AbortSignal): Promise<void>;
@@ -271,7 +271,24 @@ export async function downloadDoubaoImage(address: string, fetchImpl: typeof fet
   return image;
 }
 
-const newSessionTestIds = ["create_conversation_button", "create_office_task_button"];
+const newSessionTestIds = ["create_office_task_button", "create_conversation_button"];
+
+function buildNewSessionProbe(control: LayoutControl): string {
+  return `(() => {
+    const nodes = [...document.querySelectorAll(${JSON.stringify(buildControlSelector(control))})];
+    const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"],[inert]');
+    const blocked = nodes.some(node => {
+      let ancestor = node.closest('[disabled],[aria-disabled="true"]');
+      // 新版侧栏禁止拖动排序，不代表其中的新建按钮不可点击；真实禁用仍须阻止。
+      while (ancestor && ancestor !== node && !ancestor.hasAttribute('disabled')
+        && ancestor.matches('[data-sidebar-sortable-row][aria-roledescription="draggable"][aria-disabled="true"]')) {
+        ancestor = ancestor.parentElement?.closest('[disabled],[aria-disabled="true"]');
+      }
+      return Boolean(ancestor);
+    });
+    return { matches: nodes.length, visible: nodes.some(visible), blocked };
+  })()`;
+}
 
 export class DoubaoCdpClient implements DoubaoClient {
   private layoutProfile?: LayoutProfile;
@@ -307,7 +324,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     const required = operation === "new-session" ? ["input", "new-session"] : ["input"];
     for (const name of required) {
       if (!profile.controls[name]) return { ok: false, reason: `豆包布局缺少控件：${name}`, controls };
-      controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
+      controls[name] = await this.evaluate(name === "new-session" ? buildNewSessionProbe(profile.controls[name]) : buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
       signal?.throwIfAborted();
     }
     const state = await this.layoutState(profile, allowDraft);
@@ -468,7 +485,8 @@ export class DoubaoCdpClient implements DoubaoClient {
     signal?.throwIfAborted();
     if (before.input?.trim()) throw Object.assign(new Error("豆包输入框在清理后又有新内容，尚未新建或发送，请在同一话题重新发送。"), { code: "DOUBAO_DRAFT_PENDING" });
     if (!before.blank || before.messages) {
-      const clicked = await this.evaluate(`(() => { const button = document.querySelector(${this.layoutLiteral("new-session", newSessionTestIds.map(testId => `[data-testid="${testId}"] [role="button"]`).join(','))}); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+      const selectors = this.layoutProfile?.controls["new-session"] ? [buildControlSelector(this.layoutProfile.controls["new-session"])] : newSessionTestIds.map(testId => `[data-testid="${testId}"] [role="button"]`);
+      const clicked = await this.evaluate(`(() => { const button = ${JSON.stringify(selectors)}.map(selector => document.querySelector(selector)).find(Boolean); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
       if (clicked !== true) throw new Error("豆包新对话入口未找到或不可用");
     }
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 30_000);

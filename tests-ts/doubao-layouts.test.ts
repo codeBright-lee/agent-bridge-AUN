@@ -68,3 +68,53 @@ for (const entry of ["create_conversation_button", "create_office_task_button"])
     assert.equal(controls?.["new-session"].ancestor.attributes["data-testid"], entry);
   });
 }
+
+test("豆包新版工作入口与旧入口同时存在时优先使用新版入口", async () => {
+  const client = new DoubaoCdpClient({ timeoutMs: 100 }) as any;
+  client.connect = async () => {};
+  client.recoverDraft = async () => {};
+  const clicked: string[] = [];
+  const nodes = new Map([
+    ["create_conversation_button", { getAttribute: () => null, click: () => { clicked.push("create_conversation_button"); page.location.pathname = "/chat"; } }],
+    ["create_office_task_button", { getAttribute: () => null, click: () => { clicked.push("create_office_task_button"); page.location.pathname = "/chat"; } }],
+  ]);
+  const page = {
+    location: { pathname: "/chat/123" },
+    document: {
+      querySelector: (selector: string) => selector.includes("chat_input_input") || selector.includes("current-editor") ? { innerText: "" }
+        : [...nodes].find(([id]) => selector.includes(`[data-testid="${id}"]`))?.[1] ?? null,
+      querySelectorAll: () => [],
+    },
+  };
+  client.evaluate = async (expression: string) => runInNewContext(expression, page);
+  await client.createSession();
+  assert.deepEqual(clicked, ["create_office_task_button"]);
+});
+
+for (const issue of ["drag-wrapper", "button-disabled", "ancestor-disabled", "other-wrapper"] as const) {
+  test(`豆包新建入口只忽略排序容器的拖动禁用状态：${issue}`, async () => {
+    const client = new DoubaoCdpClient() as any;
+    client.connected = () => true;
+    const outside = issue === "ancestor-disabled" ? { matches: () => false, hasAttribute: () => true } : undefined;
+    const wrapper = {
+      matches: () => issue !== "other-wrapper",
+      hasAttribute: () => false,
+      parentElement: { closest: () => outside },
+    };
+    const button = {
+      innerText: "", getClientRects: () => [1],
+      closest: (selector: string) => selector.includes("aria-hidden") ? null : issue === "button-disabled" ? button : wrapper,
+    };
+    const editor = { innerText: "", getClientRects: () => [1], closest: () => null };
+    const page = {
+      window: { "chunk_@flow-web/desktop": [] }, location: { pathname: "/chat/123" },
+      getComputedStyle: () => ({ visibility: "visible" }),
+      document: { querySelectorAll: (selector: string) => selector.includes("chat_input_input") ? [editor] : selector.includes("create_office_task_button") ? [button] : [] },
+    };
+    const current = { ...profile, controls: { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "create_office_task_button" } } } } };
+    client.evaluate = async (expression: string) => runInNewContext(expression, page);
+    const probe = await client.probeLayout(current, "new-session");
+    assert.equal(probe.ok, issue === "drag-wrapper");
+    assert.equal(probe.controls["new-session"].blocked, issue !== "drag-wrapper");
+  });
+}
