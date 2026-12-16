@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -112,6 +112,11 @@ test("任务持久化步骤结果并互斥，取消不会强杀安装切换", as
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-task-"));
   try {
     const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    if (process.platform === "win32") {
+      assert.ok(process.env.MAB_INSTALLER_NATIVE_HELPER, "Windows 回归必须指定真实无窗口宿主");
+      await mkdir(context.install, { recursive: true });
+      await copyFile(process.env.MAB_INSTALLER_NATIVE_HELPER, context.host);
+    }
     const tasks = new DesktopTasks(context, new Journal(context), async () => {});
     const first = await tasks.start("onboard", { agents: {} });
     await assert.rejects(tasks.start("setup", {}), /正在运行/);
