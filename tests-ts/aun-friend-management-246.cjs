@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
+const printError = console.error.bind(console);
 
 async function main() {
   assert.equal(process.platform, "win32", "须在 .246 Windows 测试主机执行");
@@ -119,11 +120,11 @@ async function main() {
   } catch (error) { report.error = { name: error.name, code: error.code, message: error.message }; process.exitCode = 1; }
   finally {
     await closeHost().catch(error => { report.cleanupError = error.message; report.passed = false; process.exitCode = 1; });
-    for (const item of clients) await item.close().catch(() => {});
-    await store?.close().catch(() => {});
+    for (const item of clients) try { await item.close(); } catch { /* 其余资源继续清理。 */ }
+    try { await store?.close(); } catch { /* 报告仍需保存。 */ }
     delete globalThis.__friendManagementSdk;
     report.finishedAt = new Date().toISOString();
     await fs.writeFile(path.join(root, "result.json"), JSON.stringify(report, null, 2)); print(JSON.stringify(report));
   }
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+main().catch(error => { printError(error.message); process.exitCode = 1; });
