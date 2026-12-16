@@ -29,7 +29,7 @@ async function api(route,body){const r=await fetch('http://127.0.0.1:26107'+rout
  const loaded=store.load(caller);assert.equal(loaded.ok,true);client=new sdk.AUNClient(loaded.data.aid);
  await client.connect({connection_kind:'short',background_sync:false,auto_reconnect:false,call_timeout:15000});
  const marker=`AB_DOUBAO_WORK_${host}_${Date.now()}`,thread=`doubao-work-entry-${Date.now()}`,requestId=randomUUID();
- const text=`${host==='246'?'/abcall doubao ':''}使用“本地电脑”工具只读执行 hostname，最后回复 ${marker} 和实际主机名。`;
+ const text=`/abcall doubao 使用“本地电脑”工具只读执行 hostname，最后回复 ${marker} 和实际主机名.`;
  report.request={caller,bridge,marker,thread,requestId,text,sends:1,at:new Date().toISOString()};
  await fs.writeFile(path.join(root,'real-verification.json'),JSON.stringify(report,null,2)+'\n');
  const sent=await client.call('message.send',{to:bridge,encrypt:true,payload:{type:'text',text,thread_id:thread,request_id:requestId}});assert.ok(sent.message_id);report.request.messageId=sent.message_id;

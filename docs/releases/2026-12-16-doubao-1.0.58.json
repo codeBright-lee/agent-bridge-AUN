@@ -347,7 +347,177 @@
   },
   "npm": {
     "publishAccepted": true,
-    "registryVerified": false,
-    "status": "registry 处理中，暂不可下载；尚未升级 .225 或创建正式标签。"
+    "registryVerified": true,
+    "tarballByteEqual": true,
+    "isolatedInstallLoad": true,
+    "schemaCompiled": true,
+    "metadata": {
+      "version": "1.0.58",
+      "dist": {
+        "shasum": "a9639440f67eb36db4e14c2bba5f02d2530ec253",
+        "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.58.tgz",
+        "fileCount": 253,
+        "integrity": "sha512-0uoZweC3h0qM8PH1AcKyomCwoJNYYQmxIdLenq4t1xUzE3kHnC2Ij4JNqLCvnaLbZ5ZadsyBGqlALB5sSEELjA==",
+        "signatures": [
+          {
+            "sig": "MEQCIAaqv3CgFApH1fymDH6VYNq6kP1mhJCkVS1kj0SjNVfCAiATpIJaz58YWyMAcA6fDWZp6YAHi93kaGH5koJ+jN6zcg==",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEQCIEHRXmO6GLvuD2jvTBar+NIKm0BKRmct/mbqKQ3irynbAiA2Ss4Ol8ZWN7wUj+ONwT3lc0CpEgzOi2AFU86j68ojAg=="
+          }
+        ],
+        "unpackedSize": 908577
+      }
+    },
+    "status": "已发布并复核，.225 与 .246 实际运行包与正式包内容一致。"
+  },
+  "host225": {
+    "deployment": {
+      "artifact": {
+        "version": "1.0.58",
+        "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035",
+        "packageDigest": "466b853e1cb3aa68706a5851740b945a01cc25367bfed31a8d5500bf143f6e50",
+        "integrity": "sha512-0uoZweC3h0qM8PH1AcKyomCwoJNYYQmxIdLenq4t1xUzE3kHnC2Ij4JNqLCvnaLbZ5ZadsyBGqlALB5sSEELjA==",
+        "shasum": "a9639440f67eb36db4e14c2bba5f02d2530ec253",
+        "bundledDependency": "yaml@2.9.1"
+      },
+      "before": {
+        "pid": 17912,
+        "version": "1.0.58",
+        "config": null,
+        "others": [
+          {
+            "id": "abweb",
+            "version": "1.0.33",
+            "status": "ready"
+          },
+          {
+            "id": "manager",
+            "version": "1.0.7",
+            "status": "ready"
+          },
+          {
+            "id": "qwenwork",
+            "version": "1.0.47",
+            "status": "ready"
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.51",
+            "status": "ready"
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.51",
+            "status": "ready"
+          },
+          {
+            "id": "aun",
+            "version": "1.0.96",
+            "status": "ready"
+          }
+        ],
+        "package": "466b853e1cb3aa68706a5851740b945a01cc25367bfed31a8d5500bf143f6e50",
+        "dependencies": "6a1a02e2a989f3f71a99a708b215f8444d75bf4f896bbfb44afb86fbd7eb5140"
+      },
+      "after": {
+        "pid": 17912,
+        "version": "1.0.58",
+        "config": null,
+        "others": [
+          {
+            "id": "abweb",
+            "version": "1.0.33",
+            "status": "ready"
+          },
+          {
+            "id": "manager",
+            "version": "1.0.7",
+            "status": "ready"
+          },
+          {
+            "id": "qwenwork",
+            "version": "1.0.47",
+            "status": "ready"
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.51",
+            "status": "ready"
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.51",
+            "status": "ready"
+          },
+          {
+            "id": "aun",
+            "version": "1.0.96",
+            "status": "ready"
+          }
+        ],
+        "package": "466b853e1cb3aa68706a5851740b945a01cc25367bfed31a8d5500bf143f6e50",
+        "dependencies": "6a1a02e2a989f3f71a99a708b215f8444d75bf4f896bbfb44afb86fbd7eb5140"
+      },
+      "passed": true,
+      "at": "2026-12-16T10:19:07.344Z"
+    },
+    "real": {
+      "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035",
+      "host": "225",
+      "version": "1.0.58",
+      "ok": true,
+      "before": {
+        "path": "/chat",
+        "draftChars": 0,
+        "messages": 0,
+        "generating": false,
+        "pending": false,
+        "oldEntry": false,
+        "workEntry": true
+      },
+      "afterEntry": {
+        "path": "/chat",
+        "draftChars": 0,
+        "messages": 0,
+        "generating": false,
+        "pending": false,
+        "oldEntry": false,
+        "workEntry": true
+      },
+      "request": {
+        "caller": "wb37305.agentid.cn",
+        "bridge": "bridge-bikhz7.agentid.cn",
+        "marker": "AB_DOUBAO_WORK_225_1797416386852",
+        "thread": "doubao-work-entry-1797416386852",
+        "requestId": "44ca7155-7074-461d-a735-7b96eb7ec550",
+        "text": "/abcall doubao 使用“本地电脑”工具只读执行 hostname，最后回复 AB_DOUBAO_WORK_225_1797416386852 和实际主机名.",
+        "sends": 1,
+        "at": "2026-12-16T10:19:46.852Z",
+        "messageId": "m-e4ab0e2797364f39860ca692df9b0d94"
+      },
+      "reply": {
+        "encrypted": true,
+        "messageId": "m-fee2f09041304fb2b717d27ed83b421d",
+        "payload": {
+          "format": "markdown",
+          "ref_message_id": "m-e4ab0e2797364f39860ca692df9b0d94",
+          "reply_state": "completed",
+          "request_id": "44ca7155-7074-461d-a735-7b96eb7ec550",
+          "role": "reply",
+          "text": "AB_DOUBAO_WORK_225_1797416386852\n实际主机名：DESKTOP-807RE41",
+          "thread_id": "doubao-work-entry-1797416386852",
+          "type": "text"
+        }
+      },
+      "at": "2026-12-16T10:20:11.263Z"
+    },
+    "preflightCorrection": "首条探测遗漏 /abcall doubao，Bridge 返回命令帮助且未派发豆包；纠正验收脚本后使用独立新请求成功。"
+  },
+  "releaseTag": {
+    "name": "agent-bridge-doubao@1.0.58",
+    "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035"
   }
 }
