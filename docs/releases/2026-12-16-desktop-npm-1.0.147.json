@@ -91,5 +91,24 @@
     "published": true,
     "registryVerified": true,
     "tag": "agent-bridge-desktop-win32-x64@1.0.147"
+  },
+  "cleanup": {
+    "passed": true,
+    "removedTransientFolders": [
+      "project",
+      "portable",
+      "tests",
+      "candidate",
+      "isolated",
+      "state"
+    ],
+    "remainingDesktopMsi": [
+      {
+        "name": "AgentBridge-1.0.147-Desktop.msi",
+        "bytes": 116138772
+      }
+    ],
+    "desktopPid": 13204,
+    "oldVersionRetainedForRollback": true
   }
 }
