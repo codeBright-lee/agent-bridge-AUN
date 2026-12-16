@@ -29,13 +29,20 @@ internal static class Program
             return process.ExitCode;
         }
         Location = BridgeLocation.Resolve(args);
-        using var instance = new SingleInstance(Location.InstallRoot + "\0" + Environment.GetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR") + (InstallationRequested ? "\0installer" : ""));
+        try
+        {
+            if (args.Contains("--apply-desktop-update")) return DesktopUpdateRuntime.ApplyAsync(Location, args).GetAwaiter().GetResult();
+            if (args.Contains("--remove-desktop-updates")) { DesktopUpdateRuntime.RemoveAsync(Location).GetAwaiter().GetResult(); return 0; }
+            if (DesktopUpdateRuntime.ForwardAsync(Location, args).GetAwaiter().GetResult()) return 0;
+        }
+        catch (Exception error) { DesktopUpdateRuntime.Log(Location, error.ToString()); return 1; }
+        using var instance = new SingleInstance(DesktopUpdateRuntime.InstanceScope(Location) + (InstallationRequested ? "\0installer" : ""));
         Instance = instance;
         if (!instance.IsPrimary)
         {
             try
             {
-                var pid = instance.NotifyAsync(args.Contains("--close-for-update")).GetAwaiter().GetResult();
+                var pid = instance.NotifyAsync(args.Contains("--close-for-update"), activate: !args.Contains("--tray")).GetAwaiter().GetResult();
                 if (args.Contains("--close-for-update"))
                 {
                     try { using var running = Process.GetProcessById(pid); if (!running.WaitForExit(10_000)) return 1; }

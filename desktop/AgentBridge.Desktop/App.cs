@@ -79,13 +79,15 @@ public sealed class App : Application
             };
             window.Closing += (_, e) => { if (!exiting && e.CloseReason == WindowCloseReason.WindowClosing) { e.Cancel = true; window.Hide(); } };
             lifetime.Exit += (_, _) => { exiting = true; friendNotice?.Close(); windowsTray?.Dispose(); tray?.Dispose(); };
-            _ = Program.Instance!.ListenAsync(close => Dispatcher.UIThread.Post(() => { if (close) Exit(); else Show(); }));
+            _ = Program.Instance!.ListenAsync(close => Dispatcher.UIThread.Post(() => { if (close) { if (!window.HasActiveTask) Exit(); } else Show(); }));
             if (lifetime.Args?.Contains("--tray") == true)
             {
                 ConfigureTrayStartup(window);
             }
         }
         base.OnFrameworkInitializationCompleted();
+        if (!Program.InstallationRequested && Program.Location is { } location)
+            Dispatcher.UIThread.Post(() => DesktopUpdateRuntime.MarkReady(location, Environment.GetCommandLineArgs()));
     }
 
     internal static void ConfigureTrayStartup(Window window)

@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import { createHash } from "node:crypto";
+
+test("桌面 npm 包只分发完整桌面文件，并验证源码与版本", async () => {
+  const { buildDesktopNpm } = await (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop-npm.mjs")).href);
+  const root = await mkdtemp(join(tmpdir(), "desktop-npm-"));
+  try {
+    const project = join(root, "project"), payload = join(root, "payload"), output = join(root, "output");
+    const folder = join(project, "desktop/AgentBridge.Desktop"); await mkdir(folder, { recursive: true }); await mkdir(payload);
+    const source = "<Project><Version>1.0.145</Version></Project>";
+    await writeFile(join(folder, "AgentBridge.Desktop.csproj"), source);
+    const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+    const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+    for (const name of names) await writeFile(join(payload, name), name);
+    const manifest = { protocolVersion: 1, version: "1.0.145", rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(source) }, files: Object.fromEntries(names.map(name => [name, digest(name)])) };
+    await writeFile(join(payload, "desktop-build.json"), JSON.stringify(manifest));
+    await buildDesktopNpm(project, payload, output, manifest.sourceCommit);
+    const metadata = JSON.parse(await readFile(join(output, "package.json"), "utf8"));
+    assert.equal(metadata.name, "agent-bridge-desktop-win32-x64"); assert.equal(metadata.version, manifest.version);
+    assert.deepEqual(metadata.files, ["payload/", "README.md"]); assert.equal(metadata.scripts, undefined); assert.equal(metadata.dependencies, undefined);
+    assert.equal(await readFile(join(output, "payload/agent-bridge-desktop.dll"), "utf8"), "agent-bridge-desktop.dll");
+    await assert.rejects(buildDesktopNpm(project, payload, output, manifest.sourceCommit), /空目录/);
+    await writeFile(join(payload, "agent-bridge-desktop.dll"), "未重新构建的 DLL");
+    await assert.rejects(buildDesktopNpm(project, payload, join(root, "invalid"), manifest.sourceCommit), /校验/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("MSI 成功初始化后以托盘模式启动，卸载清理独立更新目录", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.match(wxs, /Id="LaunchDesktopTray"[^>]*--tray[^>]*Return="asyncNoWait"/);
+  assert.match(wxs, /Action="LaunchDesktopTray" After="LaunchConfiguration" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE AND BRIDGE_ACTION&lt;&gt;&quot;modify&quot;"/);
+  assert.match(wxs, /Action="LaunchDesktopTraySilent" After="InitializeSilent"/);
+  assert.match(wxs, /Id="RemoveDesktopUpdates"[^>]*--remove-desktop-updates/);
+  assert.match(wxs, /Action="RemoveDesktopUpdates" Before="CleanupBridge"/);
+});

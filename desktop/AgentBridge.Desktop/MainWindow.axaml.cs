@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         InitializeAgents();
         InitializeServices();
         InitializeFriends();
+        InitializeDesktopUpdates();
         Opened += async (_, _) =>
         {
             await RefreshAsync();
@@ -50,7 +51,7 @@ public partial class MainWindow : Window
 
     private async Task ExecuteAsync(Func<Task> action, bool background = false)
     {
-        if (busy) { if (!background) Feedback.Text = "上一项操作仍在处理，请稍候。"; return; }
+        if (busy || desktopUpdateBusy) { if (!background) Feedback.Text = "上一项操作仍在处理，请稍候。"; return; }
         busy = true; mutating = !background; if (mutating) SetActions(false);
         try { await action(); }
         catch (Exception error) { Feedback.Text = error.Message; ProgressText.Text = error.ToString(); if (Pages.SelectedIndex == 0) IdentityProgress.Text = error.Message; }

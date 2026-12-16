@@ -24,6 +24,10 @@ public partial class MainWindow
             TextWrapping = TextWrapping.Wrap
         });
         var about = new Window { Title = "关于 Agent Bridge 桌面", Width = 540, SizeToContent = SizeToContent.Height, CanResize = false, Content = panel, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        desktopUpdateStatus = new TextBlock { Text = "桌面通过 npm 独立更新，后台与插件继续使用原升级机制。", TextWrapping = TextWrapping.Wrap };
+        desktopUpdateButton = new Button { Content = desktopRelease is null ? "检查桌面更新" : "下载并重启更新" };
+        desktopUpdateButton.Click += async (_, _) => await CheckDesktopUpdateAsync();
+        panel.Children.Add(desktopUpdateStatus); panel.Children.Add(desktopUpdateButton);
         var close = new Button { Content = "关闭", HorizontalAlignment = HorizontalAlignment.Right };
         close.Click += (_, _) => about.Close(); panel.Children.Add(close);
         aboutWindow = about;

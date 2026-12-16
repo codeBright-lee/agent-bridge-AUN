@@ -1,6 +1,8 @@
 using AgentBridge.Desktop;
 using System.Text.Json.Nodes;
 
+if (args.Contains("--updates")) { await DesktopUpdateTests.RunAsync(); return; }
+
 if (args.Contains("--ui"))
 {
     DesktopUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"));
@@ -70,8 +72,9 @@ try
     using (var isolated = new SingleInstance(scope + "-isolated"))
     {
         Check(primary.IsPrimary && !secondary.IsPrimary && isolated.IsPrimary, "同作用域单实例及不同作用域隔离");
-        var shown = new TaskCompletionSource(); var closed = new TaskCompletionSource();
-        var listener = primary.ListenAsync(close => { if (close) closed.TrySetResult(); else shown.TrySetResult(); });
+        var shown = new TaskCompletionSource(); var closed = new TaskCompletionSource(); var activations = 0;
+        var listener = primary.ListenAsync(close => { if (close) closed.TrySetResult(); else { activations++; shown.TrySetResult(); } });
+        Check(await secondary.NotifyAsync(activate: false) == Environment.ProcessId && activations == 0, "重复托盘启动只确认存活，不弹出主窗口");
         Check(await secondary.NotifyAsync() == Environment.ProcessId, "返回当前桌面进程凭证");
         await shown.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await secondary.NotifyAsync(true);

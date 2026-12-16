@@ -63,6 +63,9 @@
     <CustomAction Id="ViewInstallationHistory" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --installation-history --install-root &quot;[INSTALLFOLDER].&quot;" Return="ignore" />
     <CustomAction Id="InitializeSilent" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; msi-initialize" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot;" Return="asyncNoWait" />
+    <CustomAction Id="LaunchDesktopTray" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --tray" Return="asyncNoWait" />
+    <CustomAction Id="LaunchDesktopTraySilent" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --tray" Return="asyncNoWait" />
+    <CustomAction Id="RemoveDesktopUpdates" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --remove-desktop-updates" Return="check" />
     <CustomAction Id="CloseDesktop" Directory="BRIDGE_ACTION_ROOT" ExeCommand="&quot;[BRIDGE_ACTION_ROOT]desktop\agent-bridge-desktop.exe&quot; --close-for-update" Return="ignore" />
     <CustomAction Id="RemoveDesktopLogin" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&quot; --remove-login-start" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?else?>
@@ -240,6 +243,9 @@
       <Show Dialog="ProgressDlg" Sequence="1290" />
       <Custom Action="LaunchWizard" After="ExecuteAction" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE AND BRIDGE_ACTION&lt;&gt;&quot;modify&quot;" />
       <Custom Action="LaunchConfiguration" After="LaunchWizard" Condition="BRIDGE_ACTION=&quot;modify&quot; AND NOT REMOVE" />
+      <?ifdef DesktopEnabled?>
+      <Custom Action="LaunchDesktopTray" After="LaunchConfiguration" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE AND BRIDGE_ACTION&lt;&gt;&quot;modify&quot;" />
+      <?endif?>
       <Show Dialog="FinishedDlg" OnExit="success" />
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
@@ -253,6 +259,7 @@
       <?ifdef DesktopEnabled?>
       <Custom Action="CloseDesktop" Before="ReleaseMobileFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="RemoveDesktopLogin" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveDesktopUpdates" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <?endif?>
       <Custom Action="ReleaseMobileFiles" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
@@ -264,6 +271,7 @@
       <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
       <?ifdef DesktopEnabled?>
       <Custom Action="InitializeSilent" After="InstallFinalize" Condition="UILevel&lt;5 AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="LaunchDesktopTraySilent" After="InitializeSilent" Condition="UILevel&lt;5 AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />
       <?endif?>
     </InstallExecuteSequence>
     <Feature Id="Main" Title="$(var.ProductName)" Level="1">
