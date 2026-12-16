@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-16",
+  "package": {
+    "name": "agent-bridge-desktop-win32-x64",
+    "previousVersion": "1.0.146",
+    "version": "1.0.147",
+    "sourceCommit": "0c8a4879ce5c19b23b01c87367410303ce4ebcc6",
+    "integrity": "sha512-F6CEftyQTQ8rlsoFxDCi2FUNIYIbyulvic36bmfULeR6hhPndadbHujLZvg3WWE+xlFiMux+pkDmQxJCZRnhkw==",
+    "shasum": "9b9154f7481c1ae7c7a5ad38818cdd339e33313c",
+    "bytes": 46587963,
+    "unpackedBytes": 105566747,
+    "entryCount": 221,
+    "registryTarballByteIdentical": true,
+    "isolatedRegistryInstallPayloadFilesVerified": 218
+  },
+  "validation": {
+    "npmTest": {
+      "tests": 3630,
+      "passed": 3589,
+      "failed": 0,
+      "skipped": 41,
+      "skipReason": "40 项 Windows 条件用例和 1 项既有飞书驱动跳过项。"
+    },
+    "buildPackages": "通过",
+    "specialTests": 30,
+    "cliTests": 23,
+    "linuxUiTests": 129,
+    "windowsUiTests": 133,
+    "desktopUpdateTests": "通过",
+    "gitDiffCheck": "通过",
+    "retryNotes": [
+      "首次 npm test 缺少 TMPDIR 导致依赖临时目录的测试失败，设置隔离 TMPDIR 后复跑。",
+      "第二轮完整测试一项 pending ack 计时断言失败，专项 14 项通过；降低测试并发后的完整 npm test 通过。",
+      "原生验收脚本第一次未缓存进程句柄导致退出码为空，随后用缓存句柄重新验证通过。",
+      "GDI+ Icon 构造器读取 PNG 编码 ICO 的对照图异常，改用相同 ICO 导出的 32px PNG；EXE 提取图与其像素一致。"
+    ]
+  },
+  "nativeIcon": {
+    "passed": true,
+    "version": "1.0.147",
+    "sourceCommit": "0c8a4879ce5c19b23b01c87367410303ce4ebcc6",
+    "extractedIconWidth": 32,
+    "extractedIconHeight": 32,
+    "differentPixels": 0,
+    "payloadFilesVerified": 218,
+    "trayStartup": true,
+    "sessionId": 2,
+    "nativeWindowIcon": true,
+    "reopenWindow": true,
+    "finishedUtc": "2026-12-16T09:41:19.9506123Z"
+  },
+  "automaticUpgrade": {
+    "passed": true,
+    "fromVersion": "1.0.146",
+    "toVersion": "1.0.147",
+    "manualApplyInvoked": false,
+    "trigger": "旧版托盘重启后的默认定时器自动下载升级",
+    "sourceCommit": "0c8a4879ce5c19b23b01c87367410303ce4ebcc6",
+    "registryIntegrity": "sha512-F6CEftyQTQ8rlsoFxDCi2FUNIYIbyulvic36bmfULeR6hhPndadbHujLZvg3WWE+xlFiMux+pkDmQxJCZRnhkw==",
+    "startedUtc": "2026-12-16T10:02:15.1514365Z",
+    "finishedUtc": "2026-12-16T10:07:33.8698109Z",
+    "desktopPid": 13204,
+    "sessionId": 2,
+    "windowVisible": false,
+    "payloadFilesVerified": 218,
+    "identityFingerprintUnchanged": true,
+    "boundAgentCount": 10,
+    "backendPidsUnchanged": [
+      6024,
+      18940
+    ],
+    "updateLog": "2026/12/16 16:21:00 +08:00 桌面已升级至 1.0.146\r\n2026/12/16 18:03:50 +08:00 桌面已升级至 1.0.147\r\n",
+    "initialVerifierNote": "首次捕获到升级助手，指针尚未写入。独立复核最终桌面、指针和全部载荷通过。"
+  },
+  "msi": {
+    "passed": true,
+    "version": "1.0.147",
+    "sha256": "7cfaecac4fb554ccb8a0764bf522c3830f3cbed4b6f497fa39001810fd0d0b42",
+    "bytes": 116138772,
+    "deliveredPath": "C:\\Users\\molian\\Desktop\\AgentBridge-1.0.147-Desktop.msi",
+    "remainingMsi": [
+      {
+        "Name": "AgentBridge-1.0.147-Desktop.msi",
+        "Length": 116138772,
+        "FullName": "C:\\Users\\molian\\Desktop\\AgentBridge-1.0.147-Desktop.msi"
+      }
+    ],
+    "installationExecuted": false
+  },
+  "publication": {
+    "published": true,
+    "registryVerified": true,
+    "tag": "agent-bridge-desktop-win32-x64@1.0.147"
+  }
+}
