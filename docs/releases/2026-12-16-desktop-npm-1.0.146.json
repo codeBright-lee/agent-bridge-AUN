@@ -1,0 +1,139 @@
+{
+  "date": "2026-12-16",
+  "package": {
+    "name": "agent-bridge-desktop-win32-x64",
+    "previousVersion": "1.0.145",
+    "version": "1.0.146",
+    "sourceCommit": "7deb72c16d31535e9a05eb64dfa84e3ea1e9d840",
+    "registryGitHead": "7deb72c16d31535e9a05eb64dfa84e3ea1e9d840",
+    "sizeBytes": 46377395,
+    "unpackedSizeBytes": 105347352,
+    "fileCount": 221,
+    "payloadFileCount": 218,
+    "shasum": "a3f21ad366575b8d5ddaa7f5a1ae90a441d93866",
+    "integrity": "sha512-RVPBSB7nYgb12DAY8rj82JihZNzFybp+QiFQDfCnAWFJm1By81KA6GlI7kscjE9ycAeE8RcbHe2YdLz6ryZkpg==",
+    "registryLatestVerified": true,
+    "registryTarballMatchesValidatedBuild": true,
+    "isolatedRegistryInstall": {
+      "passed": true,
+      "platform": "Linux x64",
+      "platformOverride": "npm install --force",
+      "payloadFilesSha256Verified": 218,
+      "tarballCanRunOnlyOnWindows": true
+    }
+  },
+  "tests": {
+    "npmTest": {
+      "tests": 3620,
+      "passed": 3579,
+      "failed": 0,
+      "skipped": 41,
+      "skipReason": "40 项为 Windows 条件用例，1 项飞书驱动用例为既有跳过项。"
+    },
+    "buildPackages": "passed",
+    "desktopUpdateCases": {
+      "passed": 20,
+      "failed": 0
+    },
+    "desktopCliCases": {
+      "passed": 23,
+      "failed": 0
+    },
+    "desktopUiCases": {
+      "passed": 116,
+      "failed": 0
+    },
+    "desktopDotnetUpdateTests": "passed",
+    "npmPackDryRun": {
+      "passed": true,
+      "entries": 221,
+      "tarballBytes": 46377395
+    },
+    "gitDiffCheck": "passed"
+  },
+  "realHost": {
+    "host": "DESKTOP-HANKUMD (.246)",
+    "os": "Windows 11 企业版 LTSC, build 26100",
+    "installedFramework": "4.8.09221",
+    "automaticUpgrade": {
+      "passed": true,
+      "fromVersion": "1.0.145",
+      "toVersion": "1.0.146",
+      "path": "真实默认定时器检查 npm latest，自动下载、完整性校验、解包并切换；没有手动调用更新助手",
+      "startedUtc": "2026-12-16T08:19:28.4971917Z",
+      "finishedUtc": "2026-12-16T08:21:01.1614801Z",
+      "registryIntegrity": "sha512-RVPBSB7nYgb12DAY8rj82JihZNzFybp+QiFQDfCnAWFJm1By81KA6GlI7kscjE9ycAeE8RcbHe2YdLz6ryZkpg==",
+      "buildCommit": "7deb72c16d31535e9a05eb64dfa84e3ea1e9d840",
+      "payloadFilesSha256Verified": 218,
+      "runningPid": 11496,
+      "sessionId": 2,
+      "windowVisible": false,
+      "backendProcessesUnchanged": {
+        "pids": [
+          6024,
+          18940
+        ],
+        "verifiedByCreationTime": true
+      },
+      "identityFingerprintUnchanged": true,
+      "boundAgentCount": 10,
+      "updateLog": "2026/12/16 16:21:00 +08:00 桌面已升级至 1.0.146",
+      "firstVerifierNote": "自动升级与载荷校验通过。首次汇总器末尾把只读身份查询瞬时 Node 进程 10356 误计为后台；独立复核比较原两个后台 PID、路径和创建时间均未变化。"
+    },
+    "candidateUpdateAndRollback": {
+      "passed": true,
+      "updateWindowHidden": true,
+      "reopenWindow": true,
+      "failedReadinessRestoresStableEntry": true
+    },
+    "msi": {
+      "version": "1.0.146",
+      "path": "C:\\Users\\molian\\Desktop\\AgentBridge-1.0.146-Desktop.msi",
+      "sizeBytes": 116069140,
+      "sha256": "cc8b5902a13c64e67cce76b2be4545b5fa552b01970c12d6dc19f01073df56a9",
+      "productVersionVerified": true,
+      "launchesWithTrayArgumentVerified": true,
+      "installationTransactionRun": false,
+      "remainingProjectMsiOnDesktop": 1,
+      "backupOfOriginalDesktopPreserved": true
+    },
+    "temporaryTasksAndArtifactsCleaned": true
+  },
+  "runtimeMeasurement": {
+    "selfContainedRuntimeBytes": 80549928,
+    "selfContainedPublishBytes": 105346106,
+    "frameworkDependentPublishBytes": 24744608,
+    "runtimeExcludedUncompressedBytes": 80549928,
+    "compressedComparison": {
+      "fullTarGzBytes": 45066433,
+      "applicationTarGzBytes": 9709870,
+      "estimatedSavingsBytes": 35356563,
+      "note": "同一临时 tar.gz 方法所得估算，不能视为 npm tarball 的精确差分"
+    },
+    "currentNpmPackageContainsRuntime": true,
+    "runtimeIsLargeEnoughToConsiderSlimmerUpdates": true
+  },
+  "framework48Assessment": {
+    "avaloniaHasNetStandard20Assets": true,
+    "projectTarget": "net10.0",
+    "migrationProvenByBuild": false,
+    "apisRequiringReplacement": [
+      "ProcessStartInfo.ArgumentList",
+      "WaitForExitAsync",
+      "Task.WaitAsync",
+      "Stream.ReadExactlyAsync",
+      "SHA256.HashData",
+      "Convert.ToHexString",
+      "OperatingSystem.IsWindows",
+      "System.Formats.Tar"
+    ],
+    "hostHasFramework48": true,
+    "conclusion": "Framework 4.8 是可验证的迁移方向；Avalonia 依赖提供 .NET Standard 2.0 资产，但当前应用尚未针对 net48 编译，不能只改 TargetFramework。Windows 10 1903 及更新版本内置 4.8，较早系统需核对本机版本。"
+  },
+  "publication": {
+    "published": true,
+    "registryVerified": true,
+    "annotatedTag": "agent-bridge-desktop-win32-x64@1.0.146",
+    "mainReference": "main"
+  }
+}
