@@ -1,0 +1,353 @@
+{
+  "package": {
+    "name": "agent-bridge-doubao",
+    "previousVersion": "1.0.57",
+    "version": "1.0.58",
+    "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035",
+    "packageDigest": "466b853e1cb3aa68706a5851740b945a01cc25367bfed31a8d5500bf143f6e50",
+    "integrity": "sha512-0uoZweC3h0qM8PH1AcKyomCwoJNYYQmxIdLenq4t1xUzE3kHnC2Ij4JNqLCvnaLbZ5ZadsyBGqlALB5sSEELjA==",
+    "shasum": "a9639440f67eb36db4e14c2bba5f02d2530ec253",
+    "bundledDependency": "yaml@2.9.1",
+    "files": 253,
+    "sha256": "64d32692764bcdec4454175e8dfd4e5e937d27efd678cbd33d0d59ce993e8019"
+  },
+  "rootCause": {
+    "host": ".225",
+    "desktopVersion": "2.40.20",
+    "failure": "豆包新对话入口未找到或不可用",
+    "failedAtBeijing": [
+      "2026-12-16 16:32:49.525",
+      "2026-12-16 16:32:57.960"
+    ],
+    "failureDurationMs": [
+      18,
+      10
+    ],
+    "aunErrorReturned": true,
+    "qwenCompletedAtBeijing": "2026-12-16 16:37:34.403",
+    "qwenAunReturnedAtBeijing": "2026-12-16 16:37:34.531",
+    "automaticRecovery": "DOM 入口缺失不属于连接错误或沙盒异常，未触发重启；CDP 可执行页面脚本。"
+  },
+  "tests": {
+    "focused": {
+      "tests": 169,
+      "passed": 169,
+      "failed": 0
+    },
+    "full": {
+      "tests": 3635,
+      "passed": 3594,
+      "failed": 0,
+      "skipped": 41,
+      "skipDetails": [
+        "ok 1212 - Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致 # SKIP",
+        "ok 1471 - Windows 原生路径和 file URL 引用同一文件 # SKIP Windows 路径只在 Windows 文件系统验证",
+        "ok 1529 - Windows 终端快照跳过枚举后恰好退出的进程 # SKIP",
+        "ok 1530 - 无关 Windows 进程的归属查询不能阻塞 Codex 终端检测 # SKIP",
+        "ok 1531 - Windows 大量候选终端仍能及时核验当前用户归属 # SKIP",
+        "ok 1633 - Windows 的 WorkBuddy 启动器退出后仍识别同安装目录的版本进程 # SKIP",
+        "ok 1647 - Windows 重启诊断执行真实 PowerShell，主进程参数、CLI 排除与权限错误分别验证 # SKIP",
+        "ok 1655 - Windows 清理 WorkBuddyAI.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1656 - Windows 清理 QwenWorkCN.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1657 - Windows 清理 DeepSeek Harness.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1658 - Windows 清理 Doubao.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1659 - Windows 清理 ZCode.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1660 - Windows 清理 ChatGPT.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+        "ok 1669 - Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级 # SKIP",
+        "ok 1670 - Windows 重启 WorkBuddy 启动器时清理同安装目录中的实际版本主进程 # SKIP",
+        "ok 2066 - 飞书驱动保留编号列表正文 # SKIP",
+        "ok 2128 - Windows 迁移回滚中途失败后可重试且原任务无需重注册 # SKIP",
+        "ok 2129 - Windows 关闭向导会结束安装子进程，清理残留后可再次启动 # SKIP",
+        "ok 2130 - Windows 向导识别自定义安装目录并保存 DSH 真实路径 # SKIP",
+        "ok 2131 - Windows 安装向导隔离旧后台并固定 AUN 请求端口 # SKIP",
+        "ok 2136 - Windows 卸载时先停止插件再结束 aba 后台 # SKIP",
+        "ok 2137 - Windows 卸载支持保留或清除 Bridge 个人数据 # SKIP",
+        "ok 2138 - Windows MSI 维护入口保留清理参数并等待真实进程退出 # SKIP",
+        "ok 2139 - Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程 # SKIP",
+        "ok 2140 - Windows 登记修改、修复、卸载及开始菜单入口 # SKIP",
+        "ok 2143 - Windows 自动安装行为回归 # SKIP",
+        "ok 2147 - Windows 新旧启动任务核验与单次授权迁移 # SKIP",
+        "ok 2285 - Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、自选目录、修复、升级与卸载清理 # SKIP",
+        "ok 2304 - Windows 独立安装在调用方测试进程树退出后继续，并保存退出码和日志 # SKIP",
+        "ok 2305 - Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、升级和可选清理卸载 # SKIP",
+        "ok 2308 - Windows 安装器识别 Codex 版本目录中的桌面程序 # SKIP",
+        "ok 2309 - Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出 # SKIP",
+        "ok 2310 - Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择 # SKIP",
+        "ok 2368 - Windows 登录任务回读保留中文及空格目录，登记后身份核验通过 # SKIP",
+        "ok 2461 - Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新建续装重绑 # SKIP",
+        "ok 2464 - 独立卸载验证预览、完整程序清理、缺清单保留和 MSI 参数传递 # SKIP",
+        "ok 2468 - Agent Bridge 卸载 EXE 构建脚本可编译并运行只读自检 # SKIP",
+        "ok 2470 - Windows 无清单安装可扫描、只读预览并在隔离目录卸载 # SKIP",
+        "ok 2472 - WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败 # SKIP",
+        "ok 3257 - 无窗口宿主保留中文参数、工作目录和退出码，子进程没有控制台 # SKIP",
+        "ok 3258 - PowerShell 卸载继续识别无窗口宿主启动的本工程后台 # SKIP"
+      ]
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "diffCheck": true,
+    "candidateIsolatedLoad": true,
+    "schemaCompiled": true
+  },
+  "tarballChanges": {
+    "previous": "1.0.57",
+    "candidate": "1.0.58",
+    "changed": [
+      "package/README.md",
+      "package/dist/src-ts/plugins/desktop-launch.js",
+      "package/dist/src-ts/plugins/doubao/cdp-client.js",
+      "package/dist/src-ts/plugins/doubao/index.js",
+      "package/package.json",
+      "package/plugin.json"
+    ],
+    "files": 253
+  },
+  "host246": {
+    "deployment": {
+      "artifact": {
+        "version": "1.0.58",
+        "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035",
+        "packageDigest": "466b853e1cb3aa68706a5851740b945a01cc25367bfed31a8d5500bf143f6e50",
+        "integrity": "sha512-0uoZweC3h0qM8PH1AcKyomCwoJNYYQmxIdLenq4t1xUzE3kHnC2Ij4JNqLCvnaLbZ5ZadsyBGqlALB5sSEELjA==",
+        "shasum": "a9639440f67eb36db4e14c2bba5f02d2530ec253",
+        "bundledDependency": "yaml@2.9.1"
+      },
+      "before": {
+        "pid": 18940,
+        "version": "1.0.57",
+        "config": "1c8fcd246eaf504593e5d644ea2cc64ebd04e5c2158dc3230c672c30dff99d56",
+        "others": [
+          {
+            "id": "abweb",
+            "version": "1.0.33",
+            "status": "ready"
+          },
+          {
+            "id": "cc-tunnel",
+            "version": "1.0.4",
+            "status": "ready"
+          },
+          {
+            "id": "chatgpt",
+            "version": "1.0.19",
+            "status": "failed"
+          },
+          {
+            "id": "codex-cli",
+            "version": "1.0.5",
+            "status": "failed"
+          },
+          {
+            "id": "codex-tunnel",
+            "version": "1.0.8",
+            "status": "failed"
+          },
+          {
+            "id": "manager",
+            "version": "1.0.7",
+            "status": "ready"
+          },
+          {
+            "id": "personal-assistant",
+            "version": "1.0.36",
+            "status": "ready"
+          },
+          {
+            "id": "qwenwork",
+            "version": "1.0.48-test.20261210.1",
+            "status": "disabled"
+          },
+          {
+            "id": "zcode",
+            "version": "1.0.23",
+            "status": "disabled"
+          },
+          {
+            "id": "claude-cli",
+            "version": "1.0.10",
+            "status": "ready"
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.51",
+            "status": "ready"
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.51",
+            "status": "ready"
+          },
+          {
+            "id": "dsh-chrome",
+            "version": "1.0.10",
+            "status": "ready"
+          },
+          {
+            "id": "hermes",
+            "version": "1.0.6",
+            "status": "ready"
+          },
+          {
+            "id": "feishu",
+            "version": "1.0.8",
+            "status": "ready"
+          },
+          {
+            "id": "aun",
+            "version": "1.0.96",
+            "status": "ready"
+          }
+        ],
+        "package": "0a5d513d8091ad9b749c8fe4573c2aa1f53948a9f0b7f4f68e9b6cd02d545838",
+        "dependencies": "6c3cb839ef2868dfb52d4df2a9a5a98bd10db5e595643065406aa11236fa1e6d"
+      },
+      "after": {
+        "pid": 18940,
+        "version": "1.0.58",
+        "config": "1c8fcd246eaf504593e5d644ea2cc64ebd04e5c2158dc3230c672c30dff99d56",
+        "others": [
+          {
+            "id": "abweb",
+            "version": "1.0.33",
+            "status": "ready"
+          },
+          {
+            "id": "cc-tunnel",
+            "version": "1.0.4",
+            "status": "ready"
+          },
+          {
+            "id": "chatgpt",
+            "version": "1.0.19",
+            "status": "failed"
+          },
+          {
+            "id": "codex-cli",
+            "version": "1.0.5",
+            "status": "failed"
+          },
+          {
+            "id": "codex-tunnel",
+            "version": "1.0.8",
+            "status": "failed"
+          },
+          {
+            "id": "manager",
+            "version": "1.0.7",
+            "status": "ready"
+          },
+          {
+            "id": "personal-assistant",
+            "version": "1.0.36",
+            "status": "ready"
+          },
+          {
+            "id": "qwenwork",
+            "version": "1.0.48-test.20261210.1",
+            "status": "disabled"
+          },
+          {
+            "id": "zcode",
+            "version": "1.0.23",
+            "status": "disabled"
+          },
+          {
+            "id": "claude-cli",
+            "version": "1.0.10",
+            "status": "ready"
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.51",
+            "status": "ready"
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.51",
+            "status": "ready"
+          },
+          {
+            "id": "dsh-chrome",
+            "version": "1.0.10",
+            "status": "ready"
+          },
+          {
+            "id": "hermes",
+            "version": "1.0.6",
+            "status": "ready"
+          },
+          {
+            "id": "feishu",
+            "version": "1.0.8",
+            "status": "ready"
+          },
+          {
+            "id": "aun",
+            "version": "1.0.96",
+            "status": "ready"
+          }
+        ],
+        "package": "466b853e1cb3aa68706a5851740b945a01cc25367bfed31a8d5500bf143f6e50",
+        "dependencies": "6c3cb839ef2868dfb52d4df2a9a5a98bd10db5e595643065406aa11236fa1e6d"
+      },
+      "passed": true,
+      "at": "2026-12-16T10:05:35.876Z"
+    },
+    "real": {
+      "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035",
+      "host": "246",
+      "version": "1.0.58",
+      "ok": true,
+      "before": {
+        "path": "/chat/38460687472775938",
+        "draftChars": 0,
+        "messages": 2,
+        "generating": false,
+        "pending": false,
+        "oldEntry": true,
+        "workEntry": true
+      },
+      "afterEntry": {
+        "path": "/chat",
+        "draftChars": 0,
+        "messages": 0,
+        "generating": false,
+        "pending": false,
+        "oldEntry": true,
+        "workEntry": true
+      },
+      "request": {
+        "caller": "doubao246.agentid.cn",
+        "bridge": "bridge246.agentid.cn",
+        "marker": "AB_DOUBAO_WORK_246_1797415539872",
+        "thread": "doubao-work-entry-1797415539872",
+        "requestId": "bc2d97aa-d5da-4030-8375-dc1b0a87b85f",
+        "text": "/abcall doubao 使用“本地电脑”工具只读执行 hostname，最后回复 AB_DOUBAO_WORK_246_1797415539872 和实际主机名。",
+        "sends": 1,
+        "at": "2026-12-16T10:05:39.872Z",
+        "messageId": "m-d8306aa3f50740c48887b5618ee6808b"
+      },
+      "reply": {
+        "encrypted": true,
+        "messageId": "m-f8e9e8fa8b3944a7a56e3be255dce92c",
+        "payload": {
+          "format": "markdown",
+          "ref_message_id": "m-d8306aa3f50740c48887b5618ee6808b",
+          "reply_state": "completed",
+          "request_id": "bc2d97aa-d5da-4030-8375-dc1b0a87b85f",
+          "role": "reply",
+          "text": "AB_DOUBAO_WORK_246_1797415539872\n\n实际主机名：DESKTOP-HANKUMD",
+          "thread_id": "doubao-work-entry-1797415539872",
+          "type": "text"
+        }
+      },
+      "at": "2026-12-16T10:06:02.118Z"
+    },
+    "rollbackVerified": true
+  },
+  "npm": {
+    "publishAccepted": true,
+    "registryVerified": false,
+    "status": "registry 处理中，暂不可下载；尚未升级 .225 或创建正式标签。"
+  }
+}
