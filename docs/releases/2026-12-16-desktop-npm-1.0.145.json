@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-16",
+  "package": "agent-bridge-desktop-win32-x64",
+  "previousPublishedVersion": null,
+  "newVersion": "1.0.145",
+  "sourceCommit": "53d402b6b85a69375c6a9d37b52adbb4e37210b4",
+  "tag": "agent-bridge-desktop-win32-x64@1.0.145",
+  "integrity": "sha512-Rxc3G04ne6OAfzkPZI1foKlNTVurhnruGHDXYfjjQC1xD0+PZeQ46MqBt4EAzzO3UzOHU2QwJ1fKkWyBkutxEw==",
+  "tarball": "https://registry.npmjs.org/agent-bridge-desktop-win32-x64/-/agent-bridge-desktop-win32-x64-1.0.145.tgz",
+  "tarballBytes": 46371387,
+  "unpackedBytes": 105341208,
+  "packageEntries": 221,
+  "payloadFiles": 218,
+  "validation": {
+    "npmTest": {
+      "passed": 3572,
+      "failed": 0,
+      "skipped": 40,
+      "skipReason": "39 项 Windows 条件用例及 1 项飞书驱动用例"
+    },
+    "cliAssertions": 23,
+    "uiAssertions": 106,
+    "buildPackages": true,
+    "packDryRun": true,
+    "publishDryRun": true,
+    "diffCheck": true,
+    "registryProbe": {
+      "passed": true,
+      "Version": "1.0.145",
+      "Integrity": "sha512-Rxc3G04ne6OAfzkPZI1foKlNTVurhnruGHDXYfjjQC1xD0+PZeQ46MqBt4EAzzO3UzOHU2QwJ1fKkWyBkutxEw==",
+      "SourceCommit": "53d402b6b85a69375c6a9d37b52adbb4e37210b4",
+      "files": 218,
+      "staged": "/tmp/ab145-registry-probe-cache/versions/1.0.145"
+    }
+  },
+  "windowsHost": "192.168.31.246",
+  "windowsRegistryTests": {
+    "passed": true,
+    "tests": [
+      {
+        "test": "ab145-desktop-update-success",
+        "passed": true,
+        "mode": "切换成功",
+        "version": "1.0.145",
+        "processPath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\cae88ab20a991b6f327e2201\\versions\\1.0.145\\agent-bridge-desktop.exe",
+        "sessionId": 2,
+        "windowVisible": false,
+        "windowReopened": true,
+        "helperExitCode": 0,
+        "updateLog": "2026/12/16 15:00:51 +08:00 桌面已升级至 1.0.145\r\n"
+      },
+      {
+        "test": "ab145-desktop-update-rollback",
+        "passed": true,
+        "mode": "启动确认失败后恢复稳定入口",
+        "processPath": "C:\\Users\\molian\\AppData\\Local\\Temp\\ab145-desktop-update-rollback\\desktop\\agent-bridge-desktop.exe",
+        "sessionId": 2,
+        "helperExitCode": 1,
+        "updateLog": "2026/12/16 15:01:11 +08:00 桌面更新失败，恢复原入口：新桌面启动确认失败，已恢复旧版本。\r\n"
+      }
+    ]
+  },
+  "cleanup": {
+    "isolatedProcessCount": 0,
+    "originalDesktopStillRunning": true,
+    "originalDesktopPath": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\desktop\\agent-bridge-desktop.exe",
+    "remainingTestArtifacts": []
+  },
+  "result": "已公开发布；latest、下载完整性、更新器真实下载与 registry 包 Windows 隔离运行复验通过。",
+  "limitations": [
+    "本次未构建、交付或验收新版 MSI 的安装事务；仅有 MSI 动作与条件回归。",
+    "旧桌面 1.0.144 及以前没有自更新器，首次接入需要替换完整桌面载荷或使用含 1.0.145 的新安装包。",
+    "Windows 两条切换测试的稳定入口及候选均为同一 1.0.145 发布载荷，验证真实进程切换与失败恢复，未冒充跨版本二进制升级验收。"
+  ]
+}
