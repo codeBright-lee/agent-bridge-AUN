@@ -2,6 +2,8 @@
 
 关联 Claude Code 通道时，新话题首条、既有原生话题及普通话题均可发送图片和普通文件。附件按 AUN FS 引用下载校验，交给该话题绑定的 Claude UUID 对应进程读取，回合结束清理临时文件；纯附件消息也可发送。其它 Agent 原生话题仍保留原有附件限制。
 
+通过 AUN 发送 `/abhelp` 或无效管理命令时，默认只回复简短说明，避免好友审批卡片被完整目录撑满。完整机器帮助请显式发送 `/abhelp --json`；`/ablist --json` 和 `/abcall` 执行结果保持完整。名片发布支持协议有效期内、与签名原件一致的归属档案，过期或不一致的档案仍拒绝编辑。
+
 ## Bridge 上级管家绑定
 
 本插件通过 AUN SDK 运行。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
@@ -28,7 +30,7 @@ aba aun pair skill <绑定ID> --json
 
 保存授权或解绑可能重载 manager，请在无在途任务时操作。`allow_from` 若已配置严格来源名单，应由管理员先加入预期管家 AID；绑定不会自动扩大该名单。已有手工管理授权的 Peer 保留原权限，本绑定不额外授予身份创建与改绑权限，也不收窄原手工权限。
 
-授权后先显示“Bridge 已授权，等待管家本地登记”。`bound` 回包直接带中文 `nextAction` 和完整 `skill` 三文件材料，指引 Agent 在同一次技能执行中继续查询 `/abhelp`、`/ablist --json` 并完成本地登记；也可用“获取持久技能”或 `/bridge skill <绑定ID>` 恢复读取。三文件是 `SKILL.md`、`references/connection.json` 和 `references/catalog.json`；浏览器下载后须按这三个相对路径组装技能目录。调用端必须通过自己环境的原生持久技能接口导入、仅为当前 Agent 启用、刷新并读回技能索引。`catalog.json` 是 `observedAt:null` 的空模板，安装时用实际 `/ablist --json` 响应填入；后续实时查询不自动改写快照。页面不会安装技能，也不依赖任何特定 Agent 平台的命令。没有接口或本地权限时保留“Bridge 已授权，本地登记未完成”，不能伪造已保存成功。
+授权后先显示“Bridge 已授权，等待管家本地登记”。`bound` 回包直接带中文 `nextAction` 和完整 `skill` 三文件材料，指引 Agent 在同一次技能执行中继续查询 `/abhelp --json`、`/ablist --json` 并完成本地登记；也可用“获取持久技能”或 `/bridge skill <绑定ID>` 恢复读取。三文件是 `SKILL.md`、`references/connection.json` 和 `references/catalog.json`；浏览器下载后须按这三个相对路径组装技能目录。调用端必须通过自己环境的原生持久技能接口导入、仅为当前 Agent 启用、刷新并读回技能索引。`catalog.json` 是 `observedAt:null` 的空模板，安装时用实际 `/ablist --json` 响应填入；后续实时查询不自动改写快照。页面不会安装技能，也不依赖任何特定 Agent 平台的命令。没有接口或本地权限时保留“Bridge 已授权，本地登记未完成”，不能伪造已保存成功。
 
 同一 AID 重新绑定会生成同名技能：仅身份组合一致，且已确认旧 `bindingId` 已撤销或失效时，才可替换旧连接材料；身份、绑定编号、模板版本和内容摘要完全相同的材料可直接复用。其他同名冲突必须停止并报告，不能覆盖另一身份或仍有效的绑定。
 

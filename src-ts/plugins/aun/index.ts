@@ -32,6 +32,7 @@ import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerD
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
 import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
 import { bridgeAgentMdProfile, retiredBridgeAgentMdProfile } from "./bridge-agentmd";
+import { bridgeHelpReply } from "./bridge-help";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
@@ -98,7 +99,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.95", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.96", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2926,7 +2927,7 @@ export class AunPlugin implements Plugin {
     const cleanupInstruction = ["revoked", "invalidated"].includes(record.state) && record.callerAid && record.bindingId
       ? bridgeSkillRemovalGuidance(record) : undefined;
     const nextAction = record.state === "bound"
-      ? `Bridge 已授权，无需人工允许，不发送或猜测 confirm，不创建定时轮询。使用本回包 skill 的三文件材料继续：通过 AUN 查询 /abhelp 和 /ablist --json，把真实目录保存到安装快照。${BRIDGE_SKILL_SETUP_GUIDANCE} 新会话验证发现与真实调用后，按 connection.json 的 ready 命令报告；ready 只记录自报就绪。解绑重绑遇到同名技能时，按 SKILL.md 核对同一 AID 组合与旧绑定已为 revoked/invalidated 后才替换旧材料。`
+      ? `Bridge 已授权，无需人工允许，不发送或猜测 confirm，不创建定时轮询。使用本回包 skill 的三文件材料继续：通过 AUN 查询 /abhelp --json 和 /ablist --json，把真实目录保存到安装快照。${BRIDGE_SKILL_SETUP_GUIDANCE} 新会话验证发现与真实调用后，按 connection.json 的 ready 命令报告；ready 只记录自报就绪。解绑重绑遇到同名技能时，按 SKILL.md 核对同一 AID 组合与旧绑定已为 revoked/invalidated 后才替换旧材料。`
       : record.state === "revoked" || record.state === "invalidated"
         ? `${cleanupInstruction ?? "绑定已解绑或失效，立即停止旧技能调用；不要恢复白名单。"} 已有独立手工授权和已进入桌面的任务不受影响。`
         : record.state === "pending" && !record.preauthorized
@@ -4678,7 +4679,8 @@ export class AunPlugin implements Plugin {
     const ccRoute = agentPlugin === "cc-tunnel" && topic
       ? `\u001ecc-tunnel-route:${Buffer.from(JSON.stringify([aid, message.peerId, message.threadId ?? "", this.bindingTimes[aid] ?? "", topic.sessionId])).toString("base64url")}\n`
       : "";
-    const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${ccRoute}${modelText}` : modelText;
+    const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${ccRoute}${modelText}`
+      : agentPlugin === "manager" && modelText.trim() === "/abhelp --json" ? "/abhelp" : modelText;
     // WorkBuddy 无本地独立话题绑定时逐次分配执行来源，不能续接该对端上次的默认桌面任务。
     const isolatedWorkbuddyRequest = agentPlugin === "workbuddy" && (!topic || !isTopicId(topic.threadId))
       && (attachments.length > 0 || !newSessionCommand.test(message.text.trim()));
@@ -4691,7 +4693,7 @@ export class AunPlugin implements Plugin {
       signal?.throwIfAborted();
       if (!text.trim()) return;
       try {
-        await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard, state);
+        await this.sendText(aid, message.peerId, agentPlugin === "manager" ? bridgeHelpReply(message.text, text) : text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard, state);
         replied = true;
         this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
       } catch (error) {

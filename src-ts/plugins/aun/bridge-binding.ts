@@ -370,7 +370,7 @@ function temporarySkill(invitation: BridgeInvitation, preauthorized: boolean): s
     `请向 ${invitation.bridgeAid} 发送加密私聊：/bridge bind ${invitation.invitationId} ${invitation.token} ${invitation.expectedCallerAid}`,
     `邀请截止：${new Date(invitation.expiresAt).toISOString()}。${preauthorized ? "本机已授权此目标管家；认证 bind 会在身份、桌面范围和准入回读通过后直接返回 bound，无需人工允许，不发送或猜测 confirm，不创建定时轮询。" : "这是旧式邀请，仅登记申请；pending 时暂停等待本机用户批准，不发送或猜测 confirm，不创建定时轮询。"}`,
     `传输 ACK 不代表 bound；读取 bridge.binding.result 的真实 status。丢失回包时仅发送一次 /bridge status ${invitation.invitationId} 恢复，失败或 pending 时报告实际状态并暂停，不重新绑定。`,
-    "收到 bound 后按回包 nextAction 和自带的三文件 skill 继续本地登记，无需再次请求人工允许。查询 /abhelp 和 /ablist --json，用安装时真实目录填入快照；回包缺材料时才发送 /bridge skill <绑定ID>。",
+    "收到 bound 后按回包 nextAction 和自带的三文件 skill 继续本地登记，无需再次请求人工允许。查询 /abhelp --json 和 /ablist --json，用安装时真实目录填入快照；回包缺材料时才发送 /bridge skill <绑定ID>。",
     BRIDGE_SKILL_SETUP_GUIDANCE,
     "完成持久登记后结束当前上下文，用新会话验证发现与真实桌面调用，再发送 /bridge ready <绑定ID> <技能名> <模板版本>；不写其他 Agent 私有目录。",
     "收到 rejected、expired、revoked、invalidated 立即停止；状态不明不重发桌面任务。完成后删除临时导出或移除邀请凭据。", ""].join("\n\n");
@@ -382,7 +382,7 @@ function skillFor(r: BindingRecord): BridgeSkill {
   const body = [`---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---`,
     "读取 references/connection.json 核对当前运行 AID 与 callerAid。使用已有 AUN 会话的加密消息接口；发送者来自认证会话，不切换身份、不伪造 from。",
     "多座桥匹配时按用户指定 bridgeAlias 选择；没有明确偏好且多桥可用时先询问，不能跨桥重复执行同一任务。",
-    "每次调用前向 bridgeAid 发送 /abhelp 和 /ablist --json，等待真实结果；仅调用本次目录内且 callable 的桌面及声明能力，未知能力不补造。空 allowedAgents 表示包括后续新增的受支持本机桌面，非空时只允许所列桌面；在线、登录、callable 均不是永久保证。",
+    "每次调用前向 bridgeAid 发送 /abhelp --json 和 /ablist --json，等待真实结果；仅调用本次目录内且 callable 的桌面及声明能力，未知能力不补造。空 allowedAgents 表示包括后续新增的受支持本机桌面，非空时只允许所列桌面；在线、登录、callable 均不是永久保证。",
     "references/catalog.json 初始 observedAt=null、agents=[] 只是模板。安装时用真实成功的 /ablist --json 结果保存 observedAt、bridgeAid、桌面 id/显示名/状态/callable/abilityStatus 以及已声明能力 path/name/summary 和桌面映射；将真实桌面名称和任务类型写入本技能 description 供后续索引发现，不虚构版本或能力。后续目录查询仅用于当前会话，不自动写回安装快照，失败或超时不更新。",
     "桌面任务是一次性委托：实际向 Bridge 发送时必须在 ecmsg send 上显式加 --check-every none（例如 ecmsg send '/abcall <桌面ID> <任务正文>' --to <bridgeAid> --check-every none），不要省略该参数，不创建跨话题复查 Trigger。只有用户明确要求持续跟进时才使用周期复查。",
     "发送 /abcall <桌面ID> [--ability <任务能力路径>] <任务正文>，附件随同一条消息发送；等待原话题的桌面最终结果。传输 ACK 不代表业务完成，状态不明或超时先核查原任务，不重发任务，不换桌面或换桥重复执行。",
@@ -393,6 +393,6 @@ function skillFor(r: BindingRecord): BridgeSkill {
   const connection = { schemaVersion: 1, bridgeAlias: r.bridgeAlias, bridgeAid: r.bridgeAid, callerAid: r.callerAid, bindingId: r.bindingId, invitationId: r.invitationId, boundAt: r.boundAt,
     transport: "aun.message", templateVersion: BRIDGE_SKILL_TEMPLATE_VERSION, allowedAgents: r.allowedAgents,
     permissions: ["授权桌面任务调用", "授权桌面完整会话历史读取", "只读身份列表"], restrictions: ["禁止创建或改绑身份"],
-    messageTemplates: { help: "/abhelp", catalog: "/ablist --json", call: "/abcall <桌面ID> [--ability <任务能力路径>] <任务正文>", status: `/bridge status ${r.bindingId}`, ready: `/bridge ready ${r.bindingId} ${name} ${BRIDGE_SKILL_TEMPLATE_VERSION}` } };
+    messageTemplates: { help: "/abhelp --json", catalog: "/ablist --json", call: "/abcall <桌面ID> [--ability <任务能力路径>] <任务正文>", status: `/bridge status ${r.bindingId}`, ready: `/bridge ready ${r.bindingId} ${name} ${BRIDGE_SKILL_TEMPLATE_VERSION}` } };
   return { name, templateVersion: BRIDGE_SKILL_TEMPLATE_VERSION, files: { "SKILL.md": body, "references/connection.json": `${JSON.stringify(connection, null, 2)}\n`, "references/catalog.json": `${JSON.stringify({ schemaVersion: 1, bridgeAid: r.bridgeAid, observedAt: null, agents: [] }, null, 2)}\n` } };
 }

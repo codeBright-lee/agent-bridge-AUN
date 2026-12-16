@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +10,7 @@ import { bridgeAgentMdProfile } from "../src-ts/plugins/aun/bridge-agentmd";
 const aid = "bridge246.agentid.cn", owner = "owner.agentid.cn";
 const original = `---\naid: ${aid}\nname: bridge246\ntype: agent\nversion: 1.0.0\nowner: ${owner}\ndescription: 本机桌面能力总览与CLI中继\ntags: [桌面]\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${aid}\n---\n# 原有调用说明\n请保留这段正文。\n`;
 
-async function fixture(restore = false) {
+async function fixture(restore = false, archiveUntil?: number) {
   const root = await mkdtemp(join(process.env.TMPDIR!, "aun-bridge-agentmd-"));
   const real = await loadAunSdkPackage(join(process.cwd(), "node_modules/@agentunion/fastaun"));
   let content = original, revision = 1, writes = 0, rejected = false;
@@ -20,7 +21,8 @@ async function fixture(restore = false) {
     async readBytes() { assert.fail("关联用途不读取 Owner 名录"); },
     async writeBytes() { assert.fail("关联用途不写入 Owner 名录"); },
   };
-  const ownership = () => ({ status: "consensus", sub_aid: aid, owner_aid: owner, cached: false, lock: "locked", relation_version: 1, agent_md_etag: `"v${revision}"` });
+  const ownership = () => ({ status: "consensus", sub_aid: aid, owner_aid: owner, cached: archiveUntil !== undefined, lock: "locked", relation_version: 1, agent_md_etag: `"v${revision}"`,
+    ...(archiveUntil === undefined ? {} : { valid_until: archiveUntil, archive_revision: 1, agent_md_sha256: createHash("sha256").update(content).digest("hex"), owner_md_etag: '"owner-v1"', owner_md_sha256: "a".repeat(64) }) });
   const sdk = {
     validateAgentMdDocument: real.validateAgentMdDocument,
     AIDStore: class {
@@ -53,6 +55,17 @@ async function fixture(restore = false) {
     metadata() { return real.validateAgentMdDocument!(content, { expectedAid: aid, validateOwnership: false }).frontmatter; },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
 }
+
+test("Bridge 名称发布接受有效签名归属档案，过期档案仍不能编辑", async () => {
+  for (const expired of [false, true]) {
+    const f = await fixture(true, Math.floor(Date.now() / 1000) + (expired ? -60 : 3600));
+    try {
+      await f.activate();
+      assert.equal(f.writes, expired ? 0 : 1, "协议有效期决定是否能发布名称");
+      if (!expired) assert.equal(f.metadata().name, "bridge246 桌面桥接");
+    } finally { await f.close(); }
+  }
+});
 
 test("关联 manager 后只发布自身名称与描述，无 Owner 私钥仍就绪", async () => {
   const f = await fixture();

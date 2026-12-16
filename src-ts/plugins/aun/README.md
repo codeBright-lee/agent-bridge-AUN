@@ -65,6 +65,8 @@ ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话
 
 该插件依赖 `@agentunion/fastaun`，要求 Node.js 22.16 或更高版本。
 
+AUN 管理入口的 `/abhelp` 和无效命令默认回复短说明；完整机器帮助使用 `/abhelp --json`。显式能力目录和桌面任务结果保持完整。
+
 ## Owner 名片资料同步
 
 本工程 AID 关联 `manager` 成功后，AUN 插件自动用该 Bridge 自己的身份发布标准名片名称和描述；恢复已有 `manager` 关联时也会补齐。比如 `bridge246.agentid.cn` 的默认名称为 `bridge246 桌面桥接`，描述说明通过 `/abhelp`、`/ablist --json` 查询桌面，再用 `/abcall` 派发任务。原正文、标签、身份和 Ownership 字段保留，不新增 `exttype` 或联系人扩展字段。已有明确的桥接名称和描述保留；资料已符合要求时不重复上传。

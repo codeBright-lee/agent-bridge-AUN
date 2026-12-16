@@ -12,8 +12,35 @@ import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
 
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
+import { managerHelp } from "../src-ts/plugins/manager/commands";
 
 const commandPath = "/api/plugins/aun/commands";
+
+test("AUN Bridge 默认帮助与错误使用短说明，完整 JSON 必须显式请求", async () => {
+  const full = JSON.stringify({ ...managerHelp(), bridgeAid: "local.agentid.cn", agents: [{ id: "doubao", description: "桌面能力说明".repeat(2000) }] });
+  const received: string[] = [];
+  await withAunAttachmentPlugin(async (receive, sent) => {
+    for (const [index, text] of ["C:/Program Files/Git/abhelp", "/abhelp", "/abhelp --json", "/ablist --json", "/abcall doubao 生成完整正文"].entries()) {
+      await receive({ from: "peer.agentid.cn", to: "local.agentid.cn", encrypted: true, message_id: `short-help-${index}`, payload: { text, thread_id: "main-topic" } });
+    }
+    const replies = sent.filter(item => item.payload.text);
+    assert.equal(replies.length, 5);
+    for (const reply of replies.slice(0, 2)) {
+      assert.ok(reply.payload.text.length <= 240, `默认帮助过长：${reply.payload.text.length}`);
+      assert.match(reply.payload.text, /桌面桥接/);
+      assert.match(reply.payload.text, /\/abhelp --json/);
+      assert.match(reply.payload.text, /\/abcall/);
+      assert.equal(reply.payload.thread_id, "main-topic");
+    }
+    assert.equal(received[2], "/abhelp", "完整帮助选项由 AUN 适配，不要求更新 manager 插件");
+    assert.equal(replies[2].payload.text, full);
+    assert.equal(replies[3].payload.text, full, "显式目录查询保留完整结构");
+    assert.equal(replies[4].payload.text, full, "桌面执行正文不得被缩写");
+  }, async message => {
+    received.push(message.text);
+    await message.reply(message.text.includes("C:/") ? JSON.stringify({ ...JSON.parse(full), error: "不支持该命令或参数。" }) : full);
+  }, { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "manager" } });
+});
 
 test("AUN 回传 Markdown 正文声明 markdown 格式", async () => {
   const table = "| 项目 | 说明 |\n| --- | --- |\n| 位置 | 左侧边栏 |";

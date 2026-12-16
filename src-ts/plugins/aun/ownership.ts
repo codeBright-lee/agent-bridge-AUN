@@ -46,6 +46,17 @@ export interface AunOwnershipStore extends RemoteAgentMdStore {
 
 const signedCards = new WeakMap<AunOwnershipStore, Map<string, RemoteAgentMdResult>>();
 
+/** 复用协议档案前核对有效期、关系版本及名片原件，不能只接受 cached 标记。 */
+export function validAunOwnershipArchive(ownership: AunOwnershipSnapshot | undefined, content: string, etag?: string): boolean {
+  return ownership?.cached === true && ownership.status === "consensus" && ownership.lock === "locked"
+    && typeof ownership.valid_until === "number" && Number.isSafeInteger(ownership.valid_until) && ownership.valid_until > Date.now() / 1000
+    && typeof ownership.archive_revision === "number" && Number.isSafeInteger(ownership.archive_revision) && ownership.archive_revision > 0
+    && typeof ownership.relation_version === "number" && Number.isSafeInteger(ownership.relation_version) && ownership.relation_version > 0
+    && typeof ownership.owner_md_etag === "string" && ownership.owner_md_etag.trim().length > 0
+    && typeof ownership.owner_md_sha256 === "string" && /^[a-f0-9]{64}$/.test(ownership.owner_md_sha256)
+    && ownership.agent_md_etag === etag && ownership.agent_md_sha256 === createHash("sha256").update(content).digest("hex");
+}
+
 export async function readAunOwnership(store: AunOwnershipStore, client: AunOwnershipClient, aid: string) {
   if (!store.resolve || !client.checkOwnershipConsensus) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持新协议归属核验，请升级 AUN 插件");
   const options = {
@@ -99,13 +110,7 @@ export async function readAunOwnership(store: AunOwnershipStore, client: AunOwne
     || meta.owner !== declared || meta.ownership?.statement?.sub_aid !== aid)) throw new AunFsError("OWNERSHIP_UNVERIFIED", "归属核验失败：Owner 声明不一致");
   const ownership = result.data?.ownership;
   // 新版 SDK 按协议有效期复用已验证档案，不能仅因 cached=true 拒绝有效共识。
-  const validArchive = ownership?.cached === true && ownership.status === "consensus" && ownership.lock === "locked"
-    && typeof ownership.valid_until === "number" && Number.isSafeInteger(ownership.valid_until) && ownership.valid_until > Date.now() / 1000
-    && typeof ownership.archive_revision === "number" && Number.isSafeInteger(ownership.archive_revision) && ownership.archive_revision > 0
-    && typeof ownership.relation_version === "number" && Number.isSafeInteger(ownership.relation_version) && ownership.relation_version > 0
-    && typeof ownership.owner_md_etag === "string" && ownership.owner_md_etag.trim().length > 0
-    && typeof ownership.owner_md_sha256 === "string" && /^[a-f0-9]{64}$/.test(ownership.owner_md_sha256)
-    && ownership.agent_md_etag === card.etag && ownership.agent_md_sha256 === createHash("sha256").update(card.content).digest("hex");
+  const validArchive = validAunOwnershipArchive(ownership, card.content, card.etag);
   if (!ownership || ownership.sub_aid !== aid || !(ownership.cached === false || validArchive) || !["consensus", "single_sided", "unbound", "not_applicable", "released"].includes(ownership.status)) {
     throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验未完成：${ownership?.code ?? ownership?.status ?? "未返回新鲜快照"}${ownership?.reason ? `：${ownership.reason}` : ""}`, ownership?.status === "unavailable" ? "unavailable" : undefined);
   }

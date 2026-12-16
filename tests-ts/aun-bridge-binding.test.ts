@@ -303,6 +303,7 @@ test("固定三文件技能按双身份稳定命名，无凭据且目录仅为�
   const connection = JSON.parse(skill.files["references/connection.json"]);
   assert.equal(connection.bridgeAlias, "工作桥");
   assert.equal(connection.transport, "aun.message");
+  assert.equal(connection.messageTemplates.help, "/abhelp --json");
   assert.equal(connection.callerAid, callerAid);
   assert.deepEqual(JSON.parse(skill.files["references/catalog.json"]), { schemaVersion: 1, bridgeAid: identity.bridgeAid, observedAt: null, agents: [] });
   for (const phrase of ["/ablist --json", "安装时", "不自动写回", "完整会话历史", "状态不明", "定时轮询", "一次性委托", "--check-every none", "不创建跨话题复查 Trigger", "仅当前 Agent", "持久技能", "多座桥", "不重发", "未知能力", "revoked", "invalidated", "替换旧材料"]) assert.ok(skill.files["SKILL.md"].includes(phrase), phrase);

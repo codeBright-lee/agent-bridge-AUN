@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { parseDocument } from "yaml";
-import type { AunOwnershipSnapshot } from "./ownership";
+import { validAunOwnershipArchive, type AunOwnershipSnapshot } from "./ownership";
 
 type Json = Record<string, unknown>;
 export const AGENTMD_PROTECTED_FIELDS = ["aid", "type", "owner", "ownership", "ownership_proof", "ownership_release", "entity_cert_fingerprint"];
@@ -118,7 +118,7 @@ export class AgentMdMenu {
       const card = await port.read();
       if (!port.current()) reject("FORBIDDEN", "通道或关联已改变，请重新打开编辑器");
       const owner = card.ownership;
-      if (owner.status !== "consensus" || owner.sub_aid !== aid || owner.owner_aid !== peer || owner.cached !== false || owner.lock !== "locked") reject("FORBIDDEN", "仅当前协议 Owner 可编辑名片");
+      if (owner.status !== "consensus" || owner.sub_aid !== aid || owner.owner_aid !== peer || !(owner.cached === false || validAunOwnershipArchive(owner, card.content, card.etag)) || owner.lock !== "locked") reject("FORBIDDEN", "仅当前协议 Owner 可编辑名片");
       if (!Number.isSafeInteger(owner.relation_version) || Number(owner.relation_version) < 1 || !card.etag || owner.agent_md_etag !== card.etag) reject("OWNERSHIP_CONFLICT", "名片与归属版本不一致，请刷新");
       const parsed = port.parse(card.content);
       if (["human", "group", "org", "host"].includes(String(parsed.frontmatter.type).trim().toLowerCase())) reject("NOT_SUPPORTED", "此入口仅编辑普通 Agent 名片");

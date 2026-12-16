@@ -295,7 +295,7 @@ async function main() {
     report.checks.push("本机指定AID生成预授权邀请，目标真实加密bind直接bound并取得三文件技能，无人工批准");
     const forbidden = await command(["unbind", bindingId], false);
     assert.equal(forbidden.status, 403, "无管理会话不能解绑");
-    await conversation("/abhelp", text => { try { return Array.isArray(JSON.parse(text).agents); } catch { return false; } });
+    await conversation("/abhelp --json", text => { try { return Array.isArray(JSON.parse(text).agents); } catch { return false; } });
     const catalog = JSON.parse(await conversation("/ablist --json", text => { try { return Array.isArray(JSON.parse(text).agents); } catch { return false; } }));
     for (const id of ["workbuddy", "dsh"]) assert.equal(catalog.agents.find(agent => agent.id === id)?.callable, true, `${id} 真实目录不可调用`);
     report.catalog = catalog.agents.map(({ id, displayName, status, callable, abilityStatus }) => ({ id, displayName, status, callable, abilityStatus }));
