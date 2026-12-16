@@ -1195,6 +1195,7 @@ export class AunPlugin implements Plugin {
     this.friends = new AunFriends(context.dataDir, {
       agents: () => Object.entries(this.bindings).map(([aid, pluginId]) => ({ aid, pluginId })),
       binding: aid => this.friendBinding(aid), peerOwner: (peer, viaAid) => this.resolveAunOwner(peer, viaAid), menu: this.menu,
+      grantManagement: (binding, peer, guard) => this.grantFriendManagement(binding, peer, guard),
       verifyResult: async (target, viaAid, responder, relationVersion) => {
         const connection = this.clients.get(viaAid), store = this.store;
         if (!connection || !store) return false;
@@ -2788,6 +2789,34 @@ export class AunPlugin implements Plugin {
     const operation = this.bridgeBindingWrites.catch(() => undefined).then(run);
     this.bridgeBindingWrites = operation;
     return operation;
+  }
+
+  private async grantFriendManagement(binding: FriendBinding, peer: string, guard: () => Promise<void>): Promise<void> {
+    if (binding.pluginId !== "manager") return;
+    try {
+      await this.bindingWrite(async () => {
+        await guard();
+        const snapshot = await this.bridgeSnapshot(binding.aid);
+        if (snapshot.ownerAid !== binding.ownerAid || JSON.stringify(["manager", snapshot.association]) !== binding.association) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "Bridge 好友批准期间 Owner 或关联已变化");
+        await guard();
+        if (!snapshot.allowedPeers.includes(peer)) {
+          const saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", {
+            _expectedRevision: snapshot.revision, _changes: { allowedPeers: [...snapshot.allowedPeers, peer] },
+          });
+          if (saved.restartRequired === true || saved.action === "restart") throw new FriendError("FRIEND_MANAGER_UNCONFIRMED", "Bridge 管理名单已保存，但 manager 重启尚未确认");
+          if (saved.action === "hot") { await guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
+        }
+        const verified = await this.bridgeSnapshot(binding.aid), access = await this.menu!.bindingAccess(binding.aid, peer);
+        await guard();
+        if (!this.sameBridge(snapshot, verified) || JSON.stringify(snapshot.allowedAgents) !== JSON.stringify(verified.allowedAgents)
+          || !verified.allowedPeers.includes(peer) || !access.explicit || access.blocked || access.ownerAid !== binding.ownerAid
+          || access.target !== binding.association || this.context?.pluginStatus("manager") !== "ready") throw new FriendError("FRIEND_MANAGER_UNCONFIRMED", "Bridge 好友管理准入保存后回读未确认");
+        this.context?.logger.info("AUN Bridge 好友管理准入已保存并回读确认", { aid: binding.aid, peer });
+      });
+    } catch (error) {
+      this.context?.logger.warn("AUN Bridge 好友管理准入未确认，保留原决定等待恢复", { aid: binding.aid, peer, error: safeError(error) });
+      throw error;
+    }
   }
 
   private async approveBinding(record: BridgeBindingRecord, guard: () => void): Promise<BridgeBindingRecord> {

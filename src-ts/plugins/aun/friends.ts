@@ -18,6 +18,7 @@ export interface FriendPort {
   peerOwner(aid: string, viaAid: string): Promise<string>;
   verifyResult(target: string, viaAid: string, responder: string, relationVersion?: number): Promise<boolean>;
   menu: AunMenu;
+  grantManagement?(binding: FriendBinding, peer: string, guard: () => Promise<void>): Promise<void>;
   send(from: string, to: string, payload: Record<string, unknown>, params: Record<string, unknown>, guard: () => Promise<void>): Promise<unknown>;
   log(message: string, fields: Record<string, unknown>): void;
 }
@@ -384,7 +385,10 @@ export class AunFriends {
       await this.current(request.binding, true);
     };
     await guard();
-    if (request.action === "approve") await this.port.menu.approveFriend(request.binding.aid, request.peer, request.binding.ownerAid, request.binding.association, guard);
+    if (request.action === "approve") {
+      await this.port.menu.approveFriend(request.binding.aid, request.peer, request.binding.ownerAid, request.binding.association, guard);
+      await this.port.grantManagement?.(request.binding, request.peer, guard);
+    }
     await guard();
     await this.serial(async () => {
     const next = structuredClone(this.state), saved = next.requests.find(item => item.id === id)!;

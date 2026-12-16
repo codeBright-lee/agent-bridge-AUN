@@ -12,7 +12,28 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
   const root = await mkdtemp(join(tmpdir(), "aun-friends-plugin-")), routes = new Map<string, any>(), handlers = new Map<string, (value: unknown) => void | Promise<void>>();
   const state = { actor: "local" as string | undefined, owner: options.externalOwner ? "external-owner.agentid.cn" : manager, relationVersion: 2, chats: [] as string[], sent: [] as any[],
     managerOwner: "human.agentid.cn", managerType: "agent", managerLock: "locked",
+    managerConfig: { aid: manager, allowedPeers: ["manual.agentid.cn"], allowedAgents: ["qwenwork"] }, revision: 0,
+    controls: [] as Array<{ path: string; method: string; body?: any }>, patchError: 0, patchAction: "reload", configHook: undefined as (() => void) | undefined,
     disconnectResult: false, reconnectOwner: undefined as string | undefined, resultAttempts: [] as string[] };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname, method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    state.controls.push({ path, method, body });
+    if (path === "/api/plugins/manager/config" && method === "GET") {
+      state.configHook?.();
+      return Response.json({ ...state.managerConfig, _revision: String(state.revision) });
+    }
+    if (path === "/api/plugins/manager/config" && method === "PATCH") {
+      if (state.patchError) return Response.json({ error: "配置保存暂未完成" }, { status: state.patchError });
+      if (body._expectedRevision !== String(state.revision)) return Response.json({ error: "配置已变化" }, { status: 409 });
+      state.managerConfig = { ...state.managerConfig, ...body._changes }; state.revision++;
+      await writeFile(join(root, "manager-config.json"), JSON.stringify(state.managerConfig));
+      return Response.json({ ok: true, action: state.patchAction });
+    }
+    if (path === "/api/plugins/manager/reload" && method === "POST") return Response.json({ ok: true });
+    throw new Error(`意外控制请求：${method} ${path}`);
+  }) as typeof fetch;
   if (options.policy) await writeFile(join(root, "access-policy.json"), JSON.stringify({ schemaVersion: 1, records: { [aid]: { ownerAid: state.owner, accessRevision: "原策略", policy: {
     requestLimit: { maxTimes: 20, coolDown: 60 }, allowInternalContacts: true, allowExternalContacts: false, allowAllContacts: false, allowedAids: [], deniedAids: [], ...options.policy,
   } } }, requests: [] }));
@@ -46,10 +67,12 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => { state.chats.push(message.text); } } });
-  await plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [aid]: "qwen", [second]: "doubao", [manager]: "manager" },
+  const activate = () => plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [aid]: "qwen", [second]: "doubao", [manager]: "manager" },
     binding_times: { [aid]: "关联一", [second]: "关联一" }, allow_from: options.allowFrom ?? "" },
+    runtime: { controlUrl: "http://127.0.0.1:26107" },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }), managementActor: () => state.actor as any,
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
+  await activate();
   let serial = 0;
   return { root, plugin, state,
     async command(args = ["list"]) {
@@ -71,7 +94,8 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
       await handlers.get(target)!({ from: payload.responder_aid, to: target, encrypted: true, message_id: `result-${++serial}`, payload });
       await (plugin as any).friends.flush();
     },
-    async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
+    async restart() { await plugin.deactivate("reload"); await activate(); },
+    async close() { await plugin.deactivate("stop"); globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); },
   };
 }
 
@@ -114,6 +138,7 @@ test("Bridge 自己作为 Owner 时，好友邀请显示为待办，明确决定
       const results = f.state.sent.filter(item => item.payload.type === "friend.invite.result.v1");
       assert.equal(results.length, 1); assert.equal(results[0].from, manager); assert.equal(results[0].to, peer);
       assert.equal(results[0].payload.target_aid, manager); assert.equal(results[0].payload.status, action === "approve" ? "accepted" : "rejected");
+      assert.deepEqual(f.state.managerConfig.allowedPeers, action === "approve" ? ["manual.agentid.cn", peer] : ["manual.agentid.cn"]);
       const reverse = f.state.sent.filter(item => item.payload.type === "friend.invite.v1");
       assert.equal(reverse.length, action === "approve" ? 1 : 0);
       if (action === "approve") {
@@ -126,6 +151,57 @@ test("Bridge 自己作为 Owner 时，好友邀请显示为待办，明确决定
       }
     } finally { await f.close(); }
   }
+});
+
+test("批准 Bridge 好友同步管理名单，保留桌面范围并回读确认，重复决定不重复写入", async () => {
+  const f = await fixture();
+  try {
+    f.state.managerOwner = manager; f.state.patchAction = "hot"; await f.invite(manager);
+    const request = (await f.command()).body.data.agents.find((item: any) => item.aid === manager).requests[0];
+    assert.equal(f.state.controls.length, 0, "收到邀请不能提前授予管理权限");
+    const response = await f.command(["approve", request.id, "--self", manager]);
+    assert.equal(response.body.data.state, "approved", response.body.message);
+    const saved = JSON.parse(await readFile(join(f.root, "manager-config.json"), "utf8"));
+    assert.deepEqual(saved, { aid: manager, allowedPeers: ["manual.agentid.cn", peer], allowedAgents: ["qwenwork"] });
+    const patch = f.state.controls.find(item => item.method === "PATCH");
+    assert.ok(patch);
+    assert.deepEqual(patch.body, { _expectedRevision: "0", _changes: { allowedPeers: ["manual.agentid.cn", peer] } });
+    assert.ok(f.state.controls.some(item => item.path === "/api/plugins/manager/reload"));
+    await f.command(["approve", request.id, "--self", manager]); await f.restart();
+    assert.equal(f.state.controls.filter(item => item.method === "PATCH").length, 1);
+    assert.deepEqual((await f.command()).body.data.agents.find((item: any) => item.aid === manager).allowedAids, [peer]);
+  } finally { await f.close(); }
+});
+
+test("Bridge 管理名单保存失败不报告好友成功，原决定重启后恢复且不覆盖并发配置", async () => {
+  const f = await fixture();
+  try {
+    f.state.managerOwner = manager; f.state.patchError = 409; await f.invite(manager);
+    const request = (await f.command()).body.data.agents.find((item: any) => item.aid === manager).requests[0];
+    assert.equal((await f.command(["approve", request.id, "--self", manager])).body.ok, false);
+    let disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8"));
+    assert.equal(disk.requests[0].state, "processing"); assert.equal(disk.outbox.length, 0);
+    assert.equal(f.state.sent.some(item => item.payload.type === "friend.invite.result.v1"), false);
+    f.state.managerConfig.allowedPeers.push("concurrent.agentid.cn"); f.state.revision++; f.state.patchError = 0;
+    await f.restart(); await (f.plugin as any).friends.flush();
+    disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8"));
+    assert.equal(disk.requests[0].state, "approved");
+    assert.deepEqual(f.state.managerConfig.allowedPeers, ["manual.agentid.cn", "concurrent.agentid.cn", peer]);
+    assert.ok(f.state.sent.some(item => item.payload.type === "friend.invite.result.v1" && item.payload.status === "accepted"));
+  } finally { await f.close(); }
+});
+
+test("批准 Bridge 好友期间 Owner 改变时停止写入管理名单", async () => {
+  const f = await fixture();
+  try {
+    f.state.managerOwner = manager; await f.invite(manager);
+    const request = (await f.command()).body.data.agents.find((item: any) => item.aid === manager).requests[0];
+    f.state.configHook = () => { f.state.managerOwner = "changed-owner.agentid.cn"; f.state.relationVersion++; };
+    assert.equal((await f.command(["approve", request.id, "--self", manager])).body.ok, false);
+    assert.equal(f.state.controls.some(item => item.method === "PATCH"), false);
+    assert.deepEqual(f.state.managerConfig.allowedPeers, ["manual.agentid.cn"]);
+    assert.equal(f.state.sent.some(item => item.payload.type === "friend.invite.result.v1"), false);
+  } finally { await f.close(); }
 });
 
 test("Bridge 的旧入站收据在归属可用后恢复，未锁定或类型不符时不可审批", async () => {
