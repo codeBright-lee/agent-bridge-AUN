@@ -1,0 +1,87 @@
+{
+  "package": "agent-bridge-auncore",
+  "previousVersion": "1.0.95",
+  "version": "1.0.96",
+  "sourceCommit": "9b8ee308470115d714fbba36f01e173c3a8f2a04",
+  "changes": [
+    "默认 Bridge 帮助与错误回复改为简短中文说明，避免把完整帮助和桌面能力目录塞进上游好友审批卡片；显式 --json 和桌面任务结果仍保留完整内容。",
+    "有效且已签名的 AUN Owner 缓存档案可用于发布 Bridge 名片；无效或过期档案仍不接受。"
+  ],
+  "previousRegistry": {
+    "integrity": "sha512-FdnWtYYJd8pAUs0ljXEj6vUnc86oX+7Yp1cbYiEqbhokJmFtn3LlYPKfcZLXDrk6gpy4OuAEUe95+LUUg2+DHQ==",
+    "shasum": "db4e52a80b57dabbeb4cf0112681a4b50499bcb4"
+  },
+  "artifact": {
+    "files": 57,
+    "integrity": "sha512-gnq05C7kd7yxUX4nncCsCLL/3/8/yDI9+K0ABfFBrcR6/J51oYLHpjaGd3amUMk2tm0Liww1c4MglNZb5Zx/Sg==",
+    "shasum": "4517c59ad19bdb57f40e14390c76c27ad63c03a0",
+    "sha256": "7c1181f53d59e43a6953926baa214196c1b1ec3228ca9e275b18d747453c9df7"
+  },
+  "registry": {
+    "published": true,
+    "version": "1.0.96",
+    "integrity": "sha512-gnq05C7kd7yxUX4nncCsCLL/3/8/yDI9+K0ABfFBrcR6/J51oYLHpjaGd3amUMk2tm0Liww1c4MglNZb5Zx/Sg==",
+    "shasum": "4517c59ad19bdb57f40e14390c76c27ad63c03a0",
+    "registryTarballMatchesCandidate": true,
+    "isolatedInstall": {
+      "installed": true,
+      "pluginEntryLoaded": true,
+      "configSchemaCompiled": true
+    }
+  },
+  "validation": {
+    "focusedAunTests": "101/101 passed",
+    "npmTest": {
+      "tests": 3610,
+      "passed": 3570,
+      "failed": 0,
+      "skipped": 40
+    },
+    "buildPackages": "passed",
+    "publishPreflight": "passed",
+    "packDryRunFiles": 57,
+    "gitDiffCheck": "passed"
+  },
+  "realVerification": {
+    "246": {
+      "hostname": "DESKTOP-HANKUMD",
+      "before": "1.0.95",
+      "after": "1.0.96 ready",
+      "encryptedSameThreadReplies": [
+        {
+          "request": "/abhelp",
+          "characters": 103
+        },
+        {
+          "request": "C:/Program Files/Git/abhelp",
+          "characters": 124
+        },
+        {
+          "request": "/abhelp --json",
+          "characters": 13109
+        },
+        {
+          "request": "/ablist --json",
+          "characters": 8874
+        }
+      ],
+      "explicitJsonContainsValidAgentList": true,
+      "profileName": "bridge246 桌面桥接",
+      "profileReadSignatureVerified": true
+    },
+    "225": {
+      "hostname": "DESKTOP-807RE41",
+      "before": "1.0.95 ready",
+      "after": "1.0.96 ready",
+      "installedPackageVersion": "1.0.96",
+      "pluginManifestVersion": "1.0.96",
+      "bridgeProfilePublication": "ready",
+      "profileName": "bridge-bikhz7 桌面桥接",
+      "profileReadSignatureVerifiedFrom246": true
+    }
+  },
+  "limitations": [
+    "未实际操作管家手机/桌面界面点击‘同意’；本次验证确认卡片输入已缩短、AUN 加密同话题收发、插件升级及远端签名名片。",
+    "未重新发送豆包模型任务。"
+  ]
+}
