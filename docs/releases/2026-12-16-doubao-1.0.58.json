@@ -519,5 +519,34 @@
   "releaseTag": {
     "name": "agent-bridge-doubao@1.0.58",
     "sourceCommit": "6f2471c6b992723ab33bd318b1fb75fba15f0035"
+  },
+  "layoutCompatibilityFindings": {
+    "hosts": {
+      ".225": {
+        "config": {
+          "publisherEnabled": false,
+          "layoutPublisherAid": null
+        },
+        "statuses": 0,
+        "versions": 0,
+        "resolutions": 0,
+        "publications": 0
+      },
+      ".246": {
+        "config": {
+          "publisherEnabled": false,
+          "layoutPublisherAid": null
+        },
+        "statuses": 0,
+        "versions": 0,
+        "resolutions": 0,
+        "publications": 0
+      }
+    },
+    "runtime": "豆包 prepareLayout 在布局 context enabled() 为 false 时清除 profile 并提前返回；两台主机因此没有读取布局 FS、没有版本诊断或缓存。静态内置布局仍只指向 create_conversation_button。",
+    "sequence": "仓库仅有 desktop-layout-author 设计草案，文档明确写明 Skill 尚未实现或安装；本地及运行目录没有 Sequence/desktop-layout-author 生成器。",
+    "captureBeforeRelease": "原豆包布局采集器也只识别 create_conversation_button，不能从新版 create_office_task_button 自动生成 2.40.20 候选。",
+    "host246Additional": "2.40.20 页面同时存在两个 test id。侧栏新建控件在 data-sidebar-sortable-row、aria-roledescription=draggable、aria-disabled=true 的排序祖先下；旧通用探测将其标记 blocked。现有 LayoutControl schema 只有标签、属性、类名及祖先，没有针对这个已知排序包装器的例外字段。",
+    "scope": "因此，.225 的缺失入口本身适合版本化布局 JSON；但两台主机当前未启用布局来源且没有已发布候选。要让同一份布局兼容 .246，还需窄化探测规则，让它识别拖拽包装器与按钮真实禁用的差异；1.0.58 已在豆包适配器内补这一规则。"
   }
 }
