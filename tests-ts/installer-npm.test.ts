@@ -132,14 +132,16 @@ test("取消新版本启动后，回滚使用不受取消信号影响的恢复�
 test("MSI 卸载清除在线后台文件，保留由 MSI 管理的运行时和工具", async () => {
   const f = await fixture(), previous = process.env.APPDATA;
   process.env.APPDATA = join(f.root, "Roaming");
+  const stopCalls: unknown[][] = [];
   try {
     await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
     await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.108" });
     await saveJson(join(f.context.install, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.108" });
     await writeFile(join(f.context.install, "windows-host.exe"), "MSI helper");
     const { Journal } = require("../installer/node/common");
-    class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
+    class FixtureBridge extends WindowsBridge { async stop(...args: unknown[]) { stopCalls.push(args); } async processes() { return []; } async address() { return undefined; } }
     await new FixtureBridge(f.context, new Journal(f.context)).uninstall(false, false);
+    assert.deepEqual(stopCalls, [[true, undefined, true]], "卸载应结束后台，但跳过会退出桌面 Agent 的正常关闭接口");
     await assert.rejects(readFile(join(f.context.install, "app", "package.json")), { code: "ENOENT" });
     await assert.rejects(readFile(join(f.context.install, "bundle.json")), { code: "ENOENT" });
     assert.equal(await readFile(join(f.context.install, "windows-host.exe"), "utf8"), "MSI helper");
@@ -199,13 +201,15 @@ test("npm 下载失败不停止旧后台、不覆盖安装文件，并清除暂�
 test("已有插件查询或升级失败仍继续其它更新，并返回失败清单", async () => {
   const { updatePlugins } = require(modulePath);
   const updated: string[] = [];
-  const api = { async request(path: string) {
+  const updateRequests: Array<{ path: string; body: any }> = [];
+  const api = { async request(path: string, _method?: string, body?: any) {
     if (path === "/api/versions/check") return { versions: [
       { packageName: "agent-bridge-zcode", state: "error", error: "版本查询失败" },
       ...["qwenwork", "workbuddy"].map(id => ({ packageName: "agent-bridge-" + id, state: "update-available", latestVersion: "1.0.2" })),
     ] };
     if (path === "/api/plugins") return { plugins: ["zcode", "qwenwork", "workbuddy"].map(id => ({ id, packageName: "agent-bridge-" + id, status: "ready" })) };
     if (path === "/api/plugins/qwenwork/update") throw new Error("下载失败");
+    updateRequests.push({ path, body });
     updated.push(path); return {};
   } };
   const failures = await updatePlugins(api, { status() {} });
@@ -213,6 +217,7 @@ test("已有插件查询或升级失败仍继续其它更新，并返回失败�
   assert.equal(failures.length, 2);
   assert.match(failures.join("\n"), /zcode.*版本查询失败/);
   assert.match(failures.join("\n"), /qwenwork.*下载失败/);
+  assert.deepEqual(updateRequests, [{ path: "/api/plugins/workbuddy/update", body: { packageName: "agent-bridge-workbuddy", version: "1.0.2" } }], "安装后按后台查询到的 registry 最新版本更新插件");
 });
 
 test("安装进度或 Agent 清单异常时预检拒绝且不改写原进度", async () => {
@@ -244,28 +249,28 @@ test("npm 下载产物必须匹配后台名称、入口和内置清单", async (
   } finally { await f.close(); }
 });
 
-test("Skill 接受纯后台和已发布旧默认插件包，拒绝新版重新捆绑", async () => {
+test("Skill 仅接受不含插件副本的后台包，不依赖历史版本号", async () => {
   const { prepareNpmPackage } = require(modulePath), f = await fixture();
-  let bundled = false, version = "1.0.109";
+  let pluginIds: string[] = [], version = "1.0.109";
   try {
     const download = async (argv: string[]) => {
       const root = join(argv[argv.indexOf("--prefix") + 1], "node_modules", "agent-bridge-aun");
       await saveJson(join(root, "package.json"), { name: "agent-bridge-aun", version });
       await mkdir(join(root, "dist", "src-ts"), { recursive: true });
       await writeFile(join(root, "dist", "src-ts", "cli.js"), "");
-      if (bundled) await saveJson(join(root, "plugins", "aun", "plugin.json"), { id: "aun" });
+      for (const id of pluginIds) await mkdir(join(root, "plugins", id), { recursive: true });
       return "";
     };
     const result = await prepareNpmPackage(f.context, download);
     assert.equal(result.version, "1.0.109");
     await rm(result.directory, { recursive: true, force: true });
-    bundled = true;
-    await assert.rejects(prepareNpmPackage(f.context, download), /插件副本/);
+    pluginIds = ["aun", "abweb", "manager"];
+    for (version of ["1.0.108", "1.0.109"]) await assert.rejects(prepareNpmPackage(f.context, download), /插件副本/);
+    pluginIds = [];
     version = "1.0.108";
-    const legacy = await prepareNpmPackage(f.context, download);
-    assert.equal(legacy.version, "1.0.108");
-    assert.ok((await readdir(join(legacy.directory, "app", "node_modules", "agent-bridge-aun", "plugins"))).includes("aun"));
-    await rm(legacy.directory, { recursive: true, force: true });
+    const backend = await prepareNpmPackage(f.context, download);
+    assert.equal(backend.version, "1.0.108");
+    await rm(backend.directory, { recursive: true, force: true });
   } finally { await f.close(); }
 });
 
@@ -338,6 +343,9 @@ test("标准 Skill ZIP 仅包含技能和执行工具，不包含后台插件或
     const { stdout } = await execute("7z", ["l", "-ba", join(output, "agent-bridge-install.zip")]);
     assert.match(stdout, /agent-bridge-install\/SKILL.md/);
     assert.match(stdout, /scripts\/install.cjs/);
+    assert.match(stdout, /scripts\/uninstall\.ps1/);
+    const { stdout: uninstall } = await execute("7z", ["x", "-so", join(output, "agent-bridge-install.zip"), "agent-bridge-install/scripts/uninstall.ps1"]);
+    assert.equal(uninstall, await readFile("installer/uninstall.ps1", "utf8"));
     assert.match(stdout, /scripts\/node\/npm-install.js/);
     assert.match(stdout, /scripts\/node\/entry\.js/);
     assert.match(stdout, /scripts\/node\/ui\.js/);

@@ -81,9 +81,7 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
       if (error.code === "ENOENT") return [];
       throw error;
     });
-    // 纯后台正式发布前，兼容 registry 现有 1.0.108 的三个默认插件；不修改已下载包。
-    const legacyDefaults = metadata.version === "1.0.108" && plugins.every(id => ["aun", "abweb", "manager"].includes(id));
-    if (plugins.length && !legacyDefaults) throw new Error("后台包不得携带插件副本，请使用独立插件包。");
+    if (plugins.length) throw new Error("后台包不得携带插件副本，请使用独立插件包。");
     return { directory, version: metadata.version as string };
   } catch (error) { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); throw error; }
 }

@@ -48,6 +48,7 @@ try {
     if (!existsSync(join(compiled, file))) throw new Error("请先运行 npm run build，生成最新安装器 JavaScript。");
   }
   await cp(compiled, join(payloadRoot, "node"), { recursive: true });
+  await cp(join(root, "installer", "uninstall.ps1"), join(payloadRoot, "uninstall.ps1"));
   bundle.payloadSourceCommit = bundle.sourceCommit;
   bundle.sourceCommit = options["source-commit"];
   bundle.installerVersion = options["installer-version"];
@@ -74,8 +75,9 @@ try {
 
   const outputDirectory = resolve(options["output-dir"] ?? join(root, "dist", "installer"));
   const version = bundle.installerVersion;
-  archive = join(outputDirectory, `${version}-WorkBuddy-Payload.zip`);
-  scriptFile = join(outputDirectory, `${version}-WorkBuddy-Install.mjs`);
+  // 交付文件名保持固定；安装器版本仍记录在载荷清单和脚本校验字段中。
+  archive = join(outputDirectory, "agent-bridge-payload.zip");
+  scriptFile = join(outputDirectory, "agent-bridge-install.mjs");
   if (existsSync(archive) || existsSync(scriptFile)) throw new Error(`目标文件已存在，不覆盖：${archive} 或 ${scriptFile}`);
   await mkdir(outputDirectory, { recursive: true });
   const archiveWork = join(temporary, "WorkBuddy-Payload.zip");

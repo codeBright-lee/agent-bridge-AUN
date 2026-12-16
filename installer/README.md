@@ -63,7 +63,7 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 推荐使用上方在线安装 Skill；以下指令仅用于已准备配套载荷的离线安装。
 
 ```text
-请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\<脚本版本>-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；默认允许重启需要开启调试连接的办公客户端。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
+请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\agent-bridge-install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；默认允许重启需要开启调试连接的办公客户端。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
 ```
 
 上述旧版离线脚本仍须显式提供 Owner AID，并在 Owner 端批准 Bridge；新版在线脚本采用上文的默认自身 Owner 流程。已有进度与关联保留，失败重试复用原 AID。默认允许重启需要建立调试连接的办公客户端，已就绪连接直接复用。其它客户端明确返回 CDP 失败时，只停止对应插件和已核验路径下的同用户进程，再启动一次；重启失败不循环尝试。`--no-desktop-restart` 禁止安装器主动重启，旧 `--allow-workbuddy-restart` 参数保持兼容。
@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-unin
 
 构建产物是可双击运行的 Windows 图形程序，内嵌本工程卸载脚本，由 Windows 自带的 PowerShell 执行，不需要安装目录保留 Node.js 或卸载入口。它会扫描 npm 全局目录、实际 npm 前缀、后台进程、启动任务、`.agent-bridge/paths.json`、旧 `.mab/paths.json`、本地载荷和状态目录中的插件。AUN 身份、后台状态、安装器配置和令牌统一放在 `%USERPROFILE%\.agent-bridge`；旧 `.mab` 文件首次运行时迁入此目录，冲突副本放入 `migration-conflicts/legacy-mab`。默认保留用户配置、会话和 AID 私钥，可勾选清除办公 Agent 关联及本工程用户数据和创建的 AID 私钥；清理时保留未记录创建的共享 AID。载荷清单与包名、版本核验通过后，扫描器删除已知程序文件并保留未知目录；新 MSI 自动委托 Windows Installer，旧 MSI 使用 Windows 原卸载入口。允许勾选删除同版本离线安装脚本和 ZIP。其它 npm 工具和办公应用保留。卸载日志位于 `%LOCALAPPDATA%\agent-bridge-uninstall.log`。
 
-将生成的 `AgentBridge-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除同版本安装脚本和载荷 ZIP 时，再把它们放在 EXE 同一目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启办公 AI 应用。命令行参数 `--verify-install` 仅输出扫描预览，不执行卸载。
+将生成的 `AgentBridge-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除安装脚本和载荷 ZIP 时，再把 `agent-bridge-install.mjs` 和 `agent-bridge-payload.zip` 放在 EXE 同一目录；仍兼容清理带版本号的旧文件名。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启办公 AI 应用。命令行参数 `--verify-install` 仅输出扫描预览，不执行卸载。
 
 图形卸载器和独立脚本使用同一套扫描与清理逻辑。安装技能提供 `node scripts/uninstall.cjs --preview` 只读预览，正式卸载运行 `node scripts/uninstall.cjs`。只有用户明确选择才添加 `--remove-data=1` 清除本工程数据与创建的本地密钥，或用 `--remove-bindings=1` 仅解除办公关联。MSI 也可执行 `%LOCALAPPDATA%\agent-bridge-aun\uninstall.ps1`，对应参数为 `-Preview`、`-RemoveUserData` 和 `-RemoveBindings`；无需再手工删除程序目录。
 
@@ -112,4 +112,4 @@ Windows 真机设置 `MAB_INSTALLER_NATIVE_HELPER` 为辅助程序的绝对路�
 
 本轮指定真机为 `.193`。验收须覆盖在线下载、管理员与桌面身份选择、续装、默认保留数据卸载、明确清除数据卸载以及 MSI 文件归属。`installer-uninstall-script.test.ts` 在 Windows PowerShell 中运行隔离目录验证；其它环境可通过 `MAB_INSTALLER_POWERSHELL` 指定可用 PowerShell，仅验证扫描与参数传递，不替代真机 MSI 验收。
 
-安装器兼容当前 registry 已发布的 `agent-bridge-aun@1.0.108` 及其三个默认插件。纯后台正式版本发布后自动采用独立插件流程；安装器不会改写已下载旧包，也不允许其它版本重新捆绑插件。
+MSI 在线安装器从 npm 安装 `agent-bridge-aun@latest`，拒绝携带插件副本的主包，再通过后台版本接口更新已安装插件至 registry 最新版本。插件包与主包分别发布；安装器不固定历史版本号，也不覆盖已下载的插件载荷。

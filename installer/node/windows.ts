@@ -94,14 +94,15 @@ export class WindowsBridge {
     await saveJson(join(this.context.user, "paths.json"), { node: this.context.node, cli: this.context.cli });
     this.log.write("aba 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
   }
-  async stop(removeTask = false, inspectTask?: boolean): Promise<void> {
+  async stop(removeTask = false, inspectTask?: boolean, preserveDesktop = false): Promise<void> {
     this.log.step = "停止旧后台";
     const inspect = inspectTask ?? (await readJson<any>(join(this.context.user, "paths.json"), {})).autostart !== false;
     const currentTask = inspect ? await this.taskXml() : undefined;
     const legacyTask = inspect ? await this.taskXml("mab") : undefined;
     if (currentTask) this.assertTask(currentTask); if (legacyTask) this.assertTask(legacyTask, "mab");
     const processes = await this.processes();
-    const address = await this.address();
+    // 卸载时只结束已核验的后台进程；正常关闭接口会让自有桌面 Agent 一并退出。
+    const address = preserveDesktop ? undefined : await this.address();
     if (address) {
       try { await new BridgeApi(address.port).request("/api/shutdown", "POST", undefined, 5000); }
       catch (error) { this.log.error(error); }
@@ -239,7 +240,7 @@ export class WindowsBridge {
       const result = await new BridgeApi(address.port).request<any>("/api/plugins/aun/unbind", "POST", { aid });
       if (!result.ok) throw new Error(`解除关联失败：${aid}；${JSON.stringify(result)}`);
     }
-    await this.stop(true);
+    await this.stop(true, undefined, true);
     await migrateLegacyStateDirectory(this.context.home);
     this.log.step = "清理项目文件";
     config = await readJson<any>(configPath, {});

@@ -298,7 +298,7 @@ internal static class WorkBuddyUninstall
     private static void RemoveInstallFiles(string installerVersion)
     {
         var directory = Path.GetDirectoryName(Application.ExecutablePath);
-        foreach (var name in new[] { installerVersion + "-WorkBuddy-Install.mjs", installerVersion + "-WorkBuddy-Payload.zip" })
+        foreach (var name in new[] { "agent-bridge-install.mjs", "agent-bridge-payload.zip", installerVersion + "-WorkBuddy-Install.mjs", installerVersion + "-WorkBuddy-Payload.zip" })
         {
             var file = Path.GetFullPath(Path.Combine(directory, name));
             if (Path.GetDirectoryName(file) == Path.GetFullPath(directory) && File.Exists(file)) File.Delete(file);

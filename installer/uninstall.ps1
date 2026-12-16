@@ -109,11 +109,19 @@ function Get-BridgeProgramInstallation {
         Assert-BridgeDirectory $path
         if (Test-Path -LiteralPath (Join-Path $path 'package.json') -PathType Leaf) { $package = Read-UninstallJson (Join-Path $path 'package.json'); break }
     }
-    if ($bundle.packaging -ne 'script' -or $bundle.version -notmatch '^\d+\.\d+\.\d+$' -or $bundle.installerVersion -notmatch '^\d+\.\d+\.\d+$' -or
-        $bundle.sourceCommit -notmatch '^[a-f0-9]{40}$' -or $package.name -notin @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge') -or $package.version -ne $bundle.version) {
-        throw '程序载荷清单、后台包名或版本无法核验，未删除程序文件。'
+    $validMetadata = $bundle.packaging -eq 'script' -and $bundle.version -match '^\d+\.\d+\.\d+$' -and $bundle.installerVersion -match '^\d+\.\d+\.\d+$' -and $bundle.sourceCommit -match '^[a-f0-9]{40}$'
+    $validCore = $validMetadata -and $package.name -in @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge') -and $package.version -match '^\d+\.\d+\.\d+$' -and [version]$package.version -ge [version]$bundle.version
+    $verifiedRetry = $false
+    $helper = Join-Path $Directory 'windows-host.exe'
+    # 后台包已在中断卸载中删除时，只允许按清单核验过的辅助程序重试清理。
+    if (-not $package -and $bundle.nativeSha256 -match '^[a-fA-F0-9]{64}$' -and (Test-Path -LiteralPath $helper -PathType Leaf)) {
+        Assert-BridgeDirectory $helper
+        $verifiedRetry = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash -ieq $bundle.nativeSha256
     }
-    $files = @('app', 'node', 'runtime', 'windows-host.exe', 'bundle.json', 'install-source.json', 'uninstall.ps1') | ForEach-Object { Join-Path $Directory $_ }
+    if (-not $validMetadata -or (-not $validCore -and -not $verifiedRetry)) {
+        throw '程序载荷清单、后台包、辅助程序摘要或版本无法核验，未删除程序文件。'
+    }
+    $files = @('app', 'node', 'runtime', 'temporary', 'windows-host.exe', 'script-files.json', 'bundle.json', 'install-source.json', 'uninstall.ps1') | ForEach-Object { Join-Path $Directory $_ }
     foreach ($path in $files) { Assert-BridgeDirectory $path }
     return [pscustomobject]@{ Files = @($files); MsiProductCode = $null }
 }
@@ -246,19 +254,7 @@ function Write-BridgeUninstallPreview {
 
 function Stop-MabForUninstall {
     param($Plan, [switch]$RemoveTask)
-    # 先逆序停止插件，再结束任务和后台；不结束桌面客户端或其它 Node.js 程序。
-    $address = $Plan.State.Address
-    if ($address -and $address.port -gt 0 -and $address.port -le 65535 -and @($Plan.Processes.ProcessId) -contains [int]$address.pid) {
-        $base = 'http://127.0.0.1:{0}' -f [int]$address.port
-        try {
-            $plugins = @((Invoke-RestMethod -Method Get -Uri "$base/api/plugins" -TimeoutSec 5).plugins | Where-Object { $_.id })
-            [array]::Reverse($plugins)
-            foreach ($plugin in $plugins) {
-                try { Invoke-RestMethod -Method Post -Uri "$base/api/plugins/$([uri]::EscapeDataString([string]$plugin.id))/stop" -TimeoutSec 15 | Out-Null }
-                catch { Write-Output "插件 $($plugin.id) 未能正常停止，继续结束后台。" }
-            }
-        } catch { Write-Output '后台管理接口不可用，继续结束已核验的后台。' }
-    }
+    # 插件停止会退出桌面 Agent；卸载只结束已核验的后台，不结束客户端进程。
     foreach ($name in $Plan.Tasks) {
         try { Stop-ScheduledTask -TaskName $name -ErrorAction Stop } catch { Write-Output "停止 $name 任务需要进一步清理，将按实际进程继续处理。" }
     }

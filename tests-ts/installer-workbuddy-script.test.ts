@@ -40,6 +40,8 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     const payload = await readFile(result.payload);
     const payloadHash = createHash("sha256").update(payload).digest("hex");
     assert.equal(result.installerVersion, "1.0.106");
+    assert.equal(result.script.split(/[\\/]/).at(-1), "agent-bridge-install.mjs");
+    assert.equal(result.payload.split(/[\\/]/).at(-1), "agent-bridge-payload.zip");
     assert.ok(result.files >= 10);
     assert.ok(script.startsWith("#!/usr/bin/env node"));
     assert.ok(script.includes(`const expectedPayloadSha256 = "${payloadHash}"`));

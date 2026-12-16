@@ -19,6 +19,7 @@ test("独立卸载脚本统一清理已核验程序，并由 Windows Installer �
   assert.match(source, /function Get-BridgeProgramInstallation/);
   assert.match(source, /function Invoke-BridgeMsiUninstall/);
   assert.match(source, /Remove-BridgeProgramFiles \$plan/);
+  assert.doesNotMatch(source, /\/api\/plugins\/[^"']+\/stop/, "独立卸载不得调用会关闭桌面 Agent 的插件停止接口");
   assert.ok(source.indexOf("if ($Preview)") < source.lastIndexOf("Invoke-BridgeMsiUninstall $plan"));
 });
 
@@ -57,8 +58,10 @@ function Write-Fixture {
   Remove-Item -LiteralPath (Join-Path $install 'install-source.json') -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force (Join-Path $install 'app/node_modules/agent-bridge-aun'), (Join-Path $install 'runtime'), (Join-Path $install 'node'), (Join-Path $install 'unknown-tool'), (Join-Path $env:AGENT_BRIDGE_STATE_DIR 'aun'), (Join-Path $env:USERPROFILE '.agent-bridge/aun/AIDs/created.agentid.cn') | Out-Null
   [IO.File]::WriteAllText((Join-Path $install 'app/node_modules/agent-bridge-aun/package.json'), '{"name":"agent-bridge-aun","version":"1.0.108"}')
-  [IO.File]::WriteAllText((Join-Path $install 'bundle.json'), ('{"version":"1.0.108","installerVersion":"1.0.112","packaging":"script","sourceCommit":"' + ('a' * 40) + '"}'))
-  foreach ($name in @('runtime/node.exe', 'node/entry.js', 'windows-host.exe', 'unknown-tool/keep.txt', 'maintenance.log', 'workbuddy-install.log')) { [IO.File]::WriteAllText((Join-Path $install $name), '测试程序文件') }
+  New-Item -ItemType Directory -Force (Join-Path $install 'temporary') | Out-Null
+  foreach ($name in @('runtime/node.exe', 'node/entry.js', 'windows-host.exe', 'script-files.json', 'temporary/keep.txt', 'unknown-tool/keep.txt', 'maintenance.log', 'workbuddy-install.log')) { [IO.File]::WriteAllText((Join-Path $install $name), '测试程序文件') }
+  $helperHash = (Get-FileHash -LiteralPath (Join-Path $install 'windows-host.exe') -Algorithm SHA256).Hash
+  [IO.File]::WriteAllText((Join-Path $install 'bundle.json'), ('{"version":"1.0.108","installerVersion":"1.0.112","packaging":"script","sourceCommit":"' + ('a' * 40) + '","nativeSha256":"' + $helperHash + '"}'))
   [IO.File]::WriteAllText((Join-Path $env:AGENT_BRIDGE_STATE_DIR 'aun/config.json'), '{"created_aids":["created.agentid.cn"]}')
   [IO.File]::WriteAllText((Join-Path $env:USERPROFILE '.agent-bridge/aun/AIDs/created.agentid.cn/key'), '隔离身份占位文件')
 }
@@ -67,7 +70,7 @@ $preview = & '${script}' -Preview | Out-String
 if (-not $preview.Contains('程序文件')) { throw '预览未说明程序文件清理。' }
 if (-not (Test-Path -LiteralPath (Join-Path $install 'runtime/node.exe'))) { throw '预览修改了程序文件。' }
 & '${script}' -SkipRegistryCleanup | Out-Null
-foreach ($name in @('app', 'runtime', 'node', 'windows-host.exe', 'bundle.json')) {
+foreach ($name in @('app', 'runtime', 'node', 'temporary', 'windows-host.exe', 'script-files.json', 'bundle.json')) {
   if (Test-Path -LiteralPath (Join-Path $install $name)) { throw ('未删除程序文件：' + $name) }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $install 'unknown-tool/keep.txt'))) { throw '误删未知程序。' }
@@ -85,6 +88,19 @@ Write-Fixture
 Remove-Item -LiteralPath (Join-Path $install 'bundle.json')
 & '${script}' -SkipRegistryCleanup | Out-Null
 if (-not (Test-Path -LiteralPath (Join-Path $install 'runtime/node.exe'))) { throw '缺清单时删除未核验程序。' }
+Write-Fixture
+Remove-Item -LiteralPath (Join-Path $install 'app') -Recurse -Force
+$bundlePath = Join-Path $install 'bundle.json'
+$bundle = Get-Content -LiteralPath $bundlePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$bundle.nativeSha256 = '0' * 64
+[IO.File]::WriteAllText($bundlePath, ($bundle | ConvertTo-Json -Depth 4))
+$rejectedRetry = $false
+try { & '${script}' -Preview | Out-Null } catch { $rejectedRetry = $true }
+if (-not $rejectedRetry) { throw '中断卸载重试未拒绝错误的辅助程序摘要。' }
+$bundle.nativeSha256 = (Get-FileHash -LiteralPath (Join-Path $install 'windows-host.exe') -Algorithm SHA256).Hash
+[IO.File]::WriteAllText($bundlePath, ($bundle | ConvertTo-Json -Depth 4))
+& '${script}' -SkipRegistryCleanup | Out-Null
+if (Test-Path -LiteralPath $bundlePath) { throw '已核验辅助程序摘要后，中断卸载仍未清理。' }
 Write-Fixture
 [IO.File]::WriteAllText((Join-Path $install 'install-source.json'), '{"packaging":"msi-online"}')
 $global:fixtureMsi = [pscustomobject]@{ ProductCode = '{A1234567-1234-1234-1234-123456789ABC}'; InstallLocation = $install }
