@@ -7,7 +7,7 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
-const manifest: PluginManifest = { id: "feishu", version: "1.0.9", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
+const manifest: PluginManifest = { id: "feishu", version: "1.0.10", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const commands = [
   { name: "status", summary: "查看飞书通道状态", usage: "aba feishu status" },
