@@ -31,6 +31,7 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=7 -o StrictHostKeyC
 ## 变更要求
 
 - 修改前先阅读相关代码和调用链，优先复用现有实现。
+- 没有明确要求时不额外创建多个 worktree；分支合并并确认无未保存改动后，及时清理对应 worktree。
 - 每轮代码或文档改动完成并验证后，必须提交到 Git；文档改动同样不得漏交，只提交本轮相关文件。
 - 新增功能必须有最小可运行验证；完成前运行相关测试和 `git diff --check`。
 - 代码修改完成并通过本地验证后，先提交到 Git，再将对应提交的插件或后台部署到 `molian@192.168.31.246` 做真机测试；测试通过后再按发布门槛发布 npm 或升级其它主机。
