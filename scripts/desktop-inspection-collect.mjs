@@ -1,11 +1,10 @@
-// 只读宿主 AUN 日志；不发送桌面请求，不建立 SDK 连接，也不启动模型。
+// 只读 EvolCore 宿主 AUN 日志；不加载身份库、不发送桌面请求、不建立 SDK 连接，也不启动模型。
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assertIndependentAunStore } from '../dist/src-ts/plugins/aun/identity-paths.js';
 
 const sender = 'devproj.agentid.cn';
 const targets = ['dshfor246', 'qw246', 'hms246', 'workbuddy246', 'doubao246'];
@@ -136,9 +135,10 @@ export async function readJournal(logDir, date, cache = new Map()) {
 export async function collectReply(context) {
   if (!context.run?.id || !Number.isFinite(context.run.firedAt)) throw new Error('缺少 Trigger 运行编号或触发时间');
   const date = dateAt(context.run.firedAt);
-  const aunHome = join(homedir(), 'agent-bridge', 'aun');
-  assertIndependentAunStore(aunHome);
-  const logDir = join(aunHome, 'logs');
+  // 发包身份 devproj 托管在 EvolCore；日志源与 Bridge 插件的独立身份目录无关。
+  const evolcoreHome = process.env.EVOLCORE_HOME || join(homedir(), '.evolcore');
+  if (!isAbsolute(evolcoreHome)) throw new Error('EVOLCORE_HOME 必须使用绝对路径，避免随触发器工作目录变化');
+  const logDir = join(evolcoreHome, 'logs');
   const cache = new Map();
   const stopAt = Date.now() + 540_000;
   let evidence;

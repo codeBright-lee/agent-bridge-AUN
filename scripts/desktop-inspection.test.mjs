@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, writeFile, rename, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { collectEvidence, formatReport, readJournal } from './desktop-inspection-collect.mjs';
 import { dispatchReply } from './desktop-inspection-dispatch.mjs';
 
@@ -120,6 +122,45 @@ test('日志跨文件轮转及追加后仍能完整收集，目录不存在时�
     assert.equal(collect(await readJournal(directory, date, cache)).rows[1].status, 'passed');
     await assert.rejects(readJournal(join(directory, 'missing'), date), /ENOENT/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+for (const configured of [true, false]) {
+  test(`脚本复制到独立目录后读取${configured ? '显式绝对路径' : '默认宿主'}日志，无需工程编译依赖或身份库`, async () => {
+    const directory = await mkdtemp(join(process.env.TMPDIR, 'inspection-copy-'));
+    try {
+      const home = join(directory, 'user');
+      const root = configured ? join(directory, 'runtime') : join(home, '.evolcore');
+      await mkdir(join(root, 'logs'), { recursive: true });
+      const script = join(directory, 'desktop-inspection-collect.mjs');
+      await copyFile(new URL('./desktop-inspection-collect.mjs', import.meta.url), script);
+      const records = [...targets.map(target => request(target)), ...targets.map(target => reply(target))];
+      await writeFile(join(root, 'logs', 'aun.log'), records.map(row => JSON.stringify(row)).join('\n') + '\n');
+      const env = { ...process.env, HOME: home, USERPROFILE: home, AUN_HOME: join(directory, 'missing-identity') };
+      if (configured) env.EVOLCORE_HOME = root;
+      else delete env.EVOLCORE_HOME;
+      const result = spawnSync(process.execPath, [script], {
+        cwd: directory, env, encoding: 'utf8', timeout: 10_000,
+        input: JSON.stringify({ run: { id: runId, firedAt: base } }),
+      });
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.outcome, 'success');
+      assert.equal(report.meta.passed, 5);
+      assert.equal(report.meta.failed, 0);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+}
+
+test('相对日志根目录给出结构化错误，不随触发器工作目录读取其它日志', () => {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./desktop-inspection-collect.mjs', import.meta.url))], {
+    env: { ...process.env, EVOLCORE_HOME: 'relative-runtime' }, encoding: 'utf8', timeout: 10_000,
+    input: JSON.stringify({ run: { id: runId, firedAt: base } }),
+  });
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.outcome, 'error');
+  assert.match(report.text, /EVOLCORE_HOME 必须使用绝对路径/);
+  assert.match(report.text, /不能判断桌面目标是否故障/);
 });
 
 test('发包委托只要求五次发送，不再建话题或生成过早报告', () => {
