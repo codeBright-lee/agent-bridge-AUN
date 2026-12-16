@@ -271,6 +271,8 @@ export async function downloadDoubaoImage(address: string, fetchImpl: typeof fet
   return image;
 }
 
+const newSessionTestIds = ["create_conversation_button", "create_office_task_button"];
+
 export class DoubaoCdpClient implements DoubaoClient {
   private layoutProfile?: LayoutProfile;
   setLayoutProfile(profile?: LayoutProfile): void {
@@ -316,11 +318,13 @@ export class DoubaoCdpClient implements DoubaoClient {
   async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
     const identity = await this.desktopIdentity();
     if (!identity) return;
-    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
-      input: { attributes: { "data-testid": "chat_input_input" } },
-      "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "create_conversation_button" } } },
-    } };
-    return (await this.probeLayout(profile, "new-session", signal)).ok ? profile.controls : undefined;
+    for (const testId of newSessionTestIds) {
+      const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
+        input: { attributes: { "data-testid": "chat_input_input" } },
+        "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } },
+      } };
+      if ((await this.probeLayout(profile, "new-session", signal)).ok) return profile.controls;
+    }
   }
   private socket?: WebSocket;
   private connecting?: Promise<void>;
@@ -464,7 +468,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     signal?.throwIfAborted();
     if (before.input?.trim()) throw Object.assign(new Error("豆包输入框在清理后又有新内容，尚未新建或发送，请在同一话题重新发送。"), { code: "DOUBAO_DRAFT_PENDING" });
     if (!before.blank || before.messages) {
-      const clicked = await this.evaluate(`(() => { const button = document.querySelector(${this.layoutLiteral("new-session", '[data-testid="create_conversation_button"] [role="button"]')}); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+      const clicked = await this.evaluate(`(() => { const button = document.querySelector(${this.layoutLiteral("new-session", newSessionTestIds.map(testId => `[data-testid="${testId}"] [role="button"]`).join(','))}); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
       if (clicked !== true) throw new Error("豆包新对话入口未找到或不可用");
     }
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 30_000);
