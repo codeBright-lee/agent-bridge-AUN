@@ -18,6 +18,7 @@ async function fixture() {
   const port: FriendPort = { agents: () => [{ aid, pluginId: "qwen" }, { aid: second, pluginId: "doubao" }],
     binding: async target => { await bindingHook?.(); return { ...binding, aid: target, pluginId: target === aid ? "qwen" : "doubao", association: target === aid ? binding.association : "doubao@1" }; },
     peerOwner: async target => target === "internal.agentid.cn" ? manager : "other.agentid.cn",
+    verifyResult: async (target, _viaAid, responder, relationVersion) => target === peer && responder === "other.agentid.cn" && relationVersion === 4,
     menu, async send(from, to, payload, params) { if (sendsFail) throw new Error("回执网络中断"); sent.push({ from, to, payload, params }); await sendHook?.(); return { status: "delivered", delivery_mode: "store", ...(persistent ? { storage: "persistent", persistent_seq: 1 } : {}) }; }, log() {} };
   let friends = new AunFriends(root, port); await friends.load();
   const invite = (id = "invite-1", applicant = peer) => { const now = Date.now(); return { type: "friend.invite.v1", schema_version: 1, invite_id: id, applicant_aid: applicant, target_aid: aid,
@@ -219,4 +220,89 @@ test("手机审批在原写事务内复核 Owner 和申请版本，旧通知不�
     await f.friends.decide(aid, request.id, "approve", { ownerAid: manager, revision: request.revision! });
     assert.deepEqual((await f.friends.list()).agents[0].allowedAids, [peer]);
   } finally { await f.close(); }
+});
+
+test("明确批准后以原目标 Agent 反向申请，重复批准、重复邀请和重启不循环申请", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush();
+    const request = (await f.friends.list()).agents[0].requests[0];
+    assert.equal(f.sent.some(item => item.payload.type === "friend.invite.v1"), false);
+    await f.friends.decide(aid, request.id, "approve"); await f.friends.flush();
+    const reverse = f.sent.filter(item => item.payload.type === "friend.invite.v1");
+    assert.equal(reverse.length, 1, "批准后必须反向申请");
+    assert.equal(reverse[0].from, aid); assert.equal(reverse[0].to, peer);
+    assert.equal(reverse[0].payload.applicant_aid, aid); assert.equal(reverse[0].payload.target_aid, peer);
+    assert.equal(reverse[0].payload.expires_at_ms - reverse[0].payload.created_at_ms, 3 * 86400000);
+    assert.equal(reverse[0].params.encrypt, true); assert.equal(reverse[0].params.message_class, "control");
+    assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, "pending");
+    await f.friends.decide(aid, request.id, "approve"); await f.restart(); await f.friends.flush();
+    await f.capture(f.invite("invite-again")); await f.friends.flush();
+    assert.equal(f.sent.filter(item => item.payload.type === "friend.invite.v1").length, 1);
+  } finally { await f.close(); }
+});
+
+test("反向申请断线保留原 ID，归属变化停止投递且不把投递当作对方接受", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    f.setSendFailure(true); await f.friends.decide(aid, request.id, "approve"); await f.friends.flush();
+    const queued = (await f.friends.list()).agents[0].requests[0].reciprocal!;
+    assert.equal(queued?.state, "queued"); assert.ok(queued?.inviteId);
+    await f.restart(); f.setBinding({ relationVersion: 3 }); f.setSendFailure(false); await f.friends.flush();
+    assert.equal(f.sent.some(item => item.payload.type === "friend.invite.v1"), false);
+    f.setBinding({ relationVersion: 2 }); await f.friends.flush();
+    const reverse = f.sent.find(item => item.payload.type === "friend.invite.v1"); assert.equal(reverse?.payload.invite_id, queued.inviteId);
+    assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, "pending");
+    await f.restart(); await f.friends.flush(); assert.equal(f.sent.filter(item => item.payload.type === "friend.invite.v1").length, 1);
+  } finally { await f.close(); }
+});
+
+test("反向申请只有收到对方真实 Owner 的匹配结果才标为接受，重启不再申请", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    await f.friends.decide(aid, request.id, "approve"); await f.friends.flush();
+    const invite = f.sent.find(item => item.payload.type === "friend.invite.v1")!.payload;
+    const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: invite.invite_id, applicant_aid: aid, target_aid: peer,
+      responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "remote-decision", decided_at_ms: Date.now() };
+    await f.capture(result, { from: "other.agentid.cn", message_id: "reverse-result", to: aid }); await f.friends.flush();
+    assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, "accepted");
+    await f.restart(); await f.friends.flush(); assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, "accepted");
+    assert.equal(f.sent.filter(item => item.payload.type === "friend.invite.v1").length, 1);
+    assert.deepEqual((await f.friends.list()).agents[1].allowedAids, []);
+  } finally { await f.close(); }
+});
+
+test("拒绝与同 Owner 内部联系人不发反向申请", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+    await f.friends.decide(aid, request.id, "reject"); await f.friends.flush();
+    await f.capture(f.invite("internal-invite", "internal.agentid.cn")); await f.friends.flush();
+    assert.equal(f.sent.some(item => item.payload.type === "friend.invite.v1"), false);
+  } finally { await f.close(); }
+});
+
+test("反向申请到期停止投递，对方拒绝及临时许可保留各自状态", async () => {
+  for (const status of ["rejected", "temporary", "expired"]) {
+    const f = await fixture(), actualNow = Date.now;
+    try {
+      await f.capture(f.invite()); await f.friends.flush(); const request = (await f.friends.list()).agents[0].requests[0];
+      f.setSendFailure(status === "expired"); await f.friends.decide(aid, request.id, "approve"); await f.friends.flush();
+      const disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")), invite = disk.requests[0].reciprocal.invite;
+      if (status === "expired") {
+        Date.now = () => invite.expires_at_ms + 1; f.setSendFailure(false); await f.friends.flush();
+        assert.equal(f.sent.some(item => item.payload.type === "friend.invite.v1"), false);
+      } else {
+        const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: invite.invite_id, applicant_aid: aid, target_aid: peer,
+          responder_aid: "other.agentid.cn", relation_version: 4, status, decision_id: "remote-decision", decided_at_ms: Date.now(),
+          ...(status === "temporary" ? { expires_at_ms: Date.now() + 60_000 } : {}) };
+        await f.capture(result, { from: "other.agentid.cn", message_id: "reverse-result" }); await f.friends.flush();
+      }
+      assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, status);
+      await f.restart(); await f.friends.flush(); assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, status);
+      if (status === "temporary") { Date.now = () => actualNow() + 120_000; assert.equal((await f.friends.list()).agents[0].requests[0].reciprocal?.state, "expired"); }
+    } finally { Date.now = actualNow; await f.close(); }
+  }
 });

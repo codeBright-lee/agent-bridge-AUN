@@ -1195,6 +1195,14 @@ export class AunPlugin implements Plugin {
     this.friends = new AunFriends(context.dataDir, {
       agents: () => Object.entries(this.bindings).map(([aid, pluginId]) => ({ aid, pluginId })),
       binding: aid => this.friendBinding(aid), peerOwner: (peer, viaAid) => this.resolveAunOwner(peer, viaAid), menu: this.menu,
+      verifyResult: async (target, viaAid, responder, relationVersion) => {
+        const connection = this.clients.get(viaAid), store = this.store;
+        if (!connection || !store) return false;
+        const snapshot = await readAunOwnership(store, connection.client, target);
+        if (!this.acceptingMessages || this.store !== store || this.clients.get(viaAid) !== connection) return false;
+        if (snapshot.type === "human") return responder === target && relationVersion === undefined && snapshot.ownership.status === "not_applicable";
+        return snapshot.ownership.status === "consensus" && snapshot.ownership.owner_aid === responder && snapshot.ownership.relation_version === relationVersion;
+      },
       send: (from, to, payload, params, guard) => {
         const sending: Record<string, unknown> = { ...params, to, payload };
         return this.callAunWithRecovery(from, sending, async () => {

@@ -47,11 +47,13 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
         try
         {
             Check(window.GetType().GetMethod("DecideFriendRequestAsync") is not null, "页面和托盘须共用带原申请核验的审批入口");
+            var reversePending = Request("done-a", "done-a.agentid.cn", future, "approved");
+            reversePending["reciprocal"] = new JsonObject { ["inviteId"] = "reverse-invite-a", ["state"] = "pending", ["expiresAt"] = future };
             await Save(new JsonObject { ["agents"] = new JsonArray
             {
                 new JsonObject { ["aid"] = "agent-a.agentid.cn", ["pluginId"] = "doubao", ["label"] = "豆包", ["ownerAid"] = "owner-a.agentid.cn", ["canApprove"] = true, ["allowInternalContacts"] = true, ["allowExternalContacts"] = false, ["allowAllContacts"] = false,
                     ["allowedAids"] = new JsonArray("friend-a.agentid.cn"), ["deniedAids"] = new JsonArray("blocked-a.agentid.cn"),
-                    ["requests"] = new JsonArray(Request("approve-a", "new-a.agentid.cn", future), Request("reject-a", "reject-a.agentid.cn", future), Request("expired-a", "expired-a.agentid.cn", 1), Request("done-a", "done-a.agentid.cn", future, "approved")) },
+                    ["requests"] = new JsonArray(Request("approve-a", "new-a.agentid.cn", future), Request("reject-a", "reject-a.agentid.cn", future), Request("expired-a", "expired-a.agentid.cn", 1), reversePending) },
                 new JsonObject { ["aid"] = "agent-b.agentid.cn", ["pluginId"] = "hermes", ["ownerAid"] = "owner-b.agentid.cn", ["canApprove"] = false, ["allowInternalContacts"] = true,
                     ["allowedAids"] = new JsonArray("friend-b.agentid.cn"), ["deniedAids"] = new JsonArray(), ["requests"] = new JsonArray(Request("foreign-b", "foreign-b.agentid.cn", future)) }
             } });
@@ -61,6 +63,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             var text = string.Join("\n", rows.GetLogicalDescendants().OfType<TextBlock>().Select(item => item.Text));
             Check(text.Contains("agent-a.agentid.cn") && text.Contains("owner-a.agentid.cn") && text.Contains("friend-a.agentid.cn") && text.Contains("friend-b.agentid.cn"), "按Agent显示真实Owner与各自显式白名单");
             Check(text.Contains("同 Owner") && text.Contains("自动准入") && text.Contains("显式"), "内部自动准入与显式好友分开说明");
+            Check(text.Contains("反向好友申请已发出，等待对方 Owner 确认"), "原申请同意后显示反向申请等待状态");
             Check(text.Contains("真实 Owner") && text.Contains("owner-b.agentid.cn"), "非本机Owner提示真实Owner客户端处理");
             var first = rows.Children.OfType<Border>().First();
             Check(first.GetLogicalDescendants().OfType<Button>().Count() == 4, "仅pending且未过期的两条申请显示审批按钮");

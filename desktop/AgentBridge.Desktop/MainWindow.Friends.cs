@@ -59,7 +59,9 @@ public partial class MainWindow
             if (string.IsNullOrEmpty(Text(agent, "ownerAid")) || agent["allowedAids"] is not JsonArray allowed || allowed.Any(value => value is not JsonValue text || !text.TryGetValue<string>(out _))
                 || agent["deniedAids"] is not JsonArray || agent["requests"] is not JsonArray requests
                 || requests.Any(value => value is not JsonObject request || string.IsNullOrEmpty(Text(request, "id")) || string.IsNullOrEmpty(Text(request, "peer"))
-                    || string.IsNullOrEmpty(Text(request, "state")) || request["expiresAt"] is not JsonValue expiry || !expiry.TryGetValue<long>(out _)))
+                    || string.IsNullOrEmpty(Text(request, "state")) || request["expiresAt"] is not JsonValue expiry || !expiry.TryGetValue<long>(out _)
+                    || request["reciprocal"] is JsonObject reciprocal && (string.IsNullOrEmpty(Text(reciprocal, "inviteId"))
+                        || string.IsNullOrEmpty(Text(reciprocal, "state")) || reciprocal["expiresAt"] is not JsonValue reciprocalExpiry || !reciprocalExpiry.TryGetValue<long>(out _))))
                 throw new InvalidOperationException("后台好友或申请记录无效。");
         }
         var pendingKey = string.Join("\n", agents.OfType<JsonObject>().SelectMany(agent => (agent["requests"] as JsonArray ?? []).OfType<JsonObject>()).Where(PendingFriendRequest).Select(request => Text(request, "id")));
@@ -99,6 +101,21 @@ public partial class MainWindow
                 var label = pending ? "等待审批" : state == "pending" ? "已过期" : state switch { "approved" => "已同意", "rejected" => "已拒绝", "expired" => "已过期", _ => "已处理" };
                 var row = new StackPanel { Spacing = 6, Margin = new Thickness(0, 5, 0, 0) };
                 row.Children.Add(FriendText($"{Text(request, "peer")} · {label}\n申请时间：{ServiceTimestamp(request["createdAt"])}\n有效期至：{ServiceTimestamp(request["expiresAt"])}"));
+                if (request["reciprocal"] is JsonObject reciprocal)
+                {
+                    var reciprocalLabel = Text(reciprocal, "state") switch
+                    {
+                        "queued" => "反向好友申请等待发送",
+                        "pending" => "反向好友申请已发出，等待对方 Owner 确认",
+                        "accepted" => "对方 Owner 已同意反向好友申请，双向好友已确认",
+                        "rejected" => "对方 Owner 拒绝了反向好友申请",
+                        "temporary" => "对方 Owner 仅允许临时联系",
+                        "expired" => "反向好友申请已过期",
+                        "invalidated" => "反向好友申请因 Owner 或关联变化失效",
+                        _ => "反向好友申请已处理：" + Text(reciprocal, "state")
+                    };
+                    row.Children.Add(FriendText(reciprocalLabel + $"\n申请有效期至：{ServiceTimestamp(reciprocal["expiresAt"])}"));
+                }
                 if (pending)
                 {
                     pendingCount++;

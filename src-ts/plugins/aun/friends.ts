@@ -16,6 +16,7 @@ export interface FriendPort {
   agents(): Array<{ aid: string; pluginId: string; label?: string }>;
   binding(aid: string): Promise<FriendBinding>;
   peerOwner(aid: string, viaAid: string): Promise<string>;
+  verifyResult(target: string, viaAid: string, responder: string, relationVersion?: number): Promise<boolean>;
   menu: AunMenu;
   send(from: string, to: string, payload: Record<string, unknown>, params: Record<string, unknown>, guard: () => Promise<void>): Promise<unknown>;
   log(message: string, fields: Record<string, unknown>): void;
@@ -24,17 +25,24 @@ interface Invite {
   type: "friend.invite.v1"; schema_version: 1; invite_id: string; applicant_aid: string; target_aid: string;
   created_at_ms: number; expires_at_ms: number; introduction: string; qr_proof?: unknown;
 }
+interface InviteResult extends Record<string, unknown> {
+  type: "friend.invite.result.v1"; schema_version: 1; invite_id: string; applicant_aid: string; target_aid: string; responder_aid: string;
+  status: "accepted" | "rejected" | "expired" | "invalidated" | "not_approved" | "temporary";
+  decision_id: string; decided_at_ms: number; relation_version?: number; expires_at_ms?: number;
+}
 interface Receipt { id: string; aid: string; from: string; messageId: string; receivedAt: number; payload: Record<string, any>; state: "pending" | "processed" | "quarantined"; error?: string; }
 interface Request {
   id: string; peer: string; binding: FriendBinding; invite: Invite; state: "pending" | "processing" | "approved" | "rejected" | "internal" | "expired" | "invalidated";
   createdAt: number; expiresAt: number; revision: string; introduction: string; decisionId?: string; action?: "approve" | "reject"; decidedAt?: number;
   proofId?: string; qrProof?: { version: 1; token: string };
+  reciprocal?: { invite: Invite; result?: InviteResult };
 }
 interface Outbox { id: string; from: string; to: string; binding: FriendBinding; payload: Record<string, unknown>; sent: boolean; }
 interface State { schemaVersion: 1; inbox: Receipt[]; requests: Request[]; outbox: Outbox[]; }
 export interface FriendAgentView extends Partial<FriendAccessSnapshot> {
   aid: string; pluginId: string; label?: string; ownerAid?: string; canApprove: boolean; error?: string;
-  requests: Array<{ id: string; peer: string; state: string; createdAt: number; expiresAt: number; revision?: string; introduction?: string }>;
+  requests: Array<{ id: string; peer: string; state: string; createdAt: number; expiresAt: number; revision?: string; introduction?: string;
+    reciprocal?: { inviteId: string; state: string; expiresAt: number } }>;
 }
 export class FriendError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -52,6 +60,23 @@ function parseInvite(value: unknown): Invite {
 function parseProof(value: unknown): { version: 1; token: string } {
   if (!object(value) || value.version !== 1 || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token)) throw new FriendError("FRIEND_INVALID", "好友二维码凭据格式无效");
   return { version: 1, token: value.token };
+}
+function parseResult(value: unknown): InviteResult {
+  if (!object(value) || value.type !== "friend.invite.result.v1" || value.schema_version !== 1 || !validId(value.invite_id)
+    || !validAid(value.applicant_aid) || !validAid(value.target_aid) || value.applicant_aid === value.target_aid || !validAid(value.responder_aid)
+    || !["accepted", "rejected", "expired", "invalidated", "not_approved", "temporary"].includes(value.status)
+    || !validId(value.decision_id) || !Number.isSafeInteger(value.decided_at_ms) || value.decided_at_ms <= 0
+    || value.relation_version != null && (!Number.isSafeInteger(value.relation_version) || value.relation_version < 1)
+    || value.status === "temporary" && (!Number.isSafeInteger(value.expires_at_ms) || value.expires_at_ms <= value.decided_at_ms)
+    || value.status !== "temporary" && value.expires_at_ms !== undefined) throw new FriendError("FRIEND_INVALID", "好友申请结果格式无效");
+  const result = structuredClone(value);
+  if (result.relation_version === null) delete result.relation_version;
+  return result as InviteResult;
+}
+function matchesResult(result: InviteResult, invite: Invite): boolean {
+  return result.invite_id === invite.invite_id && result.applicant_aid === invite.applicant_aid && result.target_aid === invite.target_aid
+    && result.decided_at_ms >= invite.created_at_ms - 60_000
+    && (!["accepted", "temporary"].includes(result.status) || result.decided_at_ms < invite.expires_at_ms);
 }
 function sameBinding(a: FriendBinding, b: FriendBinding): boolean {
   return a.aid === b.aid && a.pluginId === b.pluginId && a.ownerAid === b.ownerAid && a.relationVersion === b.relationVersion && a.association === b.association;
@@ -72,12 +97,22 @@ function validRequest(value: unknown): boolean {
         || value.decidedAt < invite.created_at_ms - 60_000 || value.decidedAt >= invite.expires_at_ms) return false;
     }
     if (value.proofId !== undefined || value.qrProof !== undefined) { if (!validId(value.proofId)) return false; parseProof(value.qrProof); }
+    if (value.reciprocal !== undefined) {
+      if (!object(value.reciprocal) || value.action !== "approve" || !["processing", "approved"].includes(value.state)) return false;
+      const reverse = parseInvite(value.reciprocal.invite);
+      if (reverse.applicant_aid !== value.binding.aid || reverse.target_aid !== value.peer || reverse.created_at_ms < value.decidedAt) return false;
+      if (value.reciprocal.result !== undefined && !matchesResult(parseResult(value.reciprocal.result), reverse)) return false;
+    }
     return true;
   } catch { return false; }
 }
 function validOutbox(value: unknown): boolean {
   if (!object(value) || !validId(value.id) || !validBinding(value.binding) || !object(value.payload) || typeof value.sent !== "boolean") return false;
   const payload = value.payload, binding = value.binding;
+  if (payload.type === "friend.invite.v1") {
+    try { const invite = parseInvite(payload); return value.from === binding.aid && value.to === invite.target_aid && invite.applicant_aid === binding.aid; }
+    catch { return false; }
+  }
   if (payload.relation_version !== binding.relationVersion) return false;
   if (payload.type === "friend.request.v1") {
     try {
@@ -126,7 +161,13 @@ export class AunFriends {
         || !Number.isSafeInteger(item.receivedAt) || !object(item.payload) || !["pending", "processed", "quarantined"].includes(item.state))
       || parsed.requests.some((item: any) => !validRequest(item)) || parsed.outbox.some((item: any) => !validOutbox(item))) throw new FriendError("FRIEND_STORE_INVALID", "好友收件与决定账本无效");
     for (const item of parsed.outbox as Outbox[]) {
-      if (item.payload.type === "friend.request.v1") {
+      if (item.payload.type === "friend.invite.v1") {
+        const request = (parsed.requests as Request[]).find(row => sameBinding(row.binding, item.binding) && row.peer === item.to
+          && row.reciprocal?.invite.invite_id === item.payload.invite_id);
+        if (!request || request.state !== "approved" || request.action !== "approve" || digest(request.reciprocal!.invite) !== digest(item.payload)) {
+          throw new FriendError("FRIEND_STORE_INVALID", "反向好友申请与已批准决定不匹配");
+        }
+      } else if (item.payload.type === "friend.request.v1") {
         const inviteId = (item.payload.invite as Record<string, unknown>).invite_id;
         const request = (parsed.requests as Request[]).find(row => sameBinding(row.binding, item.binding) && row.peer === item.payload.applicant_aid && row.invite.invite_id === inviteId);
         if (!request || digest(item.payload.invite) !== digest(request.invite)) throw new FriendError("FRIEND_STORE_INVALID", "好友转交待办与持久申请不匹配");
@@ -138,6 +179,11 @@ export class AunFriends {
           || request.state === "approved" && item.payload.status !== "accepted" || request.state === "rejected" && item.payload.status !== "rejected"
           || request.state === "internal" && item.payload.status !== "accepted" || request.state === "expired" && item.payload.status !== "expired"
           || request.state === "invalidated" && item.payload.status !== "invalidated") throw new FriendError("FRIEND_STORE_INVALID", "好友结果待办与持久决定不匹配");
+      }
+    }
+    for (const request of (parsed.requests as Request[]).filter(row => row.reciprocal)) {
+      if (parsed.outbox.filter((item: Outbox) => item.payload.type === "friend.invite.v1" && item.payload.invite_id === request.reciprocal!.invite.invite_id).length !== 1) {
+        throw new FriendError("FRIEND_STORE_INVALID", "反向好友申请缺少唯一持久投递待办");
       }
     }
     this.state = parsed as unknown as State;
@@ -205,7 +251,18 @@ export class AunFriends {
     for (const item of this.state.outbox.filter(item => !item.sent)) {
       if (this.closed) return;
       try {
-        const guard = async () => { await this.current(item.binding, item.payload.type === "friend.invite.result.v1"); };
+        const guard = async () => {
+          await this.current(item.binding, item.payload.type !== "friend.request.v1");
+          if (item.payload.type === "friend.invite.v1") {
+            const request = this.state.requests.find(row => row.reciprocal?.invite.invite_id === item.payload.invite_id && sameBinding(row.binding, item.binding));
+            if (!request || request.reciprocal!.result || Number(item.payload.expires_at_ms) <= Date.now()) throw new FriendError("FRIEND_EXPIRED", "反向好友申请已结束或过期");
+            const access = await this.port.menu.bindingAccess(item.binding.aid, item.to);
+            if (!access.explicit || access.blocked || access.ownerAid !== item.binding.ownerAid || access.target !== item.binding.association) {
+              throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "反向申请的原好友许可已变化");
+            }
+            await this.current(item.binding, true);
+          }
+        };
         await guard();
         const result = await this.port.send(item.from, item.to, item.payload, { encrypt: true, message_class: "control", protected_headers: { message_class: "control" }, ttl: 0, message_id: `friend-${randomUUID()}` }, guard);
         if (!persistentReceipt(result)) throw new FriendError("FRIEND_SEND_UNCONFIRMED", "好友通知未取得持久投递回执");
@@ -215,6 +272,7 @@ export class AunFriends {
   }
   private async project(id: string): Promise<void> {
     const receipt = this.state.inbox.find(item => item.id === id); if (!receipt || receipt.state !== "pending") return;
+    if (receipt.payload.type === "friend.invite.result.v1") { await this.projectResult(receipt); return; }
     let invite: Invite, target: string, proofId: string | undefined, qrProof: { version: 1; token: string } | undefined;
     try {
       const payload = receipt.payload;
@@ -267,6 +325,43 @@ export class AunFriends {
     await this.save(next);
     });
   }
+  private async projectResult(receipt: Receipt): Promise<void> {
+    let result: InviteResult, request: Request | undefined;
+    try {
+      result = parseResult(receipt.payload);
+      request = this.state.requests.find(row => row.binding.aid === receipt.aid && row.peer === result.target_aid
+        && row.reciprocal?.invite.invite_id === result.invite_id);
+      if (!request || receipt.from !== result.responder_aid || !matchesResult(result, request.reciprocal!.invite)) {
+        throw new FriendError("FRIEND_INVALID", "好友结果与原反向申请不匹配");
+      }
+    } catch {
+      await this.serial(async () => { const next = structuredClone(this.state), item = next.inbox.find(row => row.id === receipt.id)!;
+        item.state = "quarantined"; item.error = "好友结果与原反向申请不匹配"; await this.save(next); }); return;
+    }
+    if (result.decided_at_ms > Date.now() + 60_000) throw new FriendError("FRIEND_CLOCK_UNAVAILABLE", "好友结果时间超出一分钟时钟偏差");
+    await this.current(request.binding, true);
+    if (!await this.port.verifyResult(result.target_aid, receipt.aid, result.responder_aid, result.relation_version)) {
+      throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "好友结果发送人与对方当前 Owner 或关系版本不匹配");
+    }
+    await this.current(request.binding, true);
+    await this.serial(async () => {
+      const next = structuredClone(this.state), saved = next.requests.find(row => row.id === request!.id)!, item = next.inbox.find(row => row.id === receipt.id)!;
+      if (saved.reciprocal!.result && digest(saved.reciprocal!.result) !== digest(result)) {
+        item.state = "quarantined"; item.error = "相同反向申请收到冲突结果";
+      } else { saved.reciprocal!.result = result; item.state = "processed"; }
+      await this.save(next);
+    });
+  }
+  private reverseInvite(next: State, request: Request): void {
+    if (request.action !== "approve" || request.state !== "approved"
+      || next.requests.some(row => row.peer === request.peer && sameBinding(row.binding, request.binding) && row.reciprocal)) return;
+    const now = Math.max(Date.now(), request.decidedAt!);
+    const invite: Invite = { type: "friend.invite.v1", schema_version: 1, invite_id: `friend-invite-${randomUUID()}`,
+      applicant_aid: request.binding.aid, target_aid: request.peer, created_at_ms: now, expires_at_ms: now + lifetime,
+      introduction: "已同意你的好友申请。为便于双向通信，现申请添加你为好友，请由你的 Owner 确认。" };
+    request.reciprocal = { invite };
+    next.outbox.push({ id: `reciprocal-${request.id}`, from: request.binding.aid, to: request.peer, binding: request.binding, payload: { ...invite }, sent: false });
+  }
   private result(next: State, request: Request, status: string, now: number): void {
     const decisionId = request.decisionId ?? `friend-decision-${request.id}`;
     request.decisionId = decisionId; request.decidedAt ??= now;
@@ -294,7 +389,7 @@ export class AunFriends {
     await this.serial(async () => {
     const next = structuredClone(this.state), saved = next.requests.find(item => item.id === id)!;
     saved.state = request.action === "approve" ? "approved" : "rejected"; saved.revision = randomUUID();
-    this.result(next, saved, request.action === "approve" ? "accepted" : "rejected", Date.now()); await this.save(next);
+    this.result(next, saved, request.action === "approve" ? "accepted" : "rejected", Date.now()); this.reverseInvite(next, saved); await this.save(next);
     });
   }
   async decide(aid: string, id: string, action: "approve" | "reject", expected?: { ownerAid: string; revision: string }): Promise<{ id: string; state: string; decisionId?: string }> {
@@ -314,7 +409,10 @@ export class AunFriends {
       const request = this.state.requests.find(item => item.id === id && item.binding.aid === aid);
       if (!request) throw new FriendError("FRIEND_UNAVAILABLE", "原好友申请已不可用");
       if (request.action && request.action !== action) throw new FriendError("FRIEND_CONFLICT", "原好友申请已有不同决定");
-      if (request.state === "approved" || request.state === "rejected") return { id, state: request.state, decisionId: request.decisionId };
+      if (request.state === "approved" || request.state === "rejected") {
+        const next = structuredClone(this.state); this.reverseInvite(next, next.requests.find(row => row.id === id)!); await this.save(next);
+        return { id, state: request.state, decisionId: request.decisionId };
+      }
       if (expected && request.state !== "processing" && request.revision !== expected.revision) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "手机好友申请版本已变化");
       if (request.state !== "processing") {
         const decidedAt = Date.now();
@@ -338,10 +436,22 @@ export class AunFriends {
         const binding = await this.port.binding(agent.aid), policy = this.port.menu.friendSnapshot(agent.aid, binding.ownerAid, binding.association);
         const requests = this.state.requests.filter(item => item.binding.aid === agent.aid).map(item => ({ id: item.id, peer: item.peer,
           state: sameBinding(item.binding, binding) ? item.state === "pending" && item.expiresAt <= Date.now() ? "expired" : item.state : "invalidated",
-          createdAt: item.createdAt, expiresAt: item.expiresAt, revision: item.revision, introduction: item.introduction }));
+          createdAt: item.createdAt, expiresAt: item.expiresAt, revision: item.revision, introduction: item.introduction,
+          ...this.reciprocalView(item, binding) }));
         agents.push({ ...agent, ...policy, ownerAid: binding.ownerAid, canApprove: binding.canApprove, requests: [...policy.requests, ...requests] });
       } catch (error) { agents.push({ ...agent, canApprove: false, error: error instanceof Error ? error.message : "归属核验暂不可用", requests: [] }); }
     }
     return { agents };
+  }
+  private reciprocalView(request: Request, binding: FriendBinding): { reciprocal?: { inviteId: string; state: string; expiresAt: number } } {
+    const saved = this.state.requests.find(row => row.peer === request.peer && sameBinding(row.binding, request.binding) && row.reciprocal);
+    if (!saved?.reciprocal) return {};
+    const { invite, result } = saved.reciprocal;
+    let state: string;
+    if (!sameBinding(saved.binding, binding)) state = "invalidated";
+    else if (result) state = result.status === "temporary" && result.expires_at_ms! <= Date.now() ? "expired" : result.status;
+    else if (invite.expires_at_ms <= Date.now()) state = "expired";
+    else state = this.state.outbox.some(row => row.payload.type === "friend.invite.v1" && row.payload.invite_id === invite.invite_id && row.sent) ? "pending" : "queued";
+    return { reciprocal: { inviteId: invite.invite_id, state, expiresAt: result?.expires_at_ms ?? invite.expires_at_ms } };
   }
 }

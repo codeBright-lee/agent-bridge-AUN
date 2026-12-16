@@ -67,6 +67,10 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
       await (plugin as any).friends.flush();
     },
     async chat(from: string, text = "普通聊天") { await receiveAunMessage(plugin, handlers.get(aid)!, { from, to: aid, encrypted: true, message_id: `chat-${++serial}`, payload: { type: "text", text } }); },
+    async result(target: string, payload: Record<string, unknown>) {
+      await handlers.get(target)!({ from: payload.responder_aid, to: target, encrypted: true, message_id: `result-${++serial}`, payload });
+      await (plugin as any).friends.flush();
+    },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
@@ -110,6 +114,16 @@ test("Bridge 自己作为 Owner 时，好友邀请显示为待办，明确决定
       const results = f.state.sent.filter(item => item.payload.type === "friend.invite.result.v1");
       assert.equal(results.length, 1); assert.equal(results[0].from, manager); assert.equal(results[0].to, peer);
       assert.equal(results[0].payload.target_aid, manager); assert.equal(results[0].payload.status, action === "approve" ? "accepted" : "rejected");
+      const reverse = f.state.sent.filter(item => item.payload.type === "friend.invite.v1");
+      assert.equal(reverse.length, action === "approve" ? 1 : 0);
+      if (action === "approve") {
+        assert.equal(reverse[0].from, manager); assert.equal(reverse[0].to, peer);
+        await f.result(manager, { type: "friend.invite.result.v1", schema_version: 1, invite_id: reverse[0].payload.invite_id,
+          applicant_aid: manager, target_aid: peer, responder_aid: "other.agentid.cn", relation_version: f.state.relationVersion,
+          status: "accepted", decision_id: "remote-approved", decided_at_ms: Date.now() });
+        const bridge = (await f.command()).body.data.agents.find((item: any) => item.aid === manager);
+        assert.equal(bridge.requests[0].reciprocal.state, "accepted"); assert.deepEqual(f.state.chats, []);
+      }
     } finally { await f.close(); }
   }
 });
