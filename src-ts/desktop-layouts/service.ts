@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isValidAid } from "../aid-pattern";
 import type { AunDesktopLayoutsPort } from "../plugins/aun/desktop-layouts";
 import {
-  LAYOUT_PLUGIN_IDS, parseLayoutIdentity,
+  LAYOUT_PLUGIN_IDS, parseLayoutIdentity, parseLayoutProfile,
   type LayoutDiagnostic,
   type LayoutIdentity,
   type LayoutOperation,
@@ -19,6 +19,7 @@ import { LayoutEvidenceLedger } from "./evidence";
 import { LayoutNotifications } from "./notifications";
 import { parseLayoutDiagnostic, parseLayoutRetry } from "./records";
 import { builtinLayoutCandidates } from "./builtin";
+import { LocalDesktopLayouts, LOCAL_LAYOUT_AID } from "./local";
 import type { ChannelMessage } from "../channel";
 import { sha256 } from "./profile";
 import { classifyLayoutVersion, compareDesktopVersion } from "./profile";
@@ -100,6 +101,7 @@ interface Binding {
   active: boolean;
   synchronizer?: DesktopLayoutSynchronizer;
   dataDir: string;
+  local: LocalDesktopLayouts;
   publisherAid?: string;
   generation: AbortController;
   adapter?: DesktopLayoutAdapter;
@@ -150,6 +152,7 @@ export class DesktopLayoutService {
   private readonly evidence: LayoutEvidenceLedger;
   readonly notifications: LayoutNotifications;
   private readonly verificationTargets = new Map<string, { candidateId: string; peerAid: string }>();
+  private localCaptureQueue: Promise<unknown> = Promise.resolve();
   private readonly maintenance = new Map<string, LayoutDiagnostic>();
 
   constructor(private readonly options: {
@@ -224,6 +227,42 @@ export class DesktopLayoutService {
 
   async publisherState(): Promise<LayoutPublishRecord[]> { return (await this.getPublisher()).state(); }
 
+  captureLocal(pluginId: string, signal?: AbortSignal): Promise<{ source: "local"; path: string; profile: LayoutProfile; sha256: string; probes: Record<string, LayoutProbe>; validation: "read-only" }> {
+    const pending = this.localCaptureQueue.catch(() => {}).then(async () => {
+      const binding = this.bindings.get(pluginId), adapter = binding?.adapter;
+      if (!binding || !adapter || !adapter.operations.length) throw Object.assign(new Error("插件未连接或不支持本机布局采集"), { statusCode: 409 });
+      const combined = AbortSignal.any([binding.generation.signal, AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+      const ensureActive = () => {
+        combined.throwIfAborted();
+        if (this.closed || !binding.active || this.bindings.get(pluginId) !== binding) throw new Error("插件已停止，旧桌面布局采集已失效");
+      };
+      ensureActive();
+      const inspected = await adapter.inspect(combined);
+      ensureActive();
+      if (inspected.state !== "idle") throw Object.assign(new Error("桌面未连接或不空闲，未生成本机布局"), { statusCode: 409 });
+      const identity = parseLayoutIdentity(inspected.identity);
+      if (identity.pluginId !== pluginId) throw new Error("本机布局采集返回了其他插件身份");
+      const previous = await binding.local.read(identity, this.options.pluginVersion?.(pluginId));
+      const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: LOCAL_LAYOUT_AID,
+        identity, revision: (previous?.profile.revision ?? 0) + 1, min_plugin_version: this.options.pluginVersion?.(pluginId) ?? "0.0.0", controls: inspected.controls };
+      parseLayoutProfile(Buffer.from(JSON.stringify(profile)), LOCAL_LAYOUT_AID);
+      const probes: Record<string, LayoutProbe> = {};
+      for (const operation of adapter.operations) {
+        ensureActive();
+        probes[operation] = await adapter.probe(profile, operation, combined);
+        if (!probes[operation].ok) throw Object.assign(new Error(`本机布局 ${operation} 未通过只读匹配：${probes[operation].reason}`), { statusCode: 409 });
+      }
+      const current = await adapter.inspect(combined);
+      ensureActive();
+      if (current.state !== "idle" || JSON.stringify(current.identity) !== JSON.stringify(identity) || JSON.stringify(current.controls) !== JSON.stringify(inspected.controls)) throw new Error("采集期间桌面不再空闲或布局已变化，未保存本机候选");
+      const candidate = await binding.local.save(profile, combined);
+      ensureActive();
+      return { source: "local" as const, path: binding.local.path, profile: candidate.profile, sha256: candidate.sha256, probes, validation: "read-only" as const };
+    });
+    this.localCaptureQueue = pending;
+    return pending;
+  }
+
   async registerVerification(id: string, verification: LayoutVerification): Promise<string> {
     const publisher = await this.getPublisher();
     const candidate = await publisher.candidate(id);
@@ -280,6 +319,7 @@ export class DesktopLayoutService {
       pluginId,
       active: true,
       dataDir,
+      local: new LocalDesktopLayouts(dataDir),
       generation: new AbortController(),
       adapter,
       context: undefined as unknown as DesktopLayoutsContext,
@@ -289,7 +329,7 @@ export class DesktopLayoutService {
       if (identity && identity.pluginId !== pluginId) throw new Error("桌面布局只能请求自身 plugin ID");
     };
     binding.context = {
-      enabled: async () => { ensureActive(); const config = await this.loadConfig(); ensureActive(); return Boolean(config.layoutPublisherAid); },
+      enabled: async () => { ensureActive(); const config = await this.loadConfig(); const enabled = Boolean(config.layoutPublisherAid) || await binding.local.exists(); ensureActive(); return enabled; },
       resolve: async (identity, signal) => {
         identity = parseLayoutIdentity(identity);
         ensureActive(identity);
@@ -304,6 +344,18 @@ export class DesktopLayoutService {
             identity, path: `/${pluginId}/${identity.desktopVersion}/r${candidate.revision}/layout.json`, revision: candidate.revision,
             sha256: candidate.profileHash, size_bytes: candidate.profileBytes.byteLength, min_plugin_version: this.options.pluginVersion?.(pluginId) ?? "0.0.0", status: "published", compatible_versions: [],
           } }] };
+        }
+        const local = await binding.local.read(identity, this.options.pluginVersion?.(pluginId));
+        ensureActive(identity);
+        signal?.throwIfAborted();
+        if (local) {
+          await this.loadSnapshot();
+          ensureActive(identity);
+          this.resolutions.set(pluginId, { identity, updatedAt: this.options.now?.() ?? Date.now(), status: "cached",
+            profiles: [{ source: "local", version: identity.desktopVersion, revision: local.profile.revision, sha256: local.sha256 }] });
+          await this.saveStatuses();
+          ensureActive(identity);
+          return { status: "cached", candidates: [local] };
         }
         if (!config.layoutPublisherAid) return { status: "disabled", candidates: [], errorCode: "LAYOUT_SYNC_DISABLED" };
         const generation = binding.generation;
@@ -356,6 +408,9 @@ export class DesktopLayoutService {
           const candidate = await (await this.getPublisher()).candidate(target.candidateId);
           if (!candidate || candidate.profileHash !== hash || sha256(candidate.profileBytes) !== hash) throw new Error("实际使用的布局与验收候选不一致");
           this.evidence.applied(hash, identity, candidate.sourceCommit, operation);
+        } else if (this.resolutions.get(pluginId)?.profiles.some(profile => profile.source === "local" && profile.sha256 === hash)) {
+          // 本地布局不登记到远端缓存；实际操作结果由调用方原有会话链记录。
+          return;
         } else if (builtinLayoutCandidates(identity).some(candidate => candidate.sha256 === hash)) {
           const previous = this.statuses.get(pluginId)?.diagnostic;
           if (previous?.kind !== "compatible-new-version" || JSON.stringify(previous.identity) !== JSON.stringify(identity) || !previous.profileHashes.includes(hash)) {
@@ -551,7 +606,7 @@ export class DesktopLayoutService {
         if (Object.keys(value).some(key => !["identity", "updatedAt", "status", "profiles", "retry", "errorCode"].includes(key))
           || !Number.isSafeInteger(value.updatedAt) || value.updatedAt < 0 || !["synced", "cached", "sync-pending", "retry-wait", "not-found", "disabled"].includes(value.status)
           || !Array.isArray(value.profiles) || value.profiles.length > 3 || value.profiles.some(profile => !profile || Object.keys(profile).some(key => !["source", "version", "revision", "sha256"].includes(key))
-            || !["builtin", "network", "cache"].includes(profile.source) || !/^[a-f0-9]{64}$/.test(profile.sha256) || !Number.isSafeInteger(profile.revision) || profile.revision < 1
+            || !["builtin", "network", "cache", "local"].includes(profile.source) || !/^[a-f0-9]{64}$/.test(profile.sha256) || !Number.isSafeInteger(profile.revision) || profile.revision < 1
             || typeof profile.version !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(profile.version))
           || value.errorCode !== undefined && !/^[A-Z0-9_]{1,64}$/.test(value.errorCode)) throw new Error("桌面布局同步快照无效");
         if (value.retry) parseLayoutRetry(value.retry);

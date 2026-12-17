@@ -6,12 +6,12 @@
 
 ## 文件与步骤
 
-- [ ] 在 `tests-ts/desktop-layout-service.test.ts` 增加失败回归：本地生成后不访问网络、重启可读取、失败采集保留原布局、停止后撤销旧入口。
-- [ ] 新增 `src-ts/desktop-layouts/local.ts`，复用 Profile 校验和大小限制，原子保存插件数据目录中的 `desktop-layouts/local.json`，更新前保留上一份；本地标记不代表真实 AID 授权。
-- [ ] 在 `src-ts/desktop-layouts/service.ts` 增加 `captureLocal()`：空闲采集、身份核对、逐操作只读探测、再次核对未变化后落盘。解析本地布局时优先于远端；没有本地布局和发布来源时保留现有流程。采集在普通任务之外执行，避免重入插件互斥队列。
-- [ ] 在 `src-ts/desktop-layouts/sync.ts` 和状态恢复校验中识别 `local` 来源；`applied()` 不把本地哈希登记为远端缓存成功。
-- [ ] 在 `src-ts/control-server.ts` 的现有认证边界内接入 `POST /api/desktop-layouts/local/:pluginId/capture`，补认证及调用路由回归。
-- [ ] 运行相关专项、构建和 `git diff --check`，只提交本轮文件。
+- [x] 在 `tests-ts/desktop-layout-service.test.ts` 增加失败回归：本地生成后不访问网络、重启可读取、失败采集保留原布局、停止后撤销旧入口。先观察到缺少采集入口的失败，再补实现。
+- [x] 新增 `src-ts/desktop-layouts/local.ts`，复用 Profile 校验和大小限制，原子保存插件数据目录中的 `desktop-layouts/local.json`，更新前保留上一份；本地标记不代表真实 AID 授权。
+- [x] 在 `src-ts/desktop-layouts/service.ts` 增加 `captureLocal()`：空闲采集、身份核对、逐操作只读探测、再次核对未变化后落盘。解析本地布局时优先于远端；没有本地布局和发布来源时保留现有流程。采集在普通任务之外执行，避免重入插件互斥队列。
+- [x] 在 `src-ts/desktop-layouts/sync.ts` 和状态恢复校验中识别 `local` 来源；`applied()` 不把本地哈希登记为远端缓存成功。
+- [x] 在 `src-ts/control-server.ts` 的现有认证边界内接入 `POST /api/desktop-layouts/local/:pluginId/capture`，补认证及调用路由回归。
+- [x] 运行相关专项、构建和 `git diff --check`，只提交本轮文件。专项 271 项通过、0 失败、0 跳过；真机脚本语法检查通过。
 - [ ] 从已提交源码构建隔离候选，先在 `.246`、再在 `.225` 使用真实豆包及候选宿主验证本地生成、重启读取、新建会话和实际回复。记录原生会话身份、来源、哈希及失败原因，不重发旧请求。
 - [ ] 保存真机结果并更新方案状态；本轮不发布 npm，不把只读控件匹配写成真实会话成功。
 

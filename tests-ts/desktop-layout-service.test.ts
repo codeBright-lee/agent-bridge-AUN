@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { DesktopLayoutService } from "../src-ts/desktop-layouts/service";
@@ -144,5 +144,102 @@ test("维护待办重启后仍在管理状态中，非法诊断不落盘", async
     const restarted = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: root });
     try { assert.deepEqual((await restarted.desktopLayoutState()).maintenance, [diagnostic]); }
     finally { restarted.desktopLayouts.close(); }
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("本机布局无需发布 AID 即可生成并在重启后优先读取", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-local-"));
+  const localIdentity: LayoutIdentity = { ...identity, pluginId: "doubao", desktopVersion: "2.40.20" };
+  const controls = { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "create_office_task_button" } } } };
+  let networkReads = 0;
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.58", port: () => ({
+    readPublic: async () => { networkReads++; throw new Error("本机布局不能访问公共源"); },
+    publish: async () => { throw new Error("本机布局不能上传"); },
+    notify: async () => { throw new Error("本机布局不能发送通知"); },
+    queryNotification: async () => { throw new Error("本机布局不能查询通知"); },
+  }) });
+  const dataDir = join(root, "plugin-data");
+  const binding = service.bind("doubao", dataDir, {
+    operations: ["chat", "new-session"], versions: async () => ({ running: localIdentity }),
+    inspect: async () => ({ state: "idle", identity: localIdentity, controls }),
+    probe: async () => ({ ok: true, reason: "只读匹配通过", controls: {} }),
+  });
+  try {
+    assert.equal(typeof (service as any).captureLocal, "function", "缺少本机布局采集入口");
+    const captured = await (service as any).captureLocal("doubao");
+    assert.equal(captured.validation, "read-only");
+    assert.equal(await binding.context.enabled?.(), true);
+    const result = await binding.context.resolve(localIdentity);
+    assert.equal(result.candidates[0].source, "local");
+    assert.equal(result.candidates[0].sha256, captured.sha256);
+    assert.deepEqual(result.candidates[0].profile.controls, controls);
+    await service.saveConfig({ layoutPublisherAid: publisherAid }, (await service.getConfigState()).revision);
+    assert.equal((await binding.context.resolve(localIdentity)).candidates[0].source, "local");
+    await service.saveConfig({ layoutPublisherAid: null }, (await service.getConfigState()).revision);
+    assert.equal((await service.getConfig()).layoutPublisherAid, undefined);
+    await binding.context.applied?.(localIdentity, captured.sha256, "chat");
+    service.close();
+    const restarted = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.58" });
+    try {
+      const next = restarted.bind("doubao", dataDir);
+      assert.equal(await next.context.enabled?.(), true);
+      assert.equal((await next.context.resolve(localIdentity)).candidates[0].sha256, captured.sha256);
+      assert.equal((await restarted.stateSnapshot()).resolutions[0].profiles[0].source, "local");
+      assert.equal((await next.context.resolve({ ...localIdentity, desktopVersion: "2.41.0" })).status, "disabled");
+      next.revoke();
+      await assert.rejects(next.context.resolve(localIdentity), /旧桌面布局调用已失效/);
+    } finally { restarted.close(); }
+    assert.equal(networkReads, 0);
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("本机采集期间停止插件不保存候选，低版本插件不读取新布局", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-local-revoke-"));
+  const dataDir = join(root, "plugin-data");
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.58" });
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const binding = service.bind("qwenwork", dataDir, {
+    operations: ["chat"], versions: async () => ({ running: identity }),
+    inspect: async () => { entered(); await gate; return { state: "idle", identity, controls: { input: { attributes: { role: "textbox" } } } }; },
+    probe: async () => ({ ok: true, reason: "通过", controls: {} }),
+  });
+  try {
+    const rejected = assert.rejects(service.captureLocal("qwenwork"), /失效|取消/);
+    await started; binding.revoke(); release(); await rejected;
+    await assert.rejects(readFile(join(dataDir, "desktop-layouts", "local.json")), { code: "ENOENT" });
+    await mkdir(join(dataDir, "desktop-layouts"), { recursive: true });
+    const profile = JSON.parse(Buffer.from(fixtureBytes().profile).toString("utf8"));
+    profile.publisher_aid = "local.agentid.cn"; profile.min_plugin_version = "2.0.0";
+    await writeFile(join(dataDir, "desktop-layouts", "local.json"), JSON.stringify(profile));
+    const next = service.bind("qwenwork", dataDir);
+    await assert.rejects(next.context.resolve(identity), /更高的插件版本/);
+  } finally { release(); service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("本机采集失败保留原布局，成功更新保留上一份", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-local-update-"));
+  const dataDir = join(root, "plugin-data");
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.58" });
+  let busy = false, probeOk = true, label = "旧输入框";
+  service.bind("qwenwork", dataDir, {
+    operations: ["chat"], versions: async () => ({ running: identity }),
+    inspect: async () => busy ? { state: "busy" } : { state: "idle", identity, controls: { input: { attributes: { "aria-label": label } } } },
+    probe: async () => ({ ok: probeOk, reason: "当前控件不匹配", controls: {} }),
+  });
+  try {
+    assert.equal(typeof (service as any).captureLocal, "function", "缺少本机布局采集入口");
+    await (service as any).captureLocal("qwenwork");
+    const file = join(dataDir, "desktop-layouts", "local.json"), original = await readFile(file);
+    busy = true;
+    await assert.rejects((service as any).captureLocal("qwenwork"), /空闲/);
+    busy = false; probeOk = false; label = "新输入框";
+    await assert.rejects((service as any).captureLocal("qwenwork"), /匹配/);
+    assert.deepEqual(await readFile(file), original);
+    probeOk = true;
+    await (service as any).captureLocal("qwenwork");
+    assert.deepEqual(await readFile(file + ".previous"), original);
+    assert.equal(JSON.parse(await readFile(file, "utf8")).controls.input.attributes["aria-label"], "新输入框");
   } finally { service.close(); await rm(root, { recursive: true, force: true }); }
 });

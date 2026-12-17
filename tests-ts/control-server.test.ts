@@ -197,6 +197,23 @@ test("未配置后台令牌时远程布局访问仍需认证", async () => {
   }
 });
 
+test("本机布局采集入口复用管理认证并只转交目标插件", async () => {
+  const calls: string[] = [];
+  const manager = { desktopLayouts: { captureLocal: async (pluginId: string) => { calls.push(pluginId); return { source: "local", sha256: "a".repeat(64) }; } } } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/desktop-layouts/local/doubao/capture`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).source, "local");
+    assert.deepEqual(calls, ["doubao"]);
+    const remote: any = { statusCode: 0, setHeader() {}, end() {} };
+    await (server as any).handle({ method: "POST", url: "/api/desktop-layouts/local/doubao/capture", headers: {}, socket: { remoteAddress: "192.168.31.225" } }, remote);
+    assert.equal(remote.statusCode, 401);
+    assert.deepEqual(calls, ["doubao"]);
+  } finally { await server.stop(); }
+});
+
 test("信任管理 API 支持查询、变更和拒绝无效配置", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-trust-api-"));
   const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;

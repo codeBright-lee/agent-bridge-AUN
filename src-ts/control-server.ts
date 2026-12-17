@@ -193,6 +193,9 @@ export class ControlServer {
         if (!body || Object.keys(body).some(key => !["_expectedRevision", "_changes"].includes(key)) || typeof body._expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(body._expectedRevision) || !body._changes || typeof body._changes !== "object" || Array.isArray(body._changes)) throw new Error("桌面布局配置条件更新需要有效版本及变更对象");
         return this.json(res, 200, { ok: true, ...(await this.options.manager.saveDesktopLayoutConfig(body._expectedRevision, body._changes)) });
       }
+      if (method === "POST" && parts[0] === "api" && parts[1] === "desktop-layouts" && parts[2] === "local" && parts[3] && parts[4] === "capture" && parts.length === 5) {
+        return this.json(res, 200, { ok: true, ...(await this.options.manager.desktopLayouts.captureLocal(decodeURIComponent(parts[3]))) });
+      }
       if (method === "POST" && parts[0] === "api" && parts[1] === "desktop-layouts" && parts[2] === "candidates" && parts[3] && parts[4] === "verification" && parts.length === 5) {
         const verification = await this.body(req, 16 * 1024);
         const verificationRecordId = await this.options.manager.desktopLayouts.registerVerification(parts[3], verification as import("./desktop-layouts/profile").LayoutVerification);
