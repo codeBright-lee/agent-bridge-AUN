@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import { mkdir, open, readdir, stat } from "node:fs/promises";
+import { isInteraction, isInteractionResponse, type AgentInteraction } from "./agent-interaction";
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { aidPattern, Api, BridgeApiError, Paths, readJson, saveJson } from "./common";
 
@@ -11,19 +12,21 @@ const labels: Record<string, string> = { doubao: "豆包", dsh: "DSH", workbuddy
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 interface Identity { selfAid: string; managerTime?: string; bindings: Record<string, string>; bindingTimes: Record<string, string>; }
 interface ChatThread { selfAid: string; peerAid: string; threadId: string; name: string; createdAt: number; binding: string; bindingTime?: string; managerTime?: string; }
-interface Turn { batchId: string; selfAid: string; peerAid: string; threadId: string; text: string; createdAt: number; }
+interface Turn { batchId: string; selfAid: string; peerAid: string; threadId: string; text: string; createdAt: number; interactionMode?: "task-bound"; }
 interface Outcome { status: string; requestId?: string; record?: any; error?: string; }
-export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; }
+export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; requestId?: string; interaction?: AgentInteraction; }
 
 export function validateChatInput(operation: string, input: unknown): Record<string, any> {
-  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId"], "chat-send": ["batchId", "text", "targets"] };
+  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
   if (!allowed[operation] || !object(input) || Object.keys(input).some(key => !allowed[operation].includes(key))) throw new Error("聊天操作包含不支持的参数。");
   const peer = (value: unknown) => { if (typeof value !== "string" || !aidPattern.test(value) || value.length > 254) throw new Error("聊天目标 AID 无效。"); };
   const thread = (value: unknown) => { if (typeof value !== "string" || !threadPattern.test(value)) throw new Error("聊天话题编号无效。"); };
-  if (["chat-create", "chat-read"].includes(operation)) peer(input.peerAid);
-  if (operation === "chat-read") thread(input.threadId);
+  if (["chat-create", "chat-read", "chat-interaction-respond"].includes(operation)) peer(input.peerAid);
+  if (["chat-read", "chat-interaction-respond"].includes(operation)) thread(input.threadId);
+  if (operation === "chat-interaction-respond" && (!uuidPattern.test(input.batchId) || !isInteractionResponse(input.response))) throw new Error("聊天确认响应或原批次无效。");
   if (operation === "chat-create" && input.name !== undefined && (typeof input.name !== "string" || !input.name.trim() || [...input.name].length > 32 || /[\u0000-\u001f]/.test(input.name))) throw new Error("会话名称需为 1–32 个字符。");
   if (operation === "chat-send") {
+    if (input.interactionMode !== undefined && (input.interactionMode !== "task-bound" || input.targets?.length !== 1)) throw new Error("结构化确认仅支持独立成员会话。");
     if (typeof input.batchId !== "string" || !uuidPattern.test(input.batchId)) throw new Error("聊天批次编号无效。");
     if (typeof input.text !== "string" || !input.text.trim() || Buffer.byteLength(input.text) > 16 * 1024 || input.text.includes("\0")) throw new Error("聊天正文需为 1–16384 字节。");
     if (!Array.isArray(input.targets) || !input.targets.length || input.targets.length > 32) throw new Error("需选择 1–32 个聊天目标。");
@@ -86,8 +89,8 @@ export class DesktopChat {
     const seen = new Set<string>();
     return replies.filter(reply => {
       const payload = reply?.payload;
-      if (payload?.type !== "text" || payload.thread_id !== turn.threadId || payload.request_id !== record.requestId || typeof payload.text !== "string" || !payload.text || seen.has(payload.text)) return false;
-      seen.add(payload.text); return true;
+      if (payload?.type !== "text" || payload.thread_id !== turn.threadId || payload.request_id !== record.requestId || typeof payload.text !== "string" || !payload.text || seen.has(typeof payload.chunk_id === "string" ? payload.chunk_id : payload.text)) return false;
+      seen.add(typeof payload.chunk_id === "string" ? payload.chunk_id : payload.text); return true;
     });
   }
   private outcome(record: any, turn: Turn): Outcome {
@@ -104,7 +107,7 @@ export class DesktopChat {
     const thread = await this.thread(identity, target.peerAid, target.threadId);
     const directory = this.directory(identity.selfAid, target.peerAid, target.threadId);
     const intentFile = join(directory, input.batchId + ".intent.json"), resultFile = join(directory, input.batchId + ".result.json");
-    const turn: Turn = { batchId: input.batchId, selfAid: identity.selfAid, ...target, text: input.text, createdAt: Date.now() };
+    const turn: Turn = { batchId: input.batchId, selfAid: identity.selfAid, ...target, text: input.text, createdAt: Date.now(), ...(input.interactionMode ? { interactionMode: input.interactionMode } : {}) };
     await mkdir(directory, { recursive: true });
     let handle;
     try { handle = await open(intentFile, "wx"); }
@@ -113,7 +116,7 @@ export class DesktopChat {
       let previous: Turn | undefined;
       try { previous = await this.read<Turn | undefined>(intentFile, undefined); }
       catch { return { ...target, status: "unknown", error: "原发送意图尚未写完或不可读取，不会重复发送。" }; }
-      if (!previous || previous.text !== turn.text || previous.selfAid !== turn.selfAid || previous.peerAid !== turn.peerAid || previous.threadId !== turn.threadId) throw new Error("批次发送意图不一致，请刷新原会话核对。");
+      if (!previous || previous.text !== turn.text || previous.selfAid !== turn.selfAid || previous.peerAid !== turn.peerAid || previous.threadId !== turn.threadId || previous.interactionMode !== turn.interactionMode) throw new Error("批次发送意图不一致，请刷新原会话核对。");
       const outcome = await this.read<Outcome>(resultFile, { status: "unknown", error: "原发送正在处理或结果未知，不会重复发送。" })
         .catch(() => ({ status: "unknown", error: "原发送结果不可读取，不会重复发送。" }));
       return { ...target, ...outcome, record: undefined };
@@ -124,7 +127,7 @@ export class DesktopChat {
     let outcome: Outcome, received: any;
     try {
       await this.current(thread);
-      const record = (await this.api.command<any>(["message", "send", "--self", turn.selfAid, "--to", turn.peerAid, "--thread", turn.threadId, "--text", turn.text, "--encrypt", "yes", "--wait", "0", "--ttl", "3600"])).data?.record;
+      const record = (await this.api.command<any>(["message", "send", "--self", turn.selfAid, "--to", turn.peerAid, "--thread", turn.threadId, "--text", turn.text, "--encrypt", "yes", "--wait", "0", "--ttl", "3600", ...(input.interactionMode ? ["--interaction-mode", input.interactionMode] : [])])).data?.record;
       received = record;
       this.verifyRecord(record, turn); await this.current(thread);
       outcome = this.outcome(record, turn);
@@ -158,10 +161,14 @@ export class DesktopChat {
       }
       if (outcome.record) { this.verifyRecord(outcome.record, turn); outcome = this.outcome(outcome.record, turn); }
       pending ||= ["pending", "unknown"].includes(outcome.status);
+      const interactionReply = outcome.record?.status === "pending" && turn.interactionMode === "task-bound"
+        ? [...(outcome.record.replies ?? [])].reverse().find((reply: any) => reply.payload?.type === "text" && reply.payload.thread_id === turn.threadId
+          && reply.payload.request_id === outcome.requestId && reply.payload.role === "reply" && reply.payload.reply_state === "streaming" && isInteraction(reply.payload.interaction)) : undefined;
       messages.push({ id: turn.batchId, role: "user", text: turn.text, timestamp: turn.createdAt, status: outcome.status, collecting: outcome.record?.status === "pending" && outcome.status === "completed",
-        streaming: outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming"), ...(outcome.error ? { error: outcome.error } : {}) });
+        streaming: outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming"),
+        ...(outcome.requestId ? { requestId: outcome.requestId } : {}), ...(interactionReply ? { interaction: interactionReply.payload.interaction } : {}), ...(outcome.error ? { error: outcome.error } : {}) });
       for (const reply of this.replies(outcome.record, turn)) {
-        messages.push({ id: turn.batchId + ":" + digest(reply.payload.text).slice(0, 12), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });
+        messages.push({ id: turn.batchId + ":" + (typeof reply.payload.chunk_id === "string" && requestPattern.test(reply.payload.chunk_id) ? reply.payload.chunk_id : digest(reply.payload.text).slice(0, 12)), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });
       }
     }
     // 管理员的 message 账本不一定同步进话题历史；合并既有历史并避免重复正文。
@@ -218,6 +225,33 @@ export class DesktopChat {
       return { bridgeAid: identity.selfAid, thread };
     }
     if (operation === "chat-read") return this.history(identity, input);
+    if (operation === "chat-interaction-respond") {
+      const thread = await this.thread(identity, input.peerAid, input.threadId);
+      const directory = this.directory(identity.selfAid, input.peerAid, input.threadId);
+      const turn = await this.read<Turn | undefined>(join(directory, input.batchId + ".intent.json"), undefined);
+      const outcome = await this.read<Outcome | undefined>(join(directory, input.batchId + ".result.json"), undefined);
+      if (!turn || turn.interactionMode !== "task-bound" || turn.selfAid !== identity.selfAid || turn.peerAid !== input.peerAid || turn.threadId !== input.threadId
+        || !outcome || outcome.requestId !== input.response.requestId) throw new Error("确认不属于原始聊天请求。");
+      const receiptFile = join(directory, "interaction-" + digest(input.response.interactionId) + ".json");
+      await mkdir(directory, { recursive: true });
+      const temporary = receiptFile + "." + randomUUID() + ".new";
+      try {
+        const handle = await open(temporary, "wx", 0o600);
+        try { await handle.writeFile(JSON.stringify({ response: input.response })); await handle.sync(); } finally { await handle.close(); }
+        try { await link(temporary, receiptFile); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          const saved = await this.read<any>(receiptFile, undefined);
+          if (JSON.stringify(saved?.response) !== JSON.stringify(input.response)) throw new Error("该交互已处理或确认内容不一致。");
+        }
+      } finally { await rm(temporary, { force: true }); }
+      await this.current(thread);
+      const record = (await this.api.command<any>(["message", "interaction-respond", "--self", identity.selfAid, "--to", input.peerAid,
+        "--thread", input.threadId, "--response", JSON.stringify(input.response)])).data?.record;
+      if (!record || record.requestId !== input.response.responseId || record.selfAid !== identity.selfAid || record.peerAid !== input.peerAid) throw new Error("确认发送状态未知，未重发。");
+      if (!["pending", "completed"].includes(record.status)) throw new Error("确认发送状态未知，已保留原响应凭证；未生成新响应。");
+      return { status: record.status, requestId: record.requestId };
+    }
     const results = [];
     for (const target of input.targets) {
       try { results.push(await this.send(identity, input, target)); }

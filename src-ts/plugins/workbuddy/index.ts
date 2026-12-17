@@ -1,3 +1,5 @@
+import { createTaskAbility } from "../agent-task-ability";
+import { interactionResponseSchema, interactionSchema, isInteractionResponse } from "../../agent-interaction";
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -8,7 +10,7 @@ export { findExecutable } from "./executable";
 import { abortable, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { AgentOperationError } from "../../agent";
 import { validateAttachments } from "../../attachments";
-import { resolveRuntimePort, type PluginAbilityInvocation, type PluginContext, type PluginHealth } from "../../plugin";
+import { resolveRuntimePort, type PluginAbility, type PluginAbilityInvocation, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
@@ -21,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.51", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.52-test.20261217.1", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -91,8 +93,28 @@ export class WorkbuddyPlugin {
     },
     select: (sessionId, context) => this.selectAbilityTask(sessionId, context),
     run: (request, selectedId, context) => this.runAbilityTask(request, selectedId, context),
-  }, ["image", "document"]);
-  readonly abilities = [...createWorkbuddyAbilities(() => this.health()), ...this.taskAbilities.abilities];
+  }, ["image", "document"], false, true);
+  readonly abilities: PluginAbility[] = [...createWorkbuddyAbilities(() => this.health()), ...this.taskAbilities.abilities, {
+    definition: { path: "agent/session/interaction/respond", name: "回答原任务待确认操作", summary: "只回答已展示且仍有效的原生任务选项；过期、未知或重复凭证不发送新任务，也不重复点击。", contract_revision: "1",
+      params_schema: interactionResponseSchema,
+      result_schema: { ...this.taskAbilities.abilities[0]!.definition.result_schema, properties: { ...(this.taskAbilities.abilities[0]!.definition.result_schema.properties as object), interaction: interactionSchema } },
+      effects: ["state.read", "state.write", "system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed" as const, allowed_modes: ["explicit"], aggregation: "none" as const, dedupe_retention_seconds: 3600 },
+    handler: async (value: unknown, context: PluginAbilityInvocation) => {
+      if (!isInteractionResponse(value)) throw new Error("待确认响应参数无效");
+      return this.enqueue(async () => {
+        context.signal.throwIfAborted();
+        const bindingId = this.abilityBindings.get(value.sessionId);
+        if (!bindingId || !this.client?.respondInteraction || this.client.pendingInteractionSessionId?.() !== bindingId) throw new Error("原任务待确认状态未知或已失效，未发送消息");
+        const owner = this.interactionOwners.get(value.sessionId);
+        if (!owner || owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid || owner.interactionId !== value.interactionId) throw new Error("确认不属于原任务的认证调用者");
+        this.interactionOwners.delete(value.sessionId);
+        const response = await this.client.respondInteraction(value, bindingId, context.onMessage, context.signal);
+        if (response.interaction) this.interactionOwners.set(value.sessionId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
+        const task = createTaskAbility(async () => response, false, true);
+        return { ...await task.handler({ task: "原任务确认" }, context) as object, sessionId: value.sessionId };
+      });
+    },
+  }];
   get modelProvider() {
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask || !this.client.complete) return undefined;
     return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };
@@ -120,6 +142,7 @@ export class WorkbuddyPlugin {
   private desktopSessionValid = true;
   private readonly knownSessions = new Set<string>();
   private readonly abilityBindings = new Map<string, string>();
+  private readonly interactionOwners = new Map<string, { providerAid: string; callerAid?: string; interactionId: string }>();
   private pendingAbilityTask?: { sessionId: string; bindingId: string; token: string };
   private sessionDataDir?: string;
   private sessionWrites: Promise<void> = Promise.resolve();
@@ -156,6 +179,7 @@ export class WorkbuddyPlugin {
     this.taskAbilities.reset();
     this.abilityBindings.clear();
     this.pendingAbilityTask = undefined;
+    this.interactionOwners.clear();
     this.activeSessionId = undefined;
     this.recoverableSessionId = undefined;
     this.recoverableConversationId = undefined;
@@ -251,6 +275,7 @@ export class WorkbuddyPlugin {
     await this.queue;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
+    this.interactionOwners.clear();
     await this.sessionWrites.catch(() => {});
     await this.client?.setCollaborationTools?.(undefined);
     if (_reason !== "reload") await terminateOwnedProcess(this.process);
@@ -477,6 +502,7 @@ export class WorkbuddyPlugin {
       if (!nativeId || expectedNativeId && nativeId !== expectedNativeId || response.sessionId && response.sessionId !== nativeId) throw new Error("WorkBuddy 回复后任务身份变化，未接受其他任务结果");
       await this.synchronizeSession();
       this.abilityBindings.set(nativeId, bindingId);
+      if (response.interaction && request.interactionMode === "task-bound") this.interactionOwners.set(nativeId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
       if (pending?.sessionId === selectedId) this.pendingAbilityTask = undefined;
       return { ...response, sessionId: nativeId };
     } catch (error) { this.desktopSessionValid = false; throw error; }

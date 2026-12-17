@@ -1,3 +1,4 @@
+import { interactionSchema } from "../agent-interaction";
 import { randomUUID } from "node:crypto";
 import { abortable, type AgentRequest, type AgentResponse } from "../agent";
 import type { PluginAbility } from "../plugin";
@@ -25,15 +26,15 @@ function inputImages(value: unknown): NonNullable<AgentRequest["attachments"]> {
   return items;
 }
 
-export function createTaskAbility(handle: (request: AgentRequest) => Promise<AgentResponse>, acceptsImages = false): PluginAbility {
+export function createTaskAbility(handle: (request: AgentRequest) => Promise<AgentResponse>, acceptsImages = false, acceptsInteractions = false): PluginAbility {
   return {
     definition: {
       path: "agent/task/run",
       name: "执行大模型任务",
       summary: "在独立新会话中执行自然语言任务，返回文字和目标 Agent 实际生成的图片、视频、文档等附件的 AUN FS 引用；可能使用工具、读写文件及访问网络，须逐次确认。附件上传失败则调用失败。",
-      contract_revision: acceptsImages ? "3" : "2",
-      params_schema: { type: "object", required: ["task"], properties: { task: { type: "string", minLength: 1, maxLength: 20_000, pattern: "\\S" }, ...(acceptsImages ? { attachments: imageSchema } : {}) }, additionalProperties: false },
-      result_schema: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 1, maxLength: 60_000 }, attachments: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", required: ["owner_aid", "object_key", "filename", "content_type", "size_bytes", "sha256"], properties: { owner_aid: { type: "string", minLength: 1 }, object_key: { type: "string", minLength: 1 }, filename: { type: "string", minLength: 1 }, content_type: { type: "string", minLength: 1 }, size_bytes: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, additionalProperties: false } } }, additionalProperties: false },
+      contract_revision: acceptsInteractions ? "4" : acceptsImages ? "3" : "2",
+      params_schema: { type: "object", required: ["task"], properties: { task: { type: "string", minLength: 1, maxLength: 20_000, pattern: "\\S" }, ...(acceptsImages ? { attachments: imageSchema } : {}), ...(acceptsInteractions ? { interactionMode: { enum: ["task-bound"] } } : {}) }, additionalProperties: false },
+      result_schema: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 1, maxLength: 60_000 }, ...(acceptsInteractions ? { interaction: interactionSchema } : {}), attachments: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", required: ["owner_aid", "object_key", "filename", "content_type", "size_bytes", "sha256"], properties: { owner_aid: { type: "string", minLength: 1 }, object_key: { type: "string", minLength: 1 }, filename: { type: "string", minLength: 1 }, content_type: { type: "string", minLength: 1 }, size_bytes: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, additionalProperties: false } } }, additionalProperties: false },
       effects: ["state.read", "state.write", "data.egress", "data.local_write", "credential.access", "code.execute", "system.interact"],
       auth_required: true, require_confirm: true, idempotency: "keyed",
       allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600,
@@ -41,20 +42,22 @@ export function createTaskAbility(handle: (request: AgentRequest) => Promise<Age
     handler: async (params, { signal, uploadAttachments, onMessage, aunExecution }) => {
       signal.throwIfAborted();
       const task = (params as { task?: unknown } | null)?.task;
-      if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["task", ...(acceptsImages ? ["attachments"] : [])].includes(key)) || typeof task !== "string" || !task.trim() || task.length > 20_000) throw new Error("任务参数必须包含 1 至 20,000 字符的非空 task，且不能包含未声明字段");
+      if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["task", ...(acceptsImages ? ["attachments"] : []), ...(acceptsInteractions ? ["interactionMode"] : [])].includes(key)) || typeof task !== "string" || !task.trim() || task.length > 20_000) throw new Error("任务参数必须包含 1 至 20,000 字符的非空 task，且不能包含未声明字段");
+      const interactionMode = (params as { interactionMode?: unknown }).interactionMode;
+      if (interactionMode !== undefined && (!acceptsInteractions || interactionMode !== "task-bound")) throw new Error("任务交互模式无效");
       const images = acceptsImages ? inputImages((params as { attachments?: unknown }).attachments) : [];
-      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(aunExecution ? { aunExecution } : {}), ...(images.length ? { attachments: images } : {}), ...(onMessage ? { onMessage } : {}) }), signal);
+      const response = await abortable(handle({ task, ...(interactionMode === "task-bound" ? { interactionMode } : {}), sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(aunExecution ? { aunExecution } : {}), ...(images.length ? { attachments: images } : {}), ...(onMessage ? { onMessage } : {}) }), signal);
       const items = response.attachments?.length ? response.attachments : asAttachments(response.images);
       validateAttachments(items);
       let text = response.text?.trim() ? (onMessage ? response.text : response.text.trim()) : "";
       if (!text && !items.length) throw new Error("任务未返回文字或附件，不能确认执行结果");
       if (text.length > 60_000) throw new Error("任务返回文字超过 60,000 字符，未截断或宣称交付完成");
-      if (!items.length) return { text };
+      if (!items.length) return { text, ...(acceptsInteractions && response.interaction ? { interaction: response.interaction } : {}) };
       if (!uploadAttachments) throw new Error("宿主未提供认证附件上传入口，附件未交付");
       const attachments = await abortable(uploadAttachments(items), signal);
       signal.throwIfAborted();
       if (!Array.isArray(attachments) || attachments.length !== items.length) throw new Error("AUN FS 附件上传结果不完整，不能确认交付");
-      return { text: text || "附件已通过 AUN FS 交付。", attachments };
+      return { text: text || "附件已通过 AUN FS 交付。", attachments, ...(acceptsInteractions && response.interaction ? { interaction: response.interaction } : {}) };
     },
   };
 }

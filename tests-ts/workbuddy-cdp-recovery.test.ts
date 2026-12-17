@@ -157,7 +157,7 @@ test("WorkBuddy 等待超过一分钟也不发送周期聊天消息，最终结�
   await tick(t);
   assert.deepEqual(await result, { text: "完成结果" });
   await tick(t, 60);
-  assert.deepEqual(messages, []);
+  assert.deepEqual(messages, ["完成结果"]);
 });
 
 for (const source of ["正文", "内部思考"] as const) test(`WorkBuddy ${source}流更新延长空闲期限，停止更新后仍会超时`, async t => {
@@ -225,7 +225,7 @@ for (const kind of ["断线", "发送失败", "请求超时", "发送确认丢�
     void result.catch(() => undefined);
     await flush();
     await tick(t, 5);
-    assert.deepEqual(await result, { text: "", attachments: [attachment] });
+    assert.deepEqual(await result, { text: "已完成第一步", attachments: [attachment] });
     assert.equal(reconnects, 1);
     assert.equal(inputs, 1);
     assert.equal(sends, 1);
@@ -259,6 +259,79 @@ test("WorkBuddy 页面脚本错误不会当成断线重连", async t => {
   const result = assert.rejects(client.waitForReply(new Set(), 2000), /页面 JS 异常/);
   await tick(t);
   await result;
+});
+
+test("WorkBuddy 正文增量在桌面仍生成时立即转发", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient() as any;
+  const chunks: Array<{ text: string; options?: { delta?: boolean } }> = [];
+  let polls = 0;
+  client.evaluate = async () => {
+    polls++;
+    const text = ["图", "图标", "图标完成"][Math.min(polls - 1, 2)];
+    return JSON.stringify([{ id: "new", text, finished: polls >= 3, stopped: false }]);
+  };
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  const result = client.waitForReply(new Set(), 5000, undefined, undefined, "peer", async (text: string, options: { delta?: boolean }) => {
+    chunks.push({ text, options });
+  });
+
+  await flush();
+  await tick(t);
+  assert.deepEqual(chunks, [{ text: "图", options: { delta: true } }]);
+  await tick(t);
+  assert.deepEqual(chunks, [
+    { text: "图", options: { delta: true } },
+    { text: "标", options: { delta: true } },
+  ]);
+  await tick(t);
+  assert.deepEqual(await result, { text: "图标完成" });
+  assert.deepEqual(chunks, [
+    { text: "图", options: { delta: true } },
+    { text: "标", options: { delta: true } },
+    { text: "完成", options: { delta: true } },
+  ]);
+});
+
+test("WorkBuddy 流式正文和积分选择返回完整结果，原话题可继续且只确认一次", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient() as any;
+  const chunks: Array<{ text: string; options?: { delta?: boolean } }> = [];
+  let polls = 0;
+  let clicks = 0;
+  client.cdp = async () => assert.fail("继续待确认任务不能重新输入消息");
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("finished:")) {
+      polls++;
+      return JSON.stringify(polls < 3 ? [
+        { id: "first", text: "已准备素材", finished: true, stopped: true },
+        { id: "second", text: polls === 1 ? "视频" : "视频已准备", finished: false, stopped: false },
+      ] : [{ id: "second", text: "视频已生成", finished: true, stopped: true }]);
+    }
+    if (expression.includes("option.click")) { clicks++; return true; }
+    if (expression.includes("JSON.stringify")) return '["first","second"]';
+    return true;
+  };
+  client.readInteraction = async () => polls === 2 ? {
+    prompt: "积分消耗较高，确认生成？", options: ["确认", "拒绝"], messageId: "second", initialText: "视频已准备",
+  } : undefined;
+  client.readArtifacts = async () => [];
+  const result = client.waitForReply(new Set(), 5000, undefined, undefined, "member-topic", async (text: string, options?: { delta?: boolean }) => { chunks.push({ text, options }); });
+  await tick(t);
+  assert.deepEqual(chunks, [{ text: "已准备素材\n\n视频", options: { delta: true } }]);
+  await tick(t);
+  assert.deepEqual(await result, { text: "已准备素材\n\n视频已准备\n\n积分消耗较高，确认生成？\n1. 确认\n2. 拒绝" });
+  assert.equal(client.pendingInteractionSessionId(), "member-topic");
+  assert.equal(chunks.map(item => item.text).join(""), "已准备素材\n\n视频已准备");
+  assert.deepEqual(await client.complete({ task: "0", sessionId: "member-topic" }), { text: "积分消耗较高，确认生成？\n1. 确认\n2. 拒绝" });
+  assert.equal(clicks, 0, "无效选项不能确认积分消费");
+  const continued = client.complete({ task: "1", sessionId: "member-topic" });
+  await flush();
+  await tick(t);
+  assert.deepEqual(await continued, { text: "视频已生成" });
+  assert.equal(clicks, 1);
+  assert.equal(client.pendingInteractionSessionId(), undefined);
 });
 
 test("WorkBuddy CDP 成功、发送失败和主动关闭均清理 pending", async t => {
@@ -410,7 +483,7 @@ test("WorkBuddy CDP 读取阻塞期间不发送周期等待聊天消息", async 
     await result;
   }
   await tick(t, 60);
-  assert.deepEqual(messages, []);
+  assert.deepEqual(messages, ["完成结果"]);
 });
 
 test("WorkBuddy 恢复耗尽截止时间仍保留首次故障和末次恢复原因", async t => {

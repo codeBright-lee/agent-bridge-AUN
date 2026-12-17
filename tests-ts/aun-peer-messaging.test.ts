@@ -64,6 +64,32 @@ test("TTL超时与发送不确定不重试，最晚启动时间之后仍接收�
   } finally { await f.cleanup(); }
 });
 
+test("结构化确认发送状态未知时用同一 responseId 幂等重试，重复回包不重复消费", async () => {
+  const f = await fixture();
+  try {
+    const response = { requestId: "task-one", interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", optionId: "option-one", responseId: "response-one" };
+    const confirm = { selfAid: input.selfAid, peerAid: input.peerAid, requestId: response.responseId, ttlSeconds: 3600,
+      payload: { type: "text", text: "", thread_id: "thread-one", request_id: response.responseId, interaction_response: response } };
+    let attempts = 0;
+    await assert.rejects(f.store.send(confirm, async () => { attempts++; throw new Error("连接中断"); }), /状态未知/);
+    assert.equal((await f.store.query({ selfAid: input.selfAid, peerAid: input.peerAid, requestId: response.responseId })).status, "unknown");
+    const retried = await f.store.send(confirm, async () => { attempts++; return { status: "sent" }; });
+    assert.equal(retried.status, "pending");
+    assert.equal(attempts, 2);
+    const restored = await AunPeerMessagingStore.open(f.file, { now: () => 1001 });
+    await restored.send(confirm, async () => { attempts++; return { status: "sent" }; });
+    assert.equal(attempts, 3, "重启可恢复仅落账或丢失回执的同一响应");
+    const event = { from: input.peerAid, to: input.selfAid, encrypted: true, payload: { type: "text", text: "该确认已处理。", thread_id: "thread-one", request_id: response.responseId, role: "reply", reply_state: "completed" } };
+    assert.equal(await restored.accept(input.selfAid, event), true);
+    assert.equal(await restored.accept(input.selfAid, event), false);
+    const completed = await restored.query({ selfAid: input.selfAid, peerAid: input.peerAid, requestId: response.responseId });
+    assert.equal(completed.status, "completed"); assert.equal(completed.replies?.length, 1);
+    await restored.send(confirm, async () => { attempts++; return { status: "sent" }; });
+    await assert.rejects(restored.send({ ...confirm, payload: { ...confirm.payload, interaction_response: { ...response, optionId: "other-option" } } }, async () => { attempts++; return { status: "sent" }; }), /幂等/);
+    assert.equal(attempts, 3);
+  } finally { await f.cleanup(); }
+});
+
 test("SDK返回非成功投递状态时立即报告状态码并保留unknown请求", async () => {
   const f = await fixture();
   try {

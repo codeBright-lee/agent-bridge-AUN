@@ -1,9 +1,11 @@
+import { isInteractionResponse, type AgentInteractionResponse } from "../../agent-interaction";
 import { AID_PATTERN } from "../../aid-pattern";
 import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messaging";
 
 /** 本工程 AUN 对端消息命令的最小参数面。输出格式由插件 HTTP 外壳统一封装。 */
 export const AUN_MESSAGE_USAGE =
-  "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--format json]\n"
+  "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--interaction-mode task-bound] [--format json]\n"
+  + "      aba aun message interaction-respond --self <本端AID> --to <对端AID> --thread <话题ID> --response '<结构化确认JSON>' [--format json]\n"
   + "      aba aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]";
 
 export class MessageCliError extends Error {
@@ -22,6 +24,7 @@ type MessageSendCommand = {
   encrypt: "yes" | "no" | "auto";
   waitMs?: number;
   ttlSeconds?: number;
+  interactionMode?: "task-bound";
 };
 
 type MessageQueryCommand = {
@@ -32,7 +35,8 @@ type MessageQueryCommand = {
   attachmentOutput?: boolean;
 };
 
-export type MessageCommand = MessageSendCommand | MessageQueryCommand;
+type MessageInteractionCommand = { action: "interaction-respond"; selfAid: string; peerAid: string; threadId: string; response: AgentInteractionResponse };
+export type MessageCommand = MessageSendCommand | MessageQueryCommand | MessageInteractionCommand;
 
 const valuePattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 
@@ -74,7 +78,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
   const args = [...argv];
   if (args[0] === "message") args.shift();
   const action = args.shift();
-  if (action !== "send" && action !== "query") invalid(AUN_MESSAGE_USAGE);
+  if (action !== "send" && action !== "query" && action !== "interaction-respond") invalid(AUN_MESSAGE_USAGE);
 
   const values: string[] = [];
   const options = new Map<string, string | true>();
@@ -99,8 +103,8 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
     const key = arg.slice(2);
     const booleanOption = key === "attachment-output";
     const allowed = action === "send"
-      ? ["self", "to", "thread", "text", "encrypt", "wait", "wait-ms", "ttl", "ttl-seconds"]
-      : ["self", "to", "attachment-output"];
+      ? ["self", "to", "thread", "text", "encrypt", "wait", "wait-ms", "ttl", "ttl-seconds", "interaction-mode"]
+      : action === "interaction-respond" ? ["self", "to", "thread", "response"] : ["self", "to", "attachment-output"];
     if (!allowed.includes(key) || options.has(key) || key === "wait-ms" && options.has("wait") || key === "wait" && options.has("wait-ms")
       || key === "ttl-seconds" && options.has("ttl") || key === "ttl" && options.has("ttl-seconds")) invalid(`不支持或重复的消息参数：${arg}`);
     if (booleanOption) {
@@ -114,6 +118,14 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
 
   const selfAid = requiredAid(typeof options.get("self") === "string" ? options.get("self") as string : undefined, "--self");
   const peerAid = requiredAid(typeof options.get("to") === "string" ? options.get("to") as string : undefined, "--to");
+  if (action === "interaction-respond") {
+    if (values.length) invalid("interaction-respond 不接受位置参数");
+    const threadId = requiredId(options.get("thread") as string | undefined, "--thread");
+    let response: unknown;
+    try { response = JSON.parse(options.get("response") as string); } catch { invalid("--response 需要结构化确认 JSON"); }
+    if (!isInteractionResponse(response)) invalid("--response 字段无效");
+    return { action, selfAid, peerAid, threadId, response };
+  }
   if (action === "query") {
     if (values.length !== 1) invalid("query 需要一个原请求 ID");
     const requestId = requiredId(values[0], "请求 ID");
@@ -125,6 +137,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
   const text = typeof options.get("text") === "string" ? options.get("text") as string : undefined;
   if (!text || !text.trim()) invalid("--text 需要非空正文");
   if (options.has("attachment-output")) invalid("--attachment-output 只适用于 query");
+  if (options.has("interaction-mode") && options.get("interaction-mode") !== "task-bound") invalid("--interaction-mode 只支持 task-bound");
   const encryptValue = options.get("encrypt");
   const encrypt = encryptValue === undefined ? "yes" : encryptValue === "yes" || encryptValue === "auto" || encryptValue === "no" ? encryptValue : invalid("--encrypt 只能是 yes、no 或 auto");
   if (encrypt === "no") throw new MessageCliError("NOT_SUPPORTED", "AUN 对端消息必须使用加密发送，不支持 --encrypt no");
@@ -135,6 +148,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
   if (ttlMilliseconds !== undefined && ttlMilliseconds % 1000) invalid("--ttl 必须是整数秒");
   return {
     action, selfAid, peerAid, threadId, text, encrypt,
+    ...(options.has("interaction-mode") ? { interactionMode: "task-bound" as const } : {}),
     ...(waitMs === undefined ? {} : { waitMs }),
     ...(ttlMilliseconds === undefined ? {} : { ttlSeconds: ttlMilliseconds / 1000 }),
   };
@@ -146,10 +160,15 @@ export async function executeMessageCommand(command: MessageCommand, port: AunPe
     const record = await port.send({
       selfAid: command.selfAid,
       peerAid: command.peerAid,
-      payload: { type: "text", text: command.text, thread_id: command.threadId },
+      payload: { type: "text", text: command.text, thread_id: command.threadId, ...(command.interactionMode ? { interaction_mode: command.interactionMode } : {}) },
       ...(command.waitMs === undefined ? {} : { waitMs: command.waitMs }),
       ...(command.ttlSeconds === undefined ? {} : { ttlSeconds: command.ttlSeconds }),
     });
+    return { action: command.action, record };
+  }
+  if (command.action === "interaction-respond") {
+    const record = await port.send({ selfAid: command.selfAid, peerAid: command.peerAid, requestId: command.response.responseId,
+      payload: { type: "text", text: "", thread_id: command.threadId, request_id: command.response.responseId, interaction_response: command.response }, ttlSeconds: 3600 });
     return { action: command.action, record };
   }
   const record = await port.query({ selfAid: command.selfAid, peerAid: command.peerAid, requestId: command.requestId, ...(command.attachmentOutput ? { attachmentOutput: true } : {}) });

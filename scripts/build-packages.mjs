@@ -11,6 +11,7 @@ for (const id of ids) {
   await rm(join(root, "packages", id, "dist"), { recursive: true, force: true });
   await mkdir(target, { recursive: true });
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
+  await cp(join(compiled, "agent-interaction.js"), join(target, "agent-interaction.js"));
   await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
   if (["qwenwork", "workbuddy", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt"].includes(id)) {
     await mkdir(join(target, "desktop-layouts"), { recursive: true });

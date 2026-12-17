@@ -103,3 +103,12 @@ test("同话题重复发送生成独立请求，认证文本只精确关联原 r
     assert.equal((await store.query({ selfAid, peerAid, requestId: first.record.requestId })).status, "pending");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test("消息确认命令只发送显式结构化响应，不发送普通任务正文", async () => {
+  const response = { requestId: "original-task", interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", optionId: "native-option", responseId: "response-one" };
+  const f = fixture();
+  await executeMessageCommand(parseMessageCommand(["interaction-respond", "--self", selfAid, "--to", peerAid, "--thread", threadId, "--response", JSON.stringify(response)]), f.port);
+  assert.deepEqual(f.sends, [{ selfAid, peerAid, requestId: "response-one", payload: { type: "text", text: "", thread_id: threadId, request_id: "response-one", interaction_response: response }, ttlSeconds: 3600 }]);
+  assert.throws(() => parseMessageCommand(["interaction-respond", "--self", selfAid, "--to", peerAid, "--thread", threadId, "--response", JSON.stringify({ ...response, text: "确认" })]), /无效/);
+  assert.equal((parseMessageCommand([...sendArgs, "--interaction-mode", "task-bound"]) as any).interactionMode, "task-bound");
+});

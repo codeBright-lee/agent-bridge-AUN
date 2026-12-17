@@ -1,6 +1,6 @@
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { AgentOperationError, errorDetails } from "../../agent";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
@@ -9,9 +9,10 @@ import type { LayoutIdentity, LayoutOperation, LayoutProfile, LayoutProbe } from
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import { WorkbuddyCollaborationTools, type WorkbuddyCollaborationCallbacks } from "./collaboration-tools";
 function sleep(ms: number): Promise<void> { return new Promise((resolve) => setTimeout(resolve, ms)); }
+import { isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
-type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: string; initialText?: string; sessionId?: string };
+type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
 type PreparationRequest = Pick<AgentRequest, "signal" | "onMessage">;
 type PreparationRecovery = { stage: string; attempts: number; request?: PreparationRequest };
 const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"]';
@@ -41,6 +42,7 @@ export interface WorkbuddyClient {
   readonly attachmentInput?: boolean;
   complete?(request: AgentRequest, expert?: string, newTask?: boolean, expectedConversationId?: string | null, expectedBlankTaskToken?: string, nativeInput?: boolean): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
+  respondInteraction?(response: AgentInteractionResponse, sessionId: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse>;
   conversationId?(request?: PreparationRequest): Promise<string | undefined>;
   blankTaskToken?(): Promise<string | undefined>;
   activateConversation?(conversationId: string, checkBusy?: boolean, request?: PreparationRequest): Promise<void>;
@@ -432,9 +434,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       else if (expectedConversationId === null && !await this.evaluate(conversationMatches)) throw new Error("WorkBuddy 桌面任务与预期会话不符，未输入消息或确认选项");
       if (!this.pendingInteraction && request.sessionId && !newTask && !expert) {
         const interaction = await this.readInteraction(expectedConversationId);
-        if (interaction) this.pendingInteraction = { ...interaction, sessionId: request.sessionId };
+        if (interaction) this.pendingInteraction = { ...interaction, sessionId: request.sessionId, ...(request.interactionMode === "task-bound" ? { taskBound: true } : {}) };
       }
       if (this.pendingInteraction) {
+        if (this.pendingInteraction.taskBound) throw new Error("WorkBuddy 原任务正在等待结构化确认，普通正文不能代替确认");
         if (this.pendingInteraction.sessionId && this.pendingInteraction.sessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
         stage = "继续 WorkBuddy 待确认的任务";
         return await this.continueInteraction(text, timeoutMs, request.onMessage, request.signal, expectedConversationId);
@@ -547,7 +550,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
       }
       stage = "等待 WorkBuddy 回复（任务已提交，桌面未被停止）";
-      const response = await this.waitForReply(beforeIds, timeoutMs, undefined, undefined, request.sessionId, request.onMessage, request.signal, expectedConversationId ?? undefined, submissionError);
+      const response = await this.waitForReply(beforeIds, timeoutMs, undefined, undefined, request.sessionId, request.onMessage, request.signal, expectedConversationId ?? undefined, submissionError, request.interactionMode === "task-bound");
       if (this.pendingInteraction && temporaryPaths.length) this.pendingInteractionCleanup = temporaryPaths;
       return expectedBlankTaskToken ? { ...response, sessionId: expectedConversationId ?? undefined } : response;
       } catch (error) { failure = error; throw error; }
@@ -566,7 +569,22 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       throw new AgentOperationError("WORKBUDDY_TASK_FAILED", stage, error);
     }
   }
-  private async continueInteraction(answer: string, timeoutMs: number, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null): Promise<AgentResponse> {
+  async respondInteraction(response: AgentInteractionResponse, sessionId: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse> {
+    const pending = this.pendingInteraction;
+    const snapshot = pending?.snapshot;
+    if (!isInteractionResponse(response) || !pending || !snapshot || pending.sessionId !== sessionId
+      || response.interactionId !== snapshot.interactionId || response.revision !== snapshot.revision || response.sessionId !== snapshot.sessionId) throw new Error("WorkBuddy 待确认任务不存在、已处理或会话及版本不一致");
+    const index = snapshot.options.findIndex(option => option.optionId === response.optionId);
+    if (index < 0) throw new Error("WorkBuddy 原生选项不存在，未确认");
+    signal?.throwIfAborted();
+    if (await this.conversationState(snapshot.sessionId) !== "match") throw new Error("WorkBuddy 桌面会话变化，未确认");
+    const current = await this.readInteraction(snapshot.sessionId);
+    if (!current || current.prompt !== pending.prompt || current.messageId !== pending.messageId || JSON.stringify(current.options) !== JSON.stringify(pending.options)) throw new Error("WorkBuddy 待确认选项已变化或过期，未确认");
+    // 点击前消费凭证；传输故障只读取原任务，不能再次消费积分。
+    delete pending.snapshot;
+    return this.continueInteraction(String(index + 1), WORKBUDDY_MAX_WAIT_MS, onMessage, signal, snapshot.sessionId, pending);
+  }
+  private async continueInteraction(answer: string, timeoutMs: number, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, expectedInteraction?: WorkbuddyInteraction): Promise<AgentResponse> {
     const interaction = this.pendingInteraction!;
     const index = interactionChoice(answer, interaction.options);
     if (index === undefined) return { text: formatInteraction(interaction) };
@@ -579,13 +597,20 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       signal?.throwIfAborted();
       if (!await this.evaluate(`(() => {
         if (!(${conversationMatches})) return false;
-        const options = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false; option.click(); return true;
+        const options = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})];
+        ${expectedInteraction ? `const root = options[0]?.closest('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval') || options[0]?.parentElement;
+        const rawOptions = options.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean);
+        let prompt = root?.innerText?.trim() || ''; for (const label of rawOptions) prompt = prompt.replace(label, '');
+        const labels = rawOptions.map(label => label.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim());
+        const messageId = options[0]?.closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined;
+        if (messageId !== ${JSON.stringify(expectedInteraction.messageId)} || prompt.replace(/\\n{2,}/g, '\\n').trim() !== ${JSON.stringify(expectedInteraction.prompt)} || JSON.stringify(labels) !== ${JSON.stringify(JSON.stringify(expectedInteraction.options))}) return false;` : ""}
+        const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false; option.click(); return true;
       })()`)) throw new Error("WorkBuddy 选择项不可用或桌面会话已切换，未确认选项");
     } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
     this.pendingInteraction = undefined;
     let failure: unknown;
     try {
-      const response = await this.waitForReply(beforeIds, timeoutMs, interaction.messageId, interaction.initialText, interaction.sessionId, onMessage, signal, expectedConversationId ?? undefined, submissionError);
+      const response = await this.waitForReply(beforeIds, timeoutMs, interaction.continuationMessageId ?? interaction.messageId, interaction.initialText, interaction.sessionId, onMessage, signal, expectedConversationId ?? undefined, submissionError, interaction.taskBound);
       if (!this.pendingInteraction) this.pendingInteractionCleanup = undefined;
       return response;
     } catch (error) { failure = error; throw error; }
@@ -600,7 +625,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       }
     }
   }
-  private async waitForReply(beforeIds: Set<string>, timeoutMs: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, initialReadError?: WorkbuddyCdpTransportError): Promise<AgentResponse> {
+  private async waitForReply(beforeIds: Set<string>, timeoutMs: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, initialReadError?: WorkbuddyCdpTransportError, taskBound = false): Promise<AgentResponse> {
     if (expectedConversationId === null) throw conversationChangedError();
     timeoutMs = Math.min(timeoutMs, WORKBUDDY_MAX_WAIT_MS);
     const started = Date.now();
@@ -651,7 +676,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     };
     const previousText = new Map<string, string>();
     const stablePolls = new Map<string, number>();
-    const forwarded = new Set<string>();
+    let forwarded = "";
     let progressSignature = "";
     try {
       while (Date.now() < (signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline)) {
@@ -734,16 +759,28 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           progressSignature = currentProgress;
           deadline = Date.now() + timeoutMs;
         }
+        const reply = candidates.map((item) => item.text?.trim()).filter((text): text is string => Boolean(text)).join("\n\n");
+        if (onMessage && reply.startsWith(forwarded) && reply.length > forwarded.length) {
+          await onMessage(reply.slice(forwarded.length), { delta: true });
+          forwarded = reply;
+        }
         if (interaction) {
-          const body = candidates.map((item) => item.text?.trim()).filter((text): text is string => Boolean(text && !forwarded.has(text)));
-          if (onMessage) for (const text of body) { await onMessage(text); forwarded.add(text); }
           const latest = candidates.at(-1) ?? current.at(-1);
-          this.pendingInteraction = { ...interaction, messageId: interaction.messageId ?? latest?.id ?? undefined, initialText: interaction.initialText ?? latest?.text ?? "", sessionId };
-          return { text: [...(onMessage ? [] : body), formatInteraction(this.pendingInteraction)].join("\n\n") };
+          this.pendingInteraction = { ...interaction, continuationMessageId: interaction.messageId ?? latest?.id ?? undefined,
+            initialText: interaction.messageId ? interaction.initialText ?? latest?.text ?? "" : latest?.text ?? "", sessionId, ...(taskBound ? { taskBound: true } : {}) };
+          const nativeSessionId = originalConversationId;
+          let snapshot: AgentInteraction | undefined;
+          if (nativeSessionId && interaction.options.length <= 32) {
+            const revision = createHash("sha256").update(JSON.stringify([nativeSessionId, interaction.messageId, interaction.prompt, interaction.options])).digest("hex");
+            snapshot = { interactionId: randomUUID(), revision, sessionId: nativeSessionId, prompt: interaction.prompt, options: interaction.options.map((label, index) => ({
+              optionId: `${revision}:${index}`, label,
+            })) };
+            this.pendingInteraction.snapshot = snapshot;
+          }
+          return { text: [reply, formatInteraction(this.pendingInteraction)].filter(Boolean).join("\n\n"), ...(snapshot ? { interaction: snapshot } : {}) };
         }
         const latest = candidates.at(-1);
         const completed = candidates.filter((item) => item.finished || Boolean(item.stopped && (stablePolls.get(item.id!) ?? 0) >= 2));
-        const reply = candidates.map((item) => item.text?.trim()).filter((text) => text && !forwarded.has(text)).join("\n\n");
         const latestComplete = latest && (latest.finished || Boolean(latest.stopped && (stablePolls.get(latest.id!) ?? 0) >= 2));
         if (latestComplete && completed.length) {
           let attachments: AgentAttachment[];
@@ -757,17 +794,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             throw new AgentOperationError("WORKBUDDY_ARTIFACT_READ_FAILED", "读取 WorkBuddy 已完成任务的产物（尚未上传 AUN FS）", error);
           }
           if (attachments.length) return { text: reply ?? "", attachments };
-          if (reply || forwarded.size) return { text: reply };
+          if (reply || forwarded) return { text: reply };
           if (signal?.aborted && latest.finished) throw new AgentOperationError("WORKBUDDY_REQUEST_CANCELLED", "等待 WorkBuddy 取消后的任务结束", new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件"));
-        }
-        if (onMessage) {
-          for (const item of candidates) {
-            const text = item.text?.trim();
-            if (text && (stablePolls.get(item.id!) ?? 0) >= 2 && !forwarded.has(text)) {
-              await onMessage(text);
-              forwarded.add(text);
-            }
-          }
         }
       }
       throw timeoutError();
