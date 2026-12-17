@@ -17,12 +17,11 @@
     <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
     <Property Id="MsiLogging" Value="voicewarmup" />
     <Property Id="ARPCOMMENTS" Value="Bridge 后台与办公 AI 连接；支持修改配置、修复重装及可选数据清理卸载。" />
-    <Property Id="INSTALLFOLDER" Secure="yes">
-      <RegistrySearch Id="CurrentBridgeRoot" Root="HKCU" Key="Software\agent-bridge-aun" Name="InstallLocation" Type="raw" />
-    </Property>
+    <Property Id="INSTALLFOLDER" Secure="yes" />
     <Property Id="BRIDGE_EXISTING_ROOT" Secure="yes">
       <RegistrySearch Id="ExistingBridgeRoot" Root="HKCU" Key="Software\agent-bridge-aun" Name="InstallLocation" Type="raw" />
     </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[BRIDGE_EXISTING_ROOT]" After="AppSearch" Sequence="both" Condition="NOT INSTALLFOLDER AND BRIDGE_EXISTING_ROOT" />
     <Property Id="BRIDGE_PREVIOUS_ROOT">
       <RegistrySearch Id="PreviousBridgeRoot" Root="HKCU" Key="Software\mu-agent-bridge" Name="InstallLocation" Type="raw" />
     </Property>

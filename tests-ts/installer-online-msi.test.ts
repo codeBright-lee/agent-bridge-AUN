@@ -183,6 +183,8 @@ test("升级显示可修改目录，并独立保留旧目录供备份与释放�
   assert.match(upgrade, /Type="PathEdit"[^>]*Property="INSTALLFOLDER"/);
   assert.match(upgrade, /Event="SetTargetPath" Value="INSTALLFOLDER"/);
   assert.match(wxs, /Property Id="BRIDGE_EXISTING_ROOT" Secure="yes"/);
+  assert.doesNotMatch(wxs, /<Property Id="INSTALLFOLDER"[^>]*>\s*<RegistrySearch/, "注册表搜索不能覆盖用户选择的新目录");
+  assert.match(wxs, /<SetProperty Id="INSTALLFOLDER" Value="\[BRIDGE_EXISTING_ROOT\]"[^>]*Condition="NOT INSTALLFOLDER AND BRIDGE_EXISTING_ROOT"/);
   assert.match(wxs, /Id="UseExistingBridgeRoot" Directory="BRIDGE_ACTION_ROOT" Value="\[BRIDGE_EXISTING_ROOT\]"/);
   assert.match(wxs, /Action="UseExistingBridgeRoot" Before="UseLegacyBridgeRoot"/);
 });
