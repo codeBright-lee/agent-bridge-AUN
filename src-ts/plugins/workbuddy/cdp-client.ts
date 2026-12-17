@@ -15,7 +15,8 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
 type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
 type PreparationRequest = Pick<AgentRequest, "signal" | "onMessage">;
 type PreparationRecovery = { stage: string; attempts: number; request?: PreparationRequest };
-const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"]';
+const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"],[class*="_questionFloating_"] [role="button"]:has([data-opt-key])';
+const interactionRootSelector = '[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval,[class*="_questionFloating_"]';
 export const WORKBUDDY_MAX_WAIT_MS = 20 * 60 * 1000;
 class WorkbuddyCdpTransportError extends Error {}
 class WorkbuddyConversationStateUnknownError extends Error {}
@@ -609,16 +610,29 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     let submissionError: WorkbuddyCdpTransportError | undefined;
     try {
       signal?.throwIfAborted();
-      if (!await this.evaluate(`(() => {
+      if (!await this.evaluate(`(async () => {
         if (!(${conversationMatches})) return false;
         const options = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})];
-        ${expectedInteraction ? `const root = options[0]?.closest('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval') || options[0]?.parentElement;
+        ${expectedInteraction ? `const root = options[0]?.closest(${JSON.stringify(interactionRootSelector)}) || options[0]?.parentElement;
         const rawOptions = options.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean);
-        let prompt = root?.innerText?.trim() || ''; for (const label of rawOptions) prompt = prompt.replace(label, '');
+        let prompt = root?.matches?.('[class*="_questionFloating_"]') ? root.querySelector('[class*="_title_"]')?.innerText?.trim() || '' : root?.innerText?.trim() || ''; for (const label of rawOptions) prompt = prompt.replace(label, '');
         const labels = rawOptions.map(label => label.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim());
         const messageId = options[0]?.closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined;
         if (messageId !== ${JSON.stringify(expectedInteraction.messageId)} || prompt.replace(/\\n{2,}/g, '\\n').trim() !== ${JSON.stringify(expectedInteraction.prompt)} || JSON.stringify(labels) !== ${JSON.stringify(JSON.stringify(expectedInteraction.options))}) return false;` : ""}
-        const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false; option.click(); return true;
+        const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false;
+        const floating = option.closest('[class*="_questionFloating_"]');
+        const submit = floating?.matches?.('[class*="_questionFloating_"]') ? floating.querySelector('button[aria-label="发送"]') : undefined;
+        const title = submit && floating.querySelector('[class*="_title_"]')?.innerText?.trim();
+        if (floating?.matches?.('[class*="_questionFloating_"]') && (!submit || submit.disabled || floating.querySelector('[class*="_pageInfo_"]')?.textContent?.trim() !== '1/1')) return false;
+        option.click();
+        if (submit) {
+          // 新版浮层先选择再发送；等 React 更新后核对选中项，不能提交默认答案。
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          if (!floating.isConnected || !String(option.className).includes('_selected_') || submit.disabled || submit.getAttribute('aria-disabled') === 'true'
+            || floating.querySelector('[class*="_title_"]')?.innerText?.trim() !== title) return false;
+          submit.click();
+        }
+        return true;
       })()`)) throw new Error("WorkBuddy 选择项不可用或桌面会话已切换，未确认选项");
     } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
     this.pendingInteraction = undefined;
@@ -819,7 +833,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   private async readInteraction(expectedConversationId?: string | null): Promise<WorkbuddyInteraction | undefined> {
     const conversationState = expectedConversationId === undefined ? "'match'" : this.layoutConversationState(expectedConversationId);
-    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify((() => { const nodes = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; if (!nodes.length) return null; const root = nodes[0].closest('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval') || nodes[0].parentElement; const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean); let prompt = root?.innerText?.trim() || ''; for (const option of rawOptions) prompt = prompt.replace(option, ''); return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()), messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined, initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '' }; })()); })()`);
+    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify((() => { const nodes = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; if (!nodes.length) return null; const root = nodes[0].closest(${JSON.stringify(interactionRootSelector)}) || nodes[0].parentElement; const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean); let prompt = root?.matches?.('[class*="_questionFloating_"]') ? root.querySelector('[class*="_title_"]')?.innerText?.trim() || '' : root?.innerText?.trim() || ''; for (const option of rawOptions) prompt = prompt.replace(option, ''); return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()), messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined, initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '' }; })()); })()`);
     if (raw === false) throw conversationChangedError();
     if (raw === '__WORKBUDDY_STATE_UNKNOWN__') throw new WorkbuddyConversationStateUnknownError('WorkBuddy 会话状态暂时未知，等待页面恢复');
     if (!raw || raw === "null" || raw === "undefined") return undefined;

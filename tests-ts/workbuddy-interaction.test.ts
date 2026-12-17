@@ -5,6 +5,46 @@ import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
+for (const changed of ["none", "detached", "question"]) test(`WorkBuddy 新版问题浮层读取选项并提交用户选择：${changed === "none" ? "取消不会误选继续" : changed === "question" ? "题目变化不提交" : "浮层变化不提交"}`, async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  const prompt = "生成图片将消耗约 5–10 积分，是否继续？";
+  let title = prompt;
+  let selected = 0, submitted = -1, optionClicks = 0;
+  const root = {
+    isConnected: true, matches: (selector: string) => selector.includes('_questionFloating_'),
+    querySelector: (selector: string) => selector.includes('_title_') ? { innerText: title }
+      : selector.includes('_pageInfo_') ? { textContent: '1/1' }
+      : selector.includes('发送') ? { disabled: false, getAttribute: () => null, click: () => { submitted = selected; } } : undefined,
+  };
+  const options = ['继续生成', '取消'].map((label, index) => ({
+    innerText: `${index + 1}\n${label}`, disabled: false,
+    get className() { return `_optionItem_fixture ${selected === index ? '_selected_fixture' : ''}`; },
+    getAttribute: () => null,
+    closest: (selector: string) => selector.startsWith('.cr-agent') ? undefined : root,
+    click: () => { optionClicks++; selected = index; },
+  }));
+  client.layoutConversationState = () => "'match'";
+  client.layoutConversationMatches = () => 'true';
+  client.conversationState = async () => 'match';
+  client.evaluate = async (script: string) => runInNewContext(script, {
+    document: { querySelectorAll: (selector: string) => selector.includes('_questionFloating_') && selector.includes('[role="button"]') ? options : [] },
+    requestAnimationFrame: (callback: () => void) => { if (changed === "detached") root.isConnected = false; if (changed === "question") title = "另一条任务的积分确认"; callback(); },
+  });
+  const interaction = await client.readInteraction('native-task');
+  assert.ok(interaction, '必须识别 role=button 的问题选项');
+  assert.equal(interaction.prompt, prompt);
+  assert.deepEqual(Array.from(interaction.options), ['继续生成', '取消']);
+  const snapshot = { interactionId: 'question', revision: 'revision', sessionId: 'native-task', prompt,
+    options: [{ optionId: 'yes', label: '继续生成' }, { optionId: 'no', label: '取消' }] };
+  client.pendingInteraction = { ...interaction, snapshot, sessionId: 'logical-task', taskBound: true };
+  client.waitForReply = async () => ({ text: '已取消本次生成' });
+  const response = { requestId: 'original-task', interactionId: 'question', revision: 'revision', sessionId: 'native-task', optionId: 'no', responseId: 'response' };
+  if (changed !== "none") await assert.rejects(client.respondInteraction(response, 'logical-task'), /变化|不可用|未确认/);
+  else assert.equal((await client.respondInteraction(response, 'logical-task')).text, '已取消本次生成');
+  assert.equal(optionClicks, 1);
+  assert.equal(submitted, changed !== "none" ? -1 : 1);
+});
+
 for (const state of [
   { name: "原任务完成", conversationId: "native-task", messageId: "native-message", finished: true, cleared: true },
   { name: "浮层原消息完成", conversationId: "native-task", messageId: "native-message", finished: true, overlay: true, cleared: true },

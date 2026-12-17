@@ -54,6 +54,34 @@ async function fixture(work: (service: any, api: ChatApi, context: any, Type: an
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 
+test("管理员聊天保留原请求的图片回包并等待正文终态，不接受其它话题附件", async () => fixture(async (service, api) => {
+  const peerAid = 'doubao.agentid.cn';
+  const created = await service.run('chat-create', { peerAid, name: '图片验收' });
+  const threadId = created.thread.threadId, batchId = randomUUID();
+  await service.run('chat-send', { targets: [{ peerAid, threadId }], batchId, text: '生成图片' });
+  const original = api.command.bind(api);
+  let completed = false;
+  api.command = async <T>(argv: string[]): Promise<T> => {
+    if (argv[0] !== 'message' || argv[1] !== 'query') return original(argv);
+    const record = api.records.get(argv[2]);
+    const attachment = { owner_aid: peerAid, object_key: 'shared/image/icon.png', filename: '图标.png', content_type: 'image/png' };
+    return { data: { record: { ...record, status: completed ? 'completed' : 'pending', replies: [
+      { payload: { type: 'image', role: 'reply', request_id: record.requestId, thread_id: 'thread-other', attachments: [attachment] } },
+      { payload: { type: 'image', role: 'reply', request_id: record.requestId, thread_id: threadId, attachments: [attachment] } },
+      ...(completed ? [{ payload: { type: 'text', role: 'reply', reply_state: 'completed', text: '', request_id: record.requestId, thread_id: threadId } }] : []),
+    ] } } } as T;
+  };
+  const waiting = await service.run('chat-read', { peerAid, threadId });
+  assert.equal(waiting.messages.find((m: any) => m.role === 'user').status, 'pending');
+  assert.equal(waiting.messages.find((m: any) => m.role === 'user').streaming, true);
+  assert.equal(waiting.messages.filter((m: any) => m.role === 'assistant').length, 1);
+  assert.match(waiting.messages.find((m: any) => m.role === 'assistant').text, /!\[图标.png\]\(<https:\/\/doubao.agentid.cn\/shared\/image\/icon.png>\)/);
+  completed = true;
+  const done = await service.run('chat-read', { peerAid, threadId });
+  assert.equal(done.messages.find((m: any) => m.role === 'user').status, 'completed');
+  assert.equal(done.messages.filter((m: any) => m.role === 'assistant').length, 1);
+}));
+
 test("聊天仅列出当前已绑定 Agent，并为各收件人建立独立话题和历史", async () => fixture(async (service, api, context, Type) => {
   const listed = await service.run("chat-list", {});
   assert.equal(listed.bridgeAid, "bridge.agentid.cn"); assert.equal(listed.agents.length, 2);

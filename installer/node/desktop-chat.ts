@@ -87,15 +87,26 @@ export class DesktopChat {
   private replies(record: any, turn: Turn): any[] {
     const replies = [...(Array.isArray(record?.replies) ? record.replies : []), ...(record?.response ? [{ payload: record.response, receivedAt: turn.createdAt + 1 }] : [])];
     const seen = new Set<string>();
-    return replies.filter(reply => {
+    return replies.flatMap(reply => {
       const payload = reply?.payload;
-      if (payload?.type !== "text" || payload.thread_id !== turn.threadId || payload.request_id !== record.requestId || typeof payload.text !== "string" || !payload.text || seen.has(typeof payload.chunk_id === "string" ? payload.chunk_id : payload.text)) return false;
-      seen.add(typeof payload.chunk_id === "string" ? payload.chunk_id : payload.text); return true;
+      if (!payload || payload.thread_id !== turn.threadId || payload.request_id !== record.requestId) return [];
+      const text = payload.type === "text" ? payload.text : ["image", "video", "file"].includes(payload.type) && payload.role === "reply" && Array.isArray(payload.attachments)
+        ? payload.attachments.map((item: any) => {
+          if (item?.owner_aid !== turn.peerAid || typeof item.object_key !== "string" || !item.object_key.startsWith("shared/")
+            || item.object_key.split("/").some((part: string) => !part || part === "." || part === "..") || typeof item.filename !== "string") return "";
+          const url = new URL(typeof item.url === "string" ? item.url : `https://${turn.peerAid}/${item.object_key.split("/").map(encodeURIComponent).join("/")}`);
+          if (url.protocol !== "https:" || url.hostname !== turn.peerAid || url.username || url.password || url.port || url.hash) return "";
+          const label = item.filename.replace(/[\\[\]\r\n]/g, "_");
+          return `${payload.type === "image" ? "!" : ""}[${label}](<${url.href.replace(/>/g, "%3E")}>)`;
+        }).filter(Boolean).join("\n\n") : "";
+      const id = typeof payload.chunk_id === "string" ? payload.chunk_id : text;
+      if (typeof text !== "string" || !text || seen.has(id)) return [];
+      seen.add(id); return [{ ...reply, payload: { ...payload, text } }];
     });
   }
   private outcome(record: any, turn: Turn): Outcome {
     // 明确声明流式的回包等待终态；旧版无状态文字继续采用静默收集规则。
-    const streaming = record.replies?.some((reply: any) => reply.payload?.reply_state === "streaming");
+    const streaming = record.replies?.some((reply: any) => reply.payload?.reply_state === "streaming" || ["image", "video", "file"].includes(reply.payload?.type));
     return { status: !streaming && record.status !== "failed" && this.replies(record, turn).length ? "completed" : record.status, requestId: record.requestId, record };
   }
   private async current(thread: ChatThread): Promise<void> {
@@ -165,7 +176,7 @@ export class DesktopChat {
         ? [...(outcome.record.replies ?? [])].reverse().find((reply: any) => reply.payload?.type === "text" && reply.payload.thread_id === turn.threadId
           && reply.payload.request_id === outcome.requestId && reply.payload.role === "reply" && reply.payload.reply_state === "streaming" && isInteraction(reply.payload.interaction)) : undefined;
       messages.push({ id: turn.batchId, role: "user", text: turn.text, timestamp: turn.createdAt, status: outcome.status, collecting: outcome.record?.status === "pending" && outcome.status === "completed",
-        streaming: outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming"),
+        streaming: outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming" || ["image", "video", "file"].includes(reply.payload?.type)),
         ...(outcome.requestId ? { requestId: outcome.requestId } : {}), ...(interactionReply ? { interaction: interactionReply.payload.interaction } : {}), ...(outcome.error ? { error: outcome.error } : {}) });
       for (const reply of this.replies(outcome.record, turn)) {
         messages.push({ id: turn.batchId + ":" + (typeof reply.payload.chunk_id === "string" && requestPattern.test(reply.payload.chunk_id) ? reply.payload.chunk_id : digest(reply.payload.text).slice(0, 12)), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });

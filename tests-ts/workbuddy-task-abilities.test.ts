@@ -396,7 +396,7 @@ test("WorkBuddy CDP 待确认选项不受读取消息后出现的草稿阻拦", 
       __reactFiberTest: { memoizedProps: { viewConversationId: "native" } },
       cloneNode: () => ({ textContent: draft, querySelectorAll: () => [] }),
     };
-    const option = { disabled: false, getAttribute: () => null, click: () => { clicked++; } };
+    const option = { disabled: false, getAttribute: () => null, closest: () => null, click: () => { clicked++; } };
     client.evaluate = async (expression: string) => {
       if (expression.startsWith("JSON.stringify")) draft = "用户刚输入的草稿";
       return runInNewContext(expression, { document: {
