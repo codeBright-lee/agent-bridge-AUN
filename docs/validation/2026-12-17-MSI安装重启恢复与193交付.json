@@ -1,0 +1,216 @@
+{
+  "date": "2026-12-17",
+  "sourceCommit": "b9bc658251cc693deb3f42a0d438229aefd8c1c4",
+  "version": "1.0.148",
+  "npmPublished": false,
+  "tests": {
+    "npm": {
+      "tests": 3685,
+      "passed": 3643,
+      "failed": 0,
+      "skipped": 42
+    },
+    "installer": {
+      "tests": 111,
+      "passed": 110,
+      "failed": 0,
+      "skipped": 1
+    },
+    "additionalInstallerTests": 97,
+    "cliTests": 23,
+    "linuxUiTests": 129,
+    "windowsUiTests": 133,
+    "windowsInstallerTests": 2
+  },
+  "realRecovery": {
+    "passed": true,
+    "sourceCommit": "b9bc658251cc693deb3f42a0d438229aefd8c1c4",
+    "startedUtc": "2026-12-17T07:07:01.440Z",
+    "messagesSent": 0,
+    "beforeHealth": {
+      "status": "ready",
+      "details": {
+        "adapter": "doubao",
+        "transport": "cdp",
+        "port": 59553,
+        "cdp": true
+      }
+    },
+    "initialStoppedPids": [
+      6412
+    ],
+    "withoutCdp": [
+      {
+        "ProcessId": 12704,
+        "SessionId": 2,
+        "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+      }
+    ],
+    "unavailableHealth": {
+      "status": "disabled"
+    },
+    "afterHealth": {
+      "status": "ready",
+      "details": {
+        "adapter": "doubao",
+        "transport": "cdp",
+        "port": 61652,
+        "cdp": true
+      }
+    },
+    "afterProcesses": [
+      {
+        "ProcessId": 10408,
+        "SessionId": 2,
+        "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe --remote-debugging-port=61652"
+      }
+    ],
+    "bindingsUnchanged": true,
+    "actualPort": 61652,
+    "finishedUtc": "2026-12-17T07:07:16.446Z"
+  },
+  "msiVerification": {
+    "passed": true,
+    "historyBackVerified": true,
+    "aidVerification": {
+      "passed": true,
+      "names": [
+        "bridge",
+        "workbuddy",
+        "qwenwork",
+        "doubao",
+        "dsh",
+        "dsh-chrome",
+        "chatgpt",
+        "zcode",
+        "hermes",
+        "mobile"
+      ],
+      "checkedAids": 1000
+    },
+    "msiSha256": "b81de9dd1a5a78b6a2487589cae7a7a2a3b8c6aad2ac277cc69945da39414aa0",
+    "sourceCommit": "b9bc658251cc693deb3f42a0d438229aefd8c1c4",
+    "version": "1.0.148",
+    "properties": {
+      "BRIDGE_CREATE_STARTMENU": "1",
+      "BRIDGE_CREATE_DESKTOP": "1",
+      "ProductCode": "{B6E456F8-E8D2-4B81-A931-4E5601BB1F00}",
+      "ProductName": "Agent Bridge 桌面",
+      "ProductVersion": "1.0.148"
+    },
+    "payload": "C:\\Users\\molian\\agent-bridge-release148\\extracted\\LocalApp\\agent-bridge-aun",
+    "verifiedPortableFiles": 3332,
+    "verifiedDesktopFiles": 218,
+    "hiddenNodeActions": [
+      {
+        "target": "run-hidden \"[INSTALLFOLDER]runtime\\node.exe\" \"[INSTALLFOLDER]node\\entry.js\" msi-initialize",
+        "type": 2,
+        "source": "WindowsHost",
+        "action": "InitializeSilent"
+      },
+      {
+        "target": "run-hidden \"[BRIDGE_ACTION_ROOT]runtime\\node.exe\" -e \"const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),n=p.join(r,'node','desktop-network.js');if(f.existsSync(n)){const c=require(p.join(r,'node','common.js')),s=new(require(n).DesktopNetwork)(undefined,c.paths(r)),log=new c.Journal(c.paths(r));(async()=>{log.write('安装维护：正在停止手机共享进程，保留授权与设置。');const v=await s.ownedRuntime();if(v)await s.stop(v);else await s.assertUnoccupied();log.write('安装维护：手机共享进程已停止。');})().catch(e=>{log.error(e);process.exitCode=1;});}\" \"[BRIDGE_ACTION_ROOT].\"",
+        "type": 2,
+        "source": "WindowsHost",
+        "action": "ReleaseMobileFiles"
+      },
+      {
+        "target": "run-hidden \"[BRIDGE_ACTION_ROOT]runtime\\node.exe\" \"[BRIDGE_ACTION_ROOT]node\\entry.js\" stop",
+        "type": 66,
+        "source": "WindowsHost",
+        "action": "ReleaseBridgeFiles"
+      },
+      {
+        "target": "run-hidden \"[BRIDGE_ACTION_ROOT]runtime\\node.exe\" -e \"const f=require('node:fs'),p=require('node:path'),r=process.argv.at(1),d=p.join(process.argv.at(2),'.msi-upgrade'),a=p.join(r,'app'),b=p.join(r,'bundle.json');function check(){const m=JSON.parse(f.readFileSync(p.join(d,'bundle.json'),'utf8')),v=JSON.parse(f.readFileSync(p.join(d,'app','node_modules','agent-bridge-aun','package.json'),'utf8'));if(v.name!=='agent-bridge-aun'||typeof m.version!=='string'||v.version!==m.version||!f.statSync(p.join(d,'app','node_modules','agent-bridge-aun','dist','src-ts','cli.js')).isFile())throw new Error('升级备份不完整，请保留文件并检查。');if(f.existsSync(b)){const c=JSON.parse(f.readFileSync(b,'utf8'));if(c.version!==m.version||c.sourceCommit!==m.sourceCommit)throw new Error('升级备份与当前后台不一致，已保留原文件。');}}if(f.existsSync(d)){check();}else if(f.existsSync(a)&&f.existsSync(b)){f.mkdirSync(d,{recursive:true});try{f.cpSync(a,p.join(d,'app'),{recursive:true});f.copyFileSync(b,p.join(d,'bundle.json'));check();}catch(e){f.rmSync(d,{recursive:true,force:true});throw e;}}\" \"[BRIDGE_ACTION_ROOT].\" \"[INSTALLFOLDER].\"",
+        "type": 2,
+        "source": "WindowsHost",
+        "action": "PreserveBridgePayload"
+      },
+      {
+        "target": "run-hidden \"[INSTALLFOLDER]runtime\\node.exe\" \"[INSTALLFOLDER]node\\entry.js\" stop",
+        "type": 1026,
+        "source": "WindowsHost",
+        "action": "StopBridgeForUpgrade"
+      },
+      {
+        "target": "run-hidden \"[INSTALLFOLDER]runtime\\node.exe\" \"[INSTALLFOLDER]node\\entry.js\" stop",
+        "type": 1090,
+        "source": "WindowsHost",
+        "action": "StopBridgeForRepair"
+      },
+      {
+        "target": "run-hidden \"[INSTALLFOLDER]runtime\\node.exe\" \"[INSTALLFOLDER]node\\entry.js\" uninstall [CleanupBridge]",
+        "type": 1026,
+        "source": "WindowsHost",
+        "action": "CleanupBridge"
+      },
+      {
+        "target": "run-hidden \"[INSTALLFOLDER]runtime\\node.exe\" \"[INSTALLFOLDER]node\\entry.js\" retire-exe",
+        "type": 1026,
+        "source": "WindowsHost",
+        "action": "RetireLegacyExe"
+      }
+    ],
+    "actionSequence": {
+      "StopBridgeForRepair": 3999,
+      "LaunchDesktopTraySilent": 6602,
+      "LaunchConditions": 100,
+      "PrepareCleanupBridge": 3498,
+      "InstallFinalize": 6600,
+      "RegisterUser": 6000,
+      "CreateFolders": 3700,
+      "CostInitialize": 800,
+      "RemoveFolders": 3600,
+      "RegisterProduct": 6100,
+      "UseLegacyBridgeRoot": 1395,
+      "StopBridgeForUpgrade": 3497,
+      "PublishFeatures": 6300,
+      "ProcessComponents": 1600,
+      "InstallValidate": 1400,
+      "ReleaseBridgeFiles": 1398,
+      "InstallInitialize": 1500,
+      "ReleaseMobileFiles": 1397,
+      "FileCost": 900,
+      "RemoveShortcuts": 3200,
+      "SetARPINSTALLLOCATION": 1001,
+      "RemoveFiles": 3500,
+      "SetBridgeActionRoot": 1394,
+      "RemoveRegistryValues": 2600,
+      "PublishProduct": 6400,
+      "PreserveBridgePayload": 1399,
+      "CloseDesktop": 1396,
+      "RemoveDesktopLogin": 3495,
+      "WriteRegistryValues": 5000,
+      "AppSearch": 50,
+      "RetireLegacyExe": 4001,
+      "InitializeSilent": 6601,
+      "CleanupBridge": 3499,
+      "ValidateProductID": 700,
+      "RemoveExistingProducts": 1401,
+      "RemoveDesktopUpdates": 3496,
+      "UnpublishFeatures": 1800,
+      "FindRelatedProducts": 25,
+      "CostFinalize": 1000,
+      "CreateShortcuts": 4500,
+      "MigrateFeatureStates": 1200,
+      "InstallFiles": 4000
+    }
+  },
+  "delivery": {
+    "Passed": true,
+    "DeliveredPath": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.148.msi",
+    "Sha256": "b81de9dd1a5a78b6a2487589cae7a7a2a3b8c6aad2ac277cc69945da39414aa0",
+    "Bytes": 116134866,
+    "Removed": [
+      "agent-bridge-desktop-1.0.144.msi"
+    ],
+    "Remaining": [
+      {
+        "Name": "agent-bridge-desktop-1.0.148.msi",
+        "Length": 116134866,
+        "FullName": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.148.msi"
+      }
+    ],
+    "InstallationExecuted": false
+  }
+}
