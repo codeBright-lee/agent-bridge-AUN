@@ -226,6 +226,32 @@ test("旧安装跳过项仍预创建身份，既有关联未选时不检查连�
   } finally { await f.close(); }
 });
 
+test("预创建身份断开后可恢复原连接，并在稍后关联时复用原 AID", async () => {
+  const f = await fixture();
+  const disconnected = new Set<string>();
+  const api = new class extends FakeApi {
+    async command<T = any>(argv: string[]): Promise<T> {
+      if (argv[0] === "ownership" && disconnected.has(argv[1])) throw new Error("此 AID 尚未连接，请先恢复原身份连接");
+      if (argv[0] === "create") disconnected.delete(argv[1]);
+      return super.command<T>(argv);
+    }
+  }();
+  f.ui.identity = async initial => initial;
+  const options = { identitiesOnly: true, deferDesktopConnection: true, noDesktopRestart: true };
+  try {
+    const setup = () => new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["qwenwork", "workbuddy"].includes(id) ? "客户端.exe" : undefined, options).run();
+    const first = await setup();
+    for (const agent of Object.values(first.agents)) disconnected.add(agent.aid!);
+    assert.equal((await setup()).completed, true);
+    const aid = first.agents.qwenwork.aid!;
+    disconnected.add(aid);
+    const result: any = await desktopService(f, api).work("onboard", { agents: { qwenwork: { mode: "bind", aid } }, noDesktopRestart: false }, f.ui);
+    assert.equal(result.partial, false);
+    assert.equal(api.bindings[aid], "qwenwork");
+    assert.equal(new Set(api.created.map(argv => argv[1])).size, 3, "恢复连接不得注册其它身份");
+  } finally { await f.close(); }
+});
+
 test("预创建中断后核验同一身份，Owner 不符时保留并阻止关联", async () => {
   const f = await fixture(), api = new FakeApi();
   f.ui.identity = async initial => initial;

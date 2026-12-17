@@ -226,6 +226,17 @@ export class AutomaticSetup {
       throw error;
     }
   }
+  private async preparedOwnership(aid: string, bridgeAid: string): Promise<any> {
+    try { return (await this.api.command<any>(["ownership", aid])).data; }
+    catch (error) {
+      if (!/此 AID 尚未连接/.test(inspect(error, { depth: 6 }))) throw error;
+      const current = await this.localIdentities();
+      if (!current.aids.includes(aid) || !current.managedAids.includes(aid) || current.bindings[aid]) throw new OwnershipError(`预创建身份 ${aid} 已改变，未恢复或接管。`);
+      // create 对本工程已有本地身份只恢复连接，不重新注册或改变 Owner 声明。
+      await this.api.command(["create", aid, "--owner", bridgeAid]);
+      return (await this.api.command<any>(["ownership", aid])).data;
+    }
+  }
   private async testDesktop(state: Progress, id: string, label: string, file: string, connectionVerified = false): Promise<string> {
     const entry = state.agents[id], aid = entry.aid!;
     const current = await this.identities(`测试 ${id} 前核验`);
@@ -604,7 +615,7 @@ export class AutomaticSetup {
           if (current.bindings[aid] || Object.values(current.bindings).includes(id)) throw new Error("等待期间客户端或身份已有其它关联，保留现状。");
           const result = this.options.identitiesOnly && current.aids.includes(aid) ? undefined : await this.api.command<any>(["create", aid, "--owner", state.bridgeAid]);
           if (!result && !current.managedAids.includes(aid)) throw new OwnershipError(`身份 ${aid} 不在本工程创建账本中，未接管。`);
-          const ownership = (await this.api.command<any>(["ownership", aid])).data;
+          const ownership = await this.preparedOwnership(aid, state.bridgeAid);
           if (ownership?.type !== "agent" || ownership.declaredOwner !== state.bridgeAid) throw new OwnershipError(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
           if (result?.data?.status === "等待 Owner 确认") await this.api.command(["repair-owner", aid, "--owner", state.bridgeAid]);
           await this.owner(aid, state.bridgeAid, 120_000);
@@ -613,7 +624,7 @@ export class AutomaticSetup {
           const current = await this.localIdentities();
           if (!current.managedAids.includes(aid)) throw new Error("本工程本地身份已不可用，未关联。");
           if (preparedIdentity) {
-            const ownership = (await this.api.command<any>(["ownership", aid])).data;
+            const ownership = await this.preparedOwnership(aid, state.bridgeAid);
             if (ownership?.type !== "agent" || ownership.declaredOwner !== state.bridgeAid) throw new OwnershipError(`预创建身份 ${aid} 的 Owner 已改变，未关联。`);
             await this.owner(aid, state.bridgeAid, 120_000);
           }
