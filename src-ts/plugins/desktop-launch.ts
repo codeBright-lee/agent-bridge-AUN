@@ -315,9 +315,11 @@ foreach ($item in $roots) {
     $output = & taskkill.exe /PID $item.ProcessId /T /F 2>&1
     $exitCode = $LASTEXITCODE
   } finally { $ErrorActionPreference = $previousPreference }
-  if ($exitCode -ne 0 -and (Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue)) { throw "taskkill 结束桌面进程失败：PID=$($item.ProcessId)；用户 SID=$sid；退出码=$exitCode；系统错误=$($output -join ' ')" }
   $remaining = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
-  if ($remaining -and -not $remaining.WaitForExit(10000)) { throw "等待桌面进程退出超时：PID=$($item.ProcessId)；用户 SID=$sid；请核对进程权限。" }
+  if ($remaining -and -not $remaining.WaitForExit(10000)) {
+    if ($exitCode -ne 0) { throw "taskkill 结束桌面进程失败：PID=$($item.ProcessId)；用户 SID=$sid；退出码=$exitCode；系统错误=$($output -join ' ')" }
+    throw "等待桌面进程退出超时：PID=$($item.ProcessId)；用户 SID=$sid；请核对进程权限。"
+  }
   $terminated += [int]$item.ProcessId
 }
 ConvertTo-Json -Compress -InputObject @($terminated)
