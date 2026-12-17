@@ -1140,17 +1140,20 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async readArtifacts(beforeIds: ReadonlySet<string>, sessionUrl: string, taskGuard = "true"): Promise<AgentAttachment[]> {
+    // 绘图预览与正文分属不同容器，只关联同一助手消息 ID 的产物。
+    const containers = `[...new Set([part.closest?.('[data-assistant-message-id]') || part, ...[...document.querySelectorAll('[data-assistant-message-id]')].filter(message => message.getAttribute('data-assistant-message-id') === part.getAttribute('data-message-id'))])]`;
     const collectArtifacts = `(() => {
       if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])}); const files = [];
       for (const part of document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
-        const message = part.closest?.('[data-assistant-message-id]') || part;
-        for (const image of (message.querySelectorAll?.('img[src^="data:image/"]') ?? [])) files.push({ address: image.getAttribute('src'), filename: image.getAttribute('alt') || '' });
-        for (const button of (message.querySelectorAll?.('button') ?? [])) {
-          if (!button.innerText.includes('已展示最终文件')) continue;
-          for (const detail of (button.parentElement?.parentElement?.querySelectorAll?.('pre[data-slot="tool-input-details"]') ?? [])) {
-            files.push({ details: detail.textContent || '' });
+        for (const message of ${containers}) {
+          for (const image of (message.querySelectorAll?.('img[src^="data:image/"]') ?? [])) files.push({ address: image.getAttribute('src'), filename: image.getAttribute('alt') || '' });
+          for (const button of (message.querySelectorAll?.('button') ?? [])) {
+            if (!button.innerText.includes('已展示最终文件')) continue;
+            for (const detail of (button.parentElement?.parentElement?.querySelectorAll?.('pre[data-slot="tool-input-details"]') ?? [])) {
+              files.push({ details: detail.textContent || '' });
+            }
           }
         }
       }
@@ -1162,9 +1165,10 @@ export class QwenCdpClient implements QwenClient {
       const before = new Set(${JSON.stringify([...beforeIds])});
       for (const part of document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
-        const message = part.closest?.('[data-assistant-message-id]') || part;
-        for (const button of (message.querySelectorAll?.('button') ?? [])) {
-          if (button.innerText.includes('已展示最终文件') && button.getAttribute('aria-expanded') !== 'true') button.click();
+        for (const message of ${containers}) {
+          for (const button of (message.querySelectorAll?.('button') ?? [])) {
+            if (button.innerText.includes('已展示最终文件') && button.getAttribute('aria-expanded') !== 'true') button.click();
+          }
         }
       }
       return true;

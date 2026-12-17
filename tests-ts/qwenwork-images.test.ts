@@ -128,3 +128,17 @@ test("千问大视频和内联图片分块读取，正常与失败均清理页�
     }
   }
 });
+
+test("千问绘图预览按助手消息身份采集独立容器，忽略旧消息及其它消息图片", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const client = new QwenCdpClient() as any;
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+  const container = (id: string, images = false) => ({ getAttribute: () => id, querySelectorAll: (selector: string) => images && selector.startsWith("img") ? [{ getAttribute: (name: string) => name === "src" ? `data:image/png;base64,${Buffer.concat([png.subarray(0, 8), Buffer.from([id === "new" ? 1 : 2])]).toString("base64")}` : `${id}.png` }] : [] });
+  const parts = ["old", "new"].map(id => ({ ...container(id), closest: () => container(id) }));
+  const context = createContext({ window: {}, location: { href: "file:///qwen/index.html" }, document: { querySelectorAll: (selector: string) => selector === "[data-assistant-message-id]" ? [container("old", true), container("new", true), container("other", true)] : parts } });
+  client.evaluate = async (expression: string) => runInContext(expression, context);
+  const result = await client.readArtifacts(new Set(["old"]), context.location.href);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].filename, "new.png");
+  assert.deepEqual(Buffer.from(result[0].data), png);
+});
