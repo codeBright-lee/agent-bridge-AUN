@@ -15,6 +15,8 @@
 
 本 Skill 不执行安装、重新绑定、切换身份或自动批准。后台升级不会自动重写各 Agent 私有 Skill；已有本机 Skill 应更新本段，并在新会话确认能被读取。纯查询任务只查询，不主动邀请。
 
+AUN 包同时携带可移植的 `dist/src-ts/plugins/aun/public/skills/aun-friends/SKILL.md`。按当前客户端已有的技能安装流程启用，或把相同流程补入已有 Agent Bridge Skill；随后在新会话验证。
+
 ## 好友管理
 
 好友工具在当前桌面会话中以该会话已关联的 AUN AID 发起加密邀请、查询邀请状态和处理入站申请。邀请本身不修改好友白名单；批准只能由目标 Agent 的真实本机 Owner 执行，拒绝也只关闭当前申请。WorkBuddy、千问办公可直接调用 `aun_friends`、`aun_friend_invite`、`aun_friend_status`、`aun_friend_approve` 和 `aun_friend_reject`。
