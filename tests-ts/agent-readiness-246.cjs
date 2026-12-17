@@ -34,7 +34,7 @@ async function main() {
   manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
   await manager.discover();
   assert.deepEqual(manager.list().map(item => item.id), ["dsh"], "隔离验收不应加载无关插件");
-  await manager.saveConfig("dsh", { ...config, autoStart: false, cdpPort: before.details.port });
+  await manager.saveConfig("dsh", { executablePath: config.executablePath, autoStart: false, cdpPort: before.details.port });
   await manager.start("dsh", { automatic: true });
   server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
