@@ -12,7 +12,7 @@ test("管理员回复使用每次读取的 CDP 实际端口，离线不回退默
   const runtime = globalThis as any;
   runtime.managerCdpHealth = { status: "ready", details: { transport: "cdp", port: 62660, privateValue: "不得透传" } };
   t.after(async () => {
-    for (const id of ["aun", "manager", "workbuddy", "qwenwork"]) await manager.stop(id).catch(() => {});
+    for (const id of ["aun", "manager", "workbuddy", "qwenwork", "zcode"]) await manager.stop(id).catch(() => {});
     await manager.logs.flush();
     await rm(root, { recursive: true, force: true });
     delete runtime.managerCdpHealth; delete runtime.managerCdpIngress;
@@ -21,6 +21,7 @@ test("管理员回复使用每次读取的 CDP 实际端口，离线不回退默
     ["aun", "channel", ["channel"], `module.exports={activate:async c=>{globalThis.managerCdpIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready',details:{bindings:{'manager.agentid.cn':'manager'}}})};`],
     ["manager", "agent", ["chat", "management"], `module.exports=new (require(${JSON.stringify(resolve("dist/src-ts/plugins/manager"))}).ManagerPlugin)();`],
     ...["workbuddy", "qwenwork"].map(id => [id, "agent", ["chat"], `module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>{if(globalThis.managerCdpHealth instanceof Error)throw globalThis.managerCdpHealth;return globalThis.managerCdpHealth},handle:async()=>{throw Error('查询不得执行任务')}};`] as const),
+    ["zcode", "agent", ["chat"], `module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready',details:{transport:'cdp',port:9231}})};`],
   ] as const;
   for (const [id, type, capabilities, code] of fixtures) {
     const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
@@ -31,7 +32,7 @@ test("管理员回复使用每次读取的 CDP 实际端口，离线不回退默
   await manager.saveConfig("manager", { aid: "manager.agentid.cn", allowedPeers: ["owner.agentid.cn"], allowedAgents: [] });
   // 使用已有文件满足可执行路径校验，不启动桌面进程。
   for (const id of ["workbuddy", "qwenwork"]) await manager.saveConfig(id, { executablePath: process.execPath, cdpPort: id === "workbuddy" ? 9229 : 9228 });
-  for (const id of ["workbuddy", "qwenwork", "manager", "aun"]) await manager.start(id);
+  for (const id of ["workbuddy", "qwenwork", "zcode", "manager", "aun"]) await manager.start(id);
   const send = async (text: string) => {
     const replies: string[] = [];
     await runtime.managerCdpIngress.publish({ channel: "aun", recipientId: "manager.agentid.cn", peerId: "owner.agentid.cn", agentPlugin: "manager", text, reply: async (text: string) => { replies.push(text); } });
@@ -41,6 +42,7 @@ test("管理员回复使用每次读取的 CDP 实际端口，离线不回退默
     const response = await send(command);
     const agent = JSON.parse(response).agents.find((item: any) => item.id === "workbuddy");
     assert.deepEqual(agent.connection, { transport: "cdp", host: "127.0.0.1", port: 62660 });
+    assert.equal(JSON.parse(response).agents.find((item: any) => item.id === "zcode").connection, undefined, "ZCode 委托健康端口未随恢复同步，不能声明为实际连接地址");
     assert.ok(!response.includes("不得透传"));
     assert.ok(!response.includes("9229"));
   }

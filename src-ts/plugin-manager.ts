@@ -1042,7 +1042,8 @@ export class PluginManager {
     const details = health.details;
     // 只发布当前已连接的实际端口，千问中继模式中的 CDP 默认值不是监听地址。
     const port = details?.transport === "cdp" ? details.port : id === "qwenwork" && !details?.relayTarget && !config.relayTarget ? details?.cdpPort : undefined;
-    const connection: AgentAbility["connection"] = health.status === "ready" && typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535
+    // shortcut: ZCode 委托健康端口尚未随恢复同步，修复其健康契约后再发布连接地址。
+    const connection: AgentAbility["connection"] = id !== "zcode" && health.status === "ready" && typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535
       ? { transport: "cdp", host: "127.0.0.1", port } : undefined;
     if (this.plugins.get(id)?.instance !== instance || current.record.status !== status) return { available: false, reason: "插件状态已变化，请重新扫描" };
     return { ...availability, ...(connection ? { connection } : {}) };

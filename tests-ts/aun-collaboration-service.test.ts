@@ -104,6 +104,22 @@ test("目录固定加密文本与双重关联，pending 文本账本的有效 JS
   } finally { await f.cleanup(); }
 });
 
+test("目录及原请求查询保留管理员实际 CDP 地址，仅透传连接白名单", async () => {
+  for (const port of [62660, 55868]) {
+    const connection = { transport: "cdp", host: "127.0.0.1", port };
+    const f = await fixture({ catalogText: JSON.stringify({ ...catalog, agents: [{ ...catalog.agents[0], connection: { ...connection, internal: "内部资料" } }] }) });
+    try {
+      const reply = await f.service.execute({ action: "catalog" });
+      assert.equal(reply.ok, true);
+      assert.deepEqual((reply.data.agents as Json[])[0].connection, connection);
+      const restored = await f.create().execute({ action: "result", requestId: reply.data.request_id });
+      assert.deepEqual((restored.data.agents as Json[])[0].connection, connection);
+      assert.doesNotMatch(JSON.stringify(reply), /内部资料/);
+      assert.equal(f.sends.length, 1, "查询原请求不能重新发送目录请求");
+    } finally { await f.cleanup(); }
+  }
+});
+
 test("目录拒绝错误帮助、错误管理员与关联，保留原请求而不透传帮助", async () => {
   for (const options of [{ catalogText: JSON.stringify({ error: "无权限", commands: ["管理命令"] }) },
     { catalogText: JSON.stringify({ ...catalog, bridgeAid: "other.agentid.cn" }) },
@@ -114,6 +130,17 @@ test("目录拒绝错误帮助、错误管理员与关联，保留原请求而�
       const reply = await f.service.execute({ action: "catalog" });
       assert.equal(reply.ok, false); assert.equal(reply.data.code, "COLLABORATION_CATALOG_INVALID");
       assert.equal(typeof reply.data.request_id, "string"); assert.doesNotMatch(JSON.stringify(reply), /管理命令|commands|mab aun/);
+    } finally { await f.cleanup(); }
+  }
+});
+
+test("目录不把无效连接地址当成实际监听端口", async () => {
+  for (const connection of [null, { transport: "cdp", host: "127.0.0.1", port: 0 }, { transport: "cdp", host: "127.0.0.1", port: "62660" }]) {
+    const f = await fixture({ catalogText: JSON.stringify({ ...catalog, agents: [{ ...catalog.agents[0], connection }] }) });
+    try {
+      const reply = await f.service.execute({ action: "catalog" });
+      assert.equal(reply.ok, false);
+      assert.equal(reply.data.code, "COLLABORATION_CATALOG_INVALID");
     } finally { await f.cleanup(); }
   }
 });

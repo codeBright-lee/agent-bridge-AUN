@@ -46,17 +46,43 @@ async function main() {
     await fs.writeFile(path.join(stateDir, 'workbuddy/desktop-cdp.json'), JSON.stringify(saved));
     for (const id of ['workbuddy', 'manager', 'aun']) await host.start(id, { automatic: true });
     const connection = { transport: 'cdp', host: '127.0.0.1', port };
-    for (const task of ['/ablist --json', '/abhelp', '/ablist']) {
+    const queryManager = async task => {
       const replies = [];
       await globalThis.managerCdpIngress.publish({ channel: 'aun', recipientId: 'manager.agentid.cn', peerId: 'owner.agentid.cn', agentPlugin: 'manager', text: task, reply: async text => { replies.push(text); } });
       assert.equal(replies.length, 1);
-      if (task === '/ablist') { assert.ok(replies[0].includes(`127.0.0.1:${port}`)); result.table = replies[0]; }
+      return replies[0];
+    };
+    for (const task of ['/ablist --json', '/abhelp', '/ablist']) {
+      const reply = await queryManager(task);
+      if (task === '/ablist') { assert.ok(reply.includes(`127.0.0.1:${port}`)); result.table = reply; }
       else {
-        const agent = JSON.parse(replies[0]).agents.find(item => item.id === 'workbuddy');
+        const agent = JSON.parse(reply).agents.find(item => item.id === 'workbuddy');
         assert.deepEqual(agent.connection, connection);
         result[task === '/abhelp' ? 'helpConnection' : 'listConnection'] = agent.connection;
       }
     }
+    const { AunCollaborationService } = require(path.join(root, 'dist/src-ts/plugins/aun/collaboration-service.js'));
+    const { CollaborationContextStore } = require(path.join(root, 'dist/src-ts/plugins/aun/collaboration-context.js'));
+    const { AunPeerMessagingStore } = require(path.join(root, 'dist/src-ts/plugins/aun/peer-messaging.js'));
+    const instance = {};
+    const contexts = new CollaborationContextStore(() => [{ pluginId: 'workbuddy', instance, selfAid: 'owner.agentid.cn', managerAid: 'manager.agentid.cn', bindingVersion: 'test' }]);
+    const handle = contexts.issue(instance, { pluginId: 'workbuddy', nativeSessionId: 'manager-cdp-check', toolCallId: 'catalog-check' });
+    const store = await AunPeerMessagingStore.open(path.join(output, 'catalog.json'));
+    const service = new AunCollaborationService({ dataDir: output, readContext: () => contexts.read(handle), readAunFile: async () => { throw Error('目录查询不读取远端文件'); }, peerMessaging: {
+      send: input => store.send({ ...input, waitMs: 0 }, async () => {
+        const text = await queryManager(input.payload.text);
+        await store.accept(input.selfAid, { from: input.peerAid, to: input.selfAid, encrypted: true, sender_device_id: 'local-check', payload: { type: 'text', request_id: input.requestId, thread_id: input.requestId, text } });
+        return { status: 'delivered' };
+      }),
+      query: input => store.query(input),
+    } });
+    const catalog = await service.execute({ action: 'catalog' });
+    assert.equal(catalog.ok, true);
+    result.aunCatalogConnection = catalog.data.agents.find(item => item.id === 'workbuddy').connection;
+    assert.deepEqual(result.aunCatalogConnection, connection);
+    const restored = await service.execute({ action: 'result', requestId: catalog.data.request_id });
+    assert.equal(restored.ok, true);
+    assert.deepEqual(restored.data.agents.find(item => item.id === 'workbuddy').connection, connection);
     const response = await fetch(`http://127.0.0.1:${result.listConnection.port}/json/list`, { signal: AbortSignal.timeout(5000) });
     const pages = await response.json();
     const page = pages.find(item => item.type === 'page' && /WorkBuddy/i.test(item.title));

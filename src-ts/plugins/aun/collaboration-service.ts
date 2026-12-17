@@ -154,7 +154,11 @@ export class AunCollaborationService {
         || ["displayName", "status", "abilityStatus", "abilityReason", "reason"].some(key => agent[key] !== undefined && typeof agent[key] !== "string")
         || agent.callable !== undefined && typeof agent.callable !== "boolean" || agent.aids !== undefined && (!Array.isArray(agent.aids) || !agent.aids.every(aid))
         || agent.abilities !== undefined && (!Array.isArray(agent.abilities) || !agent.abilities.every(item => object(item) && path(item.path) && ["name", "summary"].every(key => item[key] === undefined || typeof item[key] === "string")))) return invalid();
+      const connection = agent.connection;
+      if (connection !== undefined && (!object(connection) || connection.transport !== "cdp" || connection.host !== "127.0.0.1"
+        || typeof connection.port !== "number" || !Number.isInteger(connection.port) || connection.port < 1 || connection.port > 65535)) return invalid();
       agents.push({ ...pick(agent, ["id", "displayName", "status", "callable", "aids", "abilityStatus", "abilityReason", "reason"]),
+        ...(object(connection) ? { connection: pick(connection, ["transport", "host", "port"]) } : {}),
         ...(Array.isArray(agent.abilities) ? { abilities: agent.abilities.map(item => pick(item as JsonObject, ["path", "name", "summary"])) } : {}) });
     }
     return { ok: true, message: "管理员目录查询完成", data: { request_id: requestId, bridgeAid: value.bridgeAid, agents, observedAt: this.now() } };
