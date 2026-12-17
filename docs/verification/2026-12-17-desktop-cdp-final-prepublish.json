@@ -1,0 +1,318 @@
+{
+  "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064",
+  "localTests": {
+    "tests": 3680,
+    "passed": 3638,
+    "failed": 0,
+    "platformSkipped": 42
+  },
+  "windowsTests": {
+    "tests": 100,
+    "passed": 99,
+    "failed": 0,
+    "linuxOnlySkipped": 1
+  },
+  "layoutSpecialTests": {
+    "passed": 55,
+    "failed": 0
+  },
+  "core": {
+    "commit": "7f1d3cc9ab3e6893fe64afba114f730579711064",
+    "events": [
+      {
+        "stage": "start",
+        "pid": 1964,
+        "port": 50963,
+        "version": "1.0.111"
+      },
+      {
+        "stage": "update",
+        "level": "info",
+        "message": "发现 后台新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.111",
+          "latestVersion": "1.0.113"
+        }
+      },
+      {
+        "stage": "stop",
+        "pid": 1964
+      },
+      {
+        "stage": "start",
+        "pid": 15980,
+        "port": 55050,
+        "version": "1.0.113"
+      },
+      {
+        "stage": "stop",
+        "pid": 15980
+      },
+      {
+        "stage": "update",
+        "level": "error",
+        "message": "后台自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新后台健康检查失败",
+          "version": "1.0.111"
+        }
+      },
+      {
+        "stage": "start",
+        "pid": 11148,
+        "port": 55065,
+        "version": "1.0.111"
+      },
+      {
+        "stage": "update",
+        "level": "info",
+        "message": "发现 后台新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.111",
+          "latestVersion": "1.0.113"
+        }
+      },
+      {
+        "stage": "stop",
+        "pid": 11148
+      },
+      {
+        "stage": "start",
+        "pid": 11468,
+        "port": 53120,
+        "version": "1.0.113"
+      },
+      {
+        "stage": "update",
+        "level": "info",
+        "message": "后台自动升级成功",
+        "fields": {
+          "version": "1.0.113"
+        }
+      },
+      {
+        "stage": "stop",
+        "pid": 11468
+      },
+      {
+        "stage": "start",
+        "pid": 5788,
+        "port": 64825,
+        "version": "1.0.113"
+      },
+      {
+        "stage": "stop",
+        "pid": 5788
+      }
+    ],
+    "ok": true,
+    "rollbackVerified": true,
+    "upgradeVerified": true,
+    "sourceVerified": true,
+    "restartVerified": true,
+    "dataPreserved": true,
+    "stopped": true
+  },
+  "doubao": {
+    "commit": "7f1d3cc9ab3e6893fe64afba114f730579711064",
+    "ok": true,
+    "remoteLayoutDownloads": 0,
+    "corruptRecaptured": true,
+    "localProfileSha256": "9a45b76853cde146660987809186d248ff74c116a178a9f74619f997cde9df2d",
+    "identity": {
+      "pluginId": "doubao",
+      "desktopVersion": "2.40.20",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "localCapture": true,
+    "builtinFallback": true,
+    "selectedLocal": true,
+    "reply": "LOCAL_DOUBAO_CEA8595F_R1",
+    "loadedFromDisk": true,
+    "secondReply": "LOCAL_DOUBAO_CEA8595F_R2",
+    "nativeSessionId": "38460853608384514",
+    "realMessageVerified": true,
+    "originalSessionRestored": true
+  },
+  "desktop": {
+    "commit": "7f1d3cc9ab3e6893fe64afba114f730579711064",
+    "startedAt": "2026-12-17T04:54:46.214Z",
+    "agents": [
+      {
+        "id": "qwenwork",
+        "ok": true,
+        "noCdpConfirmed": true,
+        "port": 9228,
+        "version": "1.0.48",
+        "cdp": true,
+        "reply": "CDP_QWENWORK_E5CF2A24",
+        "realMessageVerified": true,
+        "originalSessionRestored": true,
+        "onlineRestored": true
+      },
+      {
+        "id": "dsh",
+        "ok": true,
+        "noCdpConfirmed": true,
+        "port": 9226,
+        "version": "1.0.52",
+        "cdp": true,
+        "reply": "CDP_DSH_D18D58EF",
+        "realMessageVerified": true,
+        "originalSessionRestored": true,
+        "onlineRestored": true
+      },
+      {
+        "id": "workbuddy",
+        "ok": false,
+        "error": "AssertionError [ERR_ASSERTION]: WorkBuddy 当前必须空闲无草稿\n    at session (C:\\Users\\molian\\.agent-bridge\\verification\\desktop-cdp-7f1d\\cdp-final-desktop-246.cjs:27:73)\n    at async main (C:\\Users\\molian\\.agent-bridge\\verification\\desktop-cdp-7f1d\\cdp-final-desktop-246.cjs:63:87)"
+      }
+    ],
+    "ok": false,
+    "error": "AssertionError [ERR_ASSERTION]: WorkBuddy 当前必须空闲无草稿\n    at session (C:\\Users\\molian\\.agent-bridge\\verification\\desktop-cdp-7f1d\\cdp-final-desktop-246.cjs:27:73)\n    at async main (C:\\Users\\molian\\.agent-bridge\\verification\\desktop-cdp-7f1d\\cdp-final-desktop-246.cjs:63:87)",
+    "finishedAt": "2026-12-17T04:58:12.023Z"
+  },
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.113",
+      "filename": "agent-bridge-aun-1.0.113.tgz",
+      "integrity": "sha512-nBl0y0H6AtJXSCWwij2x2YEeFA8SaIRieswTLDsUfb5TGtx3BxHoqIPinVox5hQXAhiv4NYB5t4+EWIVx6W/WA==",
+      "shasum": "96f3eb51276aed04375121d2ffc0ed8ed9c7a7fe",
+      "files": {
+        "dist/src-ts/cli.js": "af7e81b8c3f862257034320680dc638dca068b282d40b7530061939a19254a38",
+        "dist/src-ts/desktop-layouts/builtin.js": "0727e184d0ed8ca57cdd92e15bef48fdeb057f8179498e0d687bd60b730cf1b3",
+        "dist/src-ts/desktop-layouts/local.js": "3726a74ad09a0561f56fefe7492cce3f75d34a230fecc3556f875aa165bb4796",
+        "dist/src-ts/desktop-layouts/service.js": "3a35be0b7fbb27d729fa8a208a6a5ef4a235b1d9f8b973eac817457f457d4998",
+        "dist/src-ts/desktop-process-manager.js": "ddc4d72320e02079c1df0364b4171f03209940d6a09b05decbfb70fe1c8727cb",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "package.json": "dfc7d29634cb8f87e6b3305103bb9ab5bdc6acf37681c2a83e0ce43832992fb6"
+      },
+      "fileCount": 122,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.48",
+      "filename": "agent-bridge-qwenwork-1.0.48.tgz",
+      "integrity": "sha512-ygGPWQP9q68K8UbBGGz4vSQMvi/Qgn1OVBrYZKxQFWgSCtxhTRtS9pL1uCILt9zr4wpfYsSRa1cNUe9koStH9w==",
+      "shasum": "4f104ed5096f63eed058124fb652bbb7ab6679f6",
+      "files": {
+        "config.schema.json": "1549b6359a198ed3b988e13488c2bc1f4edab4d899cabd9d0189a002e6ea6bae",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/qwenwork/index.js": "fef80f8ab67ead91d3ad03fdcd72e2f40a666294cfa78724dcb3c04e1ee1eabf",
+        "package.json": "554541b193f7d0a750d796bde94750b577273d3be4d2ff413d6fbeb443ee508b",
+        "plugin.json": "3daea36a8d21f7f1ffbb64f166aff2b9feb891da83fed53b4c75432d1a4e5593"
+      },
+      "fileCount": 26,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.52",
+      "filename": "agent-bridge-workbuddy-1.1.52.tgz",
+      "integrity": "sha512-i56Ypr9/LFuwL4T/EMGuwPpjpOSso029jKrerAITsr7Cwv4m4fOTzvmCAi4V62kzK3iyZ/NkYSF80PdoMSLyaw==",
+      "shasum": "1cec7f7efdd1d18e1a351a7e6e4fb9a52862c48b",
+      "files": {
+        "config.schema.json": "c62f76238c69e0991a3aa2fe6e85666b55f9b416efad319fcf14ab31cf0da89c",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/workbuddy/index.js": "2673b49ecf7451e0ecbe2242809753fab6570f0b519d0fb292552645cbc98c5b",
+        "package.json": "596d4f77e5790a6cec7d64ca353f1fa8861f746563a30928499890a7c632352b",
+        "plugin.json": "e52f461a68018760488ae084a90ea02cb9f9711b6fc221df33a18199948f3710"
+      },
+      "fileCount": 23,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.52",
+      "filename": "agent-bridge-dsh-1.0.52.tgz",
+      "integrity": "sha512-RH+9wLpd34m7ctSR34GwvdGPYlLssSV8tq0oPD/QPd4UfnI1+7gLLQVkaQIZm0NZmoj4s1mwexDZVvlJavPxhQ==",
+      "shasum": "a807ad55d958c8d3a03c7908bfa92b3f80ca03d7",
+      "files": {
+        "config.schema.json": "71515267d26a2dd29c153d1eeb72e341a65a3073a6fec9fcf1ebf623a70425e1",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/dsh/index.js": "c71c28141a8850c9bc58bfb339c3aba0247bb8d5ec0ce0320cb839fb16efe0ca",
+        "package.json": "9bd735244550c4ea59e7116704dc56a885e2226990dd2fdb15d2f8ea5895a85a",
+        "plugin.json": "b7c804640da805c928902b77a30d486269c1ad210066dcfd76e77478278a474b"
+      },
+      "fileCount": 24,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-dsh-chrome",
+      "version": "1.0.12",
+      "filename": "agent-bridge-dsh-chrome-1.0.12.tgz",
+      "integrity": "sha512-lBGLJ2OiU3em5zMOLWpXsf/usTS9DbQlOa3NWEcBXfGKWCRPR13mmJUlIEUYtuBbg6g6GUc1pW/qOzaRS7c2vw==",
+      "shasum": "369ec0fb0a7c30170d0a62dad82e032d41965dc7",
+      "files": {
+        "config.schema.json": "4bbdfa24c592ddbd1577ca554c393a94da3c68cbc53869f874922ee91b83dea4",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/dsh-chrome/index.js": "12242c98e280e62435b87463717ab3b0bad0f299142d5dcb1dbf460d5d0a54a8",
+        "package.json": "074de41c0fabbae36b0eb78bfbb1c30a2cf8a4959744ae06064c05909fb3c796",
+        "plugin.json": "92f839162755049398af9dd93456a26d501b63f963a142bead31aaff95cb1058"
+      },
+      "fileCount": 26,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "version": "1.0.59",
+      "filename": "agent-bridge-doubao-1.0.59.tgz",
+      "integrity": "sha512-yGIZlKLpRRS5BCcw6XQEMCA1mNgX++aQA/JZrPaPcN3bhPZOIg7KhK1W5BUUcNZ6QtwF1I12ePLEJ8Tjw9Q91Q==",
+      "shasum": "6c733bfe8242e166280bf3a8e3382b096047f6a1",
+      "files": {
+        "config.schema.json": "1b496a2c8d0411e8881b460a054bf7c5ab0fa83bf67a33263897649cccbf33e5",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/doubao/index.js": "c545452ce138f1efa94075ca3a29d89796595b668c395a2150486ddaa146502b",
+        "package.json": "03a81a8c1281a6d350f1701361ca803991c9541eceb5a79468a4c511786328eb",
+        "plugin.json": "1c3a99bb7c92185d21f5c2923521bd1a9fcf94b2983a691b44f4eff9e196afc9"
+      },
+      "fileCount": 254,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-zcode",
+      "version": "1.0.24",
+      "filename": "agent-bridge-zcode-1.0.24.tgz",
+      "integrity": "sha512-lNl4I1YKLLxTWu2e3gkRZKlqKM3+/HlIC/M9X4Xpww0VDLLXcSho00iiF1TZli+lvC0h3B+xyVELayy0GrL5uQ==",
+      "shasum": "a43ded74e6cbc7f52a3430de008b3baa5a1ed0a5",
+      "files": {
+        "config.schema.json": "0e691c4423347436f1590d12809000d8f6e9bba16af9582b998e3341beb14299",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/zcode/index.js": "98d00d19f548e7c2824fdbee61d360edf06768f086c937c5e29b607178e46845",
+        "package.json": "a2e3bb98103cf2f106bb638bd08051edc16cbc232b0f3e6419c22dd8c5b3580f",
+        "plugin.json": "3caf99cab0180d318c5da7057ab7f7d0830fdb592ac022036c2c12767cd14c7b"
+      },
+      "fileCount": 27,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    },
+    {
+      "name": "agent-bridge-chatgpt",
+      "version": "1.0.20",
+      "filename": "agent-bridge-chatgpt-1.0.20.tgz",
+      "integrity": "sha512-I2FAU+E0u29HTja3+cSRxpZB5nrjfW+I1XOJcNbJVslonVycL5dGjaOdSz/XTb/g6LbBNVvqHHw5mlIBlJ73vw==",
+      "shasum": "5805f9f7ce1d5c363e921489e6d2d4a27fa0f90b",
+      "files": {
+        "config.schema.json": "6bd84ef08fdd9448a21066d7d842460d31122ddbd5a057be9ef6d20546fe3bdf",
+        "dist/src-ts/plugins/chatgpt/index.js": "3cefd7ca938266e73f76095728ad7adcbea85bd2eb5bbacf56a65e473f1204c7",
+        "dist/src-ts/plugins/desktop-launch.js": "43535f7eaf2de38f85bf2288061890245c62ff66586ee15c6439615748043744",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "package.json": "6091db869c231004218cdd1b0aabd23bb3f5a3a318e544a52faeddf05445f2eb",
+        "plugin.json": "917c1fb2b8c9583f52e88b60132fbb329aca8a42c461deeb32d12526f9a94960"
+      },
+      "fileCount": 19,
+      "sourceCommit": "7f1d3cc9ab3e6893fe64afba114f730579711064"
+    }
+  ],
+  "publishStatus": "等待 WorkBuddy 既有高积分申请处理后完成真实闭环；尚未发布"
+}
