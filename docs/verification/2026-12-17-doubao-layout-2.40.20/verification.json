@@ -48,5 +48,235 @@
   },
   "scope": "只读控件匹配验证；没有点击、发送消息、上传或发布 AUN FS 索引。",
   "limitation": "local.agentid.cn 是本地结构校验用占位发布者。正式发布前须替换为经授权且实际可读的发布者 AID，再由现有 FS 布局服务读取；两台机器的 layoutPublisherAid 均为空，因此本文件当前不会被动态布局消费者读取。",
-  "layoutSha256": "697a2d4108074a4be2345ef1311f5f4cea8d88873cb78b0f5c396ab3701de067"
+  "layoutSha256": "697a2d4108074a4be2345ef1311f5f4cea8d88873cb78b0f5c396ab3701de067",
+  "windowTrees": {
+    ".225": {
+      "file": "225-window-tree.json",
+      "nodes": 1115,
+      "truncated": false,
+      "coverageMissing": [
+        "editor-content",
+        "frame-unavailable",
+        "native-windows",
+        "unopened-menus"
+      ],
+      "sha256": "82dc4a848727f8e5f10f97bb913b0690c540db5f005813917159b145d2aad363",
+      "evidenceNodes": [
+        {
+          "id": "n39",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "true",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": true
+        },
+        {
+          "id": "n41",
+          "parentId": "n40",
+          "attributes": {
+            "data-testid": "create_office_task_button"
+          },
+          "visible": true,
+          "disabled": true
+        },
+        {
+          "id": "n53",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n65",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n76",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n96",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n116",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n951",
+          "parentId": "n950",
+          "attributes": {
+            "data-testid": "chat_input_input"
+          },
+          "visible": true,
+          "disabled": false
+        }
+      ]
+    },
+    ".246": {
+      "file": "246-window-tree.json",
+      "nodes": 1656,
+      "truncated": false,
+      "coverageMissing": [
+        "editor-content",
+        "frame-unavailable",
+        "message-content",
+        "native-windows",
+        "unopened-menus"
+      ],
+      "sha256": "1d9f431190cda3893175b3e9b766382134286dd0d4e44e78c3d4dfdad98a5fe8",
+      "evidenceNodes": [
+        {
+          "id": "n39",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "true",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": true
+        },
+        {
+          "id": "n41",
+          "parentId": "n40",
+          "attributes": {
+            "data-testid": "create_office_task_button"
+          },
+          "visible": true,
+          "disabled": true
+        },
+        {
+          "id": "n53",
+          "parentId": "n40",
+          "attributes": {
+            "data-testid": "create_conversation_button"
+          },
+          "visible": true,
+          "disabled": true
+        },
+        {
+          "id": "n66",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n78",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n90",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n110",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n130",
+          "parentId": "n37",
+          "attributes": {
+            "aria-disabled": "false",
+            "aria-roledescription": "draggable",
+            "data-sidebar-sortable-row": "",
+            "role": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n1262",
+          "parentId": "n1261",
+          "attributes": {
+            "data-testid": "create_conversation_button",
+            "type": "button"
+          },
+          "visible": true,
+          "disabled": false
+        },
+        {
+          "id": "n1560",
+          "parentId": "n1559",
+          "attributes": {
+            "data-testid": "chat_input_input"
+          },
+          "visible": true,
+          "disabled": false
+        }
+      ]
+    }
+  }
 }
