@@ -1,0 +1,151 @@
+{
+  "package": "agent-bridge-auncore",
+  "pluginId": "aun",
+  "previousOfficialVersion": "1.0.96",
+  "version": "1.0.99",
+  "sourceBranch": "main",
+  "sourceCommit": "ca5455bdadbe05f91bfb4a33990a51a6979f44cf",
+  "buildSourceDirty": false,
+  "tag": "agent-bridge-auncore@1.0.99",
+  "versionGate": {
+    "registry": "1.0.96",
+    "mainBeforeRelease": "1.0.98",
+    "host141": "1.0.96",
+    "host225": "1.0.97-test.20261217.2",
+    "host246": "1.0.97-test.20261217.2"
+  },
+  "artifact": {
+    "fileCount": 60,
+    "size": 266200,
+    "integrity": "sha512-nobDd1mkSLsB94Pk6S0k2cLSpuIRVOkactl7EEKFUgUPQDjIaeFI35lEhSjuwTSRqaliljhT7E22a6Q4XFtiOQ==",
+    "sha1": "cc10b5957341f17db4aa3b802dc1cbb2490a182a",
+    "sha256": "7bac588ea485a779d9bba7fec49501de9f40ff758972f20a289303fc3583e3e4",
+    "registryMatchesCandidate": true
+  },
+  "officialArtifactDiff": {
+    "previousVersion": "1.0.96",
+    "previousTag": "agent-bridge-auncore@1.0.96",
+    "previousTagSource": "9b8ee308470115d714fbba36f01e173c3a8f2a04",
+    "previousIntegrity": "sha512-gnq05C7kd7yxUX4nncCsCLL/3/8/yDI9+K0ABfFBrcR6/J51oYLHpjaGd3amUMk2tm0Liww1c4MglNZb5Zx/Sg==",
+    "previousShasum": "4517c59ad19bdb57f40e14390c76c27ad63c03a0",
+    "previousTarballSha256": "efa7cbd52f3c4bc94f5cd0c0046df5b836ea5f10e58ddd84eb9c3cac4d87b8eb",
+    "newVersion": "1.0.99",
+    "added": [
+      "package/dist/src-ts/agent-interaction.js",
+      "package/dist/src-ts/plugins/aun/public/skills/aun-friends/SKILL.md",
+      "package/dist/src-ts/plugins/aun/task-interactions.js"
+    ],
+    "removed": [],
+    "changed": [
+      "package/README.md",
+      "package/dist/src-ts/plugins/aun/bridge-help.js",
+      "package/dist/src-ts/plugins/aun/collaboration-mcp.js",
+      "package/dist/src-ts/plugins/aun/collaboration-service.js",
+      "package/dist/src-ts/plugins/aun/friends.js",
+      "package/dist/src-ts/plugins/aun/index.js",
+      "package/dist/src-ts/plugins/aun/message-cli.js",
+      "package/dist/src-ts/plugins/aun/messages.js",
+      "package/dist/src-ts/plugins/aun/native-topics.js",
+      "package/dist/src-ts/plugins/aun/peer-messaging.js",
+      "package/package.json",
+      "package/plugin.json"
+    ]
+  },
+  "validation": {
+    "fullTest": {
+      "command": "TMPDIR=/tmp npm test",
+      "tests": 3743,
+      "pass": 3701,
+      "fail": 0,
+      "skip": 42,
+      "skipReason": "测试自带的 Windows 平台、工具链或可选驱动条件；本轮未新增跳过规则"
+    },
+    "focused": {
+      "tests": 72,
+      "pass": 72,
+      "fail": 0
+    },
+    "finalMessageRegression": {
+      "tests": 10,
+      "pass": 10,
+      "fail": 0
+    },
+    "buildPackages": "通过",
+    "packagePreflight": "通过",
+    "packDryRun": "60 个预期文件，无凭据、源码测试或依赖目录",
+    "candidateIsolatedInstallAndLoad": "通过",
+    "registryIsolatedInstallAndLoad": "通过，包和运行时版本一致，配置 schema 编译成功",
+    "gitDiffCheck": "通过"
+  },
+  "host246": {
+    "candidate": {
+      "sourceCommit": "ca5455bdadbe05f91bfb4a33990a51a6979f44cf",
+      "self": "msg-self-4274983f94d1.agentid.cn",
+      "peer": "msg-peer-4274983f94d1.agentid.cn",
+      "mocked": false,
+      "checks": [
+        "普通消息通过真实 E2EE 到达对端，等待状态附件查询不再误报 Ability",
+        "真实文件及图片卡片均进入原请求账本，等待正文终态",
+        "原请求查询下载真实 AUN FS 对象，正文重复引用去重，实际字节及哈希一致，未重复派活",
+        "隔离插件重载后从磁盘恢复原请求与全部回包，可再次下载，字节未写入账本"
+      ],
+      "passed": true,
+      "startedAt": "2026-12-17T12:02:37.400Z",
+      "fileHashes": {
+        "index.js": "af915da4c03c52dd3cf0c37079f41bc94c8bad744773598302941c8d543d6f35",
+        "peer-messaging.js": "5a632fefde88057d6208547fe00c028970834801b663e26449d07ec3a3f6c0e2",
+        "message-cli.js": "3db4d16a8d7d1d8b2a00adbd085b01b19aa2e7e475f63f8b38882a339eb8e4cf",
+        "attachments.js": "895f8b7016fb9b69fb96f522d78ab3918789ebb5ce573417ccf0b7a043b58b49"
+      },
+      "requestId": "task-a04ce287-a586-48fb-aff6-b1525d17bab5",
+      "attachmentHashes": [
+        "8639d99160c23e8bc2d34328b427634f1db389728725fd9b57d9630c55b82a6a",
+        "a38a4ff7320a3d8764ac959b264f15e335360d7c1e23a0627dee7f366c95c58f"
+      ],
+      "finishedAt": "2026-12-17T12:02:45.072Z"
+    },
+    "registry": {
+      "sourceCommit": "ca5455bdadbe05f91bfb4a33990a51a6979f44cf",
+      "self": "msg-self-60dd8babfb40.agentid.cn",
+      "peer": "msg-peer-60dd8babfb40.agentid.cn",
+      "mocked": false,
+      "checks": [
+        "普通消息通过真实 E2EE 到达对端，等待状态附件查询不再误报 Ability",
+        "真实文件及图片卡片均进入原请求账本，等待正文终态",
+        "原请求查询下载真实 AUN FS 对象，正文重复引用去重，实际字节及哈希一致，未重复派活",
+        "隔离插件重载后从磁盘恢复原请求与全部回包，可再次下载，字节未写入账本"
+      ],
+      "passed": true,
+      "startedAt": "2026-12-17T12:12:53.678Z",
+      "fileHashes": {
+        "index.js": "af915da4c03c52dd3cf0c37079f41bc94c8bad744773598302941c8d543d6f35",
+        "peer-messaging.js": "5a632fefde88057d6208547fe00c028970834801b663e26449d07ec3a3f6c0e2",
+        "message-cli.js": "3db4d16a8d7d1d8b2a00adbd085b01b19aa2e7e475f63f8b38882a339eb8e4cf",
+        "attachments.js": "895f8b7016fb9b69fb96f522d78ab3918789ebb5ce573417ccf0b7a043b58b49"
+      },
+      "requestId": "task-ccdd3218-edc4-4099-b354-0e61831b3d1d",
+      "attachmentHashes": [
+        "28a4d8863d0bb5321e8a528e67fa2ebbc200f1f7a242b9bcc35103d9ef516803",
+        "a38a4ff7320a3d8764ac959b264f15e335360d7c1e23a0627dee7f366c95c58f"
+      ],
+      "finishedAt": "2026-12-17T12:13:00.275Z"
+    },
+    "candidateResultPath": "C:/Users/molian/.agent-bridge/verification/auncore-1.0.99-7bac588ea485-b/run/result.json",
+    "registryResultPath": "C:/Users/molian/.agent-bridge/verification/auncore-1.0.99-registry-7bac588ea485/run/result.json",
+    "onlinePluginReplaced": false,
+    "daemonUpgraded": false,
+    "testFsObjectsRemoved": true
+  },
+  "publication": {
+    "published": true,
+    "registryLatest": "1.0.99",
+    "account": "m2lihui",
+    "registryAvailableAt": "2026-12-17T12:07:11.401Z",
+    "registryIntegrityVerified": true,
+    "registryTarballByteIdentical": true
+  },
+  "limits": [
+    "未替用户回答 Evol 品类问题或重发原任务，不能认定推广方案已经完成",
+    "本轮在 .246 隔离路径验证插件，不替换在线后台、桌面会话或在线身份，不升级其它主机"
+  ]
+}
