@@ -13,11 +13,16 @@ import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messagin
 import { AunRemoteAbilityService, type RemoteAbilityCommand, type RemoteAbilityResponse } from "./remote-ability-cli";
 
 type JsonObject = Record<string, unknown>;
+export type FriendCollaborationInput = { action: "friends" }
+  | { action: "friend_invite"; peerAid: string; introduction?: string }
+  | { action: "friend_status"; inviteId: string }
+  | { action: "friend_approve" | "friend_reject"; requestId: string };
 export type CollaborationInput = { action: "self" | "catalog" }
   | { action: "discover"; providerAid: string; abilityPath?: string; windowSeconds?: number }
   | { action: "devices"; providerAid: string; abilityPath: string; discoveryId: string }
   | { action: "call"; providerAid: string; abilityPath: string; discoveryId: string; deviceId?: string; definitionId?: string; params: JsonObject; timeoutSeconds?: number }
-  | { action: "result"; requestId: string; waitSeconds?: number };
+  | { action: "result"; requestId: string; waitSeconds?: number }
+  | FriendCollaborationInput;
 export interface CollaborationResponse extends RemoteAbilityResponse { attachments?: AgentAttachment[]; }
 export interface AunCollaborationServiceOptions {
   /** 只能由宿主核验原生会话后提供，模型参数不能构造此快照。 */
@@ -25,11 +30,13 @@ export interface AunCollaborationServiceOptions {
   dataDir: string;
   readAunFile: AunFsReader;
   peerMessaging: AunPeerMessagingPort;
+  friends?: (selfAid: string, input: FriendCollaborationInput, guard: () => void) => Promise<unknown>;
   now?: () => number;
 }
 const fields: Record<string, readonly string[]> = {
   self: [], catalog: [], discover: ["providerAid", "abilityPath", "windowSeconds"], devices: ["providerAid", "abilityPath", "discoveryId"],
   call: ["providerAid", "abilityPath", "discoveryId", "deviceId", "definitionId", "params", "timeoutSeconds"], result: ["requestId", "waitSeconds"],
+  friends: [], friend_invite: ["peerAid", "introduction"], friend_status: ["inviteId"], friend_approve: ["requestId"], friend_reject: ["requestId"],
 };
 const object = (value: unknown): value is JsonObject => !!value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const id = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
@@ -45,7 +52,9 @@ function checkInput(value: unknown): asserts value is CollaborationInput {
   if (["discover", "devices", "call"].includes(action) && !aid(input.providerAid)) invalid();
   if (["devices", "call"].includes(action) && (!path(input.abilityPath) || !id(input.discoveryId))) invalid();
   if (input.abilityPath !== undefined && !path(input.abilityPath) || input.deviceId !== undefined && !id(input.deviceId)
-    || input.definitionId !== undefined && !id(input.definitionId) || action === "result" && !id(input.requestId)) invalid();
+    || input.definitionId !== undefined && !id(input.definitionId) || ["result", "friend_approve", "friend_reject"].includes(action) && !id(input.requestId)
+    || action === "friend_status" && !id(input.inviteId) || action === "friend_invite" && !aid(input.peerAid)
+    || input.introduction !== undefined && (typeof input.introduction !== "string" || !input.introduction.trim() || input.introduction.includes("\0") || Buffer.byteLength(input.introduction) > 16 * 1024)) invalid();
   for (const [name, minimum, maximum] of [["windowSeconds", 1, 30], ["timeoutSeconds", 1, 600], ["waitSeconds", 0, 30]] as const) {
     if (input[name] !== undefined && (!Number.isSafeInteger(input[name]) || Number(input[name]) < minimum || Number(input[name]) > maximum)) invalid();
   }
@@ -55,7 +64,7 @@ function checkInput(value: unknown): asserts value is CollaborationInput {
   }
 }
 
-/** 复用远端契约和账本，仅向已核验的当前原生会话开放六种动作。 */
+/** 复用远端契约和账本，仅向已核验的当前原生会话开放声明的协作与好友动作。 */
 export class AunCollaborationService {
   private readonly context: Readonly<CollaborationSessionSnapshot>;
   private readonly remote: AunRemoteAbilityService;
@@ -84,6 +93,11 @@ export class AunCollaborationService {
     let result: CollaborationResponse | undefined;
     try {
       this.guard(); checkInput(value); signal?.throwIfAborted();
+      if (value.action === "friends" || value.action === "friend_invite" || value.action === "friend_status" || value.action === "friend_approve" || value.action === "friend_reject") {
+        if (!this.options.friends) return fail("FRIEND_UNAVAILABLE", "当前 AUN 好友服务不可用");
+        const data = await this.options.friends(this.context.selfAid, value, () => { this.guard(); signal?.throwIfAborted(); });
+        this.guard(); return { ok: true, message: "好友操作已完成", data: data as JsonObject };
+      }
       if (value.action === "self") result = { ok: true, message: "已核验当前会话身份", data: { selfAid: this.context.selfAid, managerAid: this.context.managerAid, pluginId: this.context.pluginId, bindingVersion: this.context.bindingVersion } };
       else if (value.action === "catalog") result = await this.catalog(signal);
       else if (value.action === "result" && value.requestId.startsWith(this.catalogPrefix)) {
@@ -113,6 +127,10 @@ export class AunCollaborationService {
       this.guard(); return result;
     } catch (error) {
       if (error instanceof CollaborationContextError) return error.code === "COLLABORATION_INPUT_INVALID" ? fail(error.code, error.message) : maskInvalidatedCollaborationResponse(result, error.code);
+      if (object(value) && typeof value.action === "string" && value.action.startsWith("friend") && error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string") {
+        const failure = error as { code: string; message?: string };
+        if (failure.code.startsWith("FRIEND_")) return fail(failure.code, failure.message ?? "好友操作失败");
+      }
       return fail(signal?.aborted ? "COLLABORATION_ABORTED" : "COLLABORATION_FAILED", "协作工具处理失败，请核对当前身份和目标状态");
     }
   }

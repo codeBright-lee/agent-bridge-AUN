@@ -138,7 +138,7 @@ test("千问、WorkBuddy 及复用其客户端的独立包携带协作工具定�
       const directory = join(process.cwd(), root, id, "dist/src-ts/plugins/aun");
       const artifact = join(directory, "collaboration-mcp.js");
       await access(artifact);
-      assert.equal(load(artifact).COLLABORATION_TOOLS.length, 6);
+      assert.equal(load(artifact).COLLABORATION_TOOLS.length, 11);
       await assert.rejects(access(join(directory, "collaboration-service.js")), { code: "ENOENT" });
       await assert.rejects(access(join(directory, "remote-ability-cli.js")), { code: "ENOENT" });
     }

@@ -50,6 +50,56 @@ test("好友收据先可靠保存再异步核验，外部申请只改选中 Agen
   } finally { await f.close(); }
 });
 
+test("零好友且 Owner 不在本机时仍可主动邀请，可靠投递与对方接受分别记录并可重启查询", async () => {
+  const f = await fixture();
+  try {
+    f.setBinding({ canApprove: false }); f.setSendFailure(true);
+    const invite = await (f.friends as any).invite(aid, peer, "希望与你协作");
+    assert.equal(invite.state, "queued");
+    assert.equal((await (f.friends as any).invite(aid, peer, "希望与你协作")).inviteId, invite.inviteId);
+    await f.restart(); f.setSendFailure(false); await f.friends.flush();
+    const sent = f.sent.filter(item => item.payload.type === "friend.invite.v1");
+    assert.equal(sent.length, 1); assert.equal(sent[0].from, aid); assert.equal(sent[0].to, peer);
+    assert.equal(sent[0].payload.invite_id, invite.inviteId); assert.equal(sent[0].params.encrypt, true);
+    assert.equal(sent[0].params.ttl, 0); assert.equal(sent[0].params.message_class, "control");
+    assert.equal((await (f.friends as any).status(aid, invite.inviteId)).state, "pending");
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, []);
+    const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: invite.inviteId, applicant_aid: aid, target_aid: peer,
+      responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "outgoing-approved", decided_at_ms: Date.now() };
+    await f.capture(result, { from: result.responder_aid }); await f.friends.flush(); await f.restart();
+    assert.equal((await (f.friends as any).status(aid, invite.inviteId)).state, "accepted");
+    await assert.rejects((f.friends as any).status(second, invite.inviteId), { code: "FRIEND_NOT_FOUND" });
+    assert.deepEqual((await f.friends.list()).agents[1].allowedAids, []);
+  } finally { await f.close(); }
+});
+
+test("主动邀请在归属变化和到期后停止投递，非持久回执保持排队", async () => {
+  const f = await fixture(), actualNow = Date.now;
+  try {
+    f.setSendFailure(true);
+    const invite = await (f.friends as any).invite(aid, peer);
+    await f.friends.flush(); f.setBinding({ relationVersion: 3 }); f.setSendFailure(false); await f.friends.flush();
+    assert.equal(f.sent.length, 0); assert.equal((await (f.friends as any).status(aid, invite.inviteId)).state, "invalidated");
+    f.setBinding({ relationVersion: 2 }); f.setPersistent(false); await f.friends.flush();
+    assert.equal((await (f.friends as any).status(aid, invite.inviteId)).state, "queued");
+    Date.now = () => invite.expiresAt + 1; const before = f.sent.length; await f.friends.flush();
+    assert.equal(f.sent.length, before); assert.equal((await (f.friends as any).status(aid, invite.inviteId)).state, "expired");
+  } finally { Date.now = actualNow; await f.close(); }
+});
+
+test("已有反向邀请时主动邀请沿用原邀请，不创建第二条好友申请", async () => {
+  const f = await fixture();
+  try {
+    await f.capture(f.invite()); await f.friends.flush();
+    const request = (await f.friends.list()).agents[0].requests[0];
+    await f.friends.decide(aid, request.id, "approve"); await f.friends.flush();
+    const reverse = f.sent.find(item => item.payload.type === "friend.invite.v1")!;
+    const manual = await f.friends.invite(aid, peer);
+    assert.equal(manual.inviteId, reverse.payload.invite_id);
+    await f.friends.flush(); assert.equal(f.sent.filter(item => item.payload.type === "friend.invite.v1").length, 1);
+  } finally { await f.close(); }
+});
+
 test("并发恢复只发送一次，同步归属核验不会阻塞另一条收据保存", async () => {
   const f = await fixture(); let release!: () => void;
   try {

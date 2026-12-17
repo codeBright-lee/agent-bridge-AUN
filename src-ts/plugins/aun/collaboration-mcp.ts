@@ -15,6 +15,7 @@ export function maskInvalidatedCollaborationResponse(result?: { ok: boolean; mes
 const text = { type: "string", minLength: 1 };
 const fields = {
   providerAid: text, abilityPath: text, discoveryId: text, deviceId: text, definitionId: text, requestId: text,
+  peerAid: text, introduction: text, inviteId: text,
   params: { type: "object" }, windowSeconds: { type: "integer", minimum: 1, maximum: 30 },
   timeoutSeconds: { type: "integer", minimum: 1, maximum: 600 }, waitSeconds: { type: "integer", minimum: 0, maximum: 30 },
 };
@@ -28,6 +29,11 @@ export const COLLABORATION_TOOLS: readonly CollaborationToolDefinition[] = [
   tool("devices", "读取当前发现快照内指定能力的设备。", ["providerAid", "abilityPath", "discoveryId"]),
   tool("call", "以本会话身份调用已发现的精确能力；多个设备时须明确选择。", ["providerAid", "abilityPath", "discoveryId", "params"], ["deviceId", "definitionId", "timeoutSeconds"]),
   tool("result", "查询本会话原请求的真实结果，不重新提交业务。", ["requestId"], ["waitSeconds"]),
+  tool("friends", "查询当前会话 Agent 的好友白名单、申请和出站邀请。"),
+  tool("friend_invite", "以当前会话 Agent 加密邀请一个 AUN AID；不会写好友白名单。", ["peerAid"], ["introduction"]),
+  tool("friend_status", "查询当前会话 Agent 发出的好友邀请状态。", ["inviteId"]),
+  tool("friend_approve", "由当前会话 Agent 的真实本机 Owner 批准入站好友申请。", ["requestId"]),
+  tool("friend_reject", "由当前会话 Agent 的真实本机 Owner 拒绝入站好友申请。", ["requestId"]),
 ];
 
 export function collaborationToolInput(name: string, input: unknown): Record<string, unknown> {

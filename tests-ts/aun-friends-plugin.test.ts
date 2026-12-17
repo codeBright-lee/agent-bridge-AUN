@@ -3,12 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { CollaborationContextStore } from "../src-ts/plugins/aun/collaboration-context";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { AccessPolicy } from "../src-ts/plugins/aun/menu";
 import { receiveAunMessage } from "./aun-test-helpers";
 
 const manager = "bridge.agentid.cn", aid = "qwen.agentid.cn", second = "doubao.agentid.cn", peer = "outside.agentid.cn";
-async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolean; unknownOwner?: boolean; allowFrom?: string; policy?: Partial<AccessPolicy> } = {}) {
+async function fixture(options: { desktopPlugin?: string; externalOwner?: boolean; noManagerKey?: boolean; unknownOwner?: boolean; allowFrom?: string; policy?: Partial<AccessPolicy> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-friends-plugin-")), routes = new Map<string, any>(), handlers = new Map<string, (value: unknown) => void | Promise<void>>();
   const state = { actor: "local" as string | undefined, owner: options.externalOwner ? "external-owner.agentid.cn" : manager, relationVersion: 2, chats: [] as string[], sent: [] as any[],
     managerOwner: "human.agentid.cn", managerType: "agent", managerLock: "locked",
@@ -67,7 +68,7 @@ async function fixture(options: { externalOwner?: boolean; noManagerKey?: boolea
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => { state.chats.push(message.text); } } });
-  const activate = () => plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [aid]: "qwen", [second]: "doubao", [manager]: "manager" },
+  const activate = () => plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [aid]: options.desktopPlugin ?? "qwen", [second]: "doubao", [manager]: "manager" },
     binding_times: { [aid]: "关联一", [second]: "关联一" }, allow_from: options.allowFrom ?? "" },
     runtime: { controlUrl: "http://127.0.0.1:26107" },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }), managementActor: () => state.actor as any,
@@ -114,6 +115,45 @@ test("friends 管理鉴权与固定接口接线，控制收件不进模型且只
     assert.deepEqual(f.state.chats, []); assert.equal((await f.command(["approve", request.id, "--self", second])).body.ok, false);
     assert.equal((await f.command(["list", "extra"])).body.data.code, "FRIEND_ARGUMENT_INVALID");
     await f.chat("another.agentid.cn"); assert.equal(f.state.chats.length, 1, "保存好友名单后，既有全开放策略仍须继续生效");
+  } finally { await f.close(); }
+});
+
+test("friends CLI 在零好友时可主动邀请并按自身身份查询结果", async () => {
+  const f = await fixture({ externalOwner: true });
+  try {
+    const response = await f.command(["invite", peer, "--self", aid, "--note", "希望添加你为好友"]);
+    assert.equal(response.body.ok, true, response.body.message);
+    const invite = response.body.data; assert.ok(invite.inviteId);
+    await (f.plugin as any).friends.flush();
+    const sent = f.state.sent.filter(item => item.payload?.type === "friend.invite.v1");
+    assert.equal(sent.length, 1); assert.equal(sent[0].from, aid); assert.equal(sent[0].to, peer);
+    assert.equal((await f.command(["status", invite.inviteId, "--self", aid])).body.data.state, "pending");
+    assert.equal((await f.command(["list", "--self", aid])).body.data.agents.length, 1);
+    await f.restart(); assert.equal((await f.command(["status", invite.inviteId, "--self", aid])).body.data.state, "pending");
+    assert.deepEqual(f.state.chats, []);
+  } finally { await f.close(); }
+});
+
+test("AUN 原生好友工具沿实际服务接线发送，桌面子 Agent 仅邀请，审批交给真实 Owner", async () => {
+  const f = await fixture({ desktopPlugin: "qwenwork" });
+  try {
+    const instance = {}, bindings = (await f.plugin.aunCollaboration.bindings("qwenwork")).map(binding => ({ ...binding, instance }));
+    const contexts = new CollaborationContextStore(() => bindings);
+    const handle = contexts.issue(instance, { pluginId: "qwenwork", nativeSessionId: "会话一", toolCallId: "friend-one" });
+    const execute = (input: unknown) => f.plugin.aunCollaboration.execute(contexts.read(handle), input, () => contexts.read(handle));
+    const listing = await execute({ action: "friends" }) as any;
+    assert.equal(listing.ok, true); assert.equal(listing.data.aid, aid); assert.equal(listing.data.canApprove, false);
+    const response = await execute({ action: "friend_invite", peerAid: peer }) as any;
+    assert.equal(response.ok, true, response.message); await (f.plugin as any).friends.flush();
+    assert.equal(f.state.sent.filter(item => item.payload?.type === "friend.invite.v1").length, 1);
+    assert.equal((await execute({ action: "friend_status", inviteId: response.data.inviteId }) as any).data.state, "pending");
+    await f.invite(); const request = (await f.command()).body.data.agents.find((item: any) => item.aid === aid).requests[0];
+    for (const action of ["friend_approve", "friend_reject"]) {
+      const denied = await execute({ action, requestId: request.id }) as any;
+      assert.equal(denied.ok, false); assert.equal(denied.data.code, "FRIEND_OWNER_REQUIRED");
+    }
+    assert.equal((await f.command(["approve", request.id, "--self", aid])).body.data.state, "approved");
+    assert.deepEqual(f.state.chats, []);
   } finally { await f.close(); }
 });
 

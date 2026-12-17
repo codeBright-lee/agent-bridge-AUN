@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { COLLABORATION_TOOLS, collaborationToolInput, maskInvalidatedCollaborationResponse } from "../src-ts/plugins/aun/collaboration-mcp";
 
-test("协作原生工具仅公布六个动作，工具参数不包含身份或调用链", () => {
-  assert.deepEqual(COLLABORATION_TOOLS.map(tool => tool.name), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result"]);
+test("协作原生工具公布协作和好友动作，工具参数不包含身份或调用链", () => {
+  assert.deepEqual(COLLABORATION_TOOLS.map(tool => tool.name), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result",
+    "aun_friends", "aun_friend_invite", "aun_friend_status", "aun_friend_approve", "aun_friend_reject"]);
   for (const tool of COLLABORATION_TOOLS) {
     assert.equal(tool.inputSchema.additionalProperties, false);
     for (const field of ["selfAid", "sessionId", "action", "chain"]) assert.equal(Object.hasOwn(tool.inputSchema.properties, field), false);
   }
   assert.deepEqual(collaborationToolInput("aun_self", {}), { action: "self" });
+  assert.deepEqual(collaborationToolInput("aun_friend_invite", { peerAid: "peer.agentid.cn", introduction: "希望协作" }), { action: "friend_invite", peerAid: "peer.agentid.cn", introduction: "希望协作" });
   assert.deepEqual(collaborationToolInput("aun_result", { requestId: "原请求", waitSeconds: 0 }), { action: "result", requestId: "原请求", waitSeconds: 0 });
 });
 

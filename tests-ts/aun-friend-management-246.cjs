@@ -27,7 +27,7 @@ async function main() {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
   const bridge = `friend-bridge-${suffix}.agentid.cn`, peer = `friend-peer-${suffix}.agentid.cn`;
   const report = { sourceCommit, bridge, peer, checks: [], passed: false, startedAt: new Date().toISOString() };
-  let store, client, host, server, base;
+  let store, client, host, server, base, peerRelationVersion, outgoingId;
   const clients = [], received = [];
   const signal = AbortSignal.timeout(240_000);
   const wait = async (check, label) => {
@@ -68,6 +68,7 @@ async function main() {
         proof = await wait(async () => { const value = await setup.checkOwnershipConsensus(aid, true); return value.status === "consensus" && value.owner_aid === aid && value; });
       }
       assert.equal(proof.lock, "locked");
+      if (aid === peer) { assert.ok(Number.isSafeInteger(proof.relation_version)); peerRelationVersion = proof.relation_version; }
       if (aid === bridge) await setup.close();
     }
     // 插件与外部申请人分别使用自己的存储上下文，生产代码保持真实入站链路。
@@ -91,6 +92,24 @@ async function main() {
     }
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "friend-management-verification", version: "0.0.0", private: true }));
     await launch();
+    assert.deepEqual((await command(["friends", "list", "--self", bridge])).data.agents[0].allowedAids, []);
+    for (const state of ["rejected", "accepted"]) {
+      const outgoing = (await command(["friends", "invite", peer, "--self", bridge, "--note", "隔离验收：零好友主动邀请"])).data;
+      const delivered = await wait(() => received.find(raw => raw.payload.type === "friend.invite.v1" && raw.payload.invite_id === outgoing.inviteId));
+      assert.equal(delivered.payload.applicant_aid, bridge); assert.equal(delivered.payload.target_aid, peer);
+      await wait(async () => (await command(["friends", "status", outgoing.inviteId, "--self", bridge])).data.state === "pending");
+      const duplicate = (await command(["friends", "invite", peer, "--self", bridge])).data;
+      assert.equal(duplicate.inviteId, outgoing.inviteId);
+      await client.call("message.send", { to: bridge, encrypt: true, message_class: "control", protected_headers: { message_class: "control" }, ttl: 0,
+        message_id: randomUUID(), payload: { type: "friend.invite.result.v1", schema_version: 1, invite_id: outgoing.inviteId,
+          applicant_aid: bridge, target_aid: peer, responder_aid: peer, relation_version: peerRelationVersion,
+          status: state, decision_id: randomUUID(), decided_at_ms: Date.now() } });
+      await wait(async () => (await command(["friends", "status", outgoing.inviteId, "--self", bridge])).data.state === state);
+      outgoingId = outgoing.inviteId;
+      report.checks.push(`零好友主动邀请真实送达，重复邀请沿用原 ID，对方 ${state} 结果完成归属核验`);
+    }
+    assert.deepEqual((await command(["friends", "list", "--self", bridge])).data.agents[0].allowedAids, []);
+    report.checks.push("对方接受不会自动写本地入站白名单");
     const now = Date.now(), inviteId = randomUUID();
     await client.call("message.send", { to: bridge, encrypt: true, message_class: "control", protected_headers: { message_class: "control" }, ttl: 0,
       message_id: randomUUID(), payload: { type: "friend.invite.v1", schema_version: 1, invite_id: inviteId, applicant_aid: peer, target_aid: bridge,
@@ -114,6 +133,7 @@ async function main() {
     };
     await status(); report.checks.push("外部 Peer 无需人工配置即可经真实 AUN 和宿主管理鉴权调用 /abstatus");
     await closeHost(); await launch();
+    assert.equal((await command(["friends", "status", outgoingId, "--self", bridge])).data.state, "accepted");
     await status(); report.checks.push("隔离宿主重新创建后名单及管理命令恢复");
     report.configSha256 = createHash("sha256").update(await fs.readFile(path.join(root, "state/manager/config.json"))).digest("hex");
     report.passed = true;

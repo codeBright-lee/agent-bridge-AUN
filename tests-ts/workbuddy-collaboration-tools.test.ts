@@ -291,7 +291,8 @@ test("WorkBuddy 只在真实 beforeSend 注册六工具，同会话复用且实�
   assert.deepEqual(f.sessions, ["conversation-a", "conversation-a"]);
   const registrations = f.calls.filter(call => call.command === "wb:conversations:registerClientTools");
   assert.equal(registrations.length, 1);
-  assert.deepEqual(Array.from(registrations[0].args[2], (item: any) => item.id), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result"]);
+  assert.deepEqual(Array.from(registrations[0].args[2], (item: any) => item.id), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result",
+    "aun_friends", "aun_friend_invite", "aun_friend_status", "aun_friend_approve", "aun_friend_reject"]);
   f.snapshot("instance-b");
   await f.beforeSend("conversation-a");
   assert.deepEqual(f.sessions, ["conversation-a", "conversation-a", "conversation-a"]);

@@ -24,7 +24,8 @@ async function fixture(overrides: Partial<DesktopCollaborationPort> = {}, native
       { name: "用户已有服务", source: "custom", connectorId: "user", configRevision: 1, enabled: true },
       ...(registered ? [{ name, source: "custom", connectorId: "owned", configRevision: revision, enabled: true, hasCredentials: true }] : []),
     ] }] };
-    else if (path === "mcp.getMcpStatusSnapshot") value = { servers: [{ name, status: "connected", tools: ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result"] }], version: 1 };
+    else if (path === "mcp.getMcpStatusSnapshot") value = { servers: [{ name, status: "connected", tools: ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result",
+      "aun_friends", "aun_friend_invite", "aun_friend_status", "aun_friend_approve", "aun_friend_reject"] }], version: 1 };
     else if (path === "mcp.getToolMeta") value = metaOverride ?? { upstreamName: name, toolName: String(input.adaptorToolName).split("__").at(-1) };
     else if (path === "agent.getAllStreamingStates") value = states;
     else if (path === "agent.getStreamingState") value = states.find(state => state.subChatId === input.subChatId) ?? null;
@@ -92,7 +93,8 @@ test("千问只注册本地专属 MCP 并声明六工具，停用保留用户配
     const init = await f.call("initialize", { protocolVersion: "2025-03-26" });
     assert.equal(init.body.result.protocolVersion, "2025-03-26");
     const tools = await f.call("tools/list");
-    assert.deepEqual(tools.body.result.tools.map((item: any) => item.name), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result"]);
+    assert.deepEqual(tools.body.result.tools.map((item: any) => item.name), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result",
+      "aun_friends", "aun_friend_invite", "aun_friend_status", "aun_friend_approve", "aun_friend_reject"]);
     assert.equal(JSON.stringify(tools).includes(f.config().headers.Authorization), false);
   } finally { await f.adapter.stop(); }
   assert.equal(f.registered(), false);

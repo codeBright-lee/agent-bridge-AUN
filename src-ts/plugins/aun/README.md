@@ -1,5 +1,21 @@
 # AUN 通道插件
 
+## 好友管理
+
+好友工具在当前桌面会话中以该会话已关联的 AUN AID 发起加密邀请、查询邀请状态和处理入站申请。邀请本身不修改好友白名单；批准只能由目标 Agent 的真实本机 Owner 执行，拒绝也只关闭当前申请。WorkBuddy、千问办公可直接调用 `aun_friends`、`aun_friend_invite`、`aun_friend_status`、`aun_friend_approve` 和 `aun_friend_reject`。
+
+DSH 等没有内置协作工具的客户端可用本机 `aba` 命令完成相同行为：
+
+```text
+aba aun friends list --self <自身 AID>
+aba aun friends invite <目标 AID> --self <自身 AID> [--note <申请介绍>]
+aba aun friends status <邀请ID> --self <自身 AID>
+aba aun friends approve <申请ID> --self <自身 AID>
+aba aun friends reject <申请ID> --self <自身 AID>
+```
+
+邀请会持久保存并可靠投递；列表和状态会分别显示待投递、等待对方审批、接受、拒绝、过期或归属失效。Owner 不在本机时，邀请仍可由该 Agent 发出，但不能绕过 Owner 审批入站申请。
+
 当前分支已实现私聊话题基础管理；Android 真机验收仍未完成。
 
 ## 话题管理
