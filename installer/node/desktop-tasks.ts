@@ -150,9 +150,9 @@ export class DesktopTasks {
     const directory = this.directory(id), name = "AgentBridge-Desktop-" + id;
     const sid = (await run(this.context.host, ["sid"])).trim();
     if (!/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("无法确认 Windows 用户 SID，未启动任务。");
-    const environment = Object.fromEntries(["USERPROFILE", "LOCALAPPDATA", "APPDATA", "TMPDIR", "AGENT_BRIDGE_STATE_DIR", "AUN_HOME", "HERMES_HOME"].filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
+    const environment = Object.fromEntries(["USERPROFILE", "LOCALAPPDATA", "APPDATA", "TMPDIR", "AGENT_BRIDGE_STATE_DIR", "AGENT_BRIDGE_INSTALL_ROOT", "NODE_PATH", "AUN_HOME", "HERMES_HOME"].filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
     const runner = join(directory, "worker.cjs"), output = join(directory, "output.log");
-    const modulePath = join(this.context.install, "node", "desktop-tasks.js");
+    const modulePath = __filename;
     const script = [
       "const fs = require('node:fs');",
       "Object.assign(process.env, " + JSON.stringify(environment) + ");",

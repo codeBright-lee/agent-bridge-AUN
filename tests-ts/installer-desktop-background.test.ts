@@ -30,5 +30,6 @@ test("桌面维护计划任务通过无窗口宿主启动，保留工作目录�
     assert.equal(calls.filter(item => item[0] === "/Create").length, 1);
     const runner = await readFile(join(tasks.directory(id), "worker.cjs"), "utf8");
     assert.match(runner, /output\.log/); assert.match(runner, /windowsHide: true/);
+    assert.ok(runner.includes(JSON.stringify(require.resolve("../installer/node/desktop-tasks"))), "独立任务继续加载发起它的桌面版本模块");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

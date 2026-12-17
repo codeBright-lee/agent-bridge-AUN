@@ -1,7 +1,9 @@
 // 独立发布 Avalonia 桌面程序，并为 MSI 保存可核对的源码及文件清单。
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -28,7 +30,11 @@ async function filesAt(directory, filter = () => true, prefix = "", ignoreBuild 
 export async function sourceSnapshot(project) {
   const folder = "desktop/AgentBridge.Desktop/";
   const entries = await filesAt(join(project, folder), () => true, "", true);
-  return Object.fromEntries(Object.entries(entries).map(([name, digest]) => [folder + name, digest]));
+  const source = Object.fromEntries(Object.entries(entries).map(([name, digest]) => [folder + name, digest]));
+  if (existsSync(join(project, "installer/node"))) {
+    for (const [name, digest] of Object.entries(await filesAt(join(project, "installer/node"), name => name.endsWith(".ts")))) source["installer/node/" + name] = digest;
+  }
+  return source;
 }
 export async function desktopVersion(project) {
   const source = await readFile(join(project, "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"), "utf8");
@@ -45,6 +51,7 @@ export async function verifyDesktopPayload(project, directory, sourceCommit) {
   for (const name of Object.keys(manifest.files)) safePath(directory, name);
   for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
   if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少自包含运行文件。");
+  if (manifest.sourceFiles["installer/node/entry.ts"] && ["entry.js", "desktop.js", "desktop-friends.js", "common.js"].some(name => !manifest.files["maintenance/" + name])) throw new Error("桌面载荷缺少配套维护命令。");
   const source = await sourceSnapshot(project);
   if (JSON.stringify(source) !== JSON.stringify(manifest.sourceFiles)) throw new Error("桌面源码已改变，请重新发布桌面程序。");
   const actual = await filesAt(directory, name => name !== "desktop-build.json");
@@ -57,7 +64,7 @@ async function main() {
   const rid = options.rid ?? "win-x64";
   if (rid !== "win-x64") throw new Error("首版仅交付 win-x64；Mac 发布需完成平台适配及真机验收。");
   const commit = (await run("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
-  const dirty = (await run("git", ["status", "--porcelain", "--", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs"], { cwd: root })).stdout.trim();
+  const dirty = (await run("git", ["status", "--porcelain", "--", "desktop/AgentBridge.Desktop", "installer/node", "scripts/build-desktop.mjs", "tsconfig.json", "tsconfig.installer.json"], { cwd: root })).stdout.trim();
   if (dirty) throw new Error("请先提交桌面源码，再发布可追溯的桌面程序。");
   const destination = resolve(options.output ?? join(root, "desktop", "artifacts", rid));
   await mkdir(destination, { recursive: true });
@@ -65,6 +72,11 @@ async function main() {
   const dotnet = options.dotnet ?? "dotnet";
   const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
   if (result.stdout) process.stdout.write(result.stdout);
+  const maintenance = await mkdtemp(join(tmpdir(), "bridge-desktop-maintenance-"));
+  try {
+    await run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "--project", join(root, "tsconfig.installer.json"), "--outDir", maintenance], { cwd: root, timeout: 120_000 });
+    await cp(join(maintenance, "installer/node"), join(destination, "maintenance"), { recursive: true });
+  } finally { await rm(maintenance, { recursive: true, force: true }); }
   const files = await filesAt(destination);
   const sizes = await Promise.all(Object.keys(files).map(async name => (await lstat(join(destination, name))).size));
   const manifest = { protocolVersion: 1, rid, version: await desktopVersion(root), sourceCommit: commit, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };

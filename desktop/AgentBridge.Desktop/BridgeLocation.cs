@@ -33,6 +33,7 @@ public sealed record BridgeLocation(string InstallRoot, string Node, string Entr
             }
             catch (Exception error) when (error is IOException or System.Text.Json.JsonException or InvalidOperationException or UnauthorizedAccessException or ArgumentException) { }
         }
-        return new(root, Path.GetFullPath(Option("--node") ?? node), Path.GetFullPath(Option("--entry") ?? entry));
+        var bundledEntry = Path.Combine(applicationRoot, "maintenance", "entry.js");
+        return new(root, Path.GetFullPath(Option("--node") ?? node), Path.GetFullPath(Option("--entry") ?? (File.Exists(bundledEntry) ? bundledEntry : entry)));
     }
 }

@@ -68,3 +68,13 @@ test("桌面构建清单的版本必须与源码中的桌面版本一致", async
     assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).version, "1.0.128");
   } finally { await f.close(); }
 });
+
+test("桌面更新的维护源码同样纳入构建追溯", async () => {
+  const { sourceSnapshot } = await load(), f = await fixture();
+  try {
+    const name = "installer/node/entry.ts";
+    await mkdir(join(f.project, "installer/node"), { recursive: true });
+    await writeFile(join(f.project, name), "桌面配套维护源码");
+    assert.equal((await sourceSnapshot(f.project))[name], hash("桌面配套维护源码"));
+  } finally { await f.close(); }
+});

@@ -25,7 +25,7 @@ if(operation==='overflow-after-stderr'){fs.closeSync(2);setTimeout(()=>process.s
 if(operation==='overflow-after-stdout'){fs.closeSync(1);setTimeout(()=>process.stderr.write('x'.repeat(2*1024*1024)),150);setInterval(()=>{},1000);return}
 if(operation==='wrong-protocol'){console.log(JSON.stringify({protocolVersion:2,ok:true,data:{}}));return}
 const request=JSON.parse(fs.readFileSync(0,'utf8'));
-console.log(JSON.stringify({protocolVersion:1,ok:true,data:{argv:process.argv.slice(2),request}}));
+console.log(JSON.stringify({protocolVersion:1,ok:true,data:{argv:process.argv.slice(2),request,installRoot:process.env.AGENT_BRIDGE_INSTALL_ROOT,nodePath:process.env.NODE_PATH}}));
 """);
 var node = Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node");
 try
@@ -34,6 +34,7 @@ try
     var data = await client.RunAsync("status", new JsonObject { ["name"] = "中文 带空格", ["aid"] = "bridge.agentid.cn" });
     Check(data["request"]?["name"]?.GetValue<string>() == "中文 带空格", "中文 stdin 完整传递");
     Check(data["argv"]?[0]?.GetValue<string>() == "desktop" && data["argv"]?[1]?.GetValue<string>() == "status", "参数列表传递，无 shell 拼接");
+    Check(data["installRoot"]?.GetValue<string>() == directory && data["nodePath"]?.GetValue<string>()?.Split(Path.PathSeparator).First() == Path.Combine(directory, "node_modules"), "维护命令沿用原安装根与原依赖目录");
     await Fails(() => client.RunAsync("empty"), "维护 CLI 未返回结果", "桌面协议", "配套不完整", "退出码 1");
     await Fails(() => client.RunAsync("empty-success"), "维护 CLI 未返回结果", "退出码 0");
     await Fails(() => client.RunAsync("invalid"), "JSON 无效", "不是JSON");
@@ -66,6 +67,13 @@ try
     Check(BridgeLocation.Resolve(["--install-root", packaged], flattened).InstallRoot == packaged, "显式指定标准安装时不使用扁平配套");
     Directory.CreateDirectory(Path.Combine(flattened, "desktop"));
     Check(BridgeLocation.Resolve([], Path.Combine(flattened, "desktop")).InstallRoot == flattened, "标准桌面子目录仍使用上级配套");
+    var updated = Path.Combine(directory, "新桌面版本");
+    Directory.CreateDirectory(Path.Combine(updated, "maintenance"));
+    var updatedEntry = Path.Combine(updated, "maintenance", "entry.js");
+    await File.WriteAllTextAsync(updatedEntry, "");
+    var updatedLocation = BridgeLocation.Resolve(["--install-root", packaged], updated);
+    Check(updatedLocation.InstallRoot == packaged && updatedLocation.Node == Path.Combine(packaged, "runtime", OperatingSystem.IsWindows() ? "node.exe" : "node") && updatedLocation.Entry == updatedEntry, "桌面更新使用同版维护入口并保留 MSI 安装根和 Node");
+    Check(BridgeLocation.Resolve(["--install-root", packaged, "--entry", fixture], updated).Entry == fixture, "显式维护入口仍优先于桌面自带配套");
     var scope = Guid.NewGuid().ToString();
     using (var primary = new SingleInstance(scope))
     using (var secondary = new SingleInstance(scope))
@@ -81,7 +89,7 @@ try
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
         primary.Dispose(); await listener.WaitAsync(TimeSpan.FromSeconds(3));
     }
-    Console.WriteLine("通过：23 项 CLI、路径与单实例通信验证。");
+    Console.WriteLine("通过：26 项 CLI、路径与单实例通信验证。");
 }
 finally { Directory.Delete(directory, true); }
 

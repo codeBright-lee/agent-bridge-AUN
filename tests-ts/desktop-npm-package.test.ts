@@ -12,18 +12,25 @@ test("桌面 npm 包只分发完整桌面文件，并验证源码与版本", asy
   try {
     const project = join(root, "project"), payload = join(root, "payload"), output = join(root, "output");
     const folder = join(project, "desktop/AgentBridge.Desktop"); await mkdir(folder, { recursive: true }); await mkdir(payload);
-    const source = "<Project><Version>1.0.145</Version></Project>";
+    const source = "<Project><Version>1.0.153</Version></Project>";
     await writeFile(join(folder, "AgentBridge.Desktop.csproj"), source);
     const digest = (value: string) => createHash("sha256").update(value).digest("hex");
     const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
     for (const name of names) await writeFile(join(payload, name), name);
-    const manifest = { protocolVersion: 1, version: "1.0.145", rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(source) }, files: Object.fromEntries(names.map(name => [name, digest(name)])) };
+    await mkdir(join(project, "installer/node"), { recursive: true });
+    await writeFile(join(project, "installer/node/entry.ts"), "维护源码");
+    await mkdir(join(payload, "maintenance"));
+    for (const name of ["entry.js", "desktop.js", "desktop-friends.js", "common.js"]) {
+      names.push("maintenance/" + name); await writeFile(join(payload, "maintenance", name), "maintenance/" + name);
+    }
+    const manifest = { protocolVersion: 1, version: "1.0.153", rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(source), "installer/node/entry.ts": digest("维护源码") }, files: Object.fromEntries(names.map(name => [name, digest(name)])) };
     await writeFile(join(payload, "desktop-build.json"), JSON.stringify(manifest));
     await buildDesktopNpm(project, payload, output, manifest.sourceCommit);
     const metadata = JSON.parse(await readFile(join(output, "package.json"), "utf8"));
     assert.equal(metadata.name, "agent-bridge-desktop-win32-x64"); assert.equal(metadata.version, manifest.version);
     assert.deepEqual(metadata.files, ["payload/", "README.md"]); assert.equal(metadata.scripts, undefined); assert.equal(metadata.dependencies, undefined);
     assert.equal(await readFile(join(output, "payload/agent-bridge-desktop.dll"), "utf8"), "agent-bridge-desktop.dll");
+    assert.equal(await readFile(join(output, "payload/maintenance/desktop-friends.js"), "utf8"), "maintenance/desktop-friends.js");
     await assert.rejects(buildDesktopNpm(project, payload, output, manifest.sourceCommit), /空目录/);
     await writeFile(join(payload, "agent-bridge-desktop.dll"), "未重新构建的 DLL");
     await assert.rejects(buildDesktopNpm(project, payload, join(root, "invalid"), manifest.sourceCommit), /校验/);

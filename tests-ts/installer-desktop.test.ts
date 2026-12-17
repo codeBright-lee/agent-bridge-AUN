@@ -4,6 +4,15 @@ import { copyFile, cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+test("桌面更新包的维护命令沿用显式安装根，保持原状态目录", async () => {
+  const { paths } = await import("../installer/node/common");
+  const install = resolve("原 MSI 安装目录"), override = resolve("显式安装目录"), state = resolve("原状态目录");
+  const env = { AGENT_BRIDGE_INSTALL_ROOT: install, AGENT_BRIDGE_STATE_DIR: state };
+  assert.equal(paths(undefined, env).install, install);
+  assert.equal(paths(undefined, env).state, state);
+  assert.equal(paths(override, env).install, override);
+});
+
 async function fixturePaths(...args: Parameters<typeof import("../installer/node/common").paths>) {
   const { paths } = await import("../installer/node/common");
   const context = paths(...args);

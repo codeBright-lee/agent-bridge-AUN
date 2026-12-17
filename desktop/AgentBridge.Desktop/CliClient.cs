@@ -19,6 +19,9 @@ public sealed class CliClient(BridgeLocation location)
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = location.InstallRoot
         };
+        info.Environment["AGENT_BRIDGE_INSTALL_ROOT"] = location.InstallRoot;
+        info.Environment["NODE_PATH"] = Path.Combine(location.InstallRoot, "node_modules")
+            + (info.Environment.TryGetValue("NODE_PATH", out var dependencies) && !string.IsNullOrEmpty(dependencies) ? Path.PathSeparator + dependencies : "");
         foreach (var argument in new[] { location.Entry, "desktop", operation }) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("无法启动安装维护 CLI。");
         try

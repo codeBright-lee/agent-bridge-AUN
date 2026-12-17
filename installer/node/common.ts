@@ -30,7 +30,8 @@ export function isValidOnboardingProgress(value: unknown): boolean {
       && (agent.mode === "skip" ? agent.status === "skipped" && agent.aid === undefined : typeof agent.aid === "string" && aidPattern.test(agent.aid)));
 }
 export interface Paths { install: string; state: string; user: string; local: string; home: string; temp: string; node: string; cli: string; host: string; }
-export function paths(install = resolve(__dirname, ".."), env = process.env): Paths {
+export function paths(install?: string, env = process.env): Paths {
+  install = resolve(install ?? env.AGENT_BRIDGE_INSTALL_ROOT ?? resolve(__dirname, ".."));
   const home = env.USERPROFILE ?? homedir();
   const local = env.LOCALAPPDATA ?? join(home, "AppData", "Local");
   const temp = env.TMPDIR ?? join(local, "agent-bridge-aun", "temporary", randomUUID());
