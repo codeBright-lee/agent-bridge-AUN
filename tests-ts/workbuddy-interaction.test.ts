@@ -5,6 +5,37 @@ import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
+for (const state of [
+  { name: "原任务完成", conversationId: "native-task", messageId: "native-message", finished: true, cleared: true },
+  { name: "浮层原消息完成", conversationId: "native-task", messageId: "native-message", finished: true, overlay: true, cleared: true },
+  { name: "原任务未完成", conversationId: "native-task", messageId: "native-message", finished: false },
+  { name: "仍待确认", conversationId: "native-task", messageId: "native-message", finished: true, waiting: true },
+  { name: "仍在生成", conversationId: "native-task", messageId: "native-message", finished: true, generating: true },
+  { name: "其它任务完成", conversationId: "other-task", messageId: "native-message", finished: true },
+  { name: "其它消息完成", conversationId: "native-task", messageId: "other-message", finished: true },
+]) test(`WorkBuddy 桌面直接处理确认后复核缓存：${state.name}`, async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  client.pendingInteraction = {
+    sessionId: "logical-task", prompt: "确认消耗积分？", options: ["确认", "拒绝"],
+    ...(state.overlay ? {} : { messageId: "native-message" }), continuationMessageId: "native-message",
+    snapshot: { sessionId: "native-task" }, taskBound: true,
+  };
+  const message = {
+    getAttribute: () => state.messageId,
+    querySelector: () => state.finished ? {} : null,
+  };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]"
+      ? [{ className: "_selected_", getAttribute: () => state.conversationId }]
+      : selector === ".cr-agent[data-message-id]" ? [message] : [],
+    querySelector: (selector: string) => selector.includes("pending-sandbox-panel")
+      ? state.waiting ? {} : null
+      : selector.includes('aria-label="停止"') && state.generating ? {} : null,
+  } });
+  await client.historyAvailability();
+  assert.equal(client.pendingInteractionSessionId(), state.cleared ? undefined : "logical-task");
+});
+
 test("WorkBuddy 浮层确认没有消息祖先时仍可点击，只续读原消息的新增正文", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const client = new WorkbuddyCdpClient() as any;

@@ -285,12 +285,26 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     })()` ) as WorkbuddyHistorySnapshot;
   }
   async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }> {
-    return await this.evaluate(`(() => ({
+    const pending = this.pendingInteraction;
+    const state = await this.evaluate(`(() => ({
       conversationId: [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || undefined,
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
       generating: ${generatingReplyScript},
       draft: Boolean(${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)}))),
     }))()` ) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
+    const messageId = pending?.messageId ?? pending?.continuationMessageId;
+    if (pending && messageId && state.conversationId && !state.waiting && !state.generating
+      && (!pending.snapshot || pending.snapshot.sessionId === state.conversationId)) {
+      const finished = await this.evaluate(`(() => {
+        const current = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id');
+        if (current !== ${JSON.stringify(state.conversationId)}) return false;
+        const message = [...document.querySelectorAll('.cr-agent[data-message-id]')].find(item => item.getAttribute('data-message-id') === ${JSON.stringify(messageId)});
+        return Boolean(message?.querySelector('[data-testid="conversation-finished-footer"]'));
+      })()`);
+      // 用户可直接在桌面完成确认；只凭原会话原消息的完成标记释放旧快照。
+      if (finished === true && this.pendingInteraction === pending) this.pendingInteraction = undefined;
+    }
+    return state;
   }
   async connect(): Promise<void> {
     if (this.connected()) return;
