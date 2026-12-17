@@ -113,3 +113,18 @@ test("共享恢复失败或取消时不启动新进程，成功时登记后台�
   const signal = AbortSignal.abort(new Error("已取消"));
   await assert.rejects(host.recover({ ...options, signal }), /已取消/);
 });
+
+
+test("后台桌面恢复成功后通知公共布局策略，失败或取消不通知", async t => {
+  let notifications = 0;
+  const controller = new AbortController();
+  const host = (new DesktopProcessManager().forPlugin as any)(controller.signal, () => {}, () => { notifications++; });
+  t.mock.method(runtime, "recoverDesktop", async () => { throw new Error("恢复失败"); });
+  assert.equal(await host.recover({ ...request(), connect: async () => "复用连接" }), "复用连接");
+  assert.equal(notifications, 1);
+  await assert.rejects(host.recover(request()), /恢复失败/);
+  assert.equal(notifications, 1);
+  controller.abort();
+  await assert.rejects(host.recover(request()));
+  assert.equal(notifications, 1);
+});

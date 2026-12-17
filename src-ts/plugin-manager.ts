@@ -31,6 +31,7 @@ import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
 import { DesktopProcessManager } from "./desktop-process-manager";
 import { DesktopLayoutService, isDesktopLayoutsCapability } from "./desktop-layouts/service";
+import { LAYOUT_PLUGIN_IDS } from "./desktop-layouts/profile";
 import { buildSourceCommit } from "./build-source";
 
 export interface PluginRecord { managed?: boolean; id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; hostConstraint?: string; dependencyStatus?: string[]; }
@@ -47,7 +48,7 @@ export function configRevision(config: Record<string, unknown>): string {
     : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
   return createHash("sha256").update(JSON.stringify(canonical(config))).digest("hex");
 }
-interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
+interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; layoutRepairPending?: boolean; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedAunExecution { pluginId: string; instance: Plugin; sourceInstance: Plugin; active: boolean; signal?: AbortSignal; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
@@ -537,9 +538,12 @@ export class PluginManager {
       const http = loaded.http = this.createHttpRegistry(id);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
       const config = await this.config(id);
-      const layoutBinding = loaded.record.type === "agent" && isDesktopLayoutsCapability(loaded.record.capabilities)
+      const layoutBinding = loaded.record.type === "agent" && loaded.record.manifest.executionMode !== "cli"
+        && (LAYOUT_PLUGIN_IDS as readonly string[]).includes(id)
+        && (instance.desktopLayoutAdapter || isDesktopLayoutsCapability(loaded.record.capabilities))
         ? this.desktopLayouts.bind(id, dataDir, instance.desktopLayoutAdapter) : undefined;
       loaded.revokeDesktopLayouts = layoutBinding?.revoke;
+      loaded.layoutRepairPending = false;
       const pluginLogger: PluginLogger = {
         info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
@@ -572,7 +576,7 @@ export class PluginManager {
         desktop: this.desktopManager.forPlugin(AbortSignal.any([pluginSignal, desktopCancellation.signal]), child => {
           if (child) this.desktopProcesses.set(id, { instance: instance!, process: child });
           else if (this.desktopProcesses.get(id)?.instance === instance) this.desktopProcesses.delete(id);
-        }),
+        }, () => { if (layoutBinding) loaded.layoutRepairPending = true; }),
         ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
         ...(desktopCollaboration ? { desktopCollaboration } : {}),
         ...(id === "aun" ? { desktopLayoutPublication: this.desktopLayouts.publicationHost } : {}),
@@ -793,6 +797,10 @@ export class PluginManager {
       });
       startupSignal.throwIfAborted();
       cancellation.signal.throwIfAborted();
+      if (layoutBinding) {
+        loaded.layoutRepairPending = false;
+        await this.prepareDesktopLayout(id, pluginSignal);
+      }
       loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
     } catch (error) {
@@ -1425,7 +1433,15 @@ export class PluginManager {
     const tasks = loaded.tasks!;
     tasks.add(task);
     try { return await task; }
-    finally { tasks.delete(task); }
+    finally {
+      tasks.delete(task);
+      // 恢复回调可能仍在插件任务锁内，仅在原任务结束后采集，且不覆盖业务错误。
+      if (loaded.layoutRepairPending && !tasks.size && !signal.aborted) {
+        loaded.layoutRepairPending = false;
+        try { await this.prepareDesktopLayout(loaded.record.id, signal); }
+        catch (error) { this.log("info", "桌面恢复后的布局检查已取消或失效", { error: String(error) }, loaded.record.id); }
+      }
+    }
   }
   private async prepareDesktopLayout(id: string, signal: AbortSignal): Promise<void> {
     const result = await this.desktopLayouts.prepareLocal(id, signal);

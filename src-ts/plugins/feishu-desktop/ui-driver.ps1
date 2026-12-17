@@ -90,10 +90,74 @@ function Get-Document($window) {
   return $docs[0]
 }
 
+# 布局只包含受限 UIA 属性，不接受脚本、坐标或运行时节点编号。
+function Match-Attributes($element, $attributes) {
+  if (-not $attributes -or @($attributes.PSObject.Properties).Count -eq 0) { throw 'UIA 布局缺少属性' }
+  foreach ($property in $attributes.PSObject.Properties) {
+    $actual = switch ($property.Name) {
+      'uia-automation-id' { [string]$element.Current.AutomationId }
+      'uia-control-type' { [string]$element.Current.ControlType.ProgrammaticName.Split('.')[-1] }
+      'uia-name' { [string]$element.Current.Name }
+      'uia-class-name' { [string]$element.Current.ClassName }
+      default { throw 'UIA 布局包含不支持的属性' }
+    }
+    if ($actual -cne [string]$property.Value) { return $false }
+  }
+  return $true
+}
+
+function Find-LayoutControl($root, $descriptor) {
+  if (-not $descriptor) { throw '缺少 UIA 控件描述' }
+  if ($descriptor.tag -or $descriptor.classTokens -or @($descriptor.PSObject.Properties.Name | Where-Object { $_ -notin @('attributes','ancestor') }).Count) { throw 'UIA 控件描述格式无效' }
+  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  foreach ($element in (Children $root)) {
+    if (-not (Match-Attributes $element $descriptor.attributes)) { continue }
+    if ($descriptor.ancestor) {
+      $parent = $walker.GetParent($element)
+      $matched = $false
+      while ($parent -and ($parent.GetRuntimeId() -join '.') -ne ($root.GetRuntimeId() -join '.')) {
+        if (Match-Attributes $parent $descriptor.ancestor.attributes) { $matched = $true; break }
+        $parent = $walker.GetParent($parent)
+      }
+      if (-not $matched) { continue }
+    }
+    $element
+  }
+}
+
+function Describe-Control($element) {
+  $attributes = @{'uia-control-type'=[string]$element.Current.ControlType.ProgrammaticName.Split('.')[-1]}
+  if ($element.Current.AutomationId) { $attributes['uia-automation-id'] = [string]$element.Current.AutomationId }
+  elseif ($element.Current.ClassName) { $attributes['uia-class-name'] = [string]$element.Current.ClassName }
+  else { $attributes['uia-name'] = [string]$element.Current.Name }
+  return @{attributes=$attributes}
+}
+
 function Get-Editor($doc) {
-  $editors = @(Children $doc | Where-Object { $_.Current.ClassName -match '(^| )ProseMirror( |$)' })
+  $editors = if ($script:layoutControls -and $script:layoutControls.input) { @(Find-LayoutControl $doc $script:layoutControls.input) } else { @(Children $doc | Where-Object { $_.Current.ClassName -match '(^| )ProseMirror( |$)' }) }
   if ($editors.Count -ne 1) { throw '未找到唯一的豆包工作输入框' }
   return $editors[0]
+}
+
+function Get-NewButtons($doc) {
+  if ($script:layoutControls -and $script:layoutControls.'new-session') { return @(Find-LayoutControl $doc $script:layoutControls.'new-session') }
+  return @(Children $doc | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -eq '新工作任务 Ctrl J' })
+}
+
+function Inspect-Layout($window, $probe) {
+  $doc = Get-Document $window
+  $snapshot = Snapshot $window
+  Require-Idle $snapshot
+  $editor = Get-Editor $doc
+  $buttons = @(Get-NewButtons $doc)
+  if ($buttons.Count -ne 1) { throw '未找到唯一的新工作任务按钮' }
+  if ($editor.Current.IsOffscreen -or -not $editor.Current.IsEnabled -or $buttons[0].Current.IsOffscreen -or -not $buttons[0].Current.IsEnabled) { throw '飞书布局控件不可交互' }
+  if ($probe) {
+    $snapshot.layoutProbe = @{ok=$true;reason='飞书窗口、页面、空闲及唯一控件只读检查通过';controls=@{input=@{matches=1;visible=$true;blocked=$false};'new-session'=@{matches=1;visible=$true;blocked=$false}}}
+  } else {
+    $snapshot.layoutControls = @{input=(Describe-Control $editor);'new-session'=(Describe-Control $buttons[0])}
+  }
+  return $snapshot
 }
 
 function Editor-Text($editor) {
@@ -167,13 +231,19 @@ function Wait-Snapshot($window) {
 
 function Run($request) {
   $window = Get-Window
+  $script:layoutControls = $request.layoutControls
+  if ($request.operation -eq 'inspect-layout') { $script:layoutControls = $null; return (Inspect-Layout $window $false) }
+  if ($request.operation -eq 'probe-layout') {
+    if (-not $script:layoutControls.input -or -not $script:layoutControls.'new-session') { throw '飞书布局缺少输入或新建控件' }
+    return (Inspect-Layout $window $true)
+  }
   if ($request.operation -eq 'open') { return (Open-Entry $window) }
   if ($request.operation -eq 'snapshot') { return (Wait-Snapshot $window) }
   if ($request.operation -eq 'new') {
     $previous = Open-Entry $window
     Require-Idle $previous
     $doc = Get-Document $window
-    $buttons = @(Children $doc | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -eq '新工作任务 Ctrl J' })
+    $buttons = @(Get-NewButtons $doc)
     if ($buttons.Count -ne 1) { throw '未找到唯一的新工作任务按钮' }
     Invoke-Control $buttons[0]
     for ($i=0; $i -lt 40; $i++) {
@@ -236,7 +306,7 @@ function Run($request) {
 try {
   $request = [Console]::In.ReadLine() | ConvertFrom-Json
   $result = Run $request
-  [Console]::Out.WriteLine((ConvertTo-Json -InputObject $result -Depth 5 -Compress))
+  [Console]::Out.WriteLine((ConvertTo-Json -InputObject $result -Depth 10 -Compress))
 } catch {
   [Console]::Out.WriteLine((ConvertTo-Json -InputObject @{ok=$false;error=$_.Exception.Message;submitted=$script:submitted} -Compress))
 }

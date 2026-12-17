@@ -87,12 +87,12 @@ export class DshPlugin {
     versions: async signal => {
       signal?.throwIfAborted();
       const config = this.context?.config;
-      const executable = process.platform === "win32" && config ? await findWindowsExecutable("DeepSeek Harness.exe", typeof config.executablePath === "string" ? config.executablePath : undefined) : undefined;
+      const executable = this.manifest.id === "dsh" && process.platform === "win32" && config ? await findWindowsExecutable("DeepSeek Harness.exe", typeof config.executablePath === "string" ? config.executablePath : undefined) : undefined;
       const version = executable ? await readWindowsExecutableVersion(executable) : undefined;
       return { running: this.runningLayoutIdentity, ...(version ? { installed: { pluginId: "dsh", desktopVersion: version, platform: "win32" as const, channel: "stable", language: "zh-CN" } } : {}) };
     },
     inspect: async signal => {
-      if (this.manifest.id !== "dsh" || !this.client?.connected()) return { state: "disconnected" };
+      if (!this.client?.connected()) return { state: "disconnected" };
       if (this.activeRequests || this.recovery) return { state: "busy" };
       return this.enqueue(async () => {
         const identity = await this.client?.desktopIdentity?.(); this.runningLayoutIdentity = identity;

@@ -7,9 +7,15 @@ import { recoverDesktop, retainDesktop, type DesktopRecoveryRequest, type Deskto
 export class DesktopProcessManager {
   private readonly pending = new Map<string, Promise<unknown>>();
 
-  forPlugin(signal: AbortSignal, onProcess: (child: ManagedDesktopProcess | undefined) => void): DesktopRuntime {
+  forPlugin(signal: AbortSignal, onProcess: (child: ManagedDesktopProcess | undefined) => void, onRecovered?: () => void): DesktopRuntime {
     return {
-      recover: request => this.run(request, signal, onProcess),
+      recover: async request => {
+        const result = await this.run(request, signal, onProcess);
+        signal.throwIfAborted();
+        request.signal?.throwIfAborted();
+        onRecovered?.();
+        return result;
+      },
       retain: (executable, port) => this.exclusive(executable, signal, async () => { await retainDesktop(executable, port); signal.throwIfAborted(); }),
     };
   }

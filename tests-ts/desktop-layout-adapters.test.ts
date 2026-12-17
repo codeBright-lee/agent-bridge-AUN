@@ -247,3 +247,17 @@ test("宿主空闲 probe 与千问业务请求共用同一队列锁", async () =
     await plugin.deactivate("stop");
   }
 });
+
+
+test("全部窗口适配器由后台统一识别，命令行和进程通道不进入布局身份", async () => {
+  const { LAYOUT_PLUGIN_IDS } = await import("../src-ts/desktop-layouts/profile");
+  const { WorkbuddyPlugin } = await import("../src-ts/plugins/workbuddy");
+  const { DshPlugin } = await import("../src-ts/plugins/dsh");
+  const { DshChromePlugin } = await import("../src-ts/plugins/dsh-chrome");
+  const { ZcodePlugin } = await import("../src-ts/plugins/zcode");
+  const { FeishuDesktopPlugin } = await import("../src-ts/plugins/feishu-desktop");
+  const plugins = [new QwenworkPlugin(), new WorkbuddyPlugin(), new DoubaoPlugin(), new ChatgptPlugin(), new DshPlugin(), new DshChromePlugin(), new ZcodePlugin(), new FeishuDesktopPlugin()];
+  assert.deepEqual(plugins.map(plugin => plugin.manifest.id).sort(), [...LAYOUT_PLUGIN_IDS].sort());
+  for (const plugin of plugins) assert.ok(plugin.desktopLayoutAdapter.operations.length, plugin.manifest.id);
+  for (const id of ["codex-cli", "claude-cli", "cc-tunnel", "codex-tunnel"]) assert.ok(!(LAYOUT_PLUGIN_IDS as readonly string[]).includes(id));
+});

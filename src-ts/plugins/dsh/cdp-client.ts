@@ -110,16 +110,18 @@ export class DshCdpClient implements DshDesktopClient {
     return this.layoutProfile?.controls[name] ? buildControlSelector(this.layoutProfile.controls[name]) : fallback;
   }
   async desktopIdentity(): Promise<LayoutIdentity | undefined> {
-    if (!this.connected() || !this.pageUrlPrefix.startsWith("dsh-app:")) return;
+    if (!this.connected()) return;
     const ua = await this.evaluate("navigator.userAgent");
-    const version = typeof ua === "string" ? /(?:@deepseek-ai\/dsh-desktop|dsh-desktop-next|DSHNEXT)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
+    const desktop = this.pageUrlPrefix.startsWith("dsh-app:");
+    const version = typeof ua === "string" ? (desktop ? /(?:@deepseek-ai\/dsh-desktop|dsh-desktop-next|DSHNEXT)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/ : /Chrome\/([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/).exec(ua)?.[1] : undefined;
     if (!version) return;
-    return { pluginId: "dsh", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
+    return { pluginId: desktop ? "dsh" : "dsh-chrome", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: desktop ? "stable" : "browser", language: "zh-CN" };
   }
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
     signal?.throwIfAborted();
     const controls: LayoutProbe["controls"] = {};
-    if (profile.identity.pluginId !== "dsh" || !this.pageUrlPrefix.startsWith("dsh-app:") || !this.connected()) return { ok: false, reason: "DSH 布局仅支持已连接桌面", controls };
+    const pluginId = this.pageUrlPrefix.startsWith("dsh-app:") ? "dsh" : "dsh-chrome";
+    if (profile.identity.pluginId !== pluginId || !this.connected()) return { ok: false, reason: "DSH 布局与连接的桌面身份不符", controls };
     if (operation !== "chat" && operation !== "attachment") return { ok: false, reason: "该 DSH 操作尚未接入布局验收", controls };
     for (const name of ["input", "session"]) {
       if (!profile.controls[name]) return { ok: false, reason: `DSH 布局缺少控件：${name}`, controls };

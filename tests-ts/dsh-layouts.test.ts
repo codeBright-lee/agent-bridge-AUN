@@ -58,3 +58,17 @@ test("DSH 动态定位仅改写固定模板，不改写任务正文中的选择�
   await client.evaluate(expression);
   assert.equal(received, expression);
 });
+
+
+test("DSH Chrome 复用后台布局机制，浏览器身份与 DSH EXE 隔离", async () => {
+  const { DshChromePlugin } = await import("../src-ts/plugins/dsh-chrome");
+  const plugin = new DshChromePlugin();
+  assert.ok(plugin.desktopLayoutAdapter);
+  const client = new DshCdpClient({ pageUrlPrefix: "http://100.103.16.41:64220/" }) as any;
+  client.connected = () => true;
+  client.evaluate = async () => "Mozilla/5.0 Windows NT Chrome/140.0.7339.41 Safari/537.36";
+  const identity = await client.desktopIdentity();
+  assert.equal(identity?.pluginId, "dsh-chrome");
+  assert.equal(identity?.desktopVersion, "140.0.7339.41");
+  assert.equal(identity?.channel, "browser");
+});

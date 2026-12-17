@@ -256,6 +256,7 @@ test("飞书桌面提交状态跨重启保留，明确核对后才允许下一�
   const routes = new Map<string, (request: any, response: any) => Promise<void>>();
   let submits = 0;
   const fake = {
+    setDesktopLayouts() {},
     async connect() { return snapshot(); },
     async snapshot() { return snapshot(); },
     async complete(): Promise<never> { submits++; throw new FeishuDesktopError("回复超时", true); },
@@ -292,6 +293,7 @@ test("飞书桌面健康状态暴露草稿存在性并阻止忙碌或草稿状�
   try {
     for (const state of [snapshot({ editorText: "用户草稿" }), snapshot({ busy: true })]) {
       const client = {
+        setDesktopLayouts() {},
         async connect() { return state; },
         async snapshot() { return state; },
       } as unknown as FeishuDesktopClient;
@@ -312,4 +314,32 @@ test("飞书桌面插件声明以实际应用会话为目标", () => {
   assert.equal(feishuDesktopManifest.displayName, "飞书桌面豆包工作");
   assert.equal(feishuDesktopManifest.type, "agent");
   assert.equal(isDesktopAgent("feishu-desktop"), true);
+});
+
+
+test("飞书桌面向后台提供只读布局采集，普通新建使用后台选中的 UIA 映射", async () => {
+  const controls = { input: { attributes: { "uia-class-name": "ProseMirror", "uia-control-type": "Edit" } }, "new-session": { attributes: { "uia-automation-id": "new-work", "uia-control-type": "Button" } } };
+  const profile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity: { pluginId: "feishu-desktop", desktopVersion: "8.6.0", platform: "win32", channel: "stable", language: "zh-CN" }, revision: 1, min_plugin_version: "0.1.3", controls };
+  const calls: Array<{ operation: string; params: Record<string, unknown> }> = [];
+  const client = new FeishuDesktopClient(async (operation, params) => {
+    calls.push({ operation, params });
+    return { ...snapshot({ clientVersion: "8.6.0" }), layoutControls: controls, layoutProbe: { ok: true, reason: "通过", controls: {} } };
+  });
+  const plugin = new FeishuDesktopPlugin(client);
+  const root = await mkdtemp(join(tmpdir(), "feishu-layout-"));
+  try {
+    const context = pluginContext(root, new Map());
+    (context as any).desktopLayouts = { enabled: async () => true, resolve: async () => ({ status: "cached", candidates: [{ profile, sha256: "a".repeat(64), source: "local" }] } as any), report: async () => {} };
+    await plugin.activate(context);
+    const adapter = (plugin as any).desktopLayoutAdapter;
+    assert.ok(adapter, "飞书缺少本机布局适配器");
+    calls.length = 0;
+    const inspected = await adapter.inspect();
+    assert.equal(inspected.state, "idle");
+    assert.deepEqual(inspected.controls, controls);
+    assert.ok(calls.every(call => call.operation === "inspect-layout"), "采集不能打开入口或新建");
+    assert.equal((await adapter.probe(profile, "chat")).ok, true);
+    await client.newSession();
+    assert.deepEqual(calls.find(call => call.operation === "new")?.params.layoutControls, controls);
+  } finally { await plugin.deactivate(); await rm(root, { recursive: true, force: true }); }
 });

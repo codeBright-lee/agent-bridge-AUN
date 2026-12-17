@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import type { DesktopLayoutsContext, DesktopLayoutInspection } from "../../desktop-layouts/service";
+import type { LayoutProfile, LayoutProbe, LayoutOperation } from "../../desktop-layouts/profile";
 
 export interface FeishuNode { key: string; kind: "text" | "button"; text: string; }
 export interface FeishuSnapshot {
@@ -10,7 +12,7 @@ export interface FeishuSnapshot {
   nodes: FeishuNode[];
   clientVersion?: string;
 }
-export interface FeishuDriverResult extends FeishuSnapshot { ok?: boolean; error?: string; submitted?: boolean; }
+export interface FeishuDriverResult extends FeishuSnapshot { ok?: boolean; error?: string; submitted?: boolean; layoutControls?: LayoutProfile["controls"]; layoutProbe?: LayoutProbe; }
 export type FeishuTransport = (operation: string, params: Record<string, unknown>, signal?: AbortSignal) => Promise<FeishuDriverResult>;
 export type FeishuProgressHandler = (text: string, options?: { delta?: boolean }) => Promise<void>;
 export class FeishuDesktopError extends Error {
@@ -74,22 +76,59 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 export class FeishuDesktopClient {
+  private layouts?: DesktopLayoutsContext;
+  private layoutControls?: LayoutProfile["controls"];
   constructor(private readonly transport: FeishuTransport = windowsTransport) {}
+  setDesktopLayouts(layouts?: DesktopLayoutsContext): void { this.layouts = layouts; this.layoutControls = undefined; }
+  async inspectLayout(signal?: AbortSignal): Promise<DesktopLayoutInspection> {
+    const result = await this.transport("inspect-layout", {}, signal);
+    signal?.throwIfAborted();
+    if (result.ok === false) throw new FeishuDesktopError(result.error || "飞书布局采集失败");
+    const snapshot = validateFeishuSnapshot(result);
+    if (snapshot.busy || snapshot.editorText) return { state: "busy" };
+    if (!snapshot.clientVersion || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(snapshot.clientVersion) || !result.layoutControls) return { state: "disconnected" };
+    return { state: "idle", identity: { pluginId: "feishu-desktop", desktopVersion: snapshot.clientVersion, platform: "win32", channel: "stable", language: "zh-CN" }, controls: result.layoutControls };
+  }
+  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    if (profile.identity.pluginId !== "feishu-desktop" || !["chat", "new-session"].includes(operation)) return { ok: false, reason: "飞书布局身份或操作无效", controls: {} };
+    const result = await this.transport("probe-layout", { layoutControls: profile.controls }, signal);
+    signal?.throwIfAborted();
+    if (result.ok === false) return { ok: false, reason: result.error || "飞书只读探测失败", controls: {} };
+    const state = validateFeishuSnapshot(result), probe = result.layoutProbe;
+    return probe?.ok && state.clientVersion === profile.identity.desktopVersion && !state.busy && !state.editorText
+      ? probe : { ok: false, reason: "飞书版本、控件或空闲状态未通过验证", controls: probe?.controls ?? {} };
+  }
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<void> {
+    this.layoutControls = undefined;
+    if (!this.layouts || await this.layouts.enabled?.() === false) return;
+    const inspected = await this.inspectLayout(signal);
+    if (inspected.state !== "idle") throw new FeishuDesktopError("飞书桌面不空闲或无法确认布局身份");
+    const result = await this.layouts.resolve(inspected.identity, signal);
+    if (result.status === "disabled") return;
+    for (const candidate of result.candidates) {
+      if ((await this.probeLayout(candidate.profile, operation, signal)).ok) {
+        this.layoutControls = structuredClone(candidate.profile.controls);
+        return;
+      }
+    }
+    throw new FeishuDesktopError("飞书桌面布局未通过只读验证，未提交任务");
+  }
   private async command(operation: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<FeishuSnapshot> {
     signal?.throwIfAborted();
-    const result = await this.transport(operation, params, signal);
+    const result = await this.transport(operation, { ...params, ...(this.layoutControls ? { layoutControls: this.layoutControls } : {}) }, signal);
     if (result.ok === false) throw new FeishuDesktopError(result.error || "飞书桌面操作失败", result.submitted === true);
     try { return validateFeishuSnapshot(result); }
     catch (error) { throw new FeishuDesktopError(error instanceof Error ? error.message : String(error), operation === "submit"); }
   }
   async connect(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("open", {}, signal); }
   async snapshot(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("snapshot", {}, signal); }
-  async newSession(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("new", {}, signal); }
+  async newSession(signal?: AbortSignal): Promise<FeishuSnapshot> { await this.prepareLayout("new-session", signal); return this.command("new", {}, signal); }
   async complete(task: string, sessionId: string | undefined, timeoutMs: number, signal?: AbortSignal, blankKey?: string, onMessage?: FeishuProgressHandler): Promise<{ text: string; sessionId: string }> {
     if (!task.trim() || task.length > 20_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(task)) throw new FeishuDesktopError("飞书任务需为 1 至 20,000 字符的文本");
     if (sessionId !== undefined && !nativeId.test(sessionId)) throw new FeishuDesktopError("飞书原生会话 ID 无效");
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1_200_000) throw new FeishuDesktopError("飞书回复等待时间需为 1,000 至 1,200,000 毫秒");
     task = task.replace(/\r\n?/g, "\n").trim();
+    await this.prepareLayout("chat", signal);
     const before = blankKey ? await this.snapshot(signal) : sessionId ? await this.command("switch", { sessionId }, signal) : await this.newSession(signal);
     if (blankKey && (before.key !== blankKey || before.sessionId || before.nodes.length)) throw new FeishuDesktopError("飞书空白任务已变化，请重新新建话题，未提交任务");
     if (sessionId && before.sessionId !== sessionId) throw new FeishuDesktopError("飞书当前会话与请求不一致，未提交任务");

@@ -106,7 +106,7 @@ export const MAX_LAYOUT_INDEX_BYTES = 128 * 1024;
 export const MAX_LAYOUT_CONTROLS = 32;
 export const MAX_LAYOUT_ATTRIBUTES = 8;
 export const MAX_LAYOUT_ATTRIBUTE_VALUE = 256;
-export const LAYOUT_PLUGIN_IDS = ["qwenwork", "workbuddy", "doubao", "dsh", "zcode", "chatgpt"] as const;
+export const LAYOUT_PLUGIN_IDS = ["qwenwork", "workbuddy", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt", "feishu-desktop"] as const;
 export type LayoutPluginId = typeof LAYOUT_PLUGIN_IDS[number];
 
 const attributeNames = [...LAYOUT_ATTRIBUTE_NAMES];
@@ -116,6 +116,8 @@ const pluginControlNames: Record<LayoutPluginId, readonly string[]> = {
   workbuddy: [...genericControlNames, "workbuddy-session"],
   doubao: [...genericControlNames, "doubao-runtime"],
   dsh: [...genericControlNames, "dsh-session"],
+  "dsh-chrome": [...genericControlNames, "dsh-session"],
+  "feishu-desktop": genericControlNames,
   zcode: [...genericControlNames, "zcode-workspace"],
   chatgpt: [...genericControlNames, "chatgpt-sidebar"],
 };
@@ -227,6 +229,10 @@ function checkProfileSemantics(profile: LayoutProfile, publisherAid: string): La
   const checkControl = (control: LayoutControl): void => {
     for (const name of [...Object.keys(control.attributes), ...(control.ancestor ? Object.keys(control.ancestor.attributes) : [])]) if (!LAYOUT_ATTRIBUTE_NAMES.has(name)) throw new Error(`布局控件属性不在白名单中：${name}`);
     for (const token of [...(control.classTokens ?? []), ...(control.ancestor?.classTokens ?? [])]) if (!LAYOUT_CLASS_TOKENS.has(token)) throw new Error(`布局控件类名不在白名单中：${token}`);
+    const names = [...Object.keys(control.attributes), ...Object.keys(control.ancestor?.attributes ?? {})];
+    const uia = profile.identity.pluginId === "feishu-desktop";
+    if (names.some(name => name.startsWith("uia-") !== uia)) throw new Error("布局控件属性与桌面传输方式不符");
+    if (uia && (control.tag || control.classTokens?.length || control.ancestor?.tag || control.ancestor?.classTokens?.length)) throw new Error("UIA 布局不能包含 DOM 标签或类名");
   };
   for (const control of Object.values(profile.controls)) checkControl(control);
   return profile;

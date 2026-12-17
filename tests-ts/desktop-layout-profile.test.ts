@@ -64,3 +64,12 @@ test("同步重试遵循指数退避且不能超过固定预算", () => {
   assert.equal(state.deadlineAt, 3_600_000);
 });
 
+
+
+test("UIA 与 CDP 布局属性按传输方式隔离，飞书描述通过统一 schema", () => {
+  const controls = { input: { attributes: { "uia-class-name": "ProseMirror", "uia-control-type": "Edit" } } };
+  const bytes = profile({ identity: { ...identity, pluginId: "feishu-desktop" }, controls });
+  assert.equal(parseLayoutProfile(bytes, publisher).identity.pluginId, "feishu-desktop");
+  assert.throws(() => parseLayoutProfile(profile({ controls }), publisher), /传输方式/);
+  assert.throws(() => parseLayoutProfile(profile({ identity: { ...identity, pluginId: "feishu-desktop" } }), publisher), /传输方式/);
+});

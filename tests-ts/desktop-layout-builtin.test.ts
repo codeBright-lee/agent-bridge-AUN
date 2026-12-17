@@ -6,7 +6,7 @@ import { builtinLayoutCandidates } from "../src-ts/desktop-layouts/builtin";
 import { DesktopLayoutService } from "../src-ts/desktop-layouts/service";
 import { LAYOUT_PLUGIN_IDS } from "../src-ts/desktop-layouts/profile";
 
-test("六个插件内置候选通过相同 schema 校验，来源独立且总数受限", () => {
+test("桌面插件内置候选通过相同 schema 校验，来源独立且总数受限", () => {
   for (const pluginId of LAYOUT_PLUGIN_IDS) {
     const candidates = builtinLayoutCandidates({ pluginId, desktopVersion: "1.2.3", platform: "win32", channel: "stable", language: "zh-CN" });
     assert.ok(candidates.length > 0 && candidates.length <= 2);

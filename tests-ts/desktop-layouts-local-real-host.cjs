@@ -63,7 +63,8 @@ async function main() {
     await start();
     result.identity = await client.desktopIdentity();
     const file = path.join(dataDir, 'desktop-layouts/local.json');
-    await assert.rejects(fs.readFile(file), { code: 'ENOENT' });
+    assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).identity.pluginId, 'doubao', '后台启动后应已自动生成');
+    result.generatedAtStartup = true;
     assert.equal((await service.getConfig()).layoutPublisherAid, undefined);
     const marker = `LOCAL_${os.hostname().replace(/[^A-Za-z0-9]/g, '')}_${Date.now()}`;
     const first = await manager.handle('doubao', { task: `本次是布局验收。只回复 ${marker}_R1 37，不调用工具，不操作文件。`, sessionId, newSession: true, signal: AbortSignal.timeout(120000) });

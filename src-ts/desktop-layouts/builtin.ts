@@ -17,11 +17,12 @@ export function builtinLayoutCandidates(identity: LayoutIdentity): CachedLayoutC
     case "doubao":
       for (const testId of ["create_office_task_button", "create_conversation_button"]) controls.push({ input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } } });
       break;
-    case "dsh":
+    case "dsh": case "dsh-chrome":
       for (const value of ["true", ""]) controls.push({ input: { attributes: { "data-composer-input": value, contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } } });
       break;
     case "zcode": controls.push({ "zcode-workspace": { attributes: { "data-testid": "v4-pane-shell-workspace-main" } }, session: { attributes: { "data-testid": "v4-session-pane-workspace-main" } }, input: { attributes: { "data-testid": "v4-composer-input" } }, send: { attributes: { "data-testid": "v4-composer-send" } } }); break;
     case "chatgpt": controls.push({ input: { attributes: { "data-codex-composer": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "Send" } } }); break;
+    case "feishu-desktop": controls.push({ input: { attributes: { "uia-class-name": "ProseMirror" } }, "new-session": { attributes: { "uia-control-type": "Button", "uia-name": "新工作任务 Ctrl J" } } }); break;
   }
   return controls.map(value => {
     // 本地来源独立标记，不能将内置控件冒充发布者的已验证远端记录。

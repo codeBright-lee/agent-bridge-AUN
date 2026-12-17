@@ -6,6 +6,7 @@ import { abortable } from "../../agent";
 import type { PluginContext, PluginHealth } from "../../plugin";
 import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import { FeishuDesktopClient, FeishuDesktopError } from "./client";
+import type { DesktopLayoutAdapter } from "../../desktop-layouts/service";
 
 export const feishuDesktopManifest = {
   id: "feishu-desktop", version: "0.1.3", type: "agent" as const, displayName: "飞书桌面豆包工作",
@@ -15,6 +16,21 @@ export const feishuDesktopManifest = {
 
 export class FeishuDesktopPlugin {
   readonly manifest = feishuDesktopManifest;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "new-session"],
+    versions: async () => ({}),
+    inspect: signal => this.enqueue(async () => {
+      signal?.throwIfAborted();
+      if (!this.context) return { state: "disconnected" };
+      if (this.unresolved) return { state: "busy" };
+      return this.client.inspectLayout(signal);
+    }),
+    probe: (profile, operation, signal) => this.enqueue(async () => {
+      signal?.throwIfAborted();
+      if (!this.context || this.unresolved) return { ok: false, reason: "飞书未就绪或上次任务未确认", controls: {} };
+      return this.client.probeLayout(profile, operation, signal);
+    }),
+  };
   readonly attachmentInput = false;
   readonly sessionOperations = ["new"] as const;
   readonly abilities = (() => {
@@ -33,6 +49,7 @@ export class FeishuDesktopPlugin {
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
+    this.client.setDesktopLayouts(context.desktopLayouts);
     this.lifetime = new AbortController();
     const timeout = context.config.timeoutMs ?? 180_000;
     if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1000 || timeout > 1_200_000) throw new Error("飞书回复等待时间需为 1,000 至 1,200,000 毫秒");
@@ -55,7 +72,7 @@ export class FeishuDesktopPlugin {
     } });
     this.dispose = typeof dispose === "function" ? dispose : undefined;
   }
-  async deactivate(): Promise<void> { this.lifetime.abort(new Error("飞书桌面插件已停用")); this.dispose?.(); this.blank = undefined; this.context = undefined; }
+  async deactivate(): Promise<void> { this.lifetime.abort(new Error("飞书桌面插件已停用")); this.client.setDesktopLayouts(undefined); this.dispose?.(); this.blank = undefined; this.context = undefined; }
   async health(): Promise<PluginHealth> {
     if (!this.context) return { status: "failed", message: "飞书桌面插件未启动" };
     if (this.unresolved) return { status: "degraded", message: "上次任务提交结果未确认，请先在飞书核对后确认", details: { transport: "windows-uia", unresolved: true } };

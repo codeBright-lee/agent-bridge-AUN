@@ -139,6 +139,46 @@ test("宿主在进入插件任务锁前自动生成布局，聊天、新建和 A
   } finally { await manager.stop("qwenwork"); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("恢复回调不重入插件锁，原任务失败后由后台生成新布局且不重发", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-recovered-"));
+  const dir = join(root, "plugins", "qwenwork");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "qwenwork", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), `let c, inside=false,label='恢复前',calls=0;const identity=${JSON.stringify(identity)};module.exports={activate:async x=>{c=x},deactivate:async()=>{},health:async()=>({status:'ready'}),desktopLayoutAdapter:{operations:['chat'],versions:async()=>({}),inspect:async()=>{if(inside)throw new Error('重入任务锁');return {state:'idle',identity,controls:{input:{attributes:{'aria-label':label}}}}},probe:async()=>({ok:true,reason:'通过',controls:{}})},handle:async()=>{inside=true;try{calls++;await c.desktop.recover({executable:'test.exe',preferredPort:9228,args:()=>[],connect:async()=>{label='恢复后'},timeoutMs:1000,onProcess(){}});throw new Error('原生失败 '+calls)}finally{inside=false}}};`);
+    await manager.discover(); await manager.start("qwenwork");
+    await assert.rejects(manager.handle("qwenwork", { task: "恢复测试" }), /原生失败 1/);
+    const local = JSON.parse(await readFile(join(root, "state", "qwenwork", "desktop-layouts/local.json"), "utf8"));
+    assert.equal(local.controls.input.attributes["aria-label"], "恢复后");
+    assert.equal(local.revision, 2);
+  } finally { await manager.stop("qwenwork"); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("后台统一在桌面启动后生成，无需插件开关且排除 CLI 和 TUI", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-policy-"));
+  const plugins = join(root, "plugins"), state = join(root, "state");
+  const manager = new PluginManager({ pluginsDir: plugins, stateDir: state });
+  try {
+    for (const [id, executionMode] of [["qwenwork", undefined], ["doubao", undefined], ["chatgpt", undefined], ["dsh", undefined], ["workbuddy", undefined], ["zcode", undefined], ["dsh-chrome", undefined], ["feishu-desktop", undefined], ["codex-cli", "cli"], ["claude-cli", "cli"], ["cc-tunnel", undefined], ["codex-tunnel", undefined]] as const) {
+      const dir = join(plugins, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", type: "agent", executionMode, capabilities: ["chat"] }));
+      await writeFile(join(dir, "index.js"), `let c;const identity=${JSON.stringify({ ...identity, pluginId: id })};module.exports={activate:async context=>{c=context},deactivate:async()=>{},health:async()=>({status:'ready'}),desktopLayoutAdapter:{operations:['chat'],versions:async()=>({}),inspect:async()=>{if(!c)throw new Error('激活前采集');return {state:'idle',identity,controls:${JSON.stringify(id === "feishu-desktop" ? { input: { attributes: { "uia-control-type": "Edit" } } } : { input: { attributes: { role: "textbox" } } })}}},probe:async()=>({ok:true,reason:'通过',controls:{}})},handle:async()=>({text:String(Boolean(c.desktopLayouts))})};`);
+    }
+    await manager.discover();
+    for (const id of ["qwenwork", "doubao", "chatgpt", "dsh", "workbuddy", "zcode", "dsh-chrome", "feishu-desktop"]) {
+      await manager.start(id);
+      assert.equal(JSON.parse(await readFile(join(state, id, "desktop-layouts/local.json"), "utf8")).identity.pluginId, id);
+      assert.equal((await manager.handle(id, { task: "使用本地布局" })).text, "true");
+    }
+    for (const id of ["codex-cli", "claude-cli", "cc-tunnel", "codex-tunnel"]) {
+      await manager.start(id);
+      assert.equal((await manager.handle(id, { task: "命令行任务" })).text, "false");
+      await assert.rejects(readFile(join(state, id, "desktop-layouts/local.json")), { code: "ENOENT" });
+    }
+  } finally { for (const record of manager.list()) await manager.stop(record.id); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("布局服务只允许自身插件读取并在停止后撤销旧调用", async () => {
   const root = await mkdtemp(join(tempBase!, "desktop-layout-service-"));
   const bytes = fixtureBytes();
