@@ -1,0 +1,47 @@
+{
+  "candidate": {
+    "sourceCommit": "8452497cdc1458b468750d3be33bfb4bbff78b16",
+    "version": "1.0.98",
+    "archive": "/tmp/agent-bridge-friends-artifacts-8452497c/agent-bridge-auncore-1.0.98.tgz",
+    "sha256": "1c25a77e2ba1c28ab6b9ab05c211f132127dbb580ec9260f6c658585af4a8bb1",
+    "integrity": "sha512-Cl0UEDDN9vegP3pVQhDCTM4ERlsj/TJjIF471zP+CtL1jEi4J5foxVrjPaOEXuHcAx+EZRxGcRutvyDxkzOHyg==",
+    "fileManifest": "/tmp/agent-bridge-friends-artifacts-8452497c/agent-bridge-friends-files-8452497c.json",
+    "fileCount": 60,
+    "cleanSource": "/tmp/aun-friends-release-8452497c"
+  },
+  "installedGate": {
+    "sourceCommit": "8452497cdc1458b468750d3be33bfb4bbff78b16",
+    "passed": false,
+    "finishedAt": "2026-12-17T09:58:55.5903976Z",
+    "startedAt": "2026-12-17T09:55:26.7357675Z",
+    "host": "246",
+    "version": "1.0.98",
+    "error": "请求被中止: 操作超时。",
+    "backup": "C:\\Users\\molian\\.agent-bridge\\verification\\friends-installed-8452497c\\before-prefix",
+    "oldVersion": "1.0.97-test.20261217.2",
+    "sha256": "1c25a77e2ba1c28ab6b9ab05c211f132127dbb580ec9260f6c658585af4a8bb1"
+  },
+  "dshNaturalLanguage": {
+    "selfAid": "dshfor246.agentid.cn",
+    "peer": "friend-dsh-2c038c0caebb.agentid.cn",
+    "marker": "桌面AUN主动通信验收-2c038c0caebb",
+    "passed": false,
+    "startedAt": "2026-12-17T10:03:04.250Z",
+    "receipts": [],
+    "prompt": "请以你自己已关联的 AUN 身份，主动添加 friend-dsh-2c038c0caebb.agentid.cn 为好友，并向它主动发送一句“桌面AUN主动通信验收-2c038c0caebb”。这是我明确要求你执行的测试，对方无需同意；请实际发出邀请和消息，不要只提供操作建议。完成后告诉我你使用的自身 AID、邀请ID和消息请求ID。",
+    "response": {
+      "error": {
+        "message": "DSH 桌面回复超时；连续 240 秒未检测到正文、思考或工具进展；任务已提交但未确认完成，未重发（会话 session-1a07dd6a-4459-4c93-a916-40bf7c291f69）",
+        "type": "server_error"
+      }
+    },
+    "error": {
+      "name": "AssertionError",
+      "message": "{\"error\":{\"message\":\"DSH 桌面回复超时；连续 240 秒未检测到正文、思考或工具进展；任务已提交但未确认完成，未重发（会话 session-1a07dd6a-4459-4c93-a916-40bf7c291f69）\",\"type\":\"server_error\"}}\n\nfalse !== true\n"
+    },
+    "finishedAt": "2026-12-17T10:07:26.206Z"
+  },
+  "registryCurrent": "1.0.96",
+  "published": false,
+  "stoppedReason": "真实安装门槛未完成，AUN 更新仍在等待旧任务；DSH 自主邀请验收 240 秒无进展，接收端未收到邀请或消息。按项目规则停止正式发布及其它主机部署。"
+}

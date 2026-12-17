@@ -1,0 +1,73 @@
+{
+  "selfAid": "bridge246.agentid.cn",
+  "peer": "friend-ui-6eeb27d62465.agentid.cn",
+  "marker": "桌面AUN主动通信验收-6eeb27d62465",
+  "passed": true,
+  "startedAt": "2026-12-17T10:08:13.102Z",
+  "receipts": [
+    {
+      "type": "friend.invite.v1",
+      "from": "bridge246.agentid.cn",
+      "to": "friend-ui-6eeb27d62465.agentid.cn",
+      "inviteId": "friend-invite-da41205a-1336-4635-b7a1-d7f98c0078d1",
+      "applicant": "bridge246.agentid.cn",
+      "target": "friend-ui-6eeb27d62465.agentid.cn",
+      "at": "2026-12-17T10:08:21.995Z"
+    }
+  ],
+  "ui": {
+    "passed": true,
+    "aid": "bridge246.agentid.cn",
+    "peer": "friend-ui-6eeb27d62465.agentid.cn",
+    "feedback": "好友申请等待发送 · friend-ui-6eeb27d62465.agentid.cn\n邀请 ID：friend-invite-da41205a-1336-4635-b7a1-d7f98c0078d1",
+    "version": "1.0.151.0"
+  },
+  "invitePassed": true,
+  "finishedAt": "2026-12-17T10:08:22.692Z",
+  "sourceCommit": "7dd46936ff9644ef3d8f0308c0600a917963cbe7",
+  "desktopVersion": "1.0.151",
+  "host": "246",
+  "backendAunVersion": "1.0.97-test.20261217.2",
+  "maintenanceFixture": "候选 DesktopFriends 维护入口连接本机真实 AUN 后台，不模拟好友协议或接收端",
+  "verifiedDesktopDllSha256": "fd83f0b120f858fd56a3684d95fb40441a03a99dbb47179688aa37fbe85182d9",
+  "localChecks": {
+    "desktopUi": 154,
+    "maintenance": 7,
+    "cli": 23,
+    "npmTest": {
+      "total": 3731,
+      "passed": 3689,
+      "failed": 0,
+      "skipped": 42
+    },
+    "desktopPayloadFiles": 218
+  },
+  "published": false,
+  "screenshotVerification": {
+    "selfAid": "bridge246.agentid.cn",
+    "peer": "friend-ui-45245e9aa11c.agentid.cn",
+    "marker": "桌面AUN主动通信验收-45245e9aa11c",
+    "passed": true,
+    "startedAt": "2026-12-17T10:10:27.184Z",
+    "receipts": [
+      {
+        "type": "friend.invite.v1",
+        "from": "bridge246.agentid.cn",
+        "to": "friend-ui-45245e9aa11c.agentid.cn",
+        "inviteId": "friend-invite-769a4073-00fe-41bc-9697-6da41a74cda4",
+        "applicant": "bridge246.agentid.cn",
+        "target": "friend-ui-45245e9aa11c.agentid.cn",
+        "at": "2026-12-17T10:10:35.302Z"
+      }
+    ],
+    "ui": {
+      "passed": true,
+      "aid": "bridge246.agentid.cn",
+      "peer": "friend-ui-45245e9aa11c.agentid.cn",
+      "feedback": "好友申请等待发送 · friend-ui-45245e9aa11c.agentid.cn\n邀请 ID：friend-invite-769a4073-00fe-41bc-9697-6da41a74cda4",
+      "version": "1.0.151.0"
+    },
+    "invitePassed": true,
+    "finishedAt": "2026-12-17T10:10:37.397Z"
+  }
+}
