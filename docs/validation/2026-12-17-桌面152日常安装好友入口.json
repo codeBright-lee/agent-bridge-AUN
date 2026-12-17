@@ -1,0 +1,106 @@
+{
+  "sourceCommit": "750d9c190e4b733363d3620bd1ce8943f33c782f",
+  "host": ".246",
+  "versionBefore": "1.0.147",
+  "versionAfter": "1.0.152",
+  "publishedToNpm": false,
+  "installation": {
+    "desktopFilesVerified": 219,
+    "maintenanceSha256": "ec767fa48a633e73e5e51ca9394617e1d25fe65f404424be701b3edd1740b3fc",
+    "rollbackVersion": "1.0.147",
+    "rollbackFilesVerified": 218,
+    "health": "ok",
+    "daemonPid": 12812,
+    "sourceCommit": "750d9c190e4b733363d3620bd1ce8943f33c782f",
+    "version": "1.0.152",
+    "pointer": "1.0.152"
+  },
+  "apply": {
+    "passed": true,
+    "oldPid": 13204,
+    "version": "1.0.152",
+    "sourceCommit": "750d9c190e4b733363d3620bd1ce8943f33c782f",
+    "time": "2026-12-17T10:44:38.4845850Z"
+  },
+  "installedUi": {
+    "passed": true,
+    "version": "版本 1.0.152",
+    "pid": 16820,
+    "executable": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.152\\agent-bridge-desktop.exe",
+    "entryVisible": true,
+    "bridgeCardVisible": true,
+    "sendVisible": true,
+    "peer": "bridge-ui-9049b36321b7.agentid.cn",
+    "feedback": "好友申请等待发送 · bridge-ui-9049b36321b7.agentid.cn\n邀请 ID：friend-invite-3369dcb2-1814-4247-b039-2ecf9f0d3fe2",
+    "time": "2026-12-17T10:41:47.5127669Z"
+  },
+  "receiver": {
+    "selfAid": "bridge246.agentid.cn",
+    "peer": "bridge-ui-9049b36321b7.agentid.cn",
+    "passed": true,
+    "startedAt": "2026-12-17T10:41:20.961Z",
+    "receipts": [
+      {
+        "type": "friend.invite.v1",
+        "from": "bridge246.agentid.cn",
+        "to": "bridge-ui-9049b36321b7.agentid.cn",
+        "inviteId": "friend-invite-3369dcb2-1814-4247-b039-2ecf9f0d3fe2",
+        "applicant": "bridge246.agentid.cn",
+        "target": "bridge-ui-9049b36321b7.agentid.cn",
+        "encrypted": true,
+        "at": "2026-12-17T10:41:46.229Z"
+      }
+    ],
+    "finishedAt": "2026-12-17T10:41:46.633Z"
+  },
+  "relaunch": {
+    "passed": true,
+    "pid": 13432,
+    "executable": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.152\\agent-bridge-desktop.exe",
+    "shortcut": "C:\\Users\\molian\\Desktop\\Agent Bridge 桌面.lnk"
+  },
+  "checks": {
+    "localUi": 157,
+    "windowsUi": 161,
+    "cli": 23,
+    "maintenance": 7,
+    "npmTest": {
+      "total": 3741,
+      "passed": 3699,
+      "failed": 0,
+      "skipped": 42
+    },
+    "windowsExitCodes": {
+      "uiExit": 0,
+      "cliExit": 0
+    }
+  },
+  "payload": {
+    "archiveSha256": "407a65040d7c3abb0543b1693a848c1dc6095e70ebf60f46b4cc08701e171338",
+    "desktopDllSha256": "8e5aa25c67ea304e73a4df14c84e8c8c653ec548794e0baa944b1187cac7405c"
+  },
+  "verificationLimits": [
+    "锁屏会话无法使用 CopyFromScreen，未保存截图；以实际进程、UI Automation 按钮与可见性、正式维护入口和独立加密接收端交叉核验。"
+  ],
+  "earlierUnsuccessfulAttempts": [
+    "SSH 子进程未持续运行；改为登录会话计划任务。",
+    "验收脚本误用不暴露的 StackPanel 自动化节点并遇到动态控件树读取失败；修正真实窗口定位后完成实际按钮发送。",
+    "第一次独立接收端在自动化定位完成前超时，未作为成功证据；最终采用新接收身份并核验同一邀请 ID。"
+  ],
+  "finalStatus": {
+    "aid": "bridge246.agentid.cn",
+    "pluginId": "manager",
+    "canApprove": false,
+    "allowedCount": 0,
+    "invite": {
+      "inviteId": "friend-invite-3369dcb2-1814-4247-b039-2ecf9f0d3fe2",
+      "peer": "bridge-ui-9049b36321b7.agentid.cn",
+      "state": "pending",
+      "createdAt": 1797504105726,
+      "expiresAt": 1797763305726
+    },
+    "health": "ok",
+    "daemonPid": 12812
+  },
+  "temporaryScheduledTasksRemoved": 6
+}
