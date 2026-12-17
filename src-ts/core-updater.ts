@@ -80,6 +80,12 @@ async function runNpm(args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+async function replaceInstallerBundle(file: string, content: string): Promise<void> {
+  const temporary = `${file}.${process.pid}.new`;
+  try { await writeFile(temporary, content); await rename(temporary, file); }
+  finally { await rm(temporary, { force: true }); }
+}
+
 export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<boolean> {
   const npm = options.npm ?? runNpm;
   let workRoot: string | undefined;
@@ -99,6 +105,17 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     }
     const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
     if (!["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name ?? "") || !metadata.version) throw new Error("当前核心包信息无效");
+    // 仅安装器的 app 目录有外层清单；源码和普通 npm 安装不改动外部文件。
+    const bundleFile = resolve(packageRoot, "..", "..", "..", "bundle.json");
+    let installerBundle: { content: string; value: Record<string, unknown> } | undefined;
+    if (basename(dirname(packageRoot)) === "node_modules" && basename(resolve(packageRoot, "..", "..")) === "app") {
+      const content = await readFile(bundleFile, "utf8").catch(error => { if (error.code !== "ENOENT") throw error; return undefined; });
+      if (content !== undefined) {
+        const value = JSON.parse(content);
+        if (!["msi-online", "script"].includes(value.packaging)) throw new Error("后台安装清单来源无效，未自动升级");
+        installerBundle = { content, value };
+      }
+    }
     const rawVersion = await npm(["view", "agent-bridge-aun@latest", "version", "--json", "--registry=https://registry.npmjs.org"]);
     const latestVersion = (() => { try { return String(JSON.parse(rawVersion)); } catch { return rawVersion.replace(/^['\"]|['\"]$/g, ""); } })();
     const comparison = compareVersions(latestVersion, metadata.version);
@@ -132,6 +149,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     // 插件由独立包管理；旧副本由新后台接管成功后清理，不随后台覆盖。
     const previousEntries = new Set<string>();
     await mkdir(backup);
+    if (installerBundle) await writeFile(join(backup, "installer-bundle.json"), installerBundle.content);
     for (const entry of entries) {
       const exists = await lstat(join(packageRoot, entry)).then(() => true, error => {
         if (error.code === "ENOENT") return false;
@@ -155,6 +173,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
       }
       const installed = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
       if (installed.name !== "agent-bridge-aun" || installed.version !== latestVersion) throw new Error(`核心安装结果不匹配：${installed.version ?? "未知版本"}`);
+      if (installerBundle) await replaceInstallerBundle(bundleFile, JSON.stringify({ ...installerBundle.value, version: latestVersion }, null, 2) + "\n");
       startedPid = (await options.startDaemon())?.pid;
       if (!await options.waitForHealth()) throw new Error("新后台健康检查失败");
       options.log?.("info", "后台自动升级成功", { version: latestVersion });
@@ -167,6 +186,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
         await removePublishedEntry(join(packageRoot, entry));
         if (previousEntries.has(entry)) await cp(join(backup, entry), join(packageRoot, entry), { recursive: true, verbatimSymlinks: true });
       }
+      if (installerBundle) await replaceInstallerBundle(bundleFile, installerBundle.content);
       options.log?.("error", "后台自动升级失败，已恢复旧版本", { error: error instanceof Error ? error.message : String(error), version: metadata.version });
       startedPid = (await options.startDaemon())?.pid;
       if (!await options.waitForHealth()) {

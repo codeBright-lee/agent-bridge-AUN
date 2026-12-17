@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
+import { paths, restoreMsiUpgrade } from "../installer/node/common";
 
 test("桌面 MSI 完成页可上一步只读回看初始化记录", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
@@ -235,6 +236,7 @@ test("已有升级备份无效或与当前后台来源不同则保留并拒绝�
     await preserve(install);
     for (const changed of [{ ...bundle, version: "1.0.108" }, { ...bundle, sourceCommit: "b".repeat(40) }]) {
       await writeFile(join(install, "bundle.json"), JSON.stringify(changed));
+      await writeFile(join(install, "app", "node_modules", "agent-bridge-aun", "package.json"), JSON.stringify({ name: "agent-bridge-aun", version: changed.version }));
       await assert.rejects(preserve(install), /备份与当前后台不一致/);
       assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), bundle);
     }
@@ -249,6 +251,26 @@ test("已有升级备份无效或与当前后台来源不同则保留并拒绝�
     await assert.rejects(preserve(install));
     assert.equal(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), "旧后台入口");
     assert.ok((await readdir(install)).includes(".msi-upgrade"));
+  } finally { await f.close(); }
+});
+
+test("后台自动升级后旧安装清单不阻止 MSI 备份和恢复，且不改写原载荷", async () => {
+  const preserve = await upgradeAction();
+  const f = await fixture(), install = join(f.directory, "自动升级过的安装");
+  try {
+    const original = await offlinePayload(install);
+    const metadata = { name: "agent-bridge-aun", version: "1.0.113" };
+    await writeFile(join(install, "app", "node_modules", "agent-bridge-aun", "package.json"), JSON.stringify(metadata));
+    const expected = { ...original, version: metadata.version };
+    await preserve(install);
+    assert.deepEqual(JSON.parse(await readFile(join(install, ".msi-upgrade", "bundle.json"), "utf8")), expected);
+    assert.deepEqual(JSON.parse(await readFile(join(install, "bundle.json"), "utf8")), original);
+    await preserve(install);
+    await rm(join(install, "app"), { recursive: true });
+    await rm(join(install, "bundle.json"));
+    assert.equal(await restoreMsiUpgrade(paths(install)), true);
+    assert.deepEqual(JSON.parse(await readFile(join(install, "bundle.json"), "utf8")), expected);
+    assert.deepEqual(JSON.parse(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "package.json"), "utf8")), metadata);
   } finally { await f.close(); }
 });
 

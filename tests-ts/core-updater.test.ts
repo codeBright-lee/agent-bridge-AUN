@@ -97,6 +97,32 @@ async function stagePackage(args: string[], version = "1.1.0") {
   return "";
 }
 
+for (const healthy of [true, false]) {
+  test(`安装器管理的后台自动升级${healthy ? "同步版本清单" : "回滚时恢复原清单"}`, async () => {
+    const value = await fixture("app/node_modules/agent-bridge-aun");
+    const file = join(value.root, "bundle.json");
+    const original = { packaging: "msi-online", version: "1.0.0", installerVersion: "1.0.144", sourceCommit: "a".repeat(40), desktop: { sourceCommit: "b".repeat(40) } };
+    const bytes = JSON.stringify(original, null, 2) + "\n";
+    await writeFile(file, bytes);
+    let launches = 0;
+    try {
+      const updated = await updateCoreAtStartup({ ...value,
+        npm: async args => args[0] === "view" ? '"1.1.0"' : stagePackage(args),
+        stopDaemon: async () => {},
+        startDaemon: async () => {
+          const version = ++launches === 1 ? "1.1.0" : "1.0.0";
+          assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { ...original, version });
+          assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, version);
+        },
+        waitForHealth: async () => healthy || launches > 1,
+      });
+      assert.equal(updated, healthy);
+      if (!healthy) assert.equal(await readFile(file, "utf8"), bytes);
+      else assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { ...original, version: "1.1.0" });
+    } finally { await rm(value.root, { recursive: true, force: true }); }
+  });
+}
+
 for (const directory of ["node_modules/agent-bridge-aun", "测试目录/package"]) {
   test(`${directory} 的低版本升级后仍由原路径运行新核心及依赖`, async () => {
     const value = await fixture(directory);
