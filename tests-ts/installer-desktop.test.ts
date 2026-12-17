@@ -4,6 +4,17 @@ import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
+async function fixturePaths(...args: Parameters<typeof import("../installer/node/common").paths>) {
+  const { paths } = await import("../installer/node/common");
+  const context = paths(...args);
+  if (process.platform === "win32") {
+    assert.ok(process.env.MAB_INSTALLER_NATIVE_HELPER, "Windows 回归需指定真实无窗口宿主");
+    await mkdir(context.install, { recursive: true });
+    await copyFile(process.env.MAB_INSTALLER_NATIVE_HELPER, context.host);
+  }
+  return context;
+}
+
 async function cli(operation: string, input = "") {
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-cli-"));
   try {
@@ -61,7 +72,7 @@ test("状态轮询不扫描磁盘或安装注册表", async () => {
   const { WindowsBridge } = await import("../installer/node/windows");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-status-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     let scans = 0;
     class FixtureBridge extends WindowsBridge {
       async address() { return undefined; }
@@ -81,7 +92,7 @@ test("只读扫描离线仍查找主程序，配置单项失败保留检测结�
   const { WindowsBridge } = await import("../installer/node/windows");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-scan-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const scanned: string[] = [];
     class FixtureBridge extends WindowsBridge {
       async findExecutable(id: string) { scanned.push(id); return id === "doubao" ? "Doubao.exe" : undefined; }
@@ -111,7 +122,7 @@ test("任务持久化步骤结果并互斥，取消不会强杀安装切换", as
   const { Journal, paths, readJson } = await import("../installer/node/common");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-task-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     if (process.platform === "win32") {
       assert.ok(process.env.MAB_INSTALLER_NATIVE_HELPER, "Windows 回归必须指定真实无窗口宿主");
       await mkdir(context.install, { recursive: true });
@@ -145,7 +156,7 @@ test("任务目录按安装与状态隔离，死亡进程锁可恢复", async ()
   const { Journal, paths, readJson, saveJson } = await import("../installer/node/common");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-isolation-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const tasks = new DesktopTasks(context, new Journal(context), async () => {});
     const isolated = new DesktopTasks({ ...context, state: join(root, "其它状态") }, new Journal(context), async () => {});
     assert.notEqual(tasks.root, isolated.root);
@@ -169,7 +180,7 @@ test("重复工作进程不能领取同一任务，运行取消通过 AbortSigna
   const { Journal, paths } = await import("../installer/node/common");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-claim-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const tasks = new DesktopTasks(context, new Journal(context), async () => {}), first = await tasks.start("onboard", { agents: {} });
     let ready!: () => void; const started = new Promise<void>(resolve => ready = resolve);
     const running = tasks.work(first.id, async (_operation, _input, wizard) => {
@@ -188,7 +199,7 @@ test("自启开关只修改并回读登录任务，不停止后台", async () =>
   const { WindowsBridge } = await import("../installer/node/windows");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-autostart-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const tasks = new Map<string, string>();
     class FixtureBridge extends WindowsBridge {
       async taskXml(name = "aba") { return tasks.get(name); }
@@ -211,7 +222,7 @@ test("无法核验已有登录任务时仍返回状态与诊断，禁止改动�
   const { WindowsBridge } = await import("../installer/node/windows");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-foreign-task-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     class FixtureBridge extends WindowsBridge {
       async address() { return undefined; }
       async taskXml(): Promise<undefined> { throw new Error("已有 aba 任务无法核验"); }
@@ -230,7 +241,7 @@ test("失效查询与新任务创建交错时，旧查询不能删除新锁", as
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-race-"));
   let resume!: () => void;
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const tasks = new DesktopTasks(context, new Journal(context), async () => {});
     const first = await tasks.start("onboard", { agents: {} });
     const statusFile = join(tasks.directory(first.id), "status.json"), record = await readJson<any>(statusFile);
@@ -260,7 +271,7 @@ test("进程身份核验失败后不发布空锁，恢复后可以重试", async
   const fs = await import("node:fs/promises");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-identity-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const tasks = new DesktopTasks(context, new Journal(context), async () => {});
     const mocked = t.mock.method(tasks as any, "currentIdentity", async () => { throw new Error("临时身份查询失败"); });
     await assert.rejects(tasks.exclusive(async () => assert.fail("未核验身份不得执行")), /临时身份查询失败/);
@@ -278,7 +289,7 @@ test("身份初始化期间并发维护只能读取完整锁", async t => {
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-initializing-"));
   let resume!: () => void, pending: Promise<void> | undefined;
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const first = new DesktopTasks(context, new Journal(context), async () => {}), second = new DesktopTasks(context, new Journal(context), async () => {});
     const original = (first as any).currentIdentity.bind(first);
     let paused!: () => void; const blocked = new Promise<void>(resolve => paused = resolve);
@@ -299,7 +310,7 @@ test("锁私有文件准备期间其它维护看不到半成品", async t => {
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-preparing-"));
   let resume!: () => void, pending: Promise<void> | undefined;
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const first = new DesktopTasks(context, new Journal(context)), second = new DesktopTasks(context, new Journal(context));
     let paused!: () => void; const blocked = new Promise<void>(resolve => paused = resolve);
     const release = new Promise<void>(resolve => resume = resolve), original = fs.writeFile;
@@ -324,7 +335,7 @@ test("私有锁准备失败清理本次目录并允许重试，空锁目录可�
   const fs: typeof import("node:fs/promises") = require("node:fs/promises");
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-lock-prepare-error-"));
   try {
-    const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
     const tasks = new DesktopTasks(context, new Journal(context));
     const original = fs.writeFile;
     const mocked = t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
