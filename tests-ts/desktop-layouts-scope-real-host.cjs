@@ -42,11 +42,13 @@ async function main() {
       if (health.status !== 'ready' || Client && !Number.isSafeInteger(port)) { results.push({ id, status: 'skipped', reason: health.message || '未取得已连接 CDP 端口' }); continue; }
       const directory = path.join(pluginsDir, id); await fs.mkdir(directory);
       const entry = path.join(root, 'dist/src-ts/plugins', id, 'index.js');
-      const clientEntry = path.join(root, 'dist/src-ts/plugins', id === 'dsh-chrome' ? 'dsh' : id, 'cdp-client.js');
+      const clientEntry = path.join(root, 'dist/src-ts/plugins', id === 'dsh-chrome' ? 'dsh' : id, id === 'feishu-desktop' ? 'client.js' : 'cdp-client.js');
       const clientOptions = { port, ...(id === 'dsh-chrome' ? { pageUrlPrefix: 'http://100.103.16.41:64220/' } : {}) };
-      const make = Client ? `new P.${Plugin}({client:new C.${Client}(${JSON.stringify(clientOptions)})})` : `new P.${Plugin}()`;
+      // 飞书正常 connect 会选择侧栏，验收入口只允许读取当前页面。
+      const make = Client ? `new P.${Plugin}({client:new C.${Client}(${JSON.stringify(clientOptions)})})`
+        : `new P.${Plugin}(new C.FeishuDesktopClient((operation,params,signal)=>{if(!['open','snapshot','inspect-layout','probe-layout'].includes(operation))throw Error('只读验收禁止操作窗口');return C.windowsTransport(operation==='open'?'snapshot':operation,params,signal)}))`;
       await fs.writeFile(path.join(directory, 'plugin.json'), JSON.stringify({ id, version: resident.version, entry: 'index.js', apiVersion: '1', capabilities: ['chat'] }));
-      await fs.writeFile(path.join(directory, 'index.js'), `const P=require(${JSON.stringify(entry)});${Client ? `const C=require(${JSON.stringify(clientEntry)});` : ''}module.exports=()=>${id === 'doubao' ? `new P.${Plugin}(new C.${Client}(${JSON.stringify(clientOptions)}))` : make};`);
+      await fs.writeFile(path.join(directory, 'index.js'), `const P=require(${JSON.stringify(entry)});const C=require(${JSON.stringify(clientEntry)});module.exports=()=>${id === 'doubao' ? `new P.${Plugin}(new C.${Client}(${JSON.stringify(clientOptions)}))` : make};`);
       await manager.discover();
       await manager.saveConfig(id, { autoStart: false, cdpPort: port, ...(id === 'workbuddy' ? { transport: 'cdp', dailyPoints: false } : {}) });
       try {

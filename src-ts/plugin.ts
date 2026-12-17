@@ -112,7 +112,7 @@ export interface PluginContext {
   readonly desktop?: DesktopRuntime;
   /** 后台自动激活或升级时只接入现有桌面，实际任务仍可按配置启动。 */
   readonly desktopStartup?: "connect-only";
-  /** 仅对明确声明 desktop-layouts 能力的桌面插件注入。 */
+  /** 后台向受支持且提供窗口采集器的桌面插件默认注入。 */
   readonly desktopLayouts?: DesktopLayoutsContext;
   readonly desktopCollaboration?: DesktopCollaborationPort;
   readonly desktopLayoutPublication?: import("./desktop-layouts/service").DesktopLayoutPublicationHost;

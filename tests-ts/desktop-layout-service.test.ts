@@ -179,6 +179,67 @@ test("后台统一在桌面启动后生成，无需插件开关且排除 CLI 和
   } finally { for (const record of manager.list()) await manager.stop(record.id); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("桌面 HTTP 对话由后台在执行前采集，恢复后释放锁再检查且不重发", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-http-"));
+  const dir = join(root, "plugins", "qwenwork"), state = join(root, "state");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: state });
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "qwenwork", version: "1.0.0", entry: "index.js", apiVersion: "1", type: "agent", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), `let inside=false,label='恢复前',calls=0;const identity=${JSON.stringify(identity)};module.exports={activate:async c=>{
+      c.http.register('GET','/v1/models',(_q,r)=>r.end('只读'));
+      c.http.register('POST','/v1/chat/completions',async()=>{if((await c.desktopLayouts.resolve(identity)).candidates[0]?.source!=='local')throw Error('未采集');inside=true;try{calls++;await c.desktop.recover({executable:'http-test.exe',preferredPort:9228,args:()=>[],connect:async()=>{label='恢复后'},timeoutMs:1000,onProcess(){}});throw Error('原任务失败 '+calls)}finally{inside=false}})
+    },deactivate:async()=>{},health:async()=>({status:'ready'}),desktopLayoutAdapter:{operations:['chat'],versions:async()=>({}),inspect:async()=>{if(inside)throw Error('重入任务锁');return {state:'idle',identity,controls:{input:{attributes:{'aria-label':label}}}}},probe:async()=>({ok:true,reason:'通过',controls:{}})}};`);
+    await manager.discover(); await manager.start("qwenwork");
+    const file = join(state, "qwenwork", "desktop-layouts/local.json");
+    await rm(file);
+    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/v1/models" } as any, { end() {} } as any), true);
+    await assert.rejects(readFile(file), { code: "ENOENT" });
+    await assert.rejects(manager.dispatchHttp({ method: "POST", url: "/v1/chat/completions" } as any, {} as any), /原任务失败 1/);
+    const local = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(local.controls.input.attributes["aria-label"], "恢复后");
+    assert.equal(local.revision, 2);
+  } finally { await manager.stop("qwenwork"); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("后台空闲恢复不依赖后续业务请求触发布局检查", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-idle-repair-"));
+  const dir = join(root, "plugins", "qwenwork"), state = join(root, "state");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: state });
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "qwenwork", version: "1.0.0", entry: "index.js", apiVersion: "1", type: "agent", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), `let c,label='恢复前',busy=false;const identity=${JSON.stringify(identity)};module.exports={activate:async context=>{c=context},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{busy=true;await c.desktop.recover({executable:'idle-test.exe',preferredPort:9228,args:()=>[],connect:async()=>{label='请求恢复后'},timeoutMs:1000,onProcess(){}});return {text:'完成'}},release:()=>{busy=false},recover:async()=>{busy=true;try{await (async()=>{await c.desktop.recover({executable:'idle-test.exe',preferredPort:9228,args:()=>[],connect:async()=>{label='恢复后'},timeoutMs:1000,onProcess(){}})})();await new Promise(resolve=>setTimeout(resolve,50))}finally{busy=false}},desktopLayoutAdapter:{operations:['chat'],versions:async()=>({}),inspect:async()=>busy?{state:'busy'}:{state:'idle',identity,controls:{input:{attributes:{'aria-label':label}}}},probe:async()=>({ok:true,reason:'通过',controls:{}})}};`);
+    await manager.discover(); await manager.start("qwenwork");
+    await (manager as any).plugins.get("qwenwork").instance.recover();
+    const file = join(state, "qwenwork", "desktop-layouts/local.json");
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 1000;
+      const check = async () => {
+        try {
+          const local = JSON.parse(await readFile(file, "utf8"));
+          if (local.controls.input.attributes["aria-label"] === "恢复后") return resolve();
+          if (Date.now() >= deadline) return reject(new Error("空闲恢复后未自动检查布局"));
+          setTimeout(check, 10);
+        } catch (error) { reject(error); }
+      };
+      void check();
+    });
+    const request = new AbortController();
+    await manager.handle("qwenwork", { task: "请求恢复", signal: request.signal });
+    request.abort();
+    (manager as any).plugins.get("qwenwork").instance.release();
+    await new Promise(resolve => setTimeout(resolve, 650));
+    assert.equal(JSON.parse(await readFile(file, "utf8")).controls.input.attributes["aria-label"], "请求恢复后", "原请求结束后取消不应取消后台修复");
+    await manager.handle("qwenwork", { task: "重载前恢复" });
+    const loaded = (manager as any).plugins.get("qwenwork"), retry = loaded.layoutRepairRetry;
+    assert.ok(retry);
+    await manager.stop("qwenwork", "reload");
+    assert.equal(loaded.layoutRepairSignal.aborted, true, "重载必须取消旧实例的后台布局修复");
+    await retry;
+  } finally { await manager.stop("qwenwork"); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("布局服务只允许自身插件读取并在停止后撤销旧调用", async () => {
   const root = await mkdtemp(join(tempBase!, "desktop-layout-service-"));
   const bytes = fixtureBytes();

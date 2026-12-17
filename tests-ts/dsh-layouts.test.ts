@@ -67,8 +67,21 @@ test("DSH Chrome 复用后台布局机制，浏览器身份与 DSH EXE 隔离", 
   const client = new DshCdpClient({ pageUrlPrefix: "http://100.103.16.41:64220/" }) as any;
   client.connected = () => true;
   client.evaluate = async () => "Mozilla/5.0 Windows NT Chrome/140.0.7339.41 Safari/537.36";
+  client.cdp = async () => ({ product: "Chrome/140.0.7339.41" });
   const identity = await client.desktopIdentity();
   assert.equal(identity?.pluginId, "dsh-chrome");
   assert.equal(identity?.desktopVersion, "140.0.7339.41");
   assert.equal(identity?.channel, "browser");
+});
+
+test("DSH Chrome 使用 CDP 完整版本，拒绝用缩减 UA 代替", async () => {
+  const client = new DshCdpClient({ pageUrlPrefix: "http://localhost:64220/" }) as any;
+  client.connected = () => true;
+  client.evaluate = async () => "Mozilla/5.0 Windows NT Chrome/155.0.0.0 Safari/537.36";
+  const methods: string[] = [];
+  client.cdp = async (method: string) => { methods.push(method); return { product: "Chrome/155.0.8123.42" }; };
+  assert.equal((await client.desktopIdentity())?.desktopVersion, "155.0.8123.42");
+  assert.deepEqual(methods, ["Browser.getVersion"]);
+  client.cdp = async () => ({});
+  assert.equal(await client.desktopIdentity(), undefined);
 });

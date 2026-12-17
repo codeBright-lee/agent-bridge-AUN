@@ -113,7 +113,8 @@ export class DshCdpClient implements DshDesktopClient {
     if (!this.connected()) return;
     const ua = await this.evaluate("navigator.userAgent");
     const desktop = this.pageUrlPrefix.startsWith("dsh-app:");
-    const version = typeof ua === "string" ? (desktop ? /(?:@deepseek-ai\/dsh-desktop|dsh-desktop-next|DSHNEXT)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/ : /Chrome\/([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/).exec(ua)?.[1] : undefined;
+    const product = desktop ? ua : (await this.cdp("Browser.getVersion")).product;
+    const version = typeof product === "string" ? (desktop ? /(?:@deepseek-ai\/dsh-desktop|dsh-desktop-next|DSHNEXT)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/ : /^(?:Headless)?Chrome\/([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)$/).exec(product)?.[1] : undefined;
     if (!version) return;
     return { pluginId: desktop ? "dsh" : "dsh-chrome", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: desktop ? "stable" : "browser", language: "zh-CN" };
   }

@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { abortable, AgentError, AgentOperationError } from "./agent";
 import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement, DesktopCollaborationPort } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
@@ -48,7 +49,7 @@ export function configRevision(config: Record<string, unknown>): string {
     : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
   return createHash("sha256").update(JSON.stringify(canonical(config))).digest("hex");
 }
-interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; layoutRepairPending?: boolean; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
+interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; layoutRepairPending?: boolean; layoutRepairRetry?: Promise<void>; layoutRepairSignal?: AbortSignal; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedAunExecution { pluginId: string; instance: Plugin; sourceInstance: Plugin; active: boolean; signal?: AbortSignal; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
@@ -544,6 +545,7 @@ export class PluginManager {
         ? this.desktopLayouts.bind(id, dataDir, instance.desktopLayoutAdapter) : undefined;
       loaded.revokeDesktopLayouts = layoutBinding?.revoke;
       loaded.layoutRepairPending = false;
+      loaded.layoutRepairRetry = undefined;
       const pluginLogger: PluginLogger = {
         info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
@@ -566,6 +568,7 @@ export class PluginManager {
       };
       startupSignal.throwIfAborted();
       const pluginSignal = AbortSignal.any([startupSignal, cancellation.signal]);
+      const layoutRepairSignal = loaded.layoutRepairSignal = AbortSignal.any([pluginSignal, desktopCancellation.signal]);
       const desktopCollaboration = ["workbuddy", "qwenwork"].includes(id)
         ? await this.desktopCollaborationPort(id, loaded, instance, dataDir, pluginSignal) : undefined;
       await instance.activate({
@@ -573,10 +576,15 @@ export class PluginManager {
         signal: pluginSignal,
         ...(isDesktopAgent(id) && (connectOnly || this.upgrades.has(id)) ? { desktopStartup: "connect-only" as const } : {}),
         registerDesktopProcess: child => { this.desktopProcesses.set(id, { instance: instance!, process: child }); },
-        desktop: this.desktopManager.forPlugin(AbortSignal.any([pluginSignal, desktopCancellation.signal]), child => {
+        desktop: this.desktopManager.forPlugin(layoutRepairSignal, child => {
           if (child) this.desktopProcesses.set(id, { instance: instance!, process: child });
           else if (this.desktopProcesses.get(id)?.instance === instance) this.desktopProcesses.delete(id);
-        }, () => { if (layoutBinding) loaded.layoutRepairPending = true; }),
+        }, () => {
+          if (!layoutBinding) return;
+          loaded.layoutRepairPending = true;
+          // 空闲恢复没有业务任务收尾；异步采集，恢复调用本身不等待插件锁。
+          if (loaded.instance === instance) void this.repairDesktopLayout(loaded, layoutRepairSignal);
+        }),
         ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
         ...(desktopCollaboration ? { desktopCollaboration } : {}),
         ...(id === "aun" ? { desktopLayoutPublication: this.desktopLayouts.publicationHost } : {}),
@@ -1427,6 +1435,7 @@ export class PluginManager {
   private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const local = loaded.cancellation!.signal;
+    const layoutRepairSignal = loaded.layoutRepairSignal ?? local;
     const signal = upstream ? this.taskSignal(upstream, local) : local;
     signal.throwIfAborted();
     const task = abortable(work(signal), signal);
@@ -1435,18 +1444,43 @@ export class PluginManager {
     try { return await task; }
     finally {
       tasks.delete(task);
-      // 恢复回调可能仍在插件任务锁内，仅在原任务结束后采集，且不覆盖业务错误。
-      if (loaded.layoutRepairPending && !tasks.size && !signal.aborted) {
-        loaded.layoutRepairPending = false;
-        try { await this.prepareDesktopLayout(loaded.record.id, signal); }
-        catch (error) { this.log("info", "桌面恢复后的布局检查已取消或失效", { error: String(error) }, loaded.record.id); }
-      }
+      await this.repairDesktopLayout(loaded, layoutRepairSignal);
     }
   }
-  private async prepareDesktopLayout(id: string, signal: AbortSignal): Promise<void> {
+  private async repairDesktopLayout(loaded: Loaded, signal: AbortSignal): Promise<void> {
+    // 恢复回调可能仍在插件任务锁内，仅在原任务结束后采集，且不覆盖业务错误。
+    if (!loaded.layoutRepairPending || loaded.tasks?.size || signal.aborted) return;
+    loaded.layoutRepairPending = false;
+    try {
+      if ((await this.prepareDesktopLayout(loaded.record.id, signal)).status === "deferred") {
+        loaded.layoutRepairPending = true;
+        this.retryDesktopLayoutRepair(loaded, signal);
+      }
+    }
+    catch (error) { this.log("info", "桌面恢复后的布局检查已取消或失效", { error: String(error) }, loaded.record.id); }
+  }
+  private retryDesktopLayoutRepair(loaded: Loaded, signal: AbortSignal): void {
+    if (loaded.layoutRepairRetry || signal.aborted) return;
+    let retry!: Promise<void>;
+    retry = (async () => {
+      const deadline = Date.now() + 30_000;
+      try {
+        do {
+          await delay(500, undefined, { signal, ref: false });
+          if (!loaded.layoutRepairPending || loaded.tasks?.size) return;
+          await this.repairDesktopLayout(loaded, signal);
+        } while (loaded.layoutRepairPending && Date.now() < deadline);
+      } catch (error) {
+        if (!signal.aborted) this.log("info", "桌面恢复后的布局复查已暂缓", { error: String(error) }, loaded.record.id);
+      } finally { if (loaded.layoutRepairRetry === retry) loaded.layoutRepairRetry = undefined; }
+    })();
+    loaded.layoutRepairRetry = retry;
+  }
+  private async prepareDesktopLayout(id: string, signal: AbortSignal) {
     const result = await this.desktopLayouts.prepareLocal(id, signal);
     signal.throwIfAborted();
     if (result.status === "deferred") this.log("info", "本机布局自动检查暂缓，继续由插件核验原生状态", { reason: result.reason }, id);
+    return result;
   }
   private async readAunFile(providerAid: string, filePath: string, options: AunFsReadOptions = {}, signal: AbortSignal): Promise<string> {
     const aidPattern = AID_PATTERN;
@@ -1613,7 +1647,12 @@ export class PluginManager {
     if (!route) return false;
     const loaded = this.plugins.get(route.pluginId);
     if (!loaded?.instance || loaded.record.status !== "ready") return false;
-    await route.handler(request, response);
+    if (loaded.revokeDesktopLayouts) {
+      await this.runPluginTask(loaded, undefined, async signal => {
+        if (!["GET", "HEAD", "OPTIONS"].includes(method)) await this.prepareDesktopLayout(route.pluginId, signal);
+        await route.handler(request, response);
+      });
+    } else await route.handler(request, response);
     return true;
   }
   private createHttpRegistry(pluginId: string) {
