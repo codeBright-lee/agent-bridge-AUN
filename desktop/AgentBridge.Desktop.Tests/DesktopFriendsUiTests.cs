@@ -21,6 +21,13 @@ const file=path.join(__dirname,'state.json'),calls=path.join(__dirname,'calls.js
 const state=JSON.parse(fs.readFileSync(file,'utf8')),input=JSON.parse(fs.readFileSync(0,'utf8')),operation=process.argv.at(-1);
 fs.appendFileSync(calls,JSON.stringify({operation,input})+'\n');
 if(state.fail){console.log(JSON.stringify({protocolVersion:1,ok:false,message:'好友名单暂时不可读取'}));process.exit(1);}
+if(operation==='friends-invite'){
+ if(state.inviteFail){console.log(JSON.stringify({protocolVersion:1,ok:false,message:'邀请通道离线'}));process.exit(1);}
+ const agent=state.agents.find(agent=>agent.aid===input.aid);
+ const invite={inviteId:'desktop-invite-'+input.aid,peer:input.peerAid,state:state.inviteState||'queued',createdAt:Date.now(),expiresAt:Date.now()+60000};
+ agent.invitations=[invite];fs.writeFileSync(file,JSON.stringify(state));
+ console.log(JSON.stringify({protocolVersion:1,ok:true,data:invite}));return;
+}
 if(operation==='friends-mobile-decide'){
  const agent=state.agents.find(agent=>agent.aid===input.aid),request=agent?.requests.find(request=>request.id===input.requestId);
  if(!agent?.canApprove||!request||agent.ownerAid!==input.ownerAid||request.peer!==input.peerAid||request.state!=='pending'||request.expiresAt<=Date.now())throw Error('申请或归属已变化');
@@ -66,12 +73,39 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             Check(text.Contains("反向好友申请已发出，等待对方 Owner 确认"), "原申请同意后显示反向申请等待状态");
             Check(text.Contains("真实 Owner") && text.Contains("owner-b.agentid.cn"), "非本机Owner提示真实Owner客户端处理");
             var first = rows.Children.OfType<Border>().First();
-            Check(first.GetLogicalDescendants().OfType<Button>().Count() == 4, "仅pending且未过期的两条申请显示审批按钮");
+            Check(first.GetLogicalDescendants().OfType<Button>().Any(button => button.Content?.ToString() == "发送好友申请"), "每个已关联身份均有发送好友申请入口");
+            Check(first.GetLogicalDescendants().OfType<Button>().Count(button => button.Content?.ToString() is "同意" or "拒绝") == 4, "仅pending且未过期的两条申请显示审批按钮");
             var second = rows.Children.OfType<Border>().Last();
-            Check(second.GetLogicalDescendants().OfType<Button>().All(button => !button.IsEnabled), "canApprove为false时不能审批");
-            await Click(second.GetLogicalDescendants().OfType<Button>().First(), window);
+            Check(second.GetLogicalDescendants().OfType<Button>().Where(button => button.Content?.ToString() is "同意" or "拒绝").All(button => !button.IsEnabled), "canApprove为false时不能审批");
+            await Click(second.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "同意"), window);
             Check(Calls("friends-mobile-decide").Length == 0, "不可审批按钮即使收到点击事件也不提交");
             Check(notices.Count == 1, "收起时首次发现待办产生一次通知");
+            second = rows.Children.OfType<Border>().Last();
+            var peerInput = second.GetLogicalDescendants().OfType<TextBox>().First();
+            peerInput.Text = "invite-peer.agentid.cn";
+            second.GetLogicalDescendants().OfType<TextBox>().Last().Text = "主动邀请测试";
+            await Click(second.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "发送好友申请"), window);
+            var sent = Calls("friends-invite").Single()["input"]!.AsObject();
+            Check(sent["aid"]!.GetValue<string>() == "agent-b.agentid.cn" && sent["peerAid"]!.GetValue<string>() == "invite-peer.agentid.cn", "发送使用当前卡片身份，不以审批权限限制邀请");
+            Check(window.FindControl<TextBlock>("Feedback")!.Text!.Contains("等待发送") && window.FindControl<TextBlock>("Feedback")!.Text!.Contains("desktop-invite-"), "排队回执显示邀请ID，不误报已经发出");
+            Check(rows.GetLogicalDescendants().OfType<TextBlock>().Any(item => item.Text?.Contains("invite-peer.agentid.cn") == true), "出站申请从后台列表回读展示");
+            second = rows.Children.OfType<Border>().Last();
+            peerInput = second.GetLogicalDescendants().OfType<TextBox>().First();
+            peerInput.Text = "retry-peer.agentid.cn";
+            var saved = Read(); saved["inviteFail"] = true; await Save(saved);
+            await Click(second.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "发送好友申请"), window);
+            Check(window.FindControl<TextBlock>("FriendsStatus")!.Text!.Contains("离线") && peerInput.Text == "retry-peer.agentid.cn", "发送失败保留目标并显示真实错误");
+            saved = Read(); saved.Remove("inviteFail"); saved["agents"]![0]!["label"] = "豆包更新"; await Save(saved);
+            await Invoke(window, "RefreshFriendsAsync");
+            Check(rows.Children.OfType<Border>().Last().GetLogicalDescendants().OfType<TextBox>().First().Text == "retry-peer.agentid.cn", "好友列表变化刷新后保留未发送草稿");
+            saved = Read(); saved["inviteState"] = "pending"; await Save(saved);
+            second = rows.Children.OfType<Border>().Last();
+            var sendsBefore = Calls("friends-invite").Length;
+            await Click(second.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "发送好友申请"), window);
+            Check(Calls("friends-invite").Length == sendsBefore + 1 && window.FindControl<TextBlock>("Feedback")!.Text!.Contains("已发出"), "已投递回执明确显示申请已经发出");
+            Check(string.IsNullOrEmpty(rows.Children.OfType<Border>().Last().GetLogicalDescendants().OfType<TextBox>().First().Text), "成功提交后清空对应身份草稿");
+
+
             await Invoke(window, "RefreshFriendsAsync");
             Check(notices.Count == 1, "重复刷新同一申请不反复通知");
             first = rows.Children.OfType<Border>().First();

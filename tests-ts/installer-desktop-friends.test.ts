@@ -28,6 +28,25 @@ test("拒绝与归属变更失败不伪装成空白名单或已成功", async ()
   await assert.rejects(invalid.run("friends-status", {}), /列表/);
 });
 
+test("桌面可用已关联身份发送邀请，保留排队状态且不要求审批权限", async () => {
+  const input = { aid: "bridge.agentid.cn", peerAid: "peer.agentid.cn", introduction: "希望成为好友" };
+  assert.deepEqual(validateDesktopInput("friends-invite", input), input);
+  for (const invalid of [{ ...input, aid: "" }, { ...input, peerAid: "*" }, { ...input, introduction: "x".repeat(1001) }, { ...input, ownerAid: "other.agentid.cn" }])
+    assert.throws(() => validateFriendsInput("friends-invite", invalid));
+  const calls: string[][] = [], invite = { inviteId: "invite-desktop", peer: input.peerAid, state: "queued", createdAt: 1, expiresAt: 2 };
+  const service = new DesktopFriends({ command: async (args: string[]) => { calls.push(args); return { data: invite }; } } as any);
+  assert.deepEqual(await service.run("friends-invite", input), invite);
+  assert.deepEqual(calls, [["friends", "invite", input.peerAid, "--self", input.aid, "--note", input.introduction]]);
+});
+
+test("邀请失败或无有效邀请回执时不宣称已发送", async () => {
+  const input = { aid: "bridge.agentid.cn", peerAid: "peer.agentid.cn" };
+  const service = new DesktopFriends({ command: async () => { throw new Error("好友通道离线"); } } as any);
+  await assert.rejects(service.run("friends-invite", input), /离线/);
+  const invalid = new DesktopFriends({ command: async () => ({ data: {} }) } as any);
+  await assert.rejects(invalid.run("friends-invite", input), /邀请/);
+});
+
 
 test("手机审批核对原 Agent、Owner、申请人与版本，重试已完成决定不再次写名单", async () => {
   const request = { id: "request-1", peer: "guest.agentid.cn", revision: "rev-1", state: "pending", expiresAt: Date.now() + 60000 };

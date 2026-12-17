@@ -3,8 +3,10 @@ import { aidPattern, Api } from "./common";
 export function validateFriendsInput(operation: string, input: unknown): Record<string, any> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("好友操作输入必须是 JSON 对象。");
   const value = input as Record<string, any>;
-  const fields = operation === "friends-status" ? [] : operation === "friends-mobile-decide" ? ["aid", "requestId", "decision", "ownerAid", "peerAid", "revision"] : operation === "friends-decide" ? ["aid", "requestId", "decision"] : undefined;
+  const fields = operation === "friends-status" ? [] : operation === "friends-invite" ? ["aid", "peerAid", "introduction"] : operation === "friends-mobile-decide" ? ["aid", "requestId", "decision", "ownerAid", "peerAid", "revision"] : operation === "friends-decide" ? ["aid", "requestId", "decision"] : undefined;
   if (!fields || Object.keys(value).some(key => !fields.includes(key))) throw new Error("好友操作包含不支持的参数。");
+  if (operation === "friends-invite" && (![value.aid, value.peerAid].every(aid => typeof aid === "string" && aid.length <= 254 && aidPattern.test(aid))
+    || value.aid === value.peerAid || value.introduction !== undefined && (typeof value.introduction !== "string" || !value.introduction.trim() || value.introduction.length > 1000 || value.introduction.includes("\0")))) throw new Error("好友邀请需要有效的自身和目标 AID，说明最多 1000 字。");
   if (["friends-decide", "friends-mobile-decide"].includes(operation) && (typeof value.aid !== "string" || value.aid.length > 254 || !aidPattern.test(value.aid)
     || typeof value.requestId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value.requestId) || !["approve", "reject"].includes(value.decision))) throw new Error("好友审批需要有效的 Agent AID、原申请 ID 和明确决定。");
   if (operation === "friends-mobile-decide" && (![value.ownerAid, value.peerAid].every(aid => typeof aid === "string" && aidPattern.test(aid))
@@ -12,11 +14,19 @@ export function validateFriendsInput(operation: string, input: unknown): Record<
   return value;
 }
 
-/** 桌面只提交原申请，由 AUN 复核真实 Owner 并写入单个 Agent 的名单。 */
+/** 桌面邀请复用 AUN 持久投递；审批由 AUN 复核真实 Owner。 */
 export class DesktopFriends {
   constructor(readonly api: Api) {}
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateFriendsInput(operation, raw);
+    if (operation === "friends-invite") {
+      const args = ["friends", "invite", input.peerAid, "--self", input.aid];
+      if (input.introduction !== undefined) args.push("--note", input.introduction);
+      const result = await this.api.command<any>(args);
+      if (!result.data || typeof result.data.inviteId !== "string" || !result.data.inviteId || result.data.peer !== input.peerAid
+        || !["queued", "pending", "accepted", "rejected", "temporary", "expired", "invalidated"].includes(result.data.state)) throw new Error("未取得有效的好友邀请回执，请刷新核对，不要重复发送。");
+      return result.data;
+    }
     if (operation === "friends-mobile-decide") {
       const listing = await this.api.command<any>(["friends", "list"]);
       const agent = listing.data?.agents?.find((agent: any) => agent.aid === input.aid);
