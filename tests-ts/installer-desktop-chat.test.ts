@@ -194,16 +194,18 @@ test("聊天按认证 chunk_id 保留相同增量正文，轮询和最终回执�
   assert.equal(api.sent.length, 1);
 }));
 
-test("聊天确认仅使用原批次凭证，重启与重复调用不再次发送", async () => fixture(async (service, api, context, Type) => {
+test("聊天确认失败后重启仍用同一响应凭证重试，接收端重复回包保持幂等", async () => fixture(async (service, api, context, Type) => {
   const { thread } = await service.run("chat-create", { peerAid: "doubao.agentid.cn" });
   const target = { peerAid: thread.peerAid, threadId: thread.threadId }, batchId = randomUUID();
   const command = api.command.bind(api); const commands: string[][] = [];
   const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", prompt: "确认？", options: [{ optionId: "native-yes", label: "开始生成" }] };
+  let failFirst = true, status = "pending";
   api.command = async function<T>(argv: string[]): Promise<T> {
     if (argv[0] === "message" && argv[1] === "interaction-respond") {
       commands.push(argv); const option = (name: string) => argv[argv.indexOf("--" + name) + 1];
       const response = JSON.parse(option("response"));
-      return { data: { record: { requestId: response.responseId, selfAid: option("self"), peerAid: option("to"), status: "pending" } } } as T;
+      if (failFirst) { failFirst = false; throw new Error("投递前连接中断"); }
+      return { data: { record: { requestId: response.responseId, selfAid: option("self"), peerAid: option("to"), status } } } as T;
     }
     const result = await command<any>(argv);
     if (argv[0] === "message" && argv[1] === "query") {
@@ -217,10 +219,18 @@ test("聊天确认仅使用原批次凭证，重启与重复调用不再次发�
   assert.deepEqual(original.interaction, interaction);
   const response = { requestId: original.requestId, interactionId: interaction.interactionId, revision: interaction.revision, sessionId: interaction.sessionId, optionId: "native-yes", responseId: "response-one" };
   await assert.rejects(service.run("chat-interaction-respond", { ...target, batchId, response: { ...response, requestId: "other-request" } }), /原始|不属于/);
-  await service.run("chat-interaction-respond", { ...target, batchId, response });
+  await assert.rejects(service.run("chat-interaction-respond", { ...target, batchId, response }), /中断/);
   const restarted = new Type(api, context);
-  assert.deepEqual(await restarted.run("chat-interaction-respond", { ...target, batchId, response }), { status: "consumed" });
+  for (const failedStatus of ["unknown", "failed"]) {
+    status = failedStatus;
+    await assert.rejects(restarted.run("chat-interaction-respond", { ...target, batchId, response }), /状态未知/);
+  }
+  status = "pending";
+  await restarted.run("chat-interaction-respond", { ...target, batchId, response });
+  await restarted.run("chat-interaction-respond", { ...target, batchId, response });
   await assert.rejects(restarted.run("chat-interaction-respond", { ...target, batchId, response: { ...response, responseId: "other-response" } }), /处理|不一致/);
-  assert.equal(commands.length, 1); assert.equal(api.sent.length, 1);
+  assert.equal(commands.length, 5);
+  assert.deepEqual(commands.map(argv => JSON.parse(argv[argv.indexOf("--response") + 1]).responseId), Array(5).fill(response.responseId));
+  assert.equal(api.sent.length, 1);
   assert.equal(commands[0].includes("--text"), false);
 }));

@@ -532,7 +532,7 @@ test("ACP 独立成员使用表单确认，另一个真实会话可独立完成�
     if (operation === "chat-list") return { bridgeAid: self, agents: [{ aid: peer }, { aid: peer2 }] };
     if (operation === "chat-create") return { bridgeAid: self, thread: { selfAid: self, peerAid: input.peerAid, threadId: "thread-" + randomUUID(), binding: input.peerAid === peer ? "workbuddy" : "dsh", bindingTime: "binding-one", managerTime: "m1" } };
     if (operation === "chat-send") { sent.push(input); batches.set(input.targets[0].peerAid, input.batchId); return { results: input.targets.map((target: any) => ({ ...target, status: "pending" })) }; }
-    if (operation === "chat-interaction-respond") { responses.push(input); return { status: "pending" }; }
+    if (operation === "chat-interaction-respond") { responses.push(input); return { status: "pending", requestId: input.response.responseId }; }
     const batchId = batches.get(input.peerAid);
     const waitingInput = input.peerAid === peer && !responses.length;
     return { thread: { selfAid: self, peerAid: input.peerAid, threadId: input.threadId, binding: input.peerAid === peer ? "workbuddy" : "dsh", bindingTime: "binding-one", managerTime: "m1" },
@@ -593,7 +593,7 @@ test("ACP stdio 将客户端 result 关联到 elicitation 请求，忽略未知�
   const base = new DesktopChat(api, context);
   const chat = { async run(operation: string, input: any) {
     if (operation === "chat-send") { sends++; batchId = input.batchId; return { results: input.targets.map((target: any) => ({ ...target, status: "pending" })) }; }
-    if (operation === "chat-interaction-respond") { responses++; assert.equal(input.response.optionId, "native-yes"); return { status: "pending" }; }
+    if (operation === "chat-interaction-respond") { responses++; assert.equal(input.response.optionId, "native-yes"); return { status: "pending", requestId: input.response.responseId }; }
     const result = await base.run(operation, input);
     if (operation === "chat-read" && batchId) result.messages = [{ id: batchId, role: "user", text: "原任务", status: responses ? "completed" : "pending", streaming: true, requestId: "original-one", ...(!responses ? { interaction } : {}) },
       ...(responses ? [{ id: batchId + ":reply", role: "assistant", text: "完成" }] : [])];
@@ -627,4 +627,60 @@ test("ACP stdio 将客户端 result 关联到 elicitation 请求，忽略未知�
     assert.equal(responses, 1); assert.equal(sends, 1);
     assert.ok(!frames.some(frame => frame.error));
   } finally { input.end(); await running; }
+}));
+
+test("ACP 重启后恢复已保存的同一确认响应，不重复弹表单或更换 responseId", async () => fixture(async (_service, _api, context, Type) => {
+  const interaction = { interactionId: "interaction-recovery", revision: "revision-recovery", sessionId: "native-recovery", prompt: "确认？", options: [{ optionId: "native-yes", label: "确认" }] };
+  let batchId = "", sends = 0, asks = 0, responseId = "", deliveries = 0;
+  const chat = { async run(operation: string, input: any) {
+    if (operation === "chat-list") return { bridgeAid: self, agents: [{ aid: peer }] };
+    if (operation === "chat-create") return { bridgeAid: self, thread: { selfAid: self, peerAid: peer, threadId: "thread-" + randomUUID(), binding: "workbuddy", bindingTime: "binding-one", managerTime: "m1" } };
+    if (operation === "chat-send") { sends++; batchId = input.batchId; return { results: input.targets.map((target: any) => ({ ...target, status: "pending" })) }; }
+    if (operation === "chat-interaction-respond") {
+      deliveries++;
+      if (deliveries === 1) { responseId = input.response.responseId; throw new Error("投递前连接中断"); }
+      assert.equal(input.response.responseId, responseId);
+      return { status: "pending", requestId: responseId };
+    }
+    const delivered = deliveries > 1;
+    return { thread: { selfAid: self, peerAid: peer, threadId: input.threadId, binding: "workbuddy", bindingTime: "binding-one", managerTime: "m1" },
+      messages: batchId ? [{ id: batchId, role: "user", text: "原任务", status: delivered ? "completed" : "pending", streaming: true,
+        requestId: "original-recovery", ...(delivered ? {} : { interaction }) }, ...(delivered ? [{ id: batchId + ":reply", role: "assistant", text: "完成" }] : [])] : [] };
+  } };
+  const first = new Type(chat, context, peer, { pollMs: 1, maxWaitMs: 500, stderr() {} });
+  await first.request("initialize", { protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } } });
+  const { sessionId } = await first.request("session/new");
+  const params = { sessionId, prompt: [{ type: "text", text: "原任务" }] };
+  await assert.rejects(first.request("session/prompt", params, () => {}, async () => {
+    asks++; return { action: "accept", content: { option: "native-yes" } };
+  }), /中断/);
+  const saved = JSON.parse(await (await import("node:fs/promises")).readFile(join(first.root, sessionId + ".json"), "utf8"));
+  responseId = saved.pending.interactions[interaction.interactionId].response.responseId;
+  const restarted = new Type(chat, context, peer, { pollMs: 1, maxWaitMs: 500, stderr() {} });
+  await restarted.request("initialize", { protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } } });
+  await restarted.request("session/load", { sessionId });
+  assert.deepEqual(await restarted.request("session/prompt", { ...params, prompt: [{ type: "text", text: "继续" }] }, () => {}, async () => {
+    asks++; return { action: "cancel" };
+  }), { stopReason: "end_turn" });
+  assert.equal(asks, 1); assert.equal(deliveries, 2); assert.equal(sends, 1);
+}));
+
+test("ACP 已确认后的旧交互快照不重复投递或续期", { timeout: 2000 }, async () => fixture(async (_service, _api, context, Type) => {
+  const interaction = { interactionId: "interaction-idle", revision: "revision-idle", sessionId: "native-idle", prompt: "确认？", options: [{ optionId: "native-yes", label: "确认" }] };
+  let batchId = "", sends = 0, responses = 0, asks = 0;
+  const chat = { async run(operation: string, input: any) {
+    if (operation === "chat-list") return { bridgeAid: self, agents: [{ aid: peer }] };
+    if (operation === "chat-create") return { bridgeAid: self, thread: { selfAid: self, peerAid: peer, threadId: "thread-" + randomUUID(), binding: "workbuddy", bindingTime: "binding-one", managerTime: "m1" } };
+    if (operation === "chat-send") { sends++; batchId = input.batchId; return { results: input.targets.map((target: any) => ({ ...target, status: "pending" })) }; }
+    if (operation === "chat-interaction-respond") { responses++; return { status: "pending", requestId: input.response.responseId }; }
+    return { thread: { selfAid: self, peerAid: peer, threadId: input.threadId, binding: "workbuddy", bindingTime: "binding-one", managerTime: "m1" },
+      messages: batchId ? [{ id: batchId, role: "user", text: "原任务", status: "pending", streaming: true, requestId: "original-idle", interaction }] : [] };
+  } };
+  const service = new Type(chat, context, peer, { pollMs: 1, maxWaitMs: 100, stderr() {} });
+  await service.request("initialize", { protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } } });
+  const { sessionId } = await service.request("session/new");
+  await assert.rejects(service.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "原任务" }] }, () => {}, async () => {
+    asks++; return { action: "accept", content: { option: "native-yes" } };
+  }), /连续.*未收到新增回复/);
+  assert.equal(asks, 1); assert.equal(responses, 1); assert.equal(sends, 1);
 }));

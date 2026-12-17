@@ -12,7 +12,7 @@ function sleep(ms: number): Promise<void> { return new Promise((resolve) => setT
 import { isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
-type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
+type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
 type PreparationRequest = Pick<AgentRequest, "signal" | "onMessage">;
 type PreparationRecovery = { stage: string; attempts: number; request?: PreparationRequest };
 const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"]';
@@ -610,7 +610,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     this.pendingInteraction = undefined;
     let failure: unknown;
     try {
-      const response = await this.waitForReply(beforeIds, timeoutMs, interaction.messageId, interaction.initialText, interaction.sessionId, onMessage, signal, expectedConversationId ?? undefined, submissionError, interaction.taskBound);
+      const response = await this.waitForReply(beforeIds, timeoutMs, interaction.continuationMessageId ?? interaction.messageId, interaction.initialText, interaction.sessionId, onMessage, signal, expectedConversationId ?? undefined, submissionError, interaction.taskBound);
       if (!this.pendingInteraction) this.pendingInteractionCleanup = undefined;
       return response;
     } catch (error) { failure = error; throw error; }
@@ -766,7 +766,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         }
         if (interaction) {
           const latest = candidates.at(-1) ?? current.at(-1);
-          this.pendingInteraction = { ...interaction, messageId: interaction.messageId ?? latest?.id ?? undefined, initialText: interaction.initialText ?? latest?.text ?? "", sessionId, ...(taskBound ? { taskBound: true } : {}) };
+          this.pendingInteraction = { ...interaction, continuationMessageId: interaction.messageId ?? latest?.id ?? undefined,
+            initialText: interaction.messageId ? interaction.initialText ?? latest?.text ?? "" : latest?.text ?? "", sessionId, ...(taskBound ? { taskBound: true } : {}) };
           const nativeSessionId = originalConversationId;
           let snapshot: AgentInteraction | undefined;
           if (nativeSessionId && interaction.options.length <= 32) {

@@ -1,6 +1,6 @@
 import { isInteraction, isInteractionResponse, type AgentInteraction } from "./agent-interaction";
-import { createHash } from "node:crypto";
-import { mkdir, open, readdir, stat } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { aidPattern, Api, BridgeApiError, Paths, readJson, saveJson } from "./common";
 
@@ -234,19 +234,22 @@ export class DesktopChat {
         || !outcome || outcome.requestId !== input.response.requestId) throw new Error("确认不属于原始聊天请求。");
       const receiptFile = join(directory, "interaction-" + digest(input.response.interactionId) + ".json");
       await mkdir(directory, { recursive: true });
-      let handle;
-      try { handle = await open(receiptFile, "wx", 0o600); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const saved = await this.read<any>(receiptFile, undefined);
-        if (JSON.stringify(saved?.response) !== JSON.stringify(input.response)) throw new Error("该交互已处理或确认内容不一致。");
-        return { status: "consumed" };
-      }
-      try { await handle.writeFile(JSON.stringify({ response: input.response })); await handle.sync(); } finally { await handle.close(); }
+      const temporary = receiptFile + "." + randomUUID() + ".new";
+      try {
+        const handle = await open(temporary, "wx", 0o600);
+        try { await handle.writeFile(JSON.stringify({ response: input.response })); await handle.sync(); } finally { await handle.close(); }
+        try { await link(temporary, receiptFile); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          const saved = await this.read<any>(receiptFile, undefined);
+          if (JSON.stringify(saved?.response) !== JSON.stringify(input.response)) throw new Error("该交互已处理或确认内容不一致。");
+        }
+      } finally { await rm(temporary, { force: true }); }
       await this.current(thread);
       const record = (await this.api.command<any>(["message", "interaction-respond", "--self", identity.selfAid, "--to", input.peerAid,
         "--thread", input.threadId, "--response", JSON.stringify(input.response)])).data?.record;
       if (!record || record.requestId !== input.response.responseId || record.selfAid !== identity.selfAid || record.peerAid !== input.peerAid) throw new Error("确认发送状态未知，未重发。");
+      if (!["pending", "completed"].includes(record.status)) throw new Error("确认发送状态未知，已保留原响应凭证；未生成新响应。");
       return { status: record.status, requestId: record.requestId };
     }
     const results = [];

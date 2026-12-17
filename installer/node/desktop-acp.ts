@@ -244,7 +244,7 @@ export class DesktopAcp {
         signal.throwIfAborted();
         if (session.pending) {
           const canResumeInput = this.peerAids.length === 1 && this.formElicitation && serverRequest && session.pending.interactionMode === "task-bound"
-            && Object.values(session.pending.interactions ?? {}).some(interaction => !interaction.response);
+            && Object.keys(session.pending.interactions ?? {}).length > 0;
           if (!canResumeInput) throw new AcpError("原批次未完成核对，状态可能未知；已查询原会话，不能覆盖原正文或选择，不会发送新消息。");
           this.emit(sessionId, targets[0].peerAid, "继续原任务的待确认操作；本次正文尚未发送。", notify);
         }
@@ -278,7 +278,7 @@ export class DesktopAcp {
       const pending = session.pending, batchId = pending.batchId;
       this.stderr("ACP 等待回复 " + JSON.stringify({ sessionId, batchId, idleTimeoutMs: this.maxWaitMs, peerAids: selection.peerAids }));
       pending.outcomes ??= {}; pending.delivered ??= {};
-      const done = new Set<string>(), lastReplyAt = new Map<string, number>();
+      const done = new Set<string>(), lastReplyAt = new Map<string, number>(), attemptedInteractionResponses = new Set<string>();
       let unsettled = false, failure: AcpError | undefined;
       while (done.size < targets.length) {
         signal.throwIfAborted();
@@ -338,7 +338,15 @@ export class DesktopAcp {
                 sessionId: interaction.sessionId, optionId: result.content.option, responseId: randomUUID() };
               pending.interactions[interaction.interactionId].response = response;
               await this.saveSession(session);
-              await waiting(this.chat.run("chat-interaction-respond", { peerAid: target.peerAid, threadId: target.threadId, batchId, response }), signal);
+            }
+            const response = pending.interactions[interaction.interactionId].response;
+            const responseKey = response && `${interaction.interactionId}\0${response.responseId}`;
+            if (response && responseKey && !attemptedInteractionResponses.has(responseKey)) {
+              // 每个 prompt 对同一凭证最多恢复一次；重启后会用已保存的 responseId 再试。
+              attemptedInteractionResponses.add(responseKey);
+              const delivered = await waiting(this.chat.run("chat-interaction-respond", { peerAid: target.peerAid, threadId: target.threadId, batchId, response }), signal);
+              if (!object(delivered) || !["pending", "completed"].includes(delivered.status) || delivered.requestId !== response.responseId)
+                throw new AcpError("确认投递状态未知，已保留原响应凭证；继续查询时不会生成新响应。", -32002);
               lastProgressAt = Date.now(); timer.refresh();
             }
           }

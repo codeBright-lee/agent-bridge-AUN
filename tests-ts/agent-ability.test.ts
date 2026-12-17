@@ -28,7 +28,7 @@ const agents = [
 
 // 任务管理及具体入口按插件逐项声明，避免把名称前缀当成能力契约。
 const taskManagementAbilities: Readonly<Record<string, readonly string[]>> = {
-  workbuddy: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
+  workbuddy: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/session/interaction/respond"],
   qwenwork: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open"],
   doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate"],
   zcode: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
@@ -38,7 +38,7 @@ const taskManagementAbilities: Readonly<Record<string, readonly string[]>> = {
   hermes: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run"],
 };
 
-for (const [, name, create] of agents) {
+for (const [id, name, create] of agents) {
   test(`${name} 的任务能力保留文字契约、逐次确认和参数校验`, async t => {
     let plugin = create();
     if (plugin instanceof ZcodePlugin) {
@@ -55,7 +55,7 @@ for (const [, name, create] of agents) {
     }
     const ability = plugin.abilities.find(item => item.definition.path === "agent/task/run");
     assert.ok(ability, `${name} 缺少任务能力`);
-    assert.equal(ability.definition.contract_revision, "3");
+    assert.equal(ability.definition.contract_revision, ["workbuddy", "zcode"].includes(id) ? "5" : "3");
     assert.equal(ability.definition.auth_required, true);
     assert.equal(ability.definition.require_confirm, true);
     assert.ok(ability.definition.effects.includes("code.execute"));

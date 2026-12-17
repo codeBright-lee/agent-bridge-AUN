@@ -3,6 +3,7 @@ import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { errorDetails } from "../../agent";
 import type { AgentAttachment } from "../../agent";
+import { isInteractionResponse } from "../../agent-interaction";
 
 type JsonObject = Record<string, unknown>;
 export interface AunPeerMessageRequest {
@@ -131,7 +132,12 @@ export class AunPeerMessagingStore {
       const existing = this.entries.get(key(input.selfAid, requestId)) ?? [...this.entries.values()].find(item => item.selfAid === input.selfAid && item.peerAid === input.peerAid && payload.operation_id && item.payload.operation_id === payload.operation_id);
       if (existing) {
         if (existing.peerAid !== input.peerAid || existing.targetDeviceId !== input.targetDeviceId || canonical(existing.payload) !== canonical(payload)) throw new Error("AUN 请求幂等内容冲突");
-        return { entry: structuredClone(existing), created: false };
+        const retryInteraction = ["pending", "unknown"].includes(existing.status) && this.now() < existing.expiresAt
+          && payload.type === "text" && payload.text === "" && payload.request_id === requestId && isInteractionResponse(payload.interaction_response)
+          && payload.interaction_response.responseId === requestId;
+        if (!retryInteraction) return { entry: structuredClone(existing), created: false };
+        const next = new Map(this.entries); next.set(key(input.selfAid, requestId), { ...existing, status: "pending" }); await this.persist(next);
+        return { entry: structuredClone(existing), created: true };
       }
       if (this.entries.size >= 4096) throw new Error("AUN 消息账本已满，请管理员归档后继续");
       const now = this.now();
