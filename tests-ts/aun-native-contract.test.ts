@@ -536,7 +536,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { interaction?: import("../src-ts/agent-interaction").AgentInteraction; interactionResponse?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { inputAttachment?: { data: Uint8Array; contentType: string }; interaction?: import("../src-ts/agent-interaction").AgentInteraction; interactionResponse?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -562,8 +562,8 @@ async function fixture(options: { interaction?: import("../src-ts/agent-interact
     close() {}
   }, AUNClient: class {
     storage = {
-      async stat(path: string) { return { type: "file", path, size: testImage.byteLength, content_type: "image/png" }; },
-      async readBytes() { return testImage; },
+      async stat(path: string) { return { type: "file", path, size: options.inputAttachment?.data.byteLength ?? testImage.byteLength, content_type: options.inputAttachment?.contentType ?? "image/png" }; },
+      async readBytes() { return options.inputAttachment?.data ?? testImage; },
     };
     async checkOwnershipConsensus() { return { status: "consensus", sub_aid: self, owner_aid: owner, cached: false }; }
     on(event: string, callback: (raw: unknown) => void | Promise<void>) {
@@ -1044,6 +1044,43 @@ for (const pluginId of ["cc-tunnel", "codex-tunnel"]) test(`${pluginId} 新建�
     }]);
     assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text?.endsWith("原生回复：请处理这些附件。") && item.encrypt));
     assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 新话题 Markdown 附件转入正文，后续消息仍使用同一会话", async () => {
+  const data = Buffer.from("# 跨 Agent 任务\n请核对原消息类型。\n");
+  const f = await fixture({ pluginId: "codex-tunnel", inputAttachment: { data, contentType: "text/markdown" }, available: [...abilityPaths, "agent/task/new", "agent/session/run"] });
+  const topic = "thread-1797497089534-3276-99b4";
+  try {
+    await f.raw({ type: "text", text: "读取这份说明", thread_id: topic, attachments: [{
+      owner_aid: owner, object_key: "sample.md", filename: "任务说明.md", content_type: "text/markdown", size_bytes: data.byteLength,
+    }] }, { encrypted: false });
+    const run = f.abilityCalls.find(call => call.path === "agent/session/run")!;
+    assert.ok(run, JSON.stringify({ calls: f.abilityCalls, replies: f.sent.map(item => item.payload?.text) }));
+    assert.equal(run.params.attachments, undefined, "普通文件不能传入图片专用契约");
+    assert.ok(String(run.params.task).includes("任务说明.md"));
+    assert.ok(String(run.params.task).includes(data.toString("utf8")), "Markdown 原文必须进入 Codex 任务正文");
+    await f.raw({ type: "text", text: "继续处理", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/run").map(call => call.params.sessionId), ["native-new-1", "native-new-1"]);
+  } finally { await f.close(); }
+});
+
+test("Codex 新会话首轮失败仍保存已创建的会话 ID，重试不重复新建", async () => {
+  let attempts = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new", "agent/session/run"], beforeRun: async () => {
+    if (++attempts === 1) throw new Error("本轮参数校验失败，尚未投递正文");
+  } });
+  const topic = "thread-1797497089534-3276-99b4";
+  try {
+    await f.raw({ type: "text", text: "首次请求", thread_id: topic });
+    const stored = (await (f.plugin as any).threads.store.read()).records.find((r: any) => r.threadId === topic);
+    assert.equal(stored.nativeTask.sessionId, "native-new-1");
+    assert.equal(stored.nativeTask.state, "ready");
+    await f.raw({ type: "text", text: "重试", thread_id: topic });
+    assert.equal(attempts, 2);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    assert.ok(f.sent.some(item => item.payload.text === "原生回复：重试"));
   } finally { await f.close(); }
 });
 

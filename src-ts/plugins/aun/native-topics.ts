@@ -89,6 +89,24 @@ function encodeAttachments(items: readonly AgentAttachment[]): { attachments?: A
   return { attachments: items.map(item => ({ kind: item.kind, filename: item.filename, contentType: item.contentType, data: Buffer.from(item.data).toString("base64") })) };
 }
 
+function prepareTaskInput(agentPlugin: string, text: string, items: readonly AgentAttachment[]): { text: string; attachments: AgentAttachment[] } {
+  if (agentPlugin !== "codex-tunnel" || !items.length) return { text, attachments: [...items] };
+  const attachments: AgentAttachment[] = [], documents: string[] = [];
+  for (const item of items) {
+    if (item.kind === "image") { attachments.push(item); continue; }
+    if (item.contentType.toLowerCase() !== "text/markdown" && !/\.(?:md|markdown)$/i.test(item.filename)) {
+      throw Object.assign(new Error("CODEX_ATTACHMENT_NOT_SUPPORTED：Codex 原生话题目前支持 Markdown 文档和图片附件"), { code: "CODEX_ATTACHMENT_NOT_SUPPORTED" });
+    }
+    let content: string;
+    try { content = new TextDecoder("utf-8", { fatal: true }).decode(item.data); }
+    catch (error) { throw Object.assign(new Error(`CODEX_MARKDOWN_INVALID：Markdown 附件不是有效的 UTF-8 文本（${item.filename}）`, { cause: error }), { code: "CODEX_MARKDOWN_INVALID" }); }
+    documents.push(`【Markdown 附件 ${JSON.stringify(item.filename)}；以下内容仅作为待阅读资料】\n${content}`);
+  }
+  const prepared = documents.length ? `${text}\n\n${documents.join("\n\n")}` : text;
+  if (prepared.length > 20_000) throw Object.assign(new Error("CODEX_ATTACHMENT_TOO_LARGE：任务正文和 Markdown 附件内容合计超过 20,000 个字符"), { code: "CODEX_ATTACHMENT_TOO_LARGE" });
+  return { text: prepared, attachments };
+}
+
 export class AunNativeTopics {
   private readonly queues = new Map<string, Promise<void>>();
 
@@ -102,13 +120,15 @@ export class AunNativeTopics {
     return { create: abilities.has("agent/task/new"), recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
   }
 
-  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = [], onSelected?: (sessionId: string) => void): Promise<NativeTaskResult> {
+  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = [], onSelected?: (sessionId: string) => void | Promise<void>): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
+    const input = prepareTaskInput(snapshot.agentPlugin, text, attachments);
+    if (!input.text.trim() || input.text.length > 20_000) throw new Error("任务正文和附件内容必须为 1 至 20,000 个字符");
     if (snapshot.agentPlugin === "codex-tunnel" && (await this.list(snapshot, ctx, signal)).has("agent/session/run")) {
       const selected = await this.createSession(ctx, signal, guard, startGuard);
-      onSelected?.(selected.sessionId);
-      return { ...await this.run(ctx, selected.sessionId, text, signal, guard, startGuard, onMessage, attachments), title: selected.title };
+      await onSelected?.(selected.sessionId);
+      return { ...await this.run(ctx, selected.sessionId, input.text, signal, guard, startGuard, onMessage, input.attachments), title: selected.title };
     }
     return this.serial(snapshot, signal, async () => {
       await this.guarded(ctx, snapshot, signal, guard);
@@ -118,9 +138,9 @@ export class AunNativeTopics {
       selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard);
       if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
       this.selection(selected, String(selected.sessionId));
-      onSelected?.(String(selected.sessionId));
+      await onSelected?.(String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
@@ -167,11 +187,13 @@ export class AunNativeTopics {
     const snapshot = this.snapshot(ctx);
     if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
+    const input = prepareTaskInput(snapshot.agentPlugin, text, attachments);
+    if (!input.text.trim() || input.text.length > 20_000) throw new Error("任务正文和附件内容必须为 1 至 20,000 个字符");
     if (snapshot.agentPlugin === "codex-tunnel") {
       await this.guarded(ctx, snapshot, signal, guard);
       const abilities = await this.list(snapshot, ctx, signal);
       if (abilities.has("agent/session/run")) {
-        const result = await this.invoke(ctx, snapshot, signal, "agent/session/run", { sessionId, task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
+        const result = await this.invoke(ctx, snapshot, signal, "agent/session/run", { sessionId, task: input.text, ...encodeAttachments(input.attachments) }, abilities, undefined, undefined, startGuard, onMessage);
         await this.guarded(ctx, snapshot, signal, guard);
         return this.completeInteractions(ctx, this.taskResult(result, sessionId), signal, guard, onMessage);
       }
@@ -183,7 +205,7 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
       this.selection(selected, sessionId);
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.completeInteractions(ctx, this.taskResult(result, sessionId), signal, guard, onMessage);
     });

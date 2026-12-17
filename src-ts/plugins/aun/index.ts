@@ -101,7 +101,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.97-test.20261217.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.97-test.20261217.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3519,14 +3519,23 @@ export class AunPlugin implements Plugin {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
           let created: NativeTaskResult;
-          try { created = await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, output.selected); }
+          try { created = await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, async sessionId => {
+            output.selected(sessionId);
+            if (agentPlugin === "codex-tunnel") {
+              const nativeTask = { agentPlugin, association, state: "ready" as const, sessionId };
+              await threads.bindNativeTask(topic, nativeTask, guard);
+              current.nativeTask = nativeTask;
+            }
+          }); }
           catch (error) {
             if (error instanceof NativeTaskNotStartedError) await threads.resetUnstartedNativeTask(topic, { agentPlugin, association }, guard);
             throw error;
           }
           result = await output.finish(created);
           stage = "保存原生会话映射";
-          await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
+          if (current.nativeTask?.state !== "ready" || current.nativeTask.sessionId !== result.sessionId) {
+            await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
+          }
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync({ ...topic, nativeTask: { agentPlugin, association, state: "ready", sessionId: result.sessionId } }, false);
           if (agentPlugin === "codex-tunnel" && result.title) result.text = `已新建 Codex 会话：${result.title}\n\n${result.text}`;
         }
