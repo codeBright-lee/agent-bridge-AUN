@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-17",
+  "desktopIdentity": {
+    "pluginId": "doubao",
+    "desktopVersion": "2.40.20",
+    "platform": "win32",
+    "channel": "stable",
+    "language": "zh-CN"
+  },
+  "installedPluginVersion": "1.0.58",
+  "layoutFile": "layout.json",
+  "publisherAid": "local.agentid.cn",
+  "publicationStatus": "local-only",
+  "behaviorVerified": false,
+  "hosts": {
+    ".225": {
+      "identityMatched": true,
+      "controlsMatched": true,
+      "newSessionProbe": {
+        "ok": true,
+        "matches": 1,
+        "visible": true,
+        "blocked": false
+      },
+      "chatProbe": {
+        "ok": true,
+        "matches": 1,
+        "visible": true,
+        "blocked": false
+      }
+    },
+    ".246": {
+      "identityMatched": true,
+      "controlsMatched": true,
+      "newSessionProbe": {
+        "ok": true,
+        "matches": 1,
+        "visible": true,
+        "blocked": false
+      },
+      "chatProbe": {
+        "ok": true,
+        "matches": 1,
+        "visible": true,
+        "blocked": false
+      }
+    }
+  },
+  "scope": "只读控件匹配验证；没有点击、发送消息、上传或发布 AUN FS 索引。",
+  "limitation": "local.agentid.cn 是本地结构校验用占位发布者。正式发布前须替换为经授权且实际可读的发布者 AID，再由现有 FS 布局服务读取；两台机器的 layoutPublisherAid 均为空，因此本文件当前不会被动态布局消费者读取。",
+  "layoutSha256": "697a2d4108074a4be2345ef1311f5f4cea8d88873cb78b0f5c396ab3701de067"
+}

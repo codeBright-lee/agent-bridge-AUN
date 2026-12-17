@@ -1,0 +1,30 @@
+{
+  "schema": "agent-bridge.desktop-layout.v1",
+  "publisher_aid": "local.agentid.cn",
+  "identity": {
+    "pluginId": "doubao",
+    "desktopVersion": "2.40.20",
+    "platform": "win32",
+    "channel": "stable",
+    "language": "zh-CN"
+  },
+  "revision": 1,
+  "min_plugin_version": "1.0.58",
+  "controls": {
+    "input": {
+      "attributes": {
+        "data-testid": "chat_input_input"
+      }
+    },
+    "new-session": {
+      "attributes": {
+        "role": "button"
+      },
+      "ancestor": {
+        "attributes": {
+          "data-testid": "create_office_task_button"
+        }
+      }
+    }
+  }
+}
