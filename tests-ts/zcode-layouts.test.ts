@@ -31,3 +31,20 @@ test("ZCode 只允许有原生 draft 标记且没有历史消息的空白首页"
     assert.equal((await client.probeLayout(profile, "chat")).ok, issue === "blank", issue);
   }
 });
+
+test("ZCode 空白输入禁用发送按钮时可采集布局，其他控件保护仍有效", async () => {
+  for (const issue of ["empty-send", "input-disabled", "send-hidden", "send-ambiguous"] as const) {
+    const client = new ZcodeCdpClient() as any;
+    client.connected = () => true;
+    client.desktopIdentity = async () => profile.identity;
+    client.evaluate = async (expression: string) => {
+      if (expression.includes("const matches")) {
+        const send = expression.includes("v4-composer-send");
+        return { matches: send && issue === "send-ambiguous" ? 2 : 1,
+          visible: !(send && issue === "send-hidden"), blocked: send || issue === "input-disabled" && expression.includes("v4-composer-input") };
+      }
+      return { draftSession: true, draft: "", attachments: [], running: false, error: "", editor: true, rows: [] };
+    };
+    assert.equal(Boolean(await client.captureLayout()), issue === "empty-send", issue);
+  }
+});

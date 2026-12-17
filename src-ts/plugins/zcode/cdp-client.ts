@@ -159,7 +159,8 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     }
     const snapshot = await this.evaluate(this.snapshotExpression(profile)) as Snapshot;
     const sessionConfirmed = Boolean(snapshot.sessionId) || snapshot.draftSession === true && snapshot.rows.length === 0;
-    const ok = !snapshot.unavailable && sessionConfirmed && snapshot.editor && !snapshot.draft && !snapshot.attachments.length && !snapshot.running && !snapshot.interaction && !snapshot.error && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
+    // 空白输入会禁用发送按钮；只读采集允许该状态，提交前仍检查按钮已启用。
+    const ok = !snapshot.unavailable && sessionConfirmed && snapshot.editor && !snapshot.draft && !snapshot.attachments.length && !snapshot.running && !snapshot.interaction && !snapshot.error && Object.entries(controls).every(([name, item]) => item.matches === 1 && item.visible && (name === "send" || !item.blocked));
     return { ok, reason: ok ? "ZCode 工作区、会话及空闲状态通过只读检查" : "ZCode 设置页、账号、草稿、附件、任务或控件检查未通过", controls };
   }
   readonly attachmentInput = true;

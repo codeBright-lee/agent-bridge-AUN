@@ -58,7 +58,10 @@ async function main() {
         assert.equal((await manager.desktopLayouts.prepareLocal(id)).status, 'ready');
         assert.equal((await fs.stat(file)).mtimeMs, before);
         results.push({ id, status: 'passed', identity: profile.identity, controls: profile.controls, generatedAtStartup: true, unchangedReused: true });
-      } catch (error) { results.push({ id, status: 'blocked', reason: error.message }); }
+      } catch (error) {
+        const check = await manager.desktopLayouts.prepareLocal(id).catch(failure => ({ reason: failure.message }));
+        results.push({ id, status: 'blocked', reason: check.reason || error.message });
+      }
       finally { await manager.stop(id, 'reload'); }
       const after = (await api('/api/plugins')).plugins.find(item => item.id === id);
       assert.equal(after.path, resident.path); assert.equal(after.version, resident.version); assert.equal(after.status, resident.status);
