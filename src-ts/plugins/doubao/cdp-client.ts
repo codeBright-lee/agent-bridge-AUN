@@ -132,7 +132,7 @@ function artifactPermissionRequest(artifactPaths: string[]): string {
 
 // 只读取平台本轮原生产物块给出的准确路径，不改动本地文件。
 export const responseArtifactsScript = `(value, workspace) => {
-  const artifacts = [], seen = new Set(); let pending = false, failed = false;
+  const artifacts = [], generated = [], seen = new Set(); let pending = false, failed = false;
   const add = (item) => { const key = JSON.stringify(item); if (!seen.has(key)) { seen.add(key); artifacts.push(item); } };
   const visit = (item) => {
     if (Array.isArray(item)) { for (const child of item) visit(child); return; }
@@ -149,6 +149,14 @@ export const responseArtifactsScript = `(value, workspace) => {
         } else if (video && (video.status === 1 || video.status === 2 || item.is_finish === false)) pending = true;
         if (video?.status === 4) failed = true;
       }
+    }
+    if (type === 10010 && content?.gen_image_block) {
+      if (item.is_finish === true) {
+        for (const image of content.gen_image_block.images || []) {
+          const url = image.full_size_url?.find(value => typeof value === 'string' && value) || image.uri;
+          if (typeof url === 'string' && url) generated.push({ kind: 'image', url });
+        }
+      } else pending = true;
     }
     if (type === 10020) {
       const file = content?.file_block || content;
@@ -170,7 +178,9 @@ export const responseArtifactsScript = `(value, workspace) => {
     }
     for (const child of Object.values(item)) visit(child);
   };
-  visit(value); return { artifacts, pending, ...(failed ? { failed: true } : {}) };
+  visit(value);
+  if (!artifacts.some(item => item.kind === 'image')) for (const image of generated) add(image);
+  return { artifacts, pending, ...(failed ? { failed: true } : {}) };
 }`;
 
 export function buildLocalComputerInjection(body: string): string {

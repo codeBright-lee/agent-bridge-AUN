@@ -453,6 +453,50 @@ test("千问协作点击回执未知不重发，保留原执行引用", async ()
   assert.equal(page.bound[0][1], page.execution);
 });
 
+test("千问普通多行输入按官方提交值核验，回执丢失也不重复插入", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const lostReceipt of [false, true]) {
+    const page = collaborationSubmitPage(), text = "任务说明\n\n5. 保留列表和空白";
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => {
+      await insert(method, params);
+      page.editor.innerText = "任务说明\n\n\n保留列表和空白";
+      if (lostReceipt) throw new Error("CDP Input.insertText 超时");
+    };
+    page.client.connect = async () => {};
+    const pending = page.client.complete(text, 30_000, undefined, undefined, undefined, undefined, true)
+      .then((response: any) => ({ response }), (error: Error) => ({ error }));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 10; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    const actual = await pending;
+    assert.equal(actual.error, undefined);
+    assert.equal(actual.response.text, "本轮原生回复");
+    assert.equal(page.inserts, 1);
+    assert.equal(page.clicks, 1);
+  }
+});
+
+test("千问普通多行发送失败只清理本次官方值对应的草稿", async () => {
+  for (const changed of [false, true]) {
+    const page = collaborationSubmitPage(), text = "任务正文\n\n5. 保留列表";
+    const dataDir = await mkdtemp(join(tmpdir(), "qwen-multiline-draft-"));
+    page.client.options.dataDir = dataDir;
+    (page.document as any).URL = page.context.location.href;
+    const insert = page.client.cdp;
+    page.client.cdp = async (method: string, params: { text: string }) => {
+      await insert(method, params);
+      page.editor.innerText = "任务正文\n\n\n保留列表";
+    };
+    page.client.waitFor = async () => { if (changed) page.setValue("用户修改后的新草稿"); throw new Error("发送按钮不可用"); };
+    try {
+      await assert.rejects(page.client.complete(text, 30_000, undefined, undefined, undefined, undefined, true), /发送按钮不可用/);
+      assert.equal(page.clicks, 0);
+      assert.equal(page.controller.getValue(), changed ? "用户修改后的新草稿" : "");
+      assert.equal(page.editor.innerText, changed ? "任务正文\n\n\n保留列表" : "");
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
+  }
+});
+
 test("千问普通任务保留原DOM核验，不采用协作controller提交值", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const page = collaborationSubmitPage();

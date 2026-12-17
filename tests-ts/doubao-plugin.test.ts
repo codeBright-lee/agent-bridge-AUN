@@ -1762,3 +1762,12 @@ test("豆包健康接口向调用方提供后台实际使用的 CDP 端口", asy
     assert.equal((await plugin.health()).details.port, 52722);
   } finally { await plugin.deactivate(); }
 });
+
+test("豆包原生图片工具块返回真实图片，不把完成正文当成交付", () => {
+  const extract = eval(doubao.responseArtifactsScript);
+  const block = { block_type: 10010, is_finish: true, content: { gen_image_block: { summary: "已完成图片生成", images: [{ uri: "https://example.com/generated.png", thumb_url: "https://example.com/thumb.png", full_size_url: ["https://example.com/full.png"] }] } } };
+  assert.deepEqual(extract([block]), { artifacts: [{ kind: "image", url: "https://example.com/full.png" }], pending: false });
+  assert.deepEqual(extract([{ ...block, is_finish: false }]), { artifacts: [], pending: true });
+  assert.deepEqual(extract([{ ...block, content: { gen_image_block: { images: [{ uri: "https://example.com/generated.png" }] } } }]), { artifacts: [{ kind: "image", url: "https://example.com/generated.png" }], pending: false });
+  assert.deepEqual(extract([{ block_type: 10000, is_finish: true, content: { text_block: { text: "已保存 https://example.com/generated.png" } } }]), { artifacts: [], pending: false });
+});

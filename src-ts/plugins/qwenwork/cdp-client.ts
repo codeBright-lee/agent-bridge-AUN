@@ -850,7 +850,8 @@ export class QwenCdpClient implements QwenClient {
       if (!task.chatId && !expectedBlankTaskToken) expectedBlankTaskToken = await this.blankTaskToken();
       if (!task.chatId && !expectedBlankTaskToken) throw new Error("千问空白任务身份未确认，未发送消息");
       collaborationReservation = await this.prepareCollaborationSession(task, aunExecution);
-      const collaborationInput = aunExecution?.chain ? this.collaborationInputExpression(task) : undefined;
+      const officialInput = this.collaborationInputExpression(task);
+      const collaborationInput = aunExecution?.chain ? officialInput : undefined;
       const ready = await this.evaluate(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim() && ${collaborationInput ? `${collaborationInput} === ''` : "true"} && !document.querySelector(${JSON.stringify(this.layoutStopSelector)})); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
       const snapshot = await this.evaluate(`(() => {
@@ -880,7 +881,8 @@ export class QwenCdpClient implements QwenClient {
         await this.readTaskState();
         if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交前任务身份不一致，未发送消息");
         if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
-        const inputMatches = collaborationInput ? `${collaborationInput} === ${JSON.stringify(text)}` : `input.innerText.trim() === ${JSON.stringify(text.trim())}`;
+        // 多行富文本的 innerText 会增加换行，差异时按同一编辑器的官方发送值逐字复查。
+        const inputMatches = collaborationInput ? `${collaborationInput} === ${JSON.stringify(text)}` : `(input.innerText.trim() === ${JSON.stringify(text.trim())} || ${officialInput} === ${JSON.stringify(text)})`;
         const readyToSubmit = `(() => {
           const input = ${this.layoutVisibleEditorExpression};
           const composer = input.closest(${JSON.stringify(`${this.layoutComposerSelector},[data-slot="composer"]`)});
@@ -912,7 +914,9 @@ export class QwenCdpClient implements QwenClient {
           if (await this.evaluate(this.taskGuard(task)) !== true || recovered.messages !== task.messages || recovered.generating) {
             throw new Error("千问输入回执丢失且原任务状态已变化，未发送消息", { cause: error });
           }
-          const recoveredMatches = collaborationInput ? await this.evaluate(collaborationInput) === text : recovered.input.trim() === text.trim();
+          let recoveredMatches: boolean;
+          try { recoveredMatches = collaborationInput ? await this.evaluate(collaborationInput) === text : recovered.input.trim() === text.trim() || await this.evaluate(officialInput) === text; }
+          catch (cause) { throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause }); }
           if (!recoveredMatches) throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause: error });
           submitConnection = this.socket;
         }
@@ -953,7 +957,12 @@ export class QwenCdpClient implements QwenClient {
         // CDP 断开时清理也可能失败，保留最初的发送错误。
         // 协作官方值可能与 DOM 不同，提交失败时保留草稿，避免按 DOM 误清原生内容。
         if (inserted && !submitAttempted && !aunExecution?.chain) {
-          try { if (await this.evaluate(this.taskGuard(task)) === true) await this.recoverDraft({ text, url: submitUrl }, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
+          try {
+            if (await this.evaluate(this.taskGuard(task)) === true) {
+              const current = await this.readTaskState();
+              if (current.input === text || await this.evaluate(officialInput) === text) await this.recoverDraft({ text: current.input, url: submitUrl }, this.taskGuard(task));
+            }
+          } catch { /* 清理失败不能覆盖原错。 */ }
         }
         try { await this.cleanupAttachments(addedIds, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
         throw error;
