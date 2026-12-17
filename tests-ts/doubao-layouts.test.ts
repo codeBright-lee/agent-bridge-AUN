@@ -3,12 +3,27 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { DoubaoCdpClient } from "../src-ts/plugins/doubao/cdp-client";
 import type { LayoutProfile } from "../src-ts/desktop-layouts/profile";
+import { builtinLayoutCandidates } from "../src-ts/desktop-layouts/builtin";
 
 const profile: LayoutProfile = {
   schema: "agent-bridge.desktop-layout.v1", publisher_aid: "lihui7.agentid.cn", revision: 1, min_plugin_version: "1.0.0",
   identity: { pluginId: "doubao", desktopVersion: "2.35.8", platform: "win32", channel: "stable", language: "zh-CN" },
   controls: { input: { attributes: { "data-testid": "current-editor" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "current-new" } } } },
 };
+
+test("豆包内置候选优先匹配新版工作入口，旧对话按钮结构变化仍可用", async () => {
+  const client = new DoubaoCdpClient() as any;
+  client.connected = () => true;
+  const editor = { innerText: "", getClientRects: () => [1], closest: () => null };
+  const button = { getClientRects: () => [1], closest: () => null };
+  client.evaluate = async (expression: string) => runInNewContext(expression, {
+    location: { pathname: "/chat/123" }, window: { "chunk_@flow-web/desktop": [] },
+    getComputedStyle: () => ({ visibility: "visible" }),
+    document: { querySelectorAll: (selector: string) => selector.includes("chat_input_input") ? [editor] : selector.includes("create_office_task_button") ? [button] : [] },
+  });
+  const candidates = builtinLayoutCandidates({ ...profile.identity, desktopVersion: "2.40.20" });
+  assert.equal((await client.probeLayout(candidates[0].profile, "new-session")).ok, true);
+});
 
 test("豆包布局只读检查保留页面、草稿、运行任务及原生模块边界", async () => {
   for (const issue of ["ok", "draft", "ambiguous", "generating", "page", "native"] as const) {

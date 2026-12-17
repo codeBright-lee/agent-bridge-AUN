@@ -14,7 +14,9 @@ export function builtinLayoutCandidates(identity: LayoutIdentity): CachedLayoutC
         "new-session": { tag: "button", attributes: { "aria-label": "新任务" } } });
       break;
     case "workbuddy": controls.push({ input: { attributes: { "data-slate-editor": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "发送" } } }); break;
-    case "doubao": controls.push({ input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "create_conversation_button" } } } }); break;
+    case "doubao":
+      for (const testId of ["create_office_task_button", "create_conversation_button"]) controls.push({ input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } } });
+      break;
     case "dsh":
       for (const value of ["true", ""]) controls.push({ input: { attributes: { "data-composer-input": value, contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } } });
       break;

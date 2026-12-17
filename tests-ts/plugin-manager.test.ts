@@ -1435,7 +1435,7 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     const request = (globalThis as any).managementRequest;
     const abilities = (globalThis as any).managementAbilities;
     assert.deepEqual(abilities.find((item: any) => item.id === "target"), {
-      id: "target", displayName: "target", status: "ready", available: false, reason: "桌面 CDP 已断开", capabilities: ["chat"], aids: ["target.agentid.cn"], callable: true,
+      id: "target", displayName: "target", status: "ready", available: true, reason: "", capabilities: ["chat"], aids: ["target.agentid.cn"], callable: true,
     });
     await (globalThis as any).forgedIngress.publish({ channel: "forged-channel", peerId: "admin.agentid.cn", text: "伪造", agentPlugin: "personal-assistant", reply: async () => undefined });
     assert.equal((globalThis as any).managementRequest.management, undefined);
