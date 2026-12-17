@@ -1,0 +1,131 @@
+{
+  "sourceCommit": "b60d7b6a067c3217e39367e563d1ed2ae72ad6f1",
+  "aunVersion": "1.0.97-test.20261217.2",
+  "npmPublished": false,
+  "package": {
+    "sha256": "71a522818ddbeaeb1ec0fce3b183cb4fe03b547ef40e2170de5ec9c1bcda9e92",
+    "integrity": "sha512-4cKWLwZFK2qdPmbEISiCj+fGmiwv5IUnfKx/xJVTyBTlFPoW5hqHdycAGN4NrEpIqsDn/EB2kkXoVmzAyiMuCw==",
+    "fileCount": 59
+  },
+  "sourceArchiveSha256": "be0c99f777544e7f5d4d2d7e6356da88e2589717b207d2029659ea147f9b3bda",
+  "validation": {
+    "tests": 3719,
+    "pass": 3677,
+    "fail": 0,
+    "skipped": 42,
+    "fullLogSha256": "8513a380296c8ecfa6c373ebbf203461e5819b12f4326a1f278f5e14ead97175",
+    "sourceMode": "从已提交源码 git archive 导出，不含共享工作区未提交修改"
+  },
+  "hosts": {
+    "246": {
+      "isolatedGateway": {
+        "sourceCommit": "b60d7b6a067c3217e39367e563d1ed2ae72ad6f1",
+        "bridge": "friend-bridge-dceeb0a53125.agentid.cn",
+        "peer": "friend-peer-dceeb0a53125.agentid.cn",
+        "checks": [
+          "零好友主动邀请真实送达，重复邀请沿用原 ID，对方 rejected 结果完成归属核验",
+          "零好友主动邀请真实送达，重复邀请沿用原 ID，对方 accepted 结果完成归属核验",
+          "对方接受不会自动写本地入站白名单",
+          "真实加密邀请生成待办，审批前管理名单为空",
+          "原申请批准后实际配置追加 Peer、保留桌面范围，并收到正式 accepted 结果",
+          "外部 Peer 无需人工配置即可经真实 AUN 和宿主管理鉴权调用 /abstatus",
+          "隔离宿主重新创建后名单及管理命令恢复"
+        ],
+        "passed": true,
+        "startedAt": "2026-12-17T09:06:33.603Z",
+        "requestId": "1b0b6153d6de770572121e3c5b18de30ab3c5beb69cf0111bfd535915bff947f",
+        "configSha256": "86912429849b91d16de3aafa0cd7c78409c0f58cf6e1e02d9b456c1e432308f1",
+        "finishedAt": "2026-12-17T09:06:48.524Z"
+      },
+      "installed": {
+        "oldVersion": "1.0.97-test.20261217.1",
+        "startedAt": "2026-12-17T09:07:30.3152366Z",
+        "sourceCommit": "b60d7b6a067c3217e39367e563d1ed2ae72ad6f1",
+        "verifiedFiles": 59,
+        "passed": true,
+        "host": "246",
+        "finishedAt": "2026-12-17T09:07:59.0335751Z",
+        "version": "1.0.97-test.20261217.2",
+        "friendHelp": "AUN 通道（1.0.97-test.20261217.2）\r\nfriends：查看白名单、邀请及处理好友申请\r\n  aba aun friends list [--self <Agent AID>] | invite <目标 AID> --self <Agent AID> [--note <介绍>] | status <邀请ID> --self <Agent AID> | approve|reject <申请ID> --self <Agent AID> [--json]",
+        "actualVersion": "1.0.97-test.20261217.2",
+        "dshProcessesPreserved": true,
+        "bindingsPreserved": true,
+        "dshAid": "dshfor246.agentid.cn",
+        "health": "ready",
+        "sha256": "71a522818ddbeaeb1ec0fce3b183cb4fe03b547ef40e2170de5ec9c1bcda9e92",
+        "backup": "C:\\Users\\molian\\.agent-bridge\\verification\\friends-installed-b60d7b6a\\before-prefix",
+        "dshFriendListOk": true
+      },
+      "nativeTools": {
+        "native": [
+          {
+            "nativeFriendTools": false,
+            "id": "workbuddy",
+            "version": "1.1.53-test.20261217.1"
+          },
+          {
+            "nativeFriendTools": false,
+            "id": "qwenwork",
+            "version": "1.0.48"
+          }
+        ],
+        "coreFriendMask": false
+      }
+    },
+    "225": {
+      "isolatedGateway": {
+        "sourceCommit": "b60d7b6a067c3217e39367e563d1ed2ae72ad6f1",
+        "bridge": "friend-bridge-a2cc5bf7aa82.agentid.cn",
+        "peer": "friend-peer-a2cc5bf7aa82.agentid.cn",
+        "checks": [
+          "零好友主动邀请真实送达，重复邀请沿用原 ID，对方 rejected 结果完成归属核验",
+          "零好友主动邀请真实送达，重复邀请沿用原 ID，对方 accepted 结果完成归属核验",
+          "对方接受不会自动写本地入站白名单",
+          "真实加密邀请生成待办，审批前管理名单为空",
+          "原申请批准后实际配置追加 Peer、保留桌面范围，并收到正式 accepted 结果",
+          "外部 Peer 无需人工配置即可经真实 AUN 和宿主管理鉴权调用 /abstatus",
+          "隔离宿主重新创建后名单及管理命令恢复"
+        ],
+        "passed": true,
+        "startedAt": "2026-12-17T09:08:25.832Z",
+        "requestId": "92558032cc2b5748366710207811e571dbe27280e4c9fd5b9c4e9694bdd919dd",
+        "configSha256": "8675a386deaa43abd58f721294d73777fe910d65e0d5e4dfe012f133702b2f8f",
+        "finishedAt": "2026-12-17T09:08:35.808Z"
+      },
+      "installed": {
+        "oldVersion": "1.0.96",
+        "startedAt": "2026-12-17T09:08:39.2074614Z",
+        "sourceCommit": "b60d7b6a067c3217e39367e563d1ed2ae72ad6f1",
+        "verifiedFiles": 59,
+        "passed": true,
+        "host": "225",
+        "finishedAt": "2026-12-17T09:09:19.3362892Z",
+        "version": "1.0.97-test.20261217.2",
+        "friendHelp": "AUN 通道（1.0.97-test.20261217.2）\r\nfriends：查看白名单、邀请及处理好友申请\r\n  aba aun friends list [--self <Agent AID>] | invite <目标 AID> --self <Agent AID> [--note <介绍>] | status <邀请ID> --self <Agent AID> | approve|reject <申请ID> --self <Agent AID> [--json]",
+        "actualVersion": "1.0.97-test.20261217.2",
+        "dshProcessesPreserved": true,
+        "bindingsPreserved": true,
+        "dshAid": "dsh-w17yon.agentid.cn",
+        "health": "ready",
+        "sha256": "71a522818ddbeaeb1ec0fce3b183cb4fe03b547ef40e2170de5ec9c1bcda9e92",
+        "backup": "C:\\Users\\molian\\.agent-bridge\\verification\\friends-installed-b60d7b6a\\before-prefix",
+        "dshFriendListOk": true
+      },
+      "nativeTools": {
+        "native": [
+          {
+            "nativeFriendTools": false,
+            "id": "workbuddy",
+            "version": "1.1.52"
+          },
+          {
+            "nativeFriendTools": false,
+            "id": "qwenwork",
+            "version": "1.0.48"
+          }
+        ],
+        "coreFriendMask": false
+      }
+    }
+  }
+}
