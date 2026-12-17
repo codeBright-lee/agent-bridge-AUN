@@ -374,7 +374,7 @@ test("Windows 重启诊断执行真实 PowerShell，主进程参数、CLI 排除
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const run = promisify(execFile), executable = join(tmpdir(), "bridge-cdp-fixture", "codex.exe");
-  for (const mode of ["desktop", "cli", "foreign", "denied"]) {
+  for (const mode of ["desktop", "cli", "foreign", "denied", "exiting"]) {
     const invoke = () => terminateWindowsDesktop(executable, undefined, "win32", async (_file, args) => {
       const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
       // 只执行进程选择和诊断逻辑；所有进程查询与终止均由固定样本替代。
@@ -382,8 +382,8 @@ test("Windows 重启诊断执行真实 PowerShell，主进程参数、CLI 排除
 $sample = [pscustomobject]@{ ProcessId=987654; ParentProcessId=1; CreationDate=[datetime]'2026-12-16'; ExecutablePath='${executable.replace(/'/g, "''")}'; Name='codex.exe'; CommandLine='"${executable.replace(/'/g, "''")}" ${mode === "cli" ? "exec" : "--user-data-dir desktop-profile"}' }
 function Get-CimInstance { param($ClassName,$Filter); $sample }
 function Invoke-CimMethod { param($InputObject,$MethodName,$ErrorAction); [pscustomobject]@{ ReturnValue=0; Sid=${mode === "foreign" ? "'S-1-0-0'" : "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"} } }
-function taskkill.exe { ${mode === "denied" ? "Write-Error '拒绝访问'; $global:LASTEXITCODE=5" : "$script:stopped=$true; $global:LASTEXITCODE=0"} }
-function Get-Process { param($Id,$ErrorAction); if (-not $script:stopped) { [pscustomobject]@{ Id=987654 } } }
+function taskkill.exe { ${mode === "denied" ? "Write-Error '拒绝访问'; $global:LASTEXITCODE=5" : mode === "exiting" ? "$global:LASTEXITCODE=255" : "$script:stopped=$true; $global:LASTEXITCODE=0"} }
+function Get-Process { param($Id,$ErrorAction); if (-not $script:stopped) { $process=[pscustomobject]@{ Id=987654 }; $process | Add-Member ScriptMethod WaitForExit { param($timeout); ${mode === "exiting" ? "$script:stopped=$true; return $true" : "return $false"} }; $process } }
 `;
       return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(fixture + script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
     });
