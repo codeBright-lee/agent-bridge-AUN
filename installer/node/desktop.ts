@@ -288,9 +288,9 @@ export class DesktopMaintenance {
       if (result.pluginFailures.length) throw new Error("后台已准备，部分插件更新失败：" + result.pluginFailures.join("；"));
       await new AutomaticSetup(result.api, this.context, this.log, wizard, async () => undefined).renewLegacyAids();
       await new DesktopNetwork(result.api, this.context).renewLegacyIdentity(wizard);
-      const state = await this.automaticSetup(result.api, wizard, { noDesktopRestart: true, deferDesktopConnection: true }).run();
+      const state = await this.automaticSetup(result.api, wizard, { deferDesktopConnection: true }).run();
       return { ...state, version: result.version, partial: !state.completed,
-        message: `后台安装与身份初始化已完成${state.failures?.length ? "；部分客户端连接待处理" : ""}。请进入“桌面 Agent”确认重启并连接，再单独执行连通性测试。` };
+        message: `后台安装与身份初始化已完成${state.failures?.length ? "；部分客户端连接待处理，可在桌面 Agent 页重试" : "；已发现客户端的桌面连接均已就绪"}。连通性消息测试可在“桌面 Agent”中单独执行。` };
     }
     const api = await this.api(wizard.signal); if (!api) throw new Error("后台未运行，未创建身份。");
     if (operation === "owner-repair") return new DesktopOwner(api, this.context, this.log).repair(input.ownerAid!, wizard);

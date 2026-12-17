@@ -166,12 +166,12 @@ class FakeApi implements Api {
   }
 }
 
-function desktopService(f: Awaited<ReturnType<typeof fixture>>, api: FakeApi) {
+function desktopService(f: Awaited<ReturnType<typeof fixture>>, api: FakeApi, stopDesktop?: (executable: string) => Promise<unknown>) {
   class Bridge extends WindowsBridge {
     async findExecutable(id: string) { return ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined; }
   }
   class Service extends DesktopMaintenance { async api() { return api as unknown as BridgeApi; } }
-  return new Service(f.context, f.log, new Bridge(f.context, f.log), "win32");
+  return new Service(f.context, f.log, new Bridge(f.context, f.log), "win32", stopDesktop);
 }
 
 test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也先关联且不重启或发消息", async () => {
@@ -212,31 +212,42 @@ test("桌面自动发现为已安装客户端生成短 AID，未连接 CDP 也�
   } finally { await f.close(); }
 });
 
-test("安装先保留全部关联并结束初始化，CDP 问题和消息测试留给桌面管理页", async () => {
+for (const fails of [false, true]) test(`MSI 初始化保留关联并恢复未就绪客户端：${fails ? "重启失败" : "重启成功"}`, async () => {
   const f = await fixture(), api = new FakeApi();
   const module = require("../installer/node/npm-install"), original = module.installNpmBackend;
-  module.installNpmBackend = async () => ({ api, version: "1.0.111", pluginFailures: [] });
+  module.installNpmBackend = async () => ({ api, version: "1.0.113", pluginFailures: [] });
   const request = api.request.bind(api);
+  let restarted = false, stoppedExecutable: string | undefined;
   api.request = async (path: string, method?: string, body?: any) => {
-    if (path === "/api/plugins/qwenwork/health") return { status: "degraded", message: "CDP 不可用" } as any;
-    return request(path, method, body);
+    if (path === "/api/plugins/qwenwork/health") return (restarted ? { status: "ready", details: { port: 52722 } } : { status: "degraded", message: "CDP 不可用" }) as any;
+    const result = await request(path, method, body);
+    if (path === "/api/plugins/qwenwork/start" && method === "POST") restarted = true;
+    return result;
   };
   f.ui.identity = async initial => initial;
   try {
-    const service = desktopService(f, api);
+    const service = desktopService(f, api, async executable => {
+      stoppedExecutable = executable;
+      if (fails) throw new Error("客户端重启失败：拒绝访问 PID=4321");
+      return [4321];
+    });
     const result: any = await service.work("setup", {}, f.ui);
-    assert.equal(result.version, "1.0.111");
-    assert.equal(result.partial, true);
-    assert.match(result.message, /连接待处理/);
-    assert.equal(api.messages.length, 0, "初始化不能代替用户重启客户端或发送消息测试");
-    assert.equal(api.calls.some(([path]) => /\/(?:start|stop|restart-desktop)$/.test(path) && !path.includes("/manager/")), false);
+    assert.equal(result.version, "1.0.113");
+    assert.equal(stoppedExecutable, "客户端.exe");
+    assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/stop" && method === "POST"));
+    assert.equal(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/start" && method === "POST"), !fails);
+    assert.equal(api.calls.some(([path]) => /workbuddy\/(?:start|stop|restart-desktop)$/.test(path)), false, "已就绪客户端继续复用连接");
+    assert.equal(api.messages.length, 0, "安装恢复连接不自动发送聊天消息");
     const state: any = await readJson(join(f.context.state, "installer-onboarding.json"));
-    assert.equal(state.completed, false); assert.equal(state.ownerAid, state.bridgeAid);
+    assert.equal(state.completed, !fails); assert.equal(state.ownerAid, state.bridgeAid);
     for (const id of ["qwenwork", "workbuddy"]) {
       assert.ok(api.bindings[state.agents[id].aid], `${id} 的身份关联必须保留`);
       assert.equal(state.agents[id].messageTest, undefined);
     }
-    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures.length, fails ? 1 : 0);
+    assert.equal(result.partial, fails);
+    if (fails) assert.match(result.failures[0], /拒绝访问 PID=4321/);
+    else assert.match(await readFile(f.log.file, "utf8"), /52722/);
   } finally { module.installNpmBackend = original; await f.close(); }
 });
 

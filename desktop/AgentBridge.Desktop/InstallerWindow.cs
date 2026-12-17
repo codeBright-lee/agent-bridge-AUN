@@ -68,7 +68,7 @@ public sealed class InstallerWindow : Window
         finish.Content = "关闭";
         heading.Text = "正在下载后台并初始化，请保持联网";
         previousMessage = null; previousSteps.Clear();
-        AppendProgress($"第 {++attempts} 次初始化：创建 Bridge 身份并关联已发现的 Agent；不重启客户端、不发送测试消息。连接待处理项可在安装结束后进入“桌面 Agent”确认重启，再单独测试。");
+        AppendProgress($"第 {++attempts} 次初始化：创建 Bridge 身份并关联已发现的 Agent；连接未就绪时将重启对应客户端，请先保存工作。安装过程不发送聊天测试消息，日志会显示重启及连接结果。");
         try
         {
             var result = await client.RunAsync("setup", new JsonObject());

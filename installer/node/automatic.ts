@@ -355,8 +355,14 @@ export class AutomaticSetup {
   async initialize(id: string): Promise<void> {
     if (this.options.deferDesktopConnection) {
       const health = await this.api.request<any>(`/api/plugins/${id}/health`);
-      if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
+      if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp") {
+        if (!this.options.noDesktopRestart) {
+          this.ui.status(`${id} 桌面连接未就绪，正在按安装设置重启并连接；程序路径与调试端口由后台核验。`);
+          await this.reconnectBoundAgent(id);
+          return;
+        }
         throw new Error(`${id} 桌面连接未就绪：${health.message ?? health.details?.transport ?? health.status ?? "连接状态未知"}；请在桌面 Agent 页确认“重启并连接”，本次未重启或发送测试消息。`);
+      }
       this.reportConnection(id, health);
       return;
     }
