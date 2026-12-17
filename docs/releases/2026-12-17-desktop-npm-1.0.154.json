@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-17",
+  "package": {
+    "name": "agent-bridge-desktop-win32-x64",
+    "previousVersion": "1.0.147",
+    "version": "1.0.154",
+    "sourceCommit": "8c96cb9ded1ab5ce9bed6a4fed053921936e5c62",
+    "integrity": "sha512-o2Q3zxMpZMdWqcQLgW+C/z0s1TigC0+vZckZZJn0Eiwp7C64ryrPF/ySCqz9Z+YDeHGv18IPFgJYSaDC/Hnwsg==",
+    "shasum": "14c06e897124739fdef35058b97cf1b250484533",
+    "bytes": 46695474,
+    "entryCount": 240,
+    "payloadFiles": 237,
+    "maintenanceFiles": 19
+  },
+  "checks": {
+    "npmTest": {
+      "total": 3743,
+      "passed": 3701,
+      "failed": 0,
+      "skipped": 42
+    },
+    "skippedTests": [
+      "ok 1249 - Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致 # SKIP",
+      "ok 1508 - Windows 原生路径和 file URL 引用同一文件 # SKIP Windows 路径只在 Windows 文件系统验证",
+      "ok 1566 - Windows 终端快照跳过枚举后恰好退出的进程 # SKIP",
+      "ok 1567 - 无关 Windows 进程的归属查询不能阻塞 Codex 终端检测 # SKIP",
+      "ok 1568 - Windows 大量候选终端仍能及时核验当前用户归属 # SKIP",
+      "ok 1674 - Windows 的 WorkBuddy 启动器退出后仍识别同安装目录的版本进程 # SKIP",
+      "ok 1688 - Windows 千问跨版本恢复只清理同安装位置的主进程 # SKIP",
+      "ok 1690 - Windows 重启诊断执行真实 PowerShell，主进程参数、CLI 排除与权限错误分别验证 # SKIP",
+      "ok 1698 - Windows 清理 WorkBuddyAI.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "ok 1699 - Windows 清理 QwenWorkCN.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "ok 1700 - Windows 清理 DeepSeek Harness.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "ok 1701 - Windows 清理 Doubao.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "ok 1702 - Windows 清理 ZCode.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "ok 1703 - Windows 清理 ChatGPT.exe 保留有效 CDP 进程树，并拒绝无关端口归属 # SKIP",
+      "ok 1712 - Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级 # SKIP",
+      "ok 1713 - Windows 重启 WorkBuddy 启动器时清理同安装目录中的实际版本主进程 # SKIP",
+      "ok 2129 - 飞书驱动保留编号列表正文 # SKIP",
+      "ok 2193 - Windows 迁移回滚中途失败后可重试且原任务无需重注册 # SKIP",
+      "ok 2194 - Windows 关闭向导会结束安装子进程，清理残留后可再次启动 # SKIP",
+      "ok 2195 - Windows 向导识别自定义安装目录并保存 DSH 真实路径 # SKIP",
+      "ok 2196 - Windows 安装向导隔离旧后台并固定 AUN 请求端口 # SKIP",
+      "ok 2201 - Windows 卸载时先停止插件再结束 aba 后台 # SKIP",
+      "ok 2202 - Windows 卸载支持保留或清除 Bridge 个人数据 # SKIP",
+      "ok 2203 - Windows MSI 维护入口保留清理参数并等待真实进程退出 # SKIP",
+      "ok 2204 - Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程 # SKIP",
+      "ok 2205 - Windows 登记修改、修复、卸载及开始菜单入口 # SKIP",
+      "ok 2208 - Windows 自动安装行为回归 # SKIP",
+      "ok 2212 - Windows 新旧启动任务核验与单次授权迁移 # SKIP",
+      "ok 2361 - Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、自选目录、修复、升级与卸载清理 # SKIP",
+      "ok 2381 - Windows 独立安装在调用方测试进程树退出后继续，并保存退出码和日志 # SKIP",
+      "ok 2382 - Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、升级和可选清理卸载 # SKIP",
+      "ok 2385 - Windows 安装器识别 Codex 版本目录中的桌面程序 # SKIP",
+      "ok 2386 - Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出 # SKIP",
+      "ok 2387 - Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择 # SKIP",
+      "ok 2450 - Windows 登录任务回读保留中文及空格目录，登记后身份核验通过 # SKIP",
+      "ok 2545 - Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新建续装重绑 # SKIP",
+      "ok 2548 - 独立卸载验证预览、完整程序清理、缺清单保留和 MSI 参数传递 # SKIP",
+      "ok 2552 - Agent Bridge 卸载 EXE 构建脚本可编译并运行只读自检 # SKIP",
+      "ok 2554 - Windows 无清单安装可扫描、只读预览并在隔离目录卸载 # SKIP",
+      "ok 2556 - WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败 # SKIP",
+      "ok 3346 - 无窗口宿主保留中文参数、工作目录和退出码，子进程没有控制台 # SKIP",
+      "ok 3347 - PowerShell 卸载继续识别无窗口宿主启动的本工程后台 # SKIP"
+    ],
+    "windows": {
+      "uiExit": 0,
+      "cliExit": 0,
+      "updatesExit": 0
+    },
+    "uiCount": 161,
+    "cliCount": 26,
+    "builderCases": 34,
+    "gitDiffCheck": true,
+    "publishDryRun": true
+  },
+  "host246": {
+    "upgrade": {
+      "passed": true,
+      "version": "1.0.154",
+      "sourceCommit": "8c96cb9ded1ab5ce9bed6a4fed053921936e5c62",
+      "payloadFiles": 237,
+      "oldPid": 16576,
+      "oldExited": true,
+      "newPid": 14024,
+      "executable": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.154\\agent-bridge-desktop.exe",
+      "maintenance": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.154\\maintenance\\entry.js",
+      "bridgeAid": "bridge246.agentid.cn",
+      "daemonPid": 12812,
+      "unchangedProcessCount": 55,
+      "originalMaintenanceUnchanged": true,
+      "time": "2026-12-17T11:23:32.2127980Z"
+    },
+    "ui": {
+      "passed": true,
+      "version": "版本 1.0.154",
+      "pid": 14024,
+      "executable": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.154\\agent-bridge-desktop.exe",
+      "entryVisible": true,
+      "bridgeCardVisible": true,
+      "sendVisible": true,
+      "peer": "bridge-ui-dbee7cfaacad.agentid.cn",
+      "feedback": "好友申请等待发送 · bridge-ui-dbee7cfaacad.agentid.cn\n邀请 ID：friend-invite-a9f3c8da-1d52-4843-b306-a14060802700",
+      "time": "2026-12-17T11:23:54.2828651Z"
+    },
+    "friendReceipt": {
+      "selfAid": "bridge246.agentid.cn",
+      "peer": "bridge-ui-dbee7cfaacad.agentid.cn",
+      "passed": true,
+      "startedAt": "2026-12-17T11:23:35.194Z",
+      "receipts": [
+        {
+          "type": "friend.invite.v1",
+          "from": "bridge246.agentid.cn",
+          "to": "bridge-ui-dbee7cfaacad.agentid.cn",
+          "inviteId": "friend-invite-a9f3c8da-1d52-4843-b306-a14060802700",
+          "applicant": "bridge246.agentid.cn",
+          "target": "bridge-ui-dbee7cfaacad.agentid.cn",
+          "encrypted": true,
+          "at": "2026-12-17T11:23:53.548Z"
+        }
+      ],
+      "finishedAt": "2026-12-17T11:23:54.031Z"
+    }
+  },
+  "publication": {
+    "registryAccepted": true,
+    "registryVerified": false,
+    "status": "等待 npm 公开索引生效；尚未给发布物打标签，也尚未启动 .193 自动升级。"
+  },
+  "retryNotes": [
+    "新增维护源码追溯首次使 9 个旧格式便携包与 MSI 用例失败；修正旧清单兼容后，相关 34 项及完整 3743 项通过。",
+    "PowerShell 验收脚本先后缺少 stdin EOF 和 UTF8 输出设置；修正验收脚本后同版维护入口连接原后台通过。",
+    "1.0.153 仅作未发布候选；兼容修正后的正式候选采用更高版本 1.0.154。",
+    "npm 发布返回已接收，但初次公开查询尚未可用；没有重复上传同一版本。"
+  ]
+}
