@@ -1,0 +1,191 @@
+{
+  "scope": "隔离候选宿主直接调用已安装豆包插件；不含 AUN Peer 回传、实际附件或常驻升级",
+  "localTests": {
+    "tests": 271,
+    "pass": 271,
+    "fail": 0,
+    "skipped": 0
+  },
+  "hosts": [
+    {
+      "host": ".246",
+      "sourceCommit": "f8bdf40dae1bd369b327b07168bb28524b3abf42",
+      "archiveSha256": "81ded1051b0b654f640f6f20cd5e168f5f8d8bdea2d70abca9ef91b0714b2b6c",
+      "startedAt": "2026-12-17T04:39:51.579Z",
+      "finishedAt": "2026-12-17T04:40:09.015Z",
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.40.20",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "pluginVersion": "1.0.58",
+      "residentPluginChanged": false,
+      "publisherConfigured": false,
+      "publicReads": 0,
+      "publicWrites": 0,
+      "capture": {
+        "path": "<隔离验收目录>/plugin-data/desktop-layouts/local.json",
+        "sha256": "1e2ceb75f1ca264ac2489dbbb69baea55505f34808d053741603232fe98129a9",
+        "validation": "read-only",
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-testid": "chat_input_input"
+            }
+          },
+          "new-session": {
+            "attributes": {
+              "role": "button"
+            },
+            "ancestor": {
+              "attributes": {
+                "data-testid": "create_office_task_button"
+              }
+            }
+          }
+        },
+        "probes": {
+          "chat": {
+            "ok": true,
+            "reason": "豆包控件及原生页面通过只读检查",
+            "controls": {
+              "input": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              }
+            }
+          },
+          "new-session": {
+            "ok": true,
+            "reason": "豆包控件及原生页面通过只读检查",
+            "controls": {
+              "input": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              },
+              "new-session": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              }
+            }
+          },
+          "attachment": {
+            "ok": true,
+            "reason": "豆包控件及原生页面通过只读检查",
+            "controls": {
+              "input": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              }
+            }
+          }
+        }
+      },
+      "conversation": {
+        "firstReply": "LOCAL_DESKTOPHANKUMD_1797482391675_R1 37",
+        "secondReply": "LOCAL_DESKTOPHANKUMD_1797482391675_R2 74",
+        "nativeSessionSha256": "831605f472fef5a5b30953b482ffabe3a5655f336b76e3dec4bf64a1dec9b3e2",
+        "sameNativeSessionAfterReload": true
+      },
+      "reloadedHash": "1e2ceb75f1ca264ac2489dbbb69baea55505f34808d053741603232fe98129a9",
+      "selectedSource": "local",
+      "ok": true
+    },
+    {
+      "host": ".225",
+      "sourceCommit": "f8bdf40dae1bd369b327b07168bb28524b3abf42",
+      "archiveSha256": "81ded1051b0b654f640f6f20cd5e168f5f8d8bdea2d70abca9ef91b0714b2b6c",
+      "startedAt": "2026-12-17T04:41:11.488Z",
+      "finishedAt": "2026-12-17T04:41:28.319Z",
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.40.20",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "pluginVersion": "1.0.58",
+      "residentPluginChanged": false,
+      "publisherConfigured": false,
+      "publicReads": 0,
+      "publicWrites": 0,
+      "capture": {
+        "path": "<隔离验收目录>/plugin-data/desktop-layouts/local.json",
+        "sha256": "1e2ceb75f1ca264ac2489dbbb69baea55505f34808d053741603232fe98129a9",
+        "validation": "read-only",
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-testid": "chat_input_input"
+            }
+          },
+          "new-session": {
+            "attributes": {
+              "role": "button"
+            },
+            "ancestor": {
+              "attributes": {
+                "data-testid": "create_office_task_button"
+              }
+            }
+          }
+        },
+        "probes": {
+          "chat": {
+            "ok": true,
+            "reason": "豆包控件及原生页面通过只读检查",
+            "controls": {
+              "input": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              }
+            }
+          },
+          "new-session": {
+            "ok": true,
+            "reason": "豆包控件及原生页面通过只读检查",
+            "controls": {
+              "input": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              },
+              "new-session": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              }
+            }
+          },
+          "attachment": {
+            "ok": true,
+            "reason": "豆包控件及原生页面通过只读检查",
+            "controls": {
+              "input": {
+                "matches": 1,
+                "visible": true,
+                "blocked": false
+              }
+            }
+          }
+        }
+      },
+      "conversation": {
+        "firstReply": "LOCAL_DESKTOP807RE41_1797482471568_R1 37",
+        "secondReply": "LOCAL_DESKTOP807RE41_1797482471568_R2 74",
+        "nativeSessionSha256": "d79a67e540bdc6e7acaf47dcf6a79c09145e8d1b055e03b004678eb693b916fd",
+        "sameNativeSessionAfterReload": true
+      },
+      "reloadedHash": "1e2ceb75f1ca264ac2489dbbb69baea55505f34808d053741603232fe98129a9",
+      "selectedSource": "local",
+      "ok": true
+    }
+  ]
+}
