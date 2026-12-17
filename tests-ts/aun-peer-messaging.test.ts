@@ -255,3 +255,22 @@ test("AUN 长文字任务超过六十四段后仍保留正文及完成回执", a
     assert.equal(record.status, "completed"); assert.equal(record.replies?.length, 71);
   } finally { await f.cleanup(); }
 });
+
+for (const type of ["file", "image", "video"]) test(`普通消息账本持久保存 ${type} 回包并等待文本终态`, async () => {
+  const f = await fixture();
+  try {
+    const sent = await f.store.send({ selfAid: input.selfAid, peerAid: input.peerAid,
+      payload: { type: "text", text: "回传结果", thread_id: "attachment-topic" } }, async () => ({ status: "sent" }));
+    const reply = { type, role: "reply", request_id: sent.requestId, thread_id: "attachment-topic", reply_state: "completed",
+      attachments: [{ owner_aid: input.peerAid, object_key: "shared/result.txt", filename: "结果.txt" }] };
+    assert.equal(await f.store.accept(input.selfAid, event(reply)), true);
+    assert.equal(await f.store.accept(input.selfAid, event(reply)), true);
+    const query = { selfAid: input.selfAid, peerAid: input.peerAid, requestId: sent.requestId };
+    const restored = await AunPeerMessagingStore.open(f.file, { now: () => 1001 });
+    const pending = await restored.query(query);
+    assert.equal(pending.status, "pending"); assert.deepEqual(pending.replies?.map(value => value.payload), [reply]);
+    assert.equal(await restored.accept(input.selfAid, event({ type: "text", text: "结果已交付。", role: "reply",
+      request_id: sent.requestId, thread_id: "attachment-topic", reply_state: "completed" })), true);
+    assert.equal((await restored.query(query)).status, "completed");
+  } finally { await f.cleanup(); }
+});

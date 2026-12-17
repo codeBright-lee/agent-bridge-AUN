@@ -392,21 +392,50 @@ export class AunPlugin implements Plugin {
       const { client, store, binding, bindingTime } = this.peerConnection(input.selfAid, localCli);
       const record = await store.query(input);
       if (input.attachmentOutput === true) {
+        const ability = record.payload.type === "ability";
         try {
           const response = record.response;
-          if (record.selfAid !== input.selfAid || record.peerAid !== input.peerAid || record.payload.type !== "ability" || record.payload.role !== "call" || record.payload.call_id !== input.requestId
-            || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true || !["completed", "succeeded"].includes(String(response.execution_state))) throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
-          for (const field of ["call_id", "operation_id", "ability_path", "definition_id"]) if (typeof record.payload[field] !== "string" || response[field] !== record.payload[field]) throw new Error("Ability 结果与原请求不匹配，不能读取附件");
-          const refs = (response.result as { attachments?: unknown } | undefined)?.attachments ?? [];
-          if (!Array.isArray(refs)) throw new Error("Ability 结果附件列表无效");
+          let refs: unknown[];
+          if (ability) {
+            if (record.selfAid !== input.selfAid || record.peerAid !== input.peerAid || record.payload.role !== "call" || record.payload.call_id !== input.requestId
+              || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true || !["completed", "succeeded"].includes(String(response.execution_state))) throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
+            for (const field of ["call_id", "operation_id", "ability_path", "definition_id"]) if (typeof record.payload[field] !== "string" || response[field] !== record.payload[field]) throw new Error("Ability 结果与原请求不匹配，不能读取附件");
+            const attachments = (response.result as { attachments?: unknown } | undefined)?.attachments ?? [];
+            if (!Array.isArray(attachments)) throw new Error("Ability 结果附件列表无效");
+            refs = attachments;
+          } else {
+            if (record.selfAid !== input.selfAid || record.peerAid !== input.peerAid || record.requestId !== input.requestId || record.payload.type !== "text"
+              || record.status !== "completed" || response?.type !== "text" || response.role !== "reply" || response.reply_state !== "completed") throw new Error("原普通消息请求尚未成功完成，请先查询原请求的 replies，不能读取附件");
+            refs = [];
+            for (const { payload } of record.replies ?? [{ payload: response }]) {
+              if (payload.attachments === undefined) continue;
+              if (payload.role !== "reply" || (payload.request_id ?? payload.thread_id) !== input.requestId || payload.thread_id !== record.payload.thread_id
+                || !["text", "file", "image", "video"].includes(String(payload.type)) || !Array.isArray(payload.attachments)) throw new Error("普通消息附件回包与原请求不匹配");
+              refs.push(...payload.attachments);
+            }
+          }
           const parsed = refs.map(parseAunAttachment);
-          if (parsed.some(ref => ref.ownerAid !== input.peerAid)) throw new Error("Ability 附件必须属于实际 Provider");
-          if (!client.storage) throw new Error("AUN SDK 不支持附件读取");
-          record.attachments = await downloadAunAttachments({ storage: client.storage }, parsed);
+          if (parsed.some(ref => ref.ownerAid !== input.peerAid)) throw new Error(ability ? "Ability 附件必须属于实际 Provider" : "普通消息附件必须属于实际回复对端");
+          // 同一附件可能同时出现在卡片和正文，合并后统一检查数量及总字节预算。
+          let unique = parsed;
+          if (!ability) {
+            const objects = new Map<string, typeof parsed[number]>();
+            for (const ref of parsed) {
+              const key = JSON.stringify([ref.ownerAid, ref.bucket, ref.objectKey]);
+              const previous = objects.get(key);
+              if (previous && (["contentType", "sizeBytes", "sha256", "token"] as const).some(field => previous[field] !== undefined && ref[field] !== undefined && previous[field] !== ref[field])) throw new Error("同一附件对象的引用元数据不一致");
+              objects.set(key, { ...ref, ...previous });
+            }
+            unique = [...objects.values()];
+          }
+          if (unique.length || ability) {
+            if (!client.storage) throw new Error("AUN SDK 不支持附件读取");
+            record.attachments = await downloadAunAttachments({ storage: client.storage }, unique);
+          } else record.attachments = [];
         } catch (error) {
           const reason = safeError(errorDetails(error));
-          this.context?.logger.warn("AUN Ability 结果附件读取失败", { selfAid: input.selfAid, peerAid: input.peerAid, requestId: input.requestId, stage: "读取并校验 AUN FS 附件", error: reason });
-          throw new AgentOperationError("AUN_ABILITY_ATTACHMENT_READ_FAILED", "读取并校验 AUN FS 附件", new Error(reason));
+          this.context?.logger.warn(ability ? "AUN Ability 结果附件读取失败" : "AUN 普通消息回复附件读取失败", { selfAid: input.selfAid, peerAid: input.peerAid, requestId: input.requestId, stage: "读取并校验 AUN FS 附件", error: reason });
+          throw new AgentOperationError(ability ? "AUN_ABILITY_ATTACHMENT_READ_FAILED" : "AUN_MESSAGE_ATTACHMENT_READ_FAILED", "读取并校验 AUN FS 附件", new Error(reason));
         }
       }
       const current = this.peerConnection(input.selfAid, localCli);

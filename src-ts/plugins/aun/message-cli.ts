@@ -6,7 +6,9 @@ import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messagin
 export const AUN_MESSAGE_USAGE =
   "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--interaction-mode task-bound] [--format json]\n"
   + "      aba aun message interaction-respond --self <本端AID> --to <对端AID> --thread <话题ID> --response '<结构化确认JSON>' [--format json]\n"
-  + "      aba aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]";
+  + "      aba aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]\n"
+  + "普通消息支持关联回复；delivered 仅表示送达，completed 表示本轮回复结束，仍需检查 replies 是否为结果或澄清问题。\n"
+  + "--attachment-output 下载原请求成功完成后的回复附件；纯文本回复返回空列表，待回包时先查询 replies。";
 
 export class MessageCliError extends Error {
   constructor(readonly code: "INVALID_ARGUMENT" | "NOT_SUPPORTED", message: string) {

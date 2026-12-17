@@ -3,6 +3,8 @@ import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { errorDetails } from "../../agent";
 import type { AgentAttachment } from "../../agent";
+import { MAX_ATTACHMENTS } from "../../attachments";
+import { parseAunAttachment } from "./attachments";
 import { isInteractionResponse } from "../../agent-interaction";
 
 type JsonObject = Record<string, unknown>;
@@ -229,12 +231,23 @@ export class AunPeerMessagingStore {
         if (payload.type !== "ability" || !["result", "ack"].includes(String(payload.role)) || ["call_id", "operation_id", "ability_path", "definition_id"].some(field => expected[field] !== payload[field])) return false;
         if (typeof payload.execution_state !== "string" || isAunCollectionRequest(expected) && (!senderDeviceId || payload.role !== "result")) return false;
         if (payload.role === "ack" ? !["pending", "pending_confirmation", "executing", "accepted"].includes(payload.execution_state) || payload.result !== undefined || payload.ok === false : typeof payload.ok !== "boolean") return false;
-      } else if (expected.type !== "text" || payload.type !== "text" || typeof payload.text !== "string" || expected.thread_id !== payload.thread_id) return false;
+      } else {
+        if (expected.type !== "text" || expected.thread_id !== payload.thread_id) return false;
+        if (payload.type === "text") { if (typeof payload.text !== "string") return false; }
+        else if (!["file", "image", "video"].includes(String(payload.type)) || payload.role !== "reply"
+          || !Array.isArray(payload.attachments) || !payload.attachments.length) return false;
+        if (payload.attachments !== undefined) {
+          try {
+            if (payload.role !== "reply" || !Array.isArray(payload.attachments) || payload.attachments.length > MAX_ATTACHMENTS
+              || payload.attachments.map(parseAunAttachment).some(ref => ref.ownerAid !== peerAid)) return false;
+          } catch { return false; }
+        }
+      }
       if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) return false;
       const replies = current.replies ?? [];
       if (replies.some(reply => reply.senderDeviceId === senderDeviceId && canonical(reply.payload) === canonical(payload))) return true;
       if (replies.length >= (expected.type === "text" ? 1024 : 64)) return false;
-      const textTerminal = expected.type === "text" && payload.role === "reply" && ["completed", "failed"].includes(String(payload.reply_state));
+      const textTerminal = expected.type === "text" && payload.type === "text" && payload.role === "reply" && ["completed", "failed"].includes(String(payload.reply_state));
       const terminal = expected.type === "ability" && !isAunCollectionRequest(expected) && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(payload.execution_state));
       const entry: AunPeerMessageRecord = { ...current, response: payload, replies: [...replies, { payload, senderDeviceId, receivedAt: this.now() }],
         status: textTerminal ? payload.reply_state === "completed" ? "completed" : "failed"

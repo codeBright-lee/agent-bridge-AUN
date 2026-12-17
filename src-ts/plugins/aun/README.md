@@ -35,6 +35,20 @@ aba aun friends reject <申请ID> --self <自身 AID>
 
 当前分支已实现私聊话题基础管理；Android 真机验收仍未完成。
 
+## 普通消息回包与附件查询
+
+普通 `message send` 会自动携带 `request_id`，不要求对端先发布 Ability。本工程自动回复保留原请求与 `thread_id`，带 `role: reply`；正文按 `reply_state: streaming/completed/failed` 落账，文件、图片、视频卡片也保留在原请求的 `replies`。附件卡片本身不会提前结束正文收集。
+
+```sh
+aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '请生成方案并回复完整结果' --format json
+aba aun message query <上一步返回的请求ID> --self <本端AID> --to <对端AID> --format json
+aba aun message query <原请求ID> --self <本端AID> --to <对端AID> --attachment-output --format json
+```
+
+`deliveryStatus: delivered` 只证明送达；`status: completed` 表示本轮回复结束，不保证业务目标完成。应阅读 `replies`：若对方要求补充产品资料，需由用户提供后沿原话题续聊，不能把澄清问题当成完整方案，也不能因等待回复重复派活。`pending/unknown` 时继续查询原请求，不自动改发 Ability。
+
+`--attachment-output` 只下载原请求已认证回包中的附件，不从桌面工作台搜集未回传的文档。普通消息与 Ability 分别校验自己的完成状态；纯文本普通回复返回 `attachments: []`。附件须属于实际回复对端，复用 AUN FS 引用、大小、哈希及总预算校验；卡片与正文中相同引用只下载一次，实际字节仅随本次查询返回，不写入消息账本。缺少 Ability 目录不代表普通消息不能回包，附件读取错误也不能证明对方已生成方案。
+
 ## 话题管理
 
 已通过准入的加密私聊首条消息登记话题，App 未发送的草稿不登记。话题名称、分类、`active/closed/archived` 状态、摘要版本、通信历史和删除墓碑保存在插件数据目录的 `threads.json`。
