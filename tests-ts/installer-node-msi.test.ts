@@ -13,7 +13,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
   const root = await mkdtemp(join(process.env.TMPDIR, "node-msi-test-"));
   const name = root.split(/[\\/]/).at(-1)!;
   const install = join(process.env.LOCALAPPDATA, name), oldName = name + "-legacy", oldInstall = join(process.env.LOCALAPPDATA, oldName);
-  const marker = join(root, "operations.jsonl");
+  const marker = join(root, "operations.jsonl"), relocated = join(root, "用户选择的程序目录");
   const encode = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
   const wxs = (await readFile("installer/Product.wxs", "utf8")).replaceAll('Name="agent-bridge-aun"', `Name="${name}"`).replaceAll('Key="Software\\agent-bridge-aun', `Key="Software\\${name}`).replaceAll('Key="Software\\mu-agent-bridge', `Key="Software\\${name}-legacy`).replaceAll("28B171A4-6783-4AE7-ABCB-5A88BB740C83", randomUUID()).replaceAll("C285FE6B-7D66-4913-91D0-A7BE182B1CD0", randomUUID()).replaceAll("39A9324C-7C89-48E8-BF87-360815E56D53", randomUUID()).replaceAll("117CF852-570D-4F10-9652-01710B68EBEF", randomUUID()).replaceAll('ProductName="agent-bridge-aun"', `ProductName="${name}"`).replaceAll('Name="agent-bridge-aun 安装维护"', `Name="${name} 安装维护"`);
   assert.ok(wxs.includes("'agent-bridge-aun'"), "隔离测试保留备份协议中的真实后台包名");
@@ -83,7 +83,13 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     assert.equal(await readFile(join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
     assert.deepEqual(JSON.parse(await readFile(join(install, "bundle.json"), "utf8")), updatedBundle);
     assert.equal(existsSync(join(install, ".msi-upgrade")), false);
-    await msi("/x", newer, "remove", "BRIDGE_REMOVE_BINDINGS=1", "BRIDGE_REMOVE_DATA=1"); installed = undefined;
+    const moved = await build("1.0.3");
+    await msi("/i", moved, "relocate", "INSTALLFOLDER=" + relocated); installed = moved;
+    assert.ok(existsSync(join(relocated, "runtime", "node.exe")), "升级必须采用用户选择的程序目录");
+    assert.deepEqual(JSON.parse(await readFile(join(relocated, ".msi-upgrade", "bundle.json"), "utf8")), updatedBundle, "从旧根备份到用户选择的新根");
+    assert.equal(await restoreMsiUpgrade(paths(relocated)), true);
+    assert.equal(await readFile(join(relocated, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), "utf8"), oldCli);
+    await msi("/x", moved, "remove", "BRIDGE_REMOVE_BINDINGS=1", "BRIDGE_REMOVE_DATA=1"); installed = undefined;
     await assertFilesReleasedBeforeValidation("remove");
     assert.equal(existsSync(join(install, "runtime", "node.exe")), false);
     const operations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line) as {args:string[];consoleVisible:boolean});
@@ -96,7 +102,7 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     try { if (installed) await msi("/x", installed, "cleanup"); }
     finally {
       // 测试入口只记日志，在线恢复的文件不归新 MSI 所有，由隔离测试负责移除。
-      for (const file of ["app", "bundle.json", ".msi-upgrade"]) await rm(join(install, file), { recursive: true, force: true });
+      for (const directory of [install, relocated]) for (const file of ["app", "bundle.json", ".msi-upgrade"]) await rm(join(directory, file), { recursive: true, force: true });
       await rm(source, { recursive: true, force: true });
     }
     console.log(`Windows MSI 隔离验收日志：${root}`);

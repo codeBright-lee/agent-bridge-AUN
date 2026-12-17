@@ -176,6 +176,27 @@ test("重装补回原绑定插件后重新连接 AUN，保留旧身份且不触�
   assert.deepEqual(connected.sort(), Object.keys(bindings).sort());
 });
 
+test("安装身份准备恢复旧插件文件但不启动未确认的桌面客户端", async () => {
+  const { restoreBoundPlugins } = require("../installer/node/plugin-packages");
+  const plugins: any[] = [{ id: "workbuddy", packageName: "agent-bridge-workbuddy", status: "failed" }];
+  const calls: string[] = [];
+  const api = { async request(path: string, method?: string, body?: any) {
+    calls.push(path);
+    if (path === "/api/plugins/aun/identities") return { bindings: { "workbuddy-abc123.agentid.cn": "workbuddy", "doubao-def456.agentid.cn": "doubao" } };
+    if (path === "/api/plugins") return { plugins };
+    if (path === "/api/plugins/install") {
+      plugins.push({ id: "doubao", packageName: body.packageName, status: "discovered", managed: true });
+      return {};
+    }
+    if (/^\/api\/plugins\/aun\/(?:start|stop)$/.test(path)) return {};
+    assert.fail("用户未选择，不应启动桌面插件：" + path);
+  } };
+  await restoreBoundPlugins(api, { status() {} }, true);
+  assert.equal(plugins.length, 2);
+  assert.equal(calls.filter(path => path === "/api/plugins/install").length, 1);
+  assert.equal(calls.some(path => /\/(?:workbuddy|doubao)\/(?:start|stop)$/.test(path)), false);
+});
+
 test("恢复关联插件失败或来源不符时停止维护，不重新注册旧身份", async () => {
   const { restoreBoundPlugins } = require("../installer/node/plugin-packages");
   for (const mode of ["failed", "source"]) {

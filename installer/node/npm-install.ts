@@ -196,7 +196,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
     switching = true;
     const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery, async api => {
       await ensureDefaultPlugins(api, wizard);
-      await restoreBoundPlugins(api, wizard);
+      await restoreBoundPlugins(api, wizard, options.noDesktopRestart);
     });
     wizard.progress({ id: "backend", label: "1. 安装准备", status: "done", detail: `后台 ${download.version} 已启动并通过健康检查。` });
     const pluginFailures = await updatePlugins(api, wizard);

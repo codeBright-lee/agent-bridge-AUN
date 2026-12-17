@@ -14,7 +14,7 @@ export async function ensureDefaultPlugins(api: PluginApi, progress: Progress): 
   for (const plugin of defaults) await ensurePlugin(api, progress, plugin, "默认插件");
 }
 
-async function ensurePlugin(api: PluginApi, progress: Progress, { id, packageName }: { id: string; packageName: string }, label: string): Promise<void> {
+async function ensurePlugin(api: PluginApi, progress: Progress, { id, packageName }: { id: string; packageName: string }, label: string, prepareOnly = false): Promise<void> {
   let { plugins } = await api.request<any>("/api/plugins");
   let plugin = plugins.find((item: any) => item.id === id);
   if (plugin && plugin.packageName !== packageName) throw new Error(`${label} ${id} 的 npm 来源不符，未覆盖。`);
@@ -27,6 +27,11 @@ async function ensurePlugin(api: PluginApi, progress: Progress, { id, packageNam
   }
   ({ plugins } = await api.request<any>("/api/plugins"));
   plugin = plugins.find((item: any) => item.id === id);
+  if (prepareOnly) {
+    if (plugin?.packageName !== packageName || plugin.managed === false) throw new Error(`${label} ${id} 的安装来源不符。`);
+    progress.status(`已准备${label} ${id}；用户选择关联后才连接或重启客户端。`);
+    return;
+  }
   if (!["ready", "degraded"].includes(plugin?.status)) await api.request(`/api/plugins/${id}/start`, "POST", undefined, 180_000);
   ({ plugins } = await api.request<any>("/api/plugins"));
   plugin = plugins.find((item: any) => item.id === id);
@@ -34,7 +39,7 @@ async function ensurePlugin(api: PluginApi, progress: Progress, { id, packageNam
   if (plugin?.packageName !== packageName || plugin.managed === false || !["ready", "degraded"].includes(plugin.status)) throw new Error(`${label} ${id} 未就绪：${plugin?.error ?? plugin?.status ?? "未安装"}。`);
 }
 
-export async function restoreBoundPlugins(api: PluginApi, progress: Progress): Promise<void> {
+export async function restoreBoundPlugins(api: PluginApi, progress: Progress, noDesktopRestart = false): Promise<void> {
   const { bindings } = await api.request<any>("/api/plugins/aun/identities");
   if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)
     || Object.entries(bindings).some(([aid, id]) => !aidPattern.test(aid) || typeof id !== "string" || !id)) throw new Error("原 AID 关联列表无效，未恢复插件或重新注册身份。");
@@ -43,7 +48,7 @@ export async function restoreBoundPlugins(api: PluginApi, progress: Progress): P
   const { plugins } = await api.request<any>("/api/plugins");
   for (const id of ids) {
     const known = defaults.find(plugin => plugin.id === id) ?? (officeIds.includes(id) ? { id, packageName: `agent-bridge-${id}` } : undefined);
-    if (known) await ensurePlugin(api, progress, known, "原关联插件");
+    if (known) await ensurePlugin(api, progress, known, "原关联插件", noDesktopRestart && officeIds.includes(id));
     else if (!plugins.some((plugin: any) => plugin.id === id && ["ready", "degraded"].includes(plugin.status))) throw new Error(`原关联插件 ${id} 需要先恢复，未自动下载未知来源。`);
   }
   // AUN 首次启动时会跳过尚未安装的目标插件，补齐后必须重新连接原身份。

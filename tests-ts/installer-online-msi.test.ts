@@ -177,6 +177,16 @@ test("MSI 提供安装目录选择并在完成页之前等待独立初始化，�
   assert.doesNotMatch(wxs, /请在桌面程序中完成/);
 });
 
+test("升级显示可修改目录，并独立保留旧目录供备份与释放文件", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  const upgrade = wxs.match(/<Dialog Id="UpgradeWelcomeDlg"[\s\S]*?<\/Dialog>/)![0];
+  assert.match(upgrade, /Type="PathEdit"[^>]*Property="INSTALLFOLDER"/);
+  assert.match(upgrade, /Event="SetTargetPath" Value="INSTALLFOLDER"/);
+  assert.match(wxs, /Property Id="BRIDGE_EXISTING_ROOT" Secure="yes"/);
+  assert.match(wxs, /Id="UseExistingBridgeRoot" Directory="BRIDGE_ACTION_ROOT" Value="\[BRIDGE_EXISTING_ROOT\]"/);
+  assert.match(wxs, /Action="UseExistingBridgeRoot" Before="UseLegacyBridgeRoot"/);
+});
+
 test("MSI 的 Node 维护动作由包内无控制台宿主执行，升级前不依赖已安装的辅助程序", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
   const actions = [...wxs.matchAll(/<CustomAction\s[^>]*ExeCommand="([^"]*)"[^>]*\/>/g)]

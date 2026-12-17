@@ -161,7 +161,7 @@ public partial class MainWindow : Window
     }
 
     private async void PrepareClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(() => BeginTaskAsync("setup", new JsonObject()));
-    private async void InitializeClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () => { var request = IdentityRequest(); request["agents"] = new JsonObject(); request["autoDiscover"] = true; request["noDesktopRestart"] = true; await BeginTaskAsync("onboard", request); });
+    private async void InitializeClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () => { var request = IdentityRequest(); request["agents"] = new JsonObject(); request["autoDiscover"] = true; request["identitiesOnly"] = true; request["noDesktopRestart"] = true; await BeginTaskAsync("onboard", request); });
     private async void ScanClicked(object? sender, RoutedEventArgs e) => await ScanAsync();
     private async void ConnectClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(() => ConnectAgentsAsync(choices.Where(item => item.Value.selected.IsChecked == true && !item.Value.bound).Select(item => item.Key)));
     private async void StartClicked(object? sender, RoutedEventArgs e) => await ControlAsync("start");

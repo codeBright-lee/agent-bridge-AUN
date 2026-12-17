@@ -20,10 +20,14 @@
     <Property Id="INSTALLFOLDER" Secure="yes">
       <RegistrySearch Id="CurrentBridgeRoot" Root="HKCU" Key="Software\agent-bridge-aun" Name="InstallLocation" Type="raw" />
     </Property>
+    <Property Id="BRIDGE_EXISTING_ROOT" Secure="yes">
+      <RegistrySearch Id="ExistingBridgeRoot" Root="HKCU" Key="Software\agent-bridge-aun" Name="InstallLocation" Type="raw" />
+    </Property>
     <Property Id="BRIDGE_PREVIOUS_ROOT">
       <RegistrySearch Id="PreviousBridgeRoot" Root="HKCU" Key="Software\mu-agent-bridge" Name="InstallLocation" Type="raw" />
     </Property>
     <CustomAction Id="SetBridgeActionRoot" Directory="BRIDGE_ACTION_ROOT" Value="[INSTALLFOLDER]" />
+    <CustomAction Id="UseExistingBridgeRoot" Directory="BRIDGE_ACTION_ROOT" Value="[BRIDGE_EXISTING_ROOT]" />
     <CustomAction Id="UseLegacyBridgeRoot" Directory="BRIDGE_ACTION_ROOT" Value="[BRIDGE_PREVIOUS_ROOT]" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
     <StandardDirectory Id="LocalAppDataFolder">
@@ -90,14 +94,14 @@
       <ProgressText Action="ReleaseMobileFiles" Message="正在停止手机共享，保留手机授权与共享设置。" />
       <ProgressText Action="ReleaseBridgeFiles" Message="正在停止旧后台并释放安装文件。" />
       <ProgressText Action="PreserveBridgePayload" Message="正在备份旧后台，保留配置与身份。" />
-      <ProgressText Action="InitializeSilent" Message="正在下载后台、初始化身份、连接桌面 Agent 并验证消息回复，请保持联网。" />
+      <ProgressText Action="InitializeSilent" Message="正在下载后台、初始化身份并为已发现的桌面 Agent 准备 AID；静默安装不重启客户端。" />
       <ProgressText Action="RetireLegacyExe" Message="正在完成安装并清理旧程序入口。" />
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
       <Property Id="DefaultUIFont" Value="Normal" />
       <Dialog Id="InstallWelcomeDlg" Width="460" Height="340" Title="$(var.ProductName) 安装">
         <Control Id="Title" Type="Text" X="20" Y="18" Width="420" Height="30" Text="{\Heading}安装 $(var.ProductName)" />
-        <Control Id="Info" Type="Text" X="20" Y="55" Width="420" Height="48" Text="安装中将下载后台、初始化身份、连接已发现的桌面 Agent 并验证消息回复。连接可能重启对应客户端，请先保存工作。" />
+        <Control Id="Info" Type="Text" X="20" Y="55" Width="420" Height="48" Text="安装中将下载后台、初始化身份并为已发现的桌面 Agent 创建 AID。随后由你勾选是否关联；仅选择的客户端允许必要的重启，请先保存工作。" />
         <Control Id="PathLabel" Type="Text" X="20" Y="110" Width="420" Height="18" Text="程序安装目录（可修改）：" />
         <Control Id="InstallPath" Type="PathEdit" X="20" Y="133" Width="330" Height="20" Property="INSTALLFOLDER" Indirect="no" />
         <Control Id="Browse" Type="PushButton" X="360" Y="131" Width="75" Height="23" Text="浏览…">
@@ -129,18 +133,24 @@
           <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
-      <Dialog Id="UpgradeWelcomeDlg" Width="460" Height="300" Title="$(var.ProductName) 升级">
+      <Dialog Id="UpgradeWelcomeDlg" Width="460" Height="340" Title="$(var.ProductName) 升级">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="420" Height="30" Text="{\Heading}升级 $(var.ProductName)" />
-        <Control Id="Info" Type="Text" X="20" Y="65" Width="420" Height="55" Text="保留个人数据和原安装目录，更新后台并核验身份、连接和消息回复。连接可能重启对应客户端，请先保存工作。" />
-        <Control Id="ExePath" Type="Text" X="20" Y="125" Width="420" Height="45" Text="执行文件：[INSTALLFOLDER]desktop\agent-bridge-desktop.exe" />
-        <Control Id="CreateStartMenu" Type="CheckBox" X="22" Y="180" Width="410" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_STARTMENU" Text="创建开始菜单快捷方式" />
-        <?ifdef DesktopEnabled?>
-        <Control Id="CreateDesktop" Type="CheckBox" X="22" Y="206" Width="410" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_DESKTOP" Text="创建桌面快捷方式" />
-        <?endif?>
-        <Control Id="Upgrade" Type="PushButton" X="275" Y="260" Width="75" Height="23" Default="yes" Text="升级">
-          <Publish Event="EndDialog" Value="Return" />
+        <Control Id="Info" Type="Text" X="20" Y="58" Width="420" Height="50" Text="保留个人数据与身份；默认沿用原目录，也可更改程序目录。安装中先准备 AID，随后由你选择是否关联桌面 Agent；仅勾选项允许必要的客户端重启。" />
+        <Control Id="PathLabel" Type="Text" X="20" Y="115" Width="420" Height="18" Text="程序安装目录（可修改）：" />
+        <Control Id="InstallPath" Type="PathEdit" X="20" Y="138" Width="330" Height="20" Property="INSTALLFOLDER" Indirect="no" />
+        <Control Id="Browse" Type="PushButton" X="360" Y="136" Width="75" Height="23" Text="浏览…">
+          <Publish Event="SpawnDialog" Value="InstallDirectoryDlg" />
         </Control>
-        <Control Id="Cancel" Type="PushButton" X="360" Y="260" Width="75" Height="23" Cancel="yes" Text="取消">
+        <Control Id="ExePath" Type="Text" X="20" Y="166" Width="420" Height="36" Text="执行文件：[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&#xA;个人数据：[%USERPROFILE]\.agent-bridge\（单独保存）" />
+        <Control Id="CreateStartMenu" Type="CheckBox" X="22" Y="216" Width="410" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_STARTMENU" Text="创建开始菜单快捷方式" />
+        <?ifdef DesktopEnabled?>
+        <Control Id="CreateDesktop" Type="CheckBox" X="22" Y="241" Width="410" Height="20" CheckBoxPropertyRef="BRIDGE_CREATE_DESKTOP" Text="创建桌面快捷方式" />
+        <?endif?>
+        <Control Id="Upgrade" Type="PushButton" X="275" Y="300" Width="75" Height="23" Default="yes" Text="升级">
+          <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="360" Y="300" Width="75" Height="23" Cancel="yes" Text="取消">
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
       </Dialog>
@@ -213,7 +223,7 @@
         <Control Id="Back" Type="PushButton" X="200" Y="145" Width="75" Height="23" Text="上一步" HideCondition="REMOVE OR BRIDGE_ACTION=&quot;modify&quot;">
           <Publish Event="DoAction" Value="ViewInstallationHistory" />
         </Control>
-        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装与初始化已完成，已核验身份、连接及消息回复。&#xA;执行文件：[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&#xA;个人数据：[%USERPROFILE]\.agent-bridge\" />
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装与身份准备已完成；未勾选的 Agent 可稍后在桌面页关联。&#xA;执行文件：[INSTALLFOLDER]desktop\agent-bridge-desktop.exe&#xA;个人数据：[%USERPROFILE]\.agent-bridge\" />
         <?else?>
         <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="安装工具已就绪。安装或修复后，请在浏览器向导中完成后台下载、管理员初始化和桌面 Agent 绑定。以后可从开始菜单打开“agent-bridge-aun 安装维护”。" />
         <?endif?>
@@ -250,11 +260,12 @@
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="SetBridgeActionRoot" Before="UseLegacyBridgeRoot" Condition="1" />
+      <Custom Action="SetBridgeActionRoot" Before="UseExistingBridgeRoot" Condition="1" />
+      <Custom Action="UseExistingBridgeRoot" Before="UseLegacyBridgeRoot" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_EXISTING_ROOT" />
       <?ifdef DesktopEnabled?>
-      <Custom Action="UseLegacyBridgeRoot" Before="CloseDesktop" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
+      <Custom Action="UseLegacyBridgeRoot" Before="CloseDesktop" Condition="WIX_UPGRADE_DETECTED AND NOT BRIDGE_EXISTING_ROOT AND BRIDGE_PREVIOUS_ROOT" />
       <?else?>
-      <Custom Action="UseLegacyBridgeRoot" Before="ReleaseMobileFiles" Condition="WIX_UPGRADE_DETECTED AND BRIDGE_PREVIOUS_ROOT" />
+      <Custom Action="UseLegacyBridgeRoot" Before="ReleaseMobileFiles" Condition="WIX_UPGRADE_DETECTED AND NOT BRIDGE_EXISTING_ROOT AND BRIDGE_PREVIOUS_ROOT" />
       <?endif?>
       <?ifdef DesktopEnabled?>
       <Custom Action="CloseDesktop" Before="ReleaseMobileFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />

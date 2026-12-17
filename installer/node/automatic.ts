@@ -9,7 +9,7 @@ export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
 export interface IdentityInput extends IdentitySelection { locked: boolean; }
 export interface DesktopSelection { mode: "create" | "bind" | "skip"; aid?: string; }
 export interface DesktopInput { id: string; label: string; aid: string; existingAids: string[]; }
-export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; selectedAgentIds?: string[]; deferDesktopConnection?: boolean; }
+export interface SetupOptions { bridgeAid?: string; ownerAid?: string; agents?: Record<string, DesktopSelection>; noDesktopRestart?: boolean; selectedAgentIds?: string[]; deferDesktopConnection?: boolean; identitiesOnly?: boolean; }
 export interface Wizard {
   signal: AbortSignal;
   status(message: string): void;
@@ -430,8 +430,8 @@ export class AutomaticSetup {
       for (const [id, choice] of Object.entries(this.options.agents ?? {})) {
         const saved = state.agents[id];
         const reselectSkipped = this.options.selectedAgentIds?.includes(id) && saved?.status === "skipped" && choice.mode !== "skip";
-        const resumeCreated = this.options.selectedAgentIds?.includes(id) && saved?.mode === "create" && ["bound", "preserved"].includes(saved.status)
-          && choice.mode === "bind" && choice.aid === saved.aid && saved.aid !== undefined && local.bindings[saved.aid] === id;
+        const resumeCreated = this.options.selectedAgentIds?.includes(id) && saved?.mode === "create" && ["created", "bound", "preserved"].includes(saved.status)
+          && choice.mode === "bind" && choice.aid === saved.aid && saved.aid !== undefined && (saved.status === "created" ? !local.bindings[saved.aid] : local.bindings[saved.aid] === id);
         if (saved && !reselectSkipped && !resumeCreated && ((saved.mode ?? (saved.status === "skipped" ? "skip" : "create")) !== choice.mode || choice.aid !== undefined && choice.aid !== saved.aid)) throw new Error(`客户端 ${id} 的选择与原安装进度不同，已保留原选择。`);
       }
     }
@@ -559,6 +559,7 @@ export class AutomaticSetup {
           if (saved?.mode === "bind" && saved.status === "planned" && saved.aid === existing[0]) await this.verifyBinding(existing[0], id, { written: false });
           state.agents[id] = { ...(saved?.aid === existing[0] ? saved : {}), aid: existing[0], status: "preserved" }; await saveJson(file, state);
           preserved++; this.log.write(`保留已有关联：${existing[0]} -> ${id}`);
+          if (this.options.identitiesOnly) { report("preserved", `${existing[0]}；保留已有关联，是否重启连接由用户稍后选择。`); continue; }
           if (this.options.deferDesktopConnection) {
             let connectionError: string | undefined;
             try { await this.initialize(id); } catch (error) { this.ui.signal.throwIfAborted(); connectionError = this.log.error(error); }
@@ -568,12 +569,13 @@ export class AutomaticSetup {
           const reply = await this.testDesktop(state, id, plugin.displayName, file);
           report("preserved", `${existing[0]}；保留已有关联，消息测试通过，回复：${reply}。`); continue;
         }
-        if (state.agents[id]?.status === "preserved" || this.options.deferDesktopConnection && state.agents[id]?.status === "bound") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
+        if (this.options.identitiesOnly && state.agents[id]?.status === "skipped") { delete state.agents[id]; await saveJson(file, state); }
+        if (!this.options.identitiesOnly && (state.agents[id]?.status === "preserved" || this.options.deferDesktopConnection && state.agents[id]?.status === "bound")) { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
         if (this.options.selectedAgentIds?.includes(id) && state.agents[id]?.status === "skipped" && this.options.agents?.[id]?.mode !== undefined && this.options.agents[id].mode !== "skip") {
           delete state.agents[id]; await saveJson(file, state);
         }
         if (state.agents[id]?.status === "skipped") { report("skipped", "已选择暂不绑定，保留原选择。"); continue; }
-        if (this.options.deferDesktopConnection && state.agents[id]?.status === "planned") { report("skipped", "已有未完成的身份计划，请明确重试原项，未自动重复创建。"); continue; }
+        if (this.options.deferDesktopConnection && !this.options.identitiesOnly && state.agents[id]?.status === "planned") { report("skipped", "已有未完成的身份计划，请明确重试原项，未自动重复创建。"); continue; }
         let entry = state.agents[id];
         let identities = await this.localIdentities();
         if (!entry) {
@@ -586,31 +588,48 @@ export class AutomaticSetup {
           await saveJson(file, state);
         }
         if (entry.mode === "skip") { report("skipped", "已选择暂不绑定。"); continue; }
+        const preparedIdentity = entry.status === "created";
+        if (preparedIdentity && !this.options.identitiesOnly) entry.mode = "bind";
         const aid = entry.aid;
         if (!aid || !aidPattern.test(aid) || aid === state.bridgeAid || Object.entries(state.agents).some(([other, agent]) => other !== id && agent.aid === aid)
           || bindings[aid] || identities.bindings[aid]) throw new Error("客户端 AID 已被使用，未创建或改绑。");
         await this.owner(state.bridgeAid, state.ownerAid);
         if (entry.mode === "bind" && !identities.managedAids.includes(aid)) throw new Error("仅可绑定本工程创建账本内可用的本地身份，未创建或接管外部身份。");
-        this.ui.status(`${entry.mode === "bind" ? "绑定已有" : "创建并关联"} ${plugin.displayName}：${aid}`);
-        report("running", `${aid}；正在连接桌面客户端。`);
-        if (!this.options.deferDesktopConnection) await this.initialize(id);
+        this.ui.status(`${this.options.identitiesOnly ? "准备身份" : entry.mode === "bind" ? "绑定已有" : "创建并关联"} ${plugin.displayName}：${aid}`);
+        report("running", `${aid}；${this.options.identitiesOnly ? "正在准备身份，不启动桌面客户端" : "正在连接桌面客户端"}。`);
+        if (!this.options.deferDesktopConnection && !this.options.identitiesOnly) await this.initialize(id);
         if (entry.mode !== "bind") {
-          report("running", `${aid}；正在创建身份，等待 Bridge 批准并关联。`);
+          report("running", `${aid}；正在创建身份，等待 Bridge 确认 Owner。`);
           const current = await this.localIdentities();
           if (current.bindings[aid] || Object.values(current.bindings).includes(id)) throw new Error("等待期间客户端或身份已有其它关联，保留现状。");
-          const result = await this.api.command<any>(["create", aid, "--owner", state.bridgeAid]);
+          const result = this.options.identitiesOnly && current.aids.includes(aid) ? undefined : await this.api.command<any>(["create", aid, "--owner", state.bridgeAid]);
+          if (!result && !current.managedAids.includes(aid)) throw new OwnershipError(`身份 ${aid} 不在本工程创建账本中，未接管。`);
           const ownership = (await this.api.command<any>(["ownership", aid])).data;
           if (ownership?.type !== "agent" || ownership.declaredOwner !== state.bridgeAid) throw new OwnershipError(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
-          if (result.data?.status === "等待 Owner 确认") await this.api.command(["repair-owner", aid, "--owner", state.bridgeAid]);
+          if (result?.data?.status === "等待 Owner 确认") await this.api.command(["repair-owner", aid, "--owner", state.bridgeAid]);
           await this.owner(aid, state.bridgeAid, 120_000);
-          await this.bind(aid, id);
+          if (!this.options.identitiesOnly) await this.bind(aid, id);
         } else {
           const current = await this.localIdentities();
           if (!current.managedAids.includes(aid)) throw new Error("本工程本地身份已不可用，未关联。");
+          if (preparedIdentity) {
+            const ownership = (await this.api.command<any>(["ownership", aid])).data;
+            if (ownership?.type !== "agent" || ownership.declaredOwner !== state.bridgeAid) throw new OwnershipError(`预创建身份 ${aid} 的 Owner 已改变，未关联。`);
+            await this.owner(aid, state.bridgeAid, 120_000);
+          }
+          if (this.options.identitiesOnly) {
+            await this.verifyBinding(aid, id, { written: false });
+            entry.status = "created"; await saveJson(file, state);
+            report("done", `${aid}；身份已准备，等待用户选择关联。`); continue;
+          }
           let receipt: Awaited<ReturnType<AutomaticSetup["bind"]>>;
           try { receipt = await this.bind(aid, id); }
           catch (error) { this.log.write(`身份 ${aid} 的关联结果待核验；已保留原计划，续装将重新验签。`); throw error; }
           await this.verifyBinding(aid, id, receipt);
+        }
+        if (this.options.identitiesOnly) {
+          entry.status = "created"; await saveJson(file, state);
+          report("done", `${aid}；AID 已创建，Owner 已确认；尚未关联，不会重启客户端。`); continue;
         }
         entry.status = "bound"; await saveJson(file, state); created++;
         this.log.write(`关联完成：${aid} -> ${id}；${entry.mode === "bind" ? "保留原 Owner" : `Owner 为 Bridge ${state.bridgeAid}`}`);

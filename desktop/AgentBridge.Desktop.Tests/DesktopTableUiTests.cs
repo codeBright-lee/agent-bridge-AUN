@@ -41,7 +41,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             var state = new JsonObject { ["agents"] = new JsonArray
             {
                 new JsonObject { ["id"] = "doubao", ["label"] = "豆包", ["bound"] = true, ["detected"] = true, ["aid"] = "doubao.agentid.cn", ["aids"] = new JsonArray("doubao.agentid.cn") },
-                new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true },
+                new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true, ["identityPrepared"] = true, ["aid"] = "dsh-abc123.agentid.cn" },
                 new JsonObject { ["id"] = "workbuddy", ["label"] = "WorkBuddy", ["bound"] = true, ["detected"] = false, ["aid"] = "wb12345.agentid.cn", ["connectionStatus"] = "unavailable", ["connectionError"] = "CDP 不可用", ["testPassed"] = false },
                 new JsonObject { ["id"] = "qwenwork", ["label"] = "千问", ["bound"] = false, ["detected"] = false }
             }};
@@ -89,6 +89,9 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             Check(pendingControls.OfType<CheckBox>().Single().IsChecked == true, "待连接项默认勾选重启");
             Check(!pendingControls.OfType<Button>().Single(button => button.Content?.ToString() == "单独测试消息连通性").IsEnabled, "连接前禁止消息测试");
             Check(Calls("agent-connect") == 0 && Calls("agent-test") == 0, "扫描不自动重启或发送测试消息");
+            var preparedRow = agentRows.Children.OfType<Grid>().ElementAt(1);
+            Check(preparedRow.Children.OfType<TextBlock>().Any(item => item.Text?.Contains("已创建 AID") == true), "预创建 AID 行显示待关联状态");
+            Check(preparedRow.Children.OfType<StackPanel>().Last().Children.OfType<Button>().Any(button => button.Content?.ToString() == "关联并连接"), "预创建 AID 提供单独关联入口");
             state["fail"] = true; await Save();
             selected[0].IsChecked = false; selected[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
             Check(selected[0].IsChecked == true && Calls("agent-unbind") == 1, "解除失败恢复后端真实勾选状态");
@@ -96,7 +99,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             selected[0].IsChecked = false; selected[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
             Check(selected[0].IsChecked == false && selected[0].IsEnabled && Calls("agent-unbind") == 2, "取消勾选可以解除关联");
             selected[0].IsChecked = true; selected[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
-            Check(Calls("onboard") == 1 && Control<TabControl>(window, "Pages").SelectedIndex == 1, "重新勾选提交接入并留在关联表格");
+            Check(Calls("onboard") == 1 && Control<TabControl>(window, "Pages").SelectedIndex == 1, "用户明确勾选关联后提交任务并留在关联表格");
             state = JsonNode.Parse(await File.ReadAllTextAsync(stateFile))!.AsObject();
             state["agents"]![0]!["bound"] = true; state["task"]!["status"] = "completed"; await Save(); await window.RefreshAsync();
             Set(window, "lastFriendsRefresh", DateTime.UtcNow); Set(window, "lastInspectionTick", DateTime.UtcNow); Set(window, "lastServiceRefresh", DateTime.UtcNow);
@@ -128,6 +131,21 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             Check(test.IsEnabled && Calls("agent-test") == 0, "重连结束刷新实际连接状态，允许单独测试且不自动发消息");
             test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await WaitAsync(window);
             Check(Calls("agent-test") == 1 && Control<TabControl>(window, "Pages").SelectedIndex == 1, "消息测试单独提交并留在桌面 Agent 页");
+            state = JsonNode.Parse(await File.ReadAllTextAsync(stateFile))!.AsObject();
+            state["task"]!["status"] = "completed"; state["agents"]![1]!["detected"] = true;
+            await Save(); await window.RefreshAsync(); await window.ScanAsync();
+            var onboardBefore = Calls("onboard");
+            var later = (Task)Invoke(window, "AssociatePreparedAgentAsync", "dsh")!;
+            dialog = window.OwnedWindows.Single();
+            Check(Calls("onboard") == onboardBefore, "稍后关联先确认重启，不立即执行");
+            ((StackPanel)((StackPanel)dialog.Content!).Children.Last()).Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await later;
+            Check(Calls("onboard") == onboardBefore, "取消稍后关联保留原 AID 和任务");
+            later = (Task)Invoke(window, "AssociatePreparedAgentAsync", "dsh")!; dialog = window.OwnedWindows.Single();
+            ((StackPanel)((StackPanel)dialog.Content!).Children.Last()).Children.OfType<Button>().Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await later;
+            var associated = File.ReadAllLines(Path.Combine(root, "calls.jsonl")).Select(line => JsonNode.Parse(line)!).Last(call => call["op"]!.GetValue<string>() == "onboard")["input"]!;
+            Check(associated["agents"]!["dsh"]!["aid"]!.GetValue<string>() == "dsh-abc123.agentid.cn" && !associated["noDesktopRestart"]!.GetValue<bool>(), "稍后确认复用安装时 AID 并允许按需重启");
             return passed;
         }
         finally { window?.Close(); Environment.SetEnvironmentVariable("AGENT_BRIDGE_STATE_DIR", previous); Directory.Delete(root, true); }

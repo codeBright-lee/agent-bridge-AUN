@@ -115,7 +115,7 @@ public partial class MainWindow
         {
             await file.WriteAsync(Encoding.UTF8.GetBytes("{\"submitted\":true}")); file.Flush(true);
         }
-        var dataResult = await client.RunAsync("onboard", new JsonObject { ["agents"] = new JsonObject(), ["autoDiscover"] = true, ["noDesktopRestart"] = true }, TimeSpan.FromMinutes(2));
+        var dataResult = await client.RunAsync("onboard", new JsonObject { ["agents"] = new JsonObject(), ["autoDiscover"] = true, ["identitiesOnly"] = true, ["noDesktopRestart"] = true }, TimeSpan.FromMinutes(2));
         if (dataResult["task"] is not JsonObject result) throw new InvalidOperationException("自动初始化未返回任务凭证，请刷新核对，不要重复提交。");
         var receiptResult = new JsonObject { ["submitted"] = true, ["taskId"] = Text(result, "id") };
         var temporary = automaticInitializationFile + ".new";

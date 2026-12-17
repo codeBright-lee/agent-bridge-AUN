@@ -52,19 +52,27 @@ internal static class DesktopUiTests
         var windows = new List<MainWindow>();
         try
         {
+            passed += await InstallerSelectionUiTests.VerifyAsync(node);
             passed += await DesktopTableUiTests.VerifyAsync(node);
             var installEntry = Path.Combine(root, "安装测试.cjs");
             await File.WriteAllTextAsync(installEntry, """
 const fs=require('node:fs');
-JSON.parse(fs.readFileSync(0,'utf8'));
+const input=JSON.parse(fs.readFileSync(0,'utf8'));
 const failed=fs.existsSync(__filename+'.fail'),pending=fs.existsSync(__filename+'.pending');
 fs.appendFileSync(__filename+'.calls',process.argv.at(-1)+'\n');
-console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':pending?'身份初始化完成；CDP 连接待处理':'初始化验证完成',steps:[]}}}));
+const agents=[{id:'workbuddy',label:'WorkBuddy',detected:true,bound:false,identityPrepared:true,aid:'workbuddy-abc123.agentid.cn'}, {id:'doubao',label:'豆包',detected:true,bound:true,aid:'doubao-def456.agentid.cn'}];
+if(process.argv.at(-1)==='scan') console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents}}));
+else console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',status:failed?'failed':'completed',message:failed?'消息验证失败':pending?'身份初始化完成；CDP 连接待处理':'身份准备完成',steps:[]}}}));
 """);
             var installer = new InstallerWindow(new BridgeLocation(root, node, installEntry));
             Check(installer.Icon is not null, "安装初始化窗口加载内嵌 AB 图标");
             await installer.InitializeAsync();
-            Check(installer.Succeeded, "安装专用窗口等待 CLI 初始化成功");
+            Check(!installer.Succeeded, "身份准备完成后先显示 Agent 选择页");
+            var installerRows = ((StackPanel)Field(installer, "agentRows")!).Children.OfType<Grid>().ToArray();
+            Check(installerRows.Length == 2 && installerRows[0].Children.OfType<CheckBox>().Single().IsChecked != true, "安装页显示已发现 Agent 且默认不关联");
+            installerRows[0].Children.OfType<CheckBox>().Single().IsChecked = true;
+            await (Task)installer.GetType().GetMethod("ContinueAsync", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(installer, null)!;
+            Check(installer.Succeeded, "选择 Agent 后安装初始化成功");
             Check(((Button)Field(installer, "finish")!).Content?.ToString() == "下一步", "关联完成后使用下一步进入安装完成页");
             installer.Close();
             await File.WriteAllTextAsync(installEntry + ".fail", "");
@@ -74,9 +82,10 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
             Check((((SelectableTextBlock)Field(installer, "progress")!).Text ?? string.Concat(((SelectableTextBlock)Field(installer, "progress")!).Inlines!.OfType<Run>().Select(run => run.Text))).Contains("消息验证失败"), "安装失败窗口保留详细原因供重试");
             File.Delete(installEntry + ".fail");
             await installer.InitializeAsync();
+            await (Task)installer.GetType().GetMethod("ContinueAsync", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(installer, null)!;
             var progress = (SelectableTextBlock)Field(installer, "progress")!;
             var history = string.Concat(progress.Inlines!.OfType<Run>().Select(run => run.Text));
-            Check(installer.Succeeded && history.Contains("消息验证失败") && history.Contains("初始化验证完成"), "重试成功后仍保留前次失败和本次进度，便于选择复制历史");
+            Check(installer.Succeeded && history.Contains("消息验证失败") && history.Contains("身份准备完成"), "重试成功后仍保留前次失败和本次进度，便于选择复制历史");
             Check(Field(installer, "copyProgress") is Button, "安装历史提供复制全部记录按钮");
             foreach (var foreground in new[] { Brushes.Black, Brushes.White })
             {
@@ -84,7 +93,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
                 progress.Measure(new Size(700, double.PositiveInfinity));
                 progress.Arrange(new Rect(progress.DesiredSize));
                 var runs = progress.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
-                Check(runs.Any(run => run.Text.ToString().Contains("初始化验证完成") && Equals(run.Properties.ForegroundBrush, foreground)), "初始化正文在浅色和深色背景下都使用可见的文字画刷");
+                Check(runs.Any(run => run.Text.ToString().Contains("身份准备完成") && Equals(run.Properties.ForegroundBrush, foreground)), "初始化正文在浅色和深色背景下都使用可见的文字画刷");
                 Check(runs.Any(run => run.Text.ToString().Contains("消息验证失败") && Equals(run.Properties.ForegroundBrush, Brushes.Firebrick)), "失败记录仍以红色突出显示");
             }
             var savedHistory = Field(installer, "history")!.ToString();
@@ -104,6 +113,8 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{task:{id:'test',stat
             await File.WriteAllTextAsync(installEntry + ".pending", "");
             var pendingInstaller = new InstallerWindow(new BridgeLocation(root, node, installEntry));
             await pendingInstaller.InitializeAsync();
+            ((StackPanel)Field(pendingInstaller, "agentRows")!).Children.OfType<Grid>().First().Children.OfType<CheckBox>().Single().IsChecked = true;
+            await (Task)pendingInstaller.GetType().GetMethod("ContinueAsync", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(pendingInstaller, null)!;
             Check(pendingInstaller.Succeeded && ((TextBlock)Field(pendingInstaller, "heading")!).Text!.Contains("连接待处理") && ((Button)Field(pendingInstaller, "finish")!).Content?.ToString() == "下一步", "CDP 未连接不困在初始化失败页，可进入桌面管理后重连");
             pendingInstaller.Close();
 
@@ -248,7 +259,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             await fresh.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "全新后台首次自动初始化");
             var automatic = Calls("onboard").Last()["input"]!.AsObject();
-            Check(automatic["agents"]!.AsObject().Count == 0 && automatic["noDesktopRestart"]!.GetValue<bool>() && automatic["autoDiscover"]?.GetValue<bool>() == true && !automatic.ContainsKey("bridgeAid") && !automatic.ContainsKey("ownerAid"), "自动初始化同时请求发现并关联已安装程序，不重启客户端");
+            Check(automatic["agents"]!.AsObject().Count == 0 && automatic["noDesktopRestart"]!.GetValue<bool>() && automatic["autoDiscover"]?.GetValue<bool>() == true && automatic["identitiesOnly"]?.GetValue<bool>() == true && !automatic.ContainsKey("bridgeAid") && !automatic.ContainsKey("ownerAid"), "自动初始化只准备已发现 Agent 身份，不关联或重启");
             await fresh.RefreshAsync();
             var resumed = Window("fresh"); await resumed.RefreshAsync();
             Check(Calls("onboard").Length == before + 1, "刷新和重启恢复任务，不重复提交");
@@ -271,9 +282,9 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             });
             before = Calls("onboard").Length;
             var upgraded = Window("upgraded"); await upgraded.RefreshAsync();
-            Check(Calls("onboard").Length == before + 1 && Calls("onboard").Last()["input"]!["autoDiscover"]?.GetValue<bool>() == true, "已有 Bridge 的电脑打开桌面后自动关联新发现程序");
+            Check(Calls("onboard").Length == before, "已有 Bridge 的电脑打开桌面或扫描不自动关联新发现程序");
             await upgraded.RefreshAsync();
-            Check(Calls("onboard").Length == before + 1, "自动关联尚在执行时不重复提交");
+            Check(Calls("onboard").Length == before, "刷新不重复提交或自动关联");
             passed += await DesktopFriendsUiTests.VerifyAsync(node);
         }
         finally
