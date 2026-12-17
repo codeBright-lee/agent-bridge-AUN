@@ -34,3 +34,12 @@ test("桌面共用遮罩只保留安全原请求和发送状态，剥离正文�
   }
   assert.deepEqual(mask({ ok: true, message: "旧正文", data: { request_id: "无效编号", sent: true } }).data, { code: "COLLABORATION_CONTEXT_EXPIRED", sent: false, may_have_executed: false });
 });
+
+test("好友回执经过宿主和桌面两次失效遮罩仍保留原邀请查询路径", () => {
+  const saved = { ok: true, message: "原好友信息", data: { inviteId: "friend-saved", sent: false, may_have_executed: true, peer: "原对方信息",
+    next_action: { action: "friend_status", inviteId: "friend-saved", resend_allowed: false } } };
+  const once = maskInvalidatedCollaborationResponse(saved), twice = maskInvalidatedCollaborationResponse(once);
+  assert.deepEqual(once, twice); assert.equal(twice.data.may_have_executed, true); assert.equal(twice.data.sent, false);
+  assert.deepEqual(twice.data.next_action, { action: "friend_status", inviteId: "friend-saved", resend_allowed: false });
+  assert.doesNotMatch(JSON.stringify(twice), /原好友信息|原对方信息/);
+});

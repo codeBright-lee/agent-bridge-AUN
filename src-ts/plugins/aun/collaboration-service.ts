@@ -95,8 +95,12 @@ export class AunCollaborationService {
       this.guard(); checkInput(value); signal?.throwIfAborted();
       if (value.action === "friends" || value.action === "friend_invite" || value.action === "friend_status" || value.action === "friend_approve" || value.action === "friend_reject") {
         if (!this.options.friends) return fail("FRIEND_UNAVAILABLE", "当前 AUN 好友服务不可用");
-        const data = await this.options.friends(this.context.selfAid, value, () => { this.guard(); signal?.throwIfAborted(); });
-        this.guard(); return { ok: true, message: "好友操作已完成", data: data as JsonObject };
+        if (value.action !== "friends" && value.action !== "friend_status") result = { ok: false, message: "好友操作结果待确认", data: {
+          sent: null, may_have_executed: true, ...("requestId" in value ? { request_id: value.requestId } : {}), next_action: { action: "friends", resend_allowed: false } } };
+        const data = await this.options.friends(this.context.selfAid, value, () => { this.guard(); signal?.throwIfAborted(); }) as JsonObject;
+        result = { ok: true, message: "好友操作已完成", data: { ...result?.data, ...data,
+          ...(value.action === "friend_invite" ? { sent: data.state !== "queued", next_action: { action: "friend_status", inviteId: data.inviteId, resend_allowed: false } } : {}) } };
+        this.guard(); return result;
       }
       if (value.action === "self") result = { ok: true, message: "已核验当前会话身份", data: { selfAid: this.context.selfAid, managerAid: this.context.managerAid, pluginId: this.context.pluginId, bindingVersion: this.context.bindingVersion } };
       else if (value.action === "catalog") result = await this.catalog(signal);
@@ -129,7 +133,7 @@ export class AunCollaborationService {
       if (error instanceof CollaborationContextError) return error.code === "COLLABORATION_INPUT_INVALID" ? fail(error.code, error.message) : maskInvalidatedCollaborationResponse(result, error.code);
       if (object(value) && typeof value.action === "string" && value.action.startsWith("friend") && error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string") {
         const failure = error as { code: string; message?: string };
-        if (failure.code.startsWith("FRIEND_")) return fail(failure.code, failure.message ?? "好友操作失败");
+        if (failure.code.startsWith("FRIEND_")) return fail(failure.code, failure.message ?? "好友操作失败", result?.data);
       }
       return fail(signal?.aborted ? "COLLABORATION_ABORTED" : "COLLABORATION_FAILED", "协作工具处理失败，请核对当前身份和目标状态");
     }
