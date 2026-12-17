@@ -24,6 +24,7 @@ import type { ChannelMessage } from "../channel";
 import { sha256 } from "./profile";
 import { classifyLayoutVersion, compareDesktopVersion } from "./profile";
 import semver from "semver";
+import { isDeepStrictEqual } from "node:util";
 import {
   DesktopLayoutSynchronizer,
   type CachedLayoutCandidate,
@@ -58,7 +59,7 @@ export interface DesktopLayoutResolution {
 }
 
 export interface DesktopLayoutsContext {
-  /** 未配置布局来源时保持原生路径，避免额外版本探测影响旧插件。 */
+  /** 有本地采集器即默认启用；远端共享配置不影响本地适配。 */
   enabled?(): Promise<boolean>;
   resolve(identity: LayoutIdentity, signal?: AbortSignal): Promise<DesktopLayoutResolution>;
   report(diagnostic: LayoutDiagnostic, signal?: AbortSignal): Promise<void>;
@@ -227,7 +228,27 @@ export class DesktopLayoutService {
 
   async publisherState(): Promise<LayoutPublishRecord[]> { return (await this.getPublisher()).state(); }
 
-  captureLocal(pluginId: string, signal?: AbortSignal): Promise<{ source: "local"; path: string; profile: LayoutProfile; sha256: string; probes: Record<string, LayoutProbe>; validation: "read-only" }> {
+  /** 在进入插件任务队列前调用，避免采集器重入同一把任务锁。 */
+  async prepareLocal(pluginId: string, signal?: AbortSignal): Promise<{ status: "ready" | "deferred" | "unsupported"; reason?: string }> {
+    signal?.throwIfAborted();
+    const binding = this.bindings.get(pluginId);
+    if (!binding?.adapter?.operations.length) return { status: "unsupported" };
+    try {
+      await this.collectLocal(pluginId, signal, true);
+      return { status: "ready" };
+    } catch (error) {
+      signal?.throwIfAborted();
+      binding.generation.signal.throwIfAborted();
+      if (this.closed || !binding.active || this.bindings.get(pluginId) !== binding) throw error;
+      return { status: "deferred", reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  captureLocal(pluginId: string, signal?: AbortSignal) {
+    return this.collectLocal(pluginId, signal, false);
+  }
+
+  private collectLocal(pluginId: string, signal: AbortSignal | undefined, reuse: boolean): Promise<{ source: "local"; path: string; profile: LayoutProfile; sha256: string; probes: Record<string, LayoutProbe>; validation: "read-only" }> {
     const binding = this.bindings.get(pluginId), adapter = binding?.adapter, generation = binding?.generation;
     const pending = this.localCaptureQueue.catch(() => {}).then(async () => {
       if (!binding || !adapter || !adapter.operations.length) throw Object.assign(new Error("插件未连接或不支持本机布局采集"), { statusCode: 409 });
@@ -243,6 +264,10 @@ export class DesktopLayoutService {
       const identity = parseLayoutIdentity(inspected.identity);
       if (identity.pluginId !== pluginId) throw new Error("本机布局采集返回了其他插件身份");
       const previous = await binding.local.read(identity, this.options.pluginVersion?.(pluginId));
+      ensureActive();
+      if (reuse && previous && isDeepStrictEqual(previous.profile.controls, inspected.controls)) {
+        return { source: "local" as const, path: binding.local.path, profile: previous.profile, sha256: previous.sha256, probes: {}, validation: "read-only" as const };
+      }
       const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: LOCAL_LAYOUT_AID,
         identity, revision: (previous?.profile.revision ?? 0) + 1, min_plugin_version: this.options.pluginVersion?.(pluginId) ?? "0.0.0", controls: inspected.controls };
       parseLayoutProfile(Buffer.from(JSON.stringify(profile)), LOCAL_LAYOUT_AID);
@@ -329,7 +354,7 @@ export class DesktopLayoutService {
       if (identity && identity.pluginId !== pluginId) throw new Error("桌面布局只能请求自身 plugin ID");
     };
     binding.context = {
-      enabled: async () => { ensureActive(); const config = await this.loadConfig(); const enabled = Boolean(config.layoutPublisherAid) || await binding.local.exists(); ensureActive(); return enabled; },
+      enabled: async () => { ensureActive(); const config = await this.loadConfig(); const enabled = Boolean(binding.adapter?.operations.length || config.layoutPublisherAid) || await binding.local.exists(); ensureActive(); return enabled; },
       resolve: async (identity, signal) => {
         identity = parseLayoutIdentity(identity);
         ensureActive(identity);

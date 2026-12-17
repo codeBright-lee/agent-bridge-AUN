@@ -22,10 +22,10 @@
     </div>
     <div id="settings-panel" role="tabpanel" aria-labelledby="settings-tab" hidden>
     <section><details id="desktop-layout-settings" open><summary><h2>桌面布局兼容</h2></summary>
-      <p class="muted">统一设置布局来源。读取端仅下载公开布局；发布端需使用已有授权身份，候选通过真实会话验收后才上传。</p>
+      <p class="muted">本地布局自动适配默认开启，无需配置。首次缺失、文件损坏或窗口映射变化时，在任务前只读采集并验证；布局未变则复用。以下设置仅用于可选远程共享，发布需已有授权身份及真实会话验收。</p>
       <form id="desktop-layout-form"><label for="layout-publisher">布局发布者 AID</label><input id="layout-publisher" placeholder="lihui7.agentid.cn">
       <label for="layout-owner">维护者 AID</label><input id="layout-owner" placeholder="lihui7.agentid.cn">
-      <label><input id="layout-publisher-enabled" type="checkbox"> 在本机启用版本采集和验证后发布</label>
+      <label><input id="layout-publisher-enabled" type="checkbox"> 启用远程布局发布（不影响本地自动适配）</label>
       <button type="submit">保存布局设置</button><button id="layout-reset" type="button">取消修改</button></form>
       <p id="layout-status" class="muted" role="status"></p><div id="layout-records"></div>
     </details></section>

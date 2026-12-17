@@ -27,6 +27,8 @@ test("布局候选管理接口受认证保护，并保留未找到、过期和�
 test("管理页使用统一布局设置和结果弹窗，登记操作读取真实宿主证据", async () => {
   const html = await readFile("src-ts/plugins/abweb/public/index.html", "utf8"), script = await readFile("src-ts/plugins/abweb/public/app.ts", "utf8");
   for (const id of ["layout-publisher", "layout-owner", "layout-publisher-enabled", "layout-status", "layout-records"]) assert.ok(html.includes(`id="${id}"`));
+  assert.ok(html.includes("本地布局自动适配默认开启，无需配置"));
+  assert.ok(html.includes("不影响本地自动适配"));
   assert.ok(script.includes("_expectedRevision: layoutState?.revision"));
   assert.ok(script.includes("candidate.evidence?.at(-1)"));
   assert.ok(script.includes("result.verificationRecordId"));

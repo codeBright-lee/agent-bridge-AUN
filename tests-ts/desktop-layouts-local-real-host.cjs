@@ -17,7 +17,7 @@ async function main() {
   const build = JSON.parse(await fs.readFile(path.join(root, 'dist/src-ts/build-source.json'), 'utf8'));
   assert.equal(build.dirty, false, '必须使用已提交源码构建的干净候选');
   assert.match(build.commit, /^[a-f0-9]{40}$/);
-  const { DesktopLayoutService } = load('desktop-layouts/service.js');
+  const { PluginManager } = load('plugin-manager.js');
   const { sha256 } = load('desktop-layouts/profile.js');
   const base = `http://127.0.0.1:${Number(args['control-port'] || 26107)}`;
   const api = async route => {
@@ -30,57 +30,68 @@ async function main() {
   const health = await api('/api/plugins/doubao/health');
   const port = health.details?.port ?? health.details?.cdpPort;
   assert.ok(Number.isSafeInteger(port), '必须使用真实 CDP 端口');
-  const installed = name => require(path.join(resident.path, 'dist/src-ts/plugins/doubao', name));
-  const { DoubaoCdpClient } = installed('cdp-client.js');
-  const { DoubaoPlugin } = installed('index.js');
   await fs.mkdir(output); // 不覆盖以前的验收目录。
-  const dataDir = path.join(output, 'plugin-data'), stateDir = path.join(output, 'host-state');
-  await fs.mkdir(dataDir, { recursive: true });
+  const stateDir = path.join(output, 'host-state'), pluginsDir = path.join(output, 'plugins');
+  const dataDir = path.join(stateDir, 'doubao'), wrapper = path.join(pluginsDir, 'doubao');
+  await fs.mkdir(wrapper, { recursive: true });
+  await fs.writeFile(path.join(wrapper, 'plugin.json'), JSON.stringify({ id: 'doubao', version: resident.version, entry: 'index.js', apiVersion: '1', type: 'agent', capabilities: ['chat', 'desktop-layouts'] }));
+  await fs.writeFile(path.join(wrapper, 'index.js'), `module.exports=()=>{const {DoubaoCdpClient}=require(${JSON.stringify(path.join(resident.path, 'dist/src-ts/plugins/doubao/cdp-client.js'))});const {DoubaoPlugin}=require(${JSON.stringify(path.join(resident.path, 'dist/src-ts/plugins/doubao/index.js'))});return new DoubaoPlugin(new DoubaoCdpClient({port:${port},timeoutMs:90000}));};`);
   const result = { host: os.hostname(), sourceCommit: build.commit, startedAt: new Date().toISOString(), pluginVersion: resident.version,
     residentPluginChanged: false, publisherConfigured: false, publicReads: 0, publicWrites: 0, ok: false, rounds: [] };
-  let service, plugin, client, binding;
+  let manager, service, plugin, client;
   const start = async () => {
-    service = new DesktopLayoutService({ stateDir, pluginVersion: () => resident.version, port: () => ({
+    manager = new PluginManager({ pluginsDir, stateDir });
+    service = manager.desktopLayouts;
+    service.options.port = () => ({
       readPublic: async () => { result.publicReads++; throw new Error('本机验证禁止访问公开布局源'); },
       publish: async () => { result.publicWrites++; throw new Error('本机验证禁止上传布局'); },
       notify: async () => { throw new Error('本机验证禁止发送维护通知'); },
       queryNotification: async () => { throw new Error('本机验证禁止查询维护通知'); },
-    }) });
-    client = new DoubaoCdpClient({ port, timeoutMs: 90000 });
-    plugin = new DoubaoPlugin(client);
-    binding = service.bind('doubao', dataDir, plugin.desktopLayoutAdapter);
-    await plugin.activate({ config: { cdpPort: port, autoStart: false }, dataDir, desktopLayouts: binding.context, logger: { warn() {} } });
-    await client.connect();
+    });
+    await manager.discover();
+    await manager.saveConfig('doubao', { cdpPort: port, autoStart: false });
+    await manager.start('doubao');
+    plugin = manager.plugins.get('doubao').instance;
+    client = plugin.client;
   };
   const stop = async () => {
-    if (plugin) await plugin.deactivate('reload', { preserveDesktop: true });
-    binding?.revoke(); service?.close(); client?.close(); plugin = undefined;
+    if (plugin) await manager.stop('doubao', 'reload');
+    service?.close(); plugin = undefined;
   };
   const sessionId = `local-layout-${Date.now()}-${os.hostname()}`;
   try {
     await start();
     result.identity = await client.desktopIdentity();
-    const captured = await service.captureLocal('doubao');
-    result.capture = { path: captured.path, sha256: captured.sha256, validation: captured.validation, controls: captured.profile.controls, probes: captured.probes };
+    const file = path.join(dataDir, 'desktop-layouts/local.json');
+    await assert.rejects(fs.readFile(file), { code: 'ENOENT' });
     assert.equal((await service.getConfig()).layoutPublisherAid, undefined);
-    assert.equal(await binding.context.enabled(), true);
-    const selected = await plugin.prepareLayout('new-session');
-    assert.equal(selected.hash, captured.sha256, '插件必须实际选用本机生成布局');
-    assert.equal((await binding.context.resolve(result.identity)).candidates[0].source, 'local');
     const marker = `LOCAL_${os.hostname().replace(/[^A-Za-z0-9]/g, '')}_${Date.now()}`;
-    const first = await plugin.handle({ task: `本次是布局验收。只回复 ${marker}_R1 37，不调用工具，不操作文件。`, sessionId, newSession: true, signal: AbortSignal.timeout(120000) });
+    const first = await manager.handle('doubao', { task: `本次是布局验收。只回复 ${marker}_R1 37，不调用工具，不操作文件。`, sessionId, newSession: true, signal: AbortSignal.timeout(120000) });
     result.rounds.push({ round: 1, text: first.text, sessionId: first.sessionId });
     assert.ok(first.text.includes(`${marker}_R1`) && /\b37\b/.test(first.text), '首轮回复没有包含指定验收码和结果');
+    const bytes = await fs.readFile(file), profile = JSON.parse(bytes);
+    result.capture = { sha256: sha256(bytes), controls: profile.controls, revision: profile.revision };
+    assert.equal((await service.stateSnapshot()).resolutions[0].profiles[0].source, 'local');
+    const originalTime = (await fs.stat(file)).mtimeMs;
+    assert.equal((await service.prepareLocal('doubao')).status, 'ready');
+    assert.equal((await fs.stat(file)).mtimeMs, originalTime, '布局未变不得重写');
+    const stale = structuredClone(profile);
+    stale.controls.input = { attributes: { 'aria-label': '旧布局验收入口' } };
+    await fs.writeFile(file, JSON.stringify(stale));
+    assert.equal((await service.prepareLocal('doubao')).status, 'ready');
+    const regenerated = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(regenerated.revision, profile.revision + 1);
+    assert.deepEqual(regenerated.controls, profile.controls);
+    result.regeneration = { sameVersion: true, revision: regenerated.revision, previousPreserved: JSON.parse(await fs.readFile(file + '.previous', 'utf8')).controls.input.attributes['aria-label'] === '旧布局验收入口' };
+    assert.equal(result.regeneration.previousPreserved, true);
+    const expectedHash = sha256(await fs.readFile(file));
     const nativeId = JSON.parse(await fs.readFile(path.join(dataDir, 'sessions.json'), 'utf8'))[sessionId];
     assert.match(nativeId, /^\d+$/, '必须记录实际原生任务 ID');
     result.nativeSessionId = nativeId;
     await stop(); await start();
-    const afterRestart = await binding.context.resolve(result.identity);
-    assert.equal(afterRestart.candidates[0].source, 'local');
-    assert.equal(afterRestart.candidates[0].sha256, captured.sha256);
-    assert.equal(sha256(await fs.readFile(captured.path)), captured.sha256);
-    result.reloadedHash = afterRestart.candidates[0].sha256;
-    const second = await plugin.handle({ task: `继续本次布局验收，只回复 ${marker}_R2 74，不调用工具，不操作文件。`, sessionId, signal: AbortSignal.timeout(120000) });
+    const second = await manager.handle('doubao', { task: `继续本次布局验收，只回复 ${marker}_R2 74，不调用工具，不操作文件。`, sessionId, signal: AbortSignal.timeout(120000) });
+    assert.equal(sha256(await fs.readFile(file)), expectedHash);
+    result.reloadedHash = expectedHash;
     result.rounds.push({ round: 2, text: second.text, sessionId: second.sessionId });
     assert.ok(second.text.includes(`${marker}_R2`) && /\b74\b/.test(second.text), '续聊回复没有包含指定验收码和结果');
     assert.equal(JSON.parse(await fs.readFile(path.join(dataDir, 'sessions.json'), 'utf8'))[sessionId], nativeId, '续聊必须保持同一个原生任务');

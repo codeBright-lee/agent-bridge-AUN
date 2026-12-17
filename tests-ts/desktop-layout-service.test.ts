@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { DesktopLayoutService } from "../src-ts/desktop-layouts/service";
@@ -24,6 +24,120 @@ function fixtureBytes(): { index: Uint8Array; profile: Uint8Array } {
   };
   return { index: new TextEncoder().encode(JSON.stringify(indexValue)), profile };
 }
+
+test("本地自动布局默认开启，缺失、损坏、身份及同版本层次变化自动生成，未变不重写", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-auto-"));
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.0" });
+  let current = { ...identity }, label = "旧入口", probes = 0;
+  const binding = service.bind("qwenwork", root, {
+    operations: ["chat"], versions: async () => ({}),
+    inspect: async () => ({ state: "idle", identity: current, controls: { input: { attributes: { "aria-label": label } } } }),
+    probe: async () => { probes++; return { ok: true, reason: "通过", controls: {} }; },
+  });
+  const prepare = () => (service as any).prepareLocal("qwenwork");
+  const file = join(root, "desktop-layouts", "local.json");
+  try {
+    assert.equal(await binding.context.enabled?.(), true, "本地自动适配无需发布配置");
+    assert.equal((await prepare()).status, "ready");
+    const first = await readFile(file, "utf8"), metadata = await stat(file);
+    await Promise.all([prepare(), prepare()]);
+    assert.equal(await readFile(file, "utf8"), first);
+    assert.equal((await stat(file)).mtimeMs, metadata.mtimeMs, "未变不得重写文件");
+    assert.equal(probes, 1);
+    label = "新入口";
+    await prepare();
+    assert.equal(JSON.parse(await readFile(file, "utf8")).revision, 2);
+    assert.equal(await readFile(file + ".previous", "utf8"), first);
+    for (const changes of [{ desktopVersion: "2.2.0" }, { channel: "beta" }, { language: "en-US" }, { platform: "darwin" as const }]) {
+      current = { ...current, ...changes };
+      await prepare();
+      assert.deepEqual(JSON.parse(await readFile(file, "utf8")).identity, current);
+    }
+    await writeFile(file, "{损坏");
+    await prepare();
+    assert.equal(await readFile(file + ".previous", "utf8"), "{损坏");
+    await rm(file);
+    await prepare();
+    assert.equal((await binding.context.resolve(current)).candidates[0].source, "local");
+    assert.equal((await service.getConfig()).layoutPublisherAid, undefined);
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("自动采集遇忙、断连、登录错误或探测歧义保留旧文件，取消与重载不吞掉", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-auto-defer-"));
+  const service = new DesktopLayoutService({ stateDir: root });
+  let state = "idle", probeOk = true, label = "原入口";
+  const binding = service.bind("qwenwork", root, {
+    operations: ["chat"], versions: async () => ({}),
+    inspect: async () => {
+      if (state === "error") throw new Error("请登录");
+      if (state === "busy" || state === "disconnected") return { state };
+      return { state: "idle", identity, controls: { input: { attributes: { "aria-label": label } } } };
+    },
+    probe: async () => ({ ok: probeOk, reason: "控件不唯一", controls: {} }),
+  });
+  const prepare = (signal?: AbortSignal) => (service as any).prepareLocal("qwenwork", signal);
+  try {
+    await prepare();
+    const file = join(root, "desktop-layouts", "local.json"), original = await readFile(file, "utf8");
+    for (state of ["busy", "disconnected", "error"]) assert.equal((await prepare()).status, "deferred");
+    state = "idle"; probeOk = false; label = "另一个入口";
+    assert.equal((await prepare()).status, "deferred");
+    assert.equal(await readFile(file, "utf8"), original);
+    const abort = new AbortController(); abort.abort();
+    await assert.rejects(prepare(abort.signal), { name: "AbortError" });
+    const pending = assert.rejects(prepare(), /失效|取消|aborted/);
+    binding.revoke(); await pending;
+    assert.equal((await (service as any).prepareLocal("ordinary")).status, "unsupported");
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("宿主在进入插件任务锁前自动生成布局，聊天、新建和 Ability 共用，失败不重发", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-auto-manager-"));
+  const plugins = join(root, "plugins"), dir = join(plugins, "qwenwork");
+  const manager = new PluginManager({ pluginsDir: plugins, stateDir: join(root, "state") });
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "qwenwork", version: "1.0.0", entry: "index.js", apiVersion: "1", type: "agent", capabilities: ["chat", "desktop-layouts", "model-provider"] }));
+    await writeFile(join(dir, "index.js"), `
+      let context, inside = false, calls = 0;
+      const identity = ${JSON.stringify(identity)};
+      const work = async () => {
+        inside = true;
+        try {
+          calls++;
+          const resolved = await context.desktopLayouts.resolve(identity);
+          if (resolved.candidates[0]?.source !== 'local') throw new Error('未自动生成');
+          return {text:'本地布局',sessionId:'native-1'};
+        } finally { inside = false; }
+      };
+      module.exports = {manifest:require('./plugin.json'), activate:async c=>{context=c},deactivate:async()=>{},health:async()=>({status:'ready'}),
+        abilities: ['run','read'].map(action=>({definition:{path:'agent/task/'+action,name:'任务',summary:'布局接线验收',params_schema:{type:'object'},result_schema:{type:'object'},effects:action==='run'?['system.interact']:['state.read'],auth_required:true,require_confirm:true,idempotency:'keyed',allowed_modes:['explicit'],aggregation:'none',dedupe_retention_seconds:86400},handler:action==='run'?work:async()=>({text:'只读'})})),
+        desktopLayoutAdapter:{operations:['chat'],versions:async()=>({}),inspect:async()=>{if(inside)throw new Error('重入任务锁');return {state:'idle',identity,controls:{input:{attributes:{role:'textbox'}}}}},probe:async()=>({ok:true,reason:'通过',controls:{}})},
+        handle:async r=>{if(r.task==='失败'){await work();throw new Error('原生任务失败 '+calls)}return work()},sessionOperations:['new'],controlSession:work,modelProvider:{complete:work}};
+    `);
+    await manager.discover(); await manager.start("qwenwork");
+    assert.equal((await manager.handle("qwenwork", { task: "首轮" })).text, "本地布局");
+    const file = join(root, "state", "qwenwork", "desktop-layouts", "local.json");
+    await rm(file);
+    assert.equal((await manager.controlSession("qwenwork", { operation: "new", sessionId: "new-1" })).sessionId, "native-1");
+    await assert.rejects(manager.handle("qwenwork", { task: "失败" }), /原生任务失败 3/);
+    const aunDir = join(plugins, "aun"); await mkdir(aunDir);
+    await writeFile(join(aunDir, "plugin.json"), JSON.stringify({ id: "aun", version: "1.0.0", entry: "index.js", apiVersion: "1", type: "channel", capabilities: [] }));
+    await writeFile(join(aunDir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+    await manager.discover();
+    await manager.saveConfig("aun", { bindings: { "owner.agentid.cn": "qwenwork" } });
+    await manager.start("aun");
+    await rm(file);
+    const call = (action: string) => (manager as any).callPluginAbility("aun", "qwenwork", "agent/task/" + action, {}, "owner.agentid.cn", new AbortController().signal);
+    assert.equal((await call("read")).text, "只读");
+    await assert.rejects(readFile(file), { code: "ENOENT" });
+    assert.equal((await call("run")).text, "本地布局");
+    await rm(file);
+    assert.equal((await manager.completeModelProvider("qwenwork", { prompt: "模型请求", sessionId: "model-1", timeoutMs: 1000, signal: new AbortController().signal })).text, "本地布局");
+    await manager.stop("aun");
+  } finally { await manager.stop("qwenwork"); manager.desktopLayouts.close(); await rm(root, { recursive: true, force: true }); }
+});
 
 test("布局服务只允许自身插件读取并在停止后撤销旧调用", async () => {
   const root = await mkdtemp(join(tempBase!, "desktop-layout-service-"));

@@ -383,12 +383,15 @@ export class PluginManager {
     if (!Number.isInteger(request.timeoutMs) || request.timeoutMs < 1000 || request.timeoutMs > 120_000) throw new AgentError("模型来源超时时间无效");
     if (!(request.signal instanceof AbortSignal)) throw new AgentError("模型来源请求缺少取消信号");
     // 模型来源只接收最小调用契约，避免把未来扩展字段误传给桌面或 CLI 插件。
-    const result = await this.runPluginTask(loaded, request.signal, signal => loaded.instance!.modelProvider!.complete({
-      prompt: request.prompt,
-      sessionId: request.sessionId,
-      timeoutMs: request.timeoutMs,
-      signal,
-    }));
+    const result = await this.runPluginTask(loaded, request.signal, async signal => {
+      await this.prepareDesktopLayout(id, signal);
+      return loaded.instance!.modelProvider!.complete({
+        prompt: request.prompt,
+        sessionId: request.sessionId,
+        timeoutMs: request.timeoutMs,
+        signal,
+      });
+    });
     if (!result || typeof result.text !== "string" || !result.text.trim() || Buffer.byteLength(result.text) > 1024 * 1024) throw new AgentError(`模型来源插件“${loaded.record.displayName}”返回空内容或超大响应`);
     return { text: result.text };
   }
@@ -1424,6 +1427,11 @@ export class PluginManager {
     try { return await task; }
     finally { tasks.delete(task); }
   }
+  private async prepareDesktopLayout(id: string, signal: AbortSignal): Promise<void> {
+    const result = await this.desktopLayouts.prepareLocal(id, signal);
+    signal.throwIfAborted();
+    if (result.status === "deferred") this.log("info", "本机布局自动检查暂缓，继续由插件核验原生状态", { reason: result.reason }, id);
+  }
   private async readAunFile(providerAid: string, filePath: string, options: AunFsReadOptions = {}, signal: AbortSignal): Promise<string> {
     const aidPattern = AID_PATTERN;
     if (typeof providerAid !== "string" || !aidPattern.test(providerAid) || options.sourceAid !== undefined && (typeof options.sourceAid !== "string" || !aidPattern.test(options.sourceAid))) throw new AgentError("AUN 文件读取 AID 无效");
@@ -1510,6 +1518,7 @@ export class PluginManager {
         taskSignal.throwIfAborted();
         if (aunExecution) this.requireAunExecution(aunExecution, targetId);
         await beforeStart?.();
+        if (definition.effects.includes("system.interact")) await this.prepareDesktopLayout(targetId, taskSignal);
         let active = true;
         const checkActive = () => {
           taskSignal.throwIfAborted();
@@ -1559,19 +1568,25 @@ export class PluginManager {
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
     const instance = loaded.instance;
-    return this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, signal => instance.handle({
-      ...request, signal,
-      ...(request.onMessage ? { onMessage: async (text, options) => { signal.throwIfAborted(); await request.onMessage!(text, options); } } : {}),
-    })));
+    return this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, async signal => {
+      await this.prepareDesktopLayout(id, signal);
+      return instance.handle({
+        ...request, signal,
+        ...(request.onMessage ? { onMessage: async (text, options) => { signal.throwIfAborted(); await request.onMessage!(text, options); } } : {}),
+      });
+    }));
   }
   async controlSession(id: string, request: import("./agent").SessionControlRequest, signal?: AbortSignal) {
     const loaded = this.plugins.get(id);
     if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`插件 ${id} 未就绪，无法控制会话`);
     if (!loaded.instance.sessionOperations?.includes(request.operation)) throw new AgentError(request.operation === "new" ? `插件 ${id} 不支持新建会话` : `插件 ${id} 不支持会话操作：${request.operation}`);
     const instance = loaded.instance;
-    const response = await this.runPluginTask(loaded, signal, async taskSignal => instance.controlSession
-      ? instance.controlSession({ ...request, signal: taskSignal })
-      : { text: `${loaded.record.displayName} 已创建新会话`, sessionId: request.sessionId });
+    const response = await this.runPluginTask(loaded, signal, async taskSignal => {
+      if (request.operation === "new") await this.prepareDesktopLayout(id, taskSignal);
+      return instance.controlSession
+        ? instance.controlSession({ ...request, signal: taskSignal })
+        : { text: `${loaded.record.displayName} 已创建新会话`, sessionId: request.sessionId };
+    });
     if (request.operation === "new" && (typeof response.sessionId !== "string" || !response.sessionId.trim())) throw new AgentError("插件未返回有效的新会话标识，原会话绑定保持不变");
     return response;
   }
