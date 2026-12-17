@@ -133,14 +133,91 @@
     "registryTarballByteIdentical": true,
     "registryIsolatedPayloadFilesVerified": 237,
     "registrySha256": "387ff0e2d082fecbabf6fa2d4a838df36e8937bb6ef9be146a2eeaf8510993d3",
-    "status": ".193 默认定时器自动升级验收进行中。"
+    "status": "已正式发布并完成 registry 完整性及隔离安装复核；.246 真机验收通过；.193 原 MSI 桌面默认定时器自动升级和原快捷方式界面验收通过。"
   },
   "retryNotes": [
     "新增维护源码追溯首次使 9 个旧格式便携包与 MSI 用例失败；修正旧清单兼容后，相关 34 项及完整 3743 项通过。",
     "PowerShell 验收脚本先后缺少 stdin EOF 和 UTF8 输出设置；修正验收脚本后同版维护入口连接原后台通过。",
     "1.0.153 仅作未发布候选；兼容修正后的正式候选采用更高版本 1.0.154。",
     "npm 发布返回已接收，但初次公开查询尚未可用；没有重复上传同一版本。",
-    "正式版本索引先出现、tarball 的旧 404 缓存仍存活（Cache-Control max-age=300）；以 cache 查询参数从同一 registry 下载，确认与候选逐字节一致并隔离安装，.193 仍等待正式默认下载地址返回 200。",
-    "npm 禁止直接安装 remote URL 类型，改为安装从 registry 实际下载并已核验的同一 tarball，没有修改 npm 的限制配置。"
-  ]
+    "正式版本索引先出现、tarball 的旧 404 缓存仍存活（Cache-Control max-age=300）；以 cache 查询参数从同一 registry 下载，确认与候选逐字节一致并隔离安装，随后 .193 正式默认下载地址返回 200，由原桌面直接下载并通过自动升级。",
+    "npm 禁止直接安装 remote URL 类型，改为安装从 registry 实际下载并已核验的同一 tarball，没有修改 npm 的限制配置。",
+    ".193 测试 PowerShell 脚本首次被系统 Restricted 策略拒绝；确认脚本无语法错误后，仅在测试子进程使用 ExecutionPolicy Bypass，未修改系统执行策略。",
+    ".193 下载期间长时间停在 staging；IPv4、IPv6 范围请求均成功，完整下载探测 20 秒收到 2336878 字节后按探测时限结束。没有修改更新器或安装候选文件，原桌面在约 4 分 22 秒内完成下载与自动切换。",
+    ".193 为重新观察默认 30 秒检查，先通过单实例协议正常退出已有托盘桌面 15124，再启动 MSI 原桌面 15900；随后由其内置定时器升级，未手工调用应用更新入口，未重装 MSI。",
+    ".193 验收后移除本次两个计划任务和网络探测临时文件；保留运行中的新版桌面及验收记录。"
+  ],
+  "host193": {
+    "upgrade": {
+      "passed": true,
+      "fromVersion": "1.0.150",
+      "toVersion": "1.0.154",
+      "manualApplyInvoked": false,
+      "controlledTrayRestart": true,
+      "preTestDesktopPids": [
+        15124
+      ],
+      "trigger": "MSI 原桌面托盘启动后的默认定时器",
+      "startedUtc": "2026-12-17T11:39:38.3455514Z",
+      "finishedUtc": "2026-12-17T11:44:00.6973028Z",
+      "oldPid": 15900,
+      "oldExited": true,
+      "newPid": 23036,
+      "executable": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.154\\agent-bridge-desktop.exe",
+      "sourceCommit": "8c96cb9ded1ab5ce9bed6a4fed053921936e5c62",
+      "registryIntegrity": "sha512-o2Q3zxMpZMdWqcQLgW+C/z0s1TigC0+vZckZZJn0Eiwp7C64ryrPF/ySCqz9Z+YDeHGv18IPFgJYSaDC/Hnwsg==",
+      "payloadFiles": 237,
+      "maintenanceEntry": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.154\\maintenance\\entry.js",
+      "originalMsiFilesUnchanged": true,
+      "daemonPid": 14820,
+      "health": "ok",
+      "unchangedProcessCount": 33,
+      "identityAndBindingsUnchanged": true,
+      "bridgeAid": "bridge-u6t3ro.agentid.cn",
+      "updateLog": "2026/12/17 19:43:57 +08:00 桌面已升级至 1.0.154\r\n"
+    },
+    "ui": {
+      "passed": true,
+      "version": "版本 1.0.154",
+      "pid": 23036,
+      "executable": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.154\\agent-bridge-desktop.exe",
+      "shortcut": "C:\\Users\\molian\\Desktop\\Agent Bridge 桌面.lnk",
+      "shortcutTarget": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop\\agent-bridge-desktop.exe",
+      "bridgeAid": "bridge-u6t3ro.agentid.cn",
+      "entryVisible": true,
+      "bridgeCardVisible": true,
+      "sendVisible": true,
+      "friendMessageSent": false,
+      "time": "2026-12-17T11:44:22.1429798Z"
+    },
+    "registryPayloadManifestByteIdentical": true,
+    "manifestSha256": "67d3075326e6431756a30a9820579935701d0561947fde498b03234efd7e9fe0",
+    "defaultTarballUrlStatus": 200,
+    "timeline": {
+      "samples": 123,
+      "first": {
+        "time": "2026-12-17T11:39:40.4400366Z",
+        "pointer": null,
+        "pids": [
+          15900
+        ]
+      },
+      "last": {
+        "time": "2026-12-17T11:43:58.0481176Z",
+        "pointer": "1.0.154",
+        "pids": [
+          23036
+        ]
+      }
+    },
+    "cleanup": {
+      "testTasksRemoved": true,
+      "remainingTestTasks": [],
+      "desktopPid": 23036,
+      "trackedProcessesUnchanged": 33,
+      "health": "ok",
+      "systemExecutionPolicy": "Restricted"
+    },
+    "scope": "验证 MSI 旧桌面从正式 npm 自动升级及原快捷方式打开新版；.193 未发送好友消息，真实发送与独立收件闭环在 .246 完成。"
+  }
 }
