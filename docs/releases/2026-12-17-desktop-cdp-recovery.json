@@ -1,0 +1,61 @@
+{
+  "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+  "status": "部分包已发布，后续发布与正式升级验收进行中",
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.113",
+      "filename": "agent-bridge-aun-1.0.113.tgz",
+      "integrity": "sha512-arhG0hpJcfCixSGk56sGVAhHGrQ4o5r1es8QTZ00TcbSlbnEV/WbVr/abdXtN18Z/6P+NqXq/ytYYVI2eQbYkQ==",
+      "shasum": "e7a6ad0dc6121e8bd5eb31934c6b71605713bb61",
+      "files": {
+        "dist/src-ts/cli.js": "af7e81b8c3f862257034320680dc638dca068b282d40b7530061939a19254a38",
+        "dist/src-ts/desktop-layouts/builtin.js": "0727e184d0ed8ca57cdd92e15bef48fdeb057f8179498e0d687bd60b730cf1b3",
+        "dist/src-ts/desktop-layouts/local.js": "3726a74ad09a0561f56fefe7492cce3f75d34a230fecc3556f875aa165bb4796",
+        "dist/src-ts/desktop-layouts/service.js": "3a35be0b7fbb27d729fa8a208a6a5ef4a235b1d9f8b973eac817457f457d4998",
+        "dist/src-ts/desktop-process-manager.js": "ddc4d72320e02079c1df0364b4171f03209940d6a09b05decbfb70fe1c8727cb",
+        "dist/src-ts/plugins/desktop-launch.js": "05495f563883f56d0810b611072d601bb857cf6efe83d9a353910031ede0539d",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "package.json": "dfc7d29634cb8f87e6b3305103bb9ab5bdc6acf37681c2a83e0ce43832992fb6"
+      },
+      "fileCount": 122,
+      "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "previousVersion": "1.0.111",
+      "registryVerified": true,
+      "registryVerifiedAt": "2026-12-17T05:47:01.506Z"
+    }
+  ],
+  "prepublishVerification": "../verification/2026-12-17-desktop-cdp-final-prepublish.json",
+  "registryInstallVerification": {
+    "ok": true,
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.113",
+        "integrity": "sha512-arhG0hpJcfCixSGk56sGVAhHGrQ4o5r1es8QTZ00TcbSlbnEV/WbVr/abdXtN18Z/6P+NqXq/ytYYVI2eQbYkQ==",
+        "tarballVerified": true
+      }
+    ]
+  },
+  "acceptedRequests": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.113",
+      "previousVersion": "1.0.111",
+      "acceptedAt": "2026-12-17T05:42:49Z",
+      "httpStatus": 202,
+      "source": "npm debug 日志"
+    },
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.48",
+      "previousVersion": "1.0.47",
+      "acceptedAt": "2026-12-17T05:47:06.403Z",
+      "source": "npm publish返回0"
+    }
+  ],
+  "officialHostVerification": {
+    "246": "已请求通过正式接口检查后台更新，结果待核对",
+    "225": "未手工部署，仅允许正式 npm 更新"
+  }
+}
