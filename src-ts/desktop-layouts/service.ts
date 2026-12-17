@@ -228,10 +228,10 @@ export class DesktopLayoutService {
   async publisherState(): Promise<LayoutPublishRecord[]> { return (await this.getPublisher()).state(); }
 
   captureLocal(pluginId: string, signal?: AbortSignal): Promise<{ source: "local"; path: string; profile: LayoutProfile; sha256: string; probes: Record<string, LayoutProbe>; validation: "read-only" }> {
+    const binding = this.bindings.get(pluginId), adapter = binding?.adapter, generation = binding?.generation;
     const pending = this.localCaptureQueue.catch(() => {}).then(async () => {
-      const binding = this.bindings.get(pluginId), adapter = binding?.adapter;
       if (!binding || !adapter || !adapter.operations.length) throw Object.assign(new Error("插件未连接或不支持本机布局采集"), { statusCode: 409 });
-      const combined = AbortSignal.any([binding.generation.signal, AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+      const combined = AbortSignal.any([generation!.signal, AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
       const ensureActive = () => {
         combined.throwIfAborted();
         if (this.closed || !binding.active || this.bindings.get(pluginId) !== binding) throw new Error("插件已停止，旧桌面布局采集已失效");
@@ -349,13 +349,14 @@ export class DesktopLayoutService {
         ensureActive(identity);
         signal?.throwIfAborted();
         if (local) {
+          const candidates = [local, ...builtinLayoutCandidates(identity)];
           await this.loadSnapshot();
           ensureActive(identity);
           this.resolutions.set(pluginId, { identity, updatedAt: this.options.now?.() ?? Date.now(), status: "cached",
-            profiles: [{ source: "local", version: identity.desktopVersion, revision: local.profile.revision, sha256: local.sha256 }] });
+            profiles: candidates.map(candidate => ({ source: candidate.source, version: identity.desktopVersion, revision: candidate.profile.revision, sha256: candidate.sha256 })) });
           await this.saveStatuses();
           ensureActive(identity);
-          return { status: "cached", candidates: [local] };
+          return { status: "cached", candidates };
         }
         if (!config.layoutPublisherAid) return { status: "disabled", candidates: [], errorCode: "LAYOUT_SYNC_DISABLED" };
         const generation = binding.generation;

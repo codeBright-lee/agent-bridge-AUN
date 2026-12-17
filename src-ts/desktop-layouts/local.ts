@@ -30,7 +30,9 @@ export class LocalDesktopLayouts {
   async read(identity: LayoutIdentity, pluginVersion?: string): Promise<CachedLayoutCandidate | undefined> {
     const bytes = await this.bytes();
     if (!bytes) return;
-    const profile = parseLayoutProfile(bytes, LOCAL_LAYOUT_AID);
+    let profile: LayoutProfile;
+    try { profile = parseLayoutProfile(bytes, LOCAL_LAYOUT_AID); }
+    catch { return; } // 损坏候选不参与执行；重新采集时保留原始内容作为备份。
     if (profile.identity.pluginId !== identity.pluginId) throw new Error("本机布局属于其他插件");
     if (profile.identity.desktopVersion !== identity.desktopVersion || profile.identity.platform !== identity.platform
       || profile.identity.channel !== identity.channel || profile.identity.language !== identity.language) return;

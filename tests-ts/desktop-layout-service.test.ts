@@ -243,3 +243,64 @@ test("本机采集失败保留原布局，成功更新保留上一份", async ()
     assert.equal(JSON.parse(await readFile(file, "utf8")).controls.input.attributes["aria-label"], "新输入框");
   } finally { service.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("损坏本机布局不阻断原生流程并可重新采集，损坏内容保留备份", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-local-corrupt-"));
+  const dataDir = join(root, "plugin-data"), directory = join(dataDir, "desktop-layouts");
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.58" });
+  const binding = service.bind("qwenwork", dataDir, {
+    operations: ["chat"], versions: async () => ({ running: identity }),
+    inspect: async () => ({ state: "idle", identity, controls: { input: { attributes: { role: "textbox" } } } }),
+    probe: async () => ({ ok: true, reason: "通过", controls: {} }),
+  });
+  try {
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "local.json"), "{未完整写入");
+    assert.equal((await binding.context.resolve(identity)).status, "disabled");
+    const captured = await service.captureLocal("qwenwork");
+    assert.equal((await binding.context.resolve(identity)).candidates[0].sha256, captured.sha256);
+    assert.equal(await readFile(join(directory, "local.json.previous"), "utf8"), "{未完整写入");
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("本机布局优先后仍提供内置候选供控件失效回退", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-local-fallback-"));
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.59" });
+  const current = { ...identity, pluginId: "doubao", desktopVersion: "2.40.20" } as LayoutIdentity;
+  const binding = service.bind("doubao", join(root, "data"), {
+    operations: ["new-session"], versions: async () => ({ running: current }),
+    inspect: async () => ({ state: "idle", identity: current, controls: { "new-session": { attributes: { "data-testid": "旧入口" } } } }),
+    probe: async () => ({ ok: true, reason: "通过", controls: {} }),
+  });
+  try {
+    await service.captureLocal("doubao");
+    const result = await binding.context.resolve(current);
+    assert.equal(result.candidates[0].source, "local");
+    assert.ok(result.candidates.slice(1).some(candidate => candidate.source === "builtin" && candidate.profile.controls["new-session"]?.ancestor?.attributes?.["data-testid"] === "create_conversation_button"));
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("排队的本机采集不能跨重载采集新绑定实例", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-local-queue-"));
+  const service = new DesktopLayoutService({ stateDir: root });
+  let entered!: () => void, release!: () => void, nextReads = 0;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const adapter = {
+    operations: ["chat" as const], versions: async () => ({ running: identity }),
+    inspect: async () => ({ state: "idle" as const, identity, controls: { input: { attributes: { role: "textbox" } } } }),
+    probe: async () => ({ ok: true, reason: "通过", controls: {} }),
+  };
+  const old = service.bind("qwenwork", join(root, "old"), { ...adapter, inspect: async () => { entered(); await gate; return adapter.inspect(); } });
+  try {
+    const first = assert.rejects(service.captureLocal("qwenwork"), /失效|重新绑定/);
+    await started;
+    const queued = service.captureLocal("qwenwork");
+    const rejected = assert.rejects(queued, /失效|重新绑定/);
+    old.revoke();
+    service.bind("qwenwork", join(root, "new"), { ...adapter, inspect: async () => { nextReads++; return adapter.inspect(); } });
+    release(); await first; await rejected;
+    assert.equal(nextReads, 0);
+    await assert.rejects(readFile(join(root, "new", "desktop-layouts", "local.json")), { code: "ENOENT" });
+  } finally { release(); service.close(); await rm(root, { recursive: true, force: true }); }
+});
