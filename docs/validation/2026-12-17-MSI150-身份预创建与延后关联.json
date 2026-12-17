@@ -1,0 +1,430 @@
+{
+  "说明": "本轮仅交付 MSI，未发布 npm；.193 未执行安装，由用户手动验收。",
+  "sourceCommit": "fbae03aaf2b02bfbd2ab06a8d39534c3e9255d62",
+  "installerVersion": "1.0.150",
+  "msiSha256": "312e7c21633e3dc27dbb048cdcf6d11fa3ef3900ab79b5333063b85564d81931",
+  "bytes": 116139868,
+  "windowsTests": {
+    "tests": 169,
+    "passed": 168,
+    "failed": 0,
+    "skipped": 1,
+    "uiPassed": 150,
+    "cliExitCode": 0,
+    "skippedReason": "该测试只检查非 Windows 拒绝修改，Windows 平台不适用。"
+  },
+  "verification": {
+    "passed": true,
+    "verifiedPortableFiles": 3332,
+    "verifiedDesktopFiles": 218,
+    "historyBackVerified": true,
+    "aidVerification": {
+      "passed": true,
+      "names": [
+        "bridge",
+        "workbuddy",
+        "qwenwork",
+        "doubao",
+        "dsh",
+        "dsh-chrome",
+        "chatgpt",
+        "zcode",
+        "hermes",
+        "mobile"
+      ],
+      "checkedAids": 1000
+    }
+  },
+  "live": {
+    "passed": true,
+    "bridgeAid": "bridge-qivswd.agentid.cn",
+    "agents": {
+      "doubao": "doubao-dqrdmz.agentid.cn",
+      "workbuddy": "workbuddy-9jhyov.agentid.cn",
+      "qwenwork": "qwenwork-a9uvta.agentid.cn",
+      "dsh": "dsh-pldjgs.agentid.cn"
+    },
+    "executables": {
+      "doubao": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe",
+      "workbuddy": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe",
+      "qwenwork": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.6.2-26121502\\QwenWorkCN.exe",
+      "dsh": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+    },
+    "before": [
+      {
+        "pid": 1380,
+        "created": "2026-12-17T05:35:55.0921290Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 3792,
+        "created": "2026-12-17T05:35:43.4314350Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 5356,
+        "created": "2026-12-17T05:35:55.2907100Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 5484,
+        "created": "2026-12-17T09:34:32.7735800Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 5664,
+        "created": "2026-12-17T09:34:12.2656670Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 6212,
+        "created": "2026-12-17T05:35:55.3085540Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 6372,
+        "created": "2026-12-17T09:34:12.5186270Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 6772,
+        "created": "2026-12-17T09:34:12.5181690Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 7344,
+        "created": "2026-12-17T09:34:11.1578570Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 7552,
+        "created": "2026-12-17T09:34:12.1645610Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 8224,
+        "created": "2026-12-17T05:35:55.7746220Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 9388,
+        "created": "2026-12-17T09:34:11.1315910Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 9844,
+        "created": "2026-12-17T09:34:12.2004480Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 10284,
+        "created": "2026-12-17T05:35:39.5265750Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 10608,
+        "created": "2026-12-17T05:37:07.8927780Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 10688,
+        "created": "2026-12-17T05:37:07.8984400Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 10692,
+        "created": "2026-12-17T09:34:12.1365720Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 10868,
+        "created": "2026-12-17T05:35:44.0542190Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 11224,
+        "created": "2026-12-17T05:37:07.4940690Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 12000,
+        "created": "2026-12-17T05:37:08.2808630Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 14420,
+        "created": "2026-12-17T05:35:43.4672610Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 15108,
+        "created": "2026-12-17T09:34:12.3846190Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 15712,
+        "created": "2026-12-17T05:35:43.3483190Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 16436,
+        "created": "2026-12-17T09:34:42.9623750Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 17240,
+        "created": "2026-12-17T09:34:12.5069590Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 17876,
+        "created": "2026-12-17T09:34:34.7736580Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 17904,
+        "created": "2026-12-17T09:34:12.5661560Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 18148,
+        "created": "2026-12-17T05:35:56.3408280Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 18520,
+        "created": "2026-12-17T09:34:42.5109690Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 18692,
+        "created": "2026-12-17T05:35:48.9960480Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 18864,
+        "created": "2026-12-17T05:37:07.9446680Z",
+        "name": "DeepSeek Harness.exe"
+      }
+    ],
+    "after": [
+      {
+        "pid": 1380,
+        "created": "2026-12-17T05:35:55.0921290Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 3792,
+        "created": "2026-12-17T05:35:43.4314350Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 5356,
+        "created": "2026-12-17T05:35:55.2907100Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 5484,
+        "created": "2026-12-17T09:34:32.7735800Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 5664,
+        "created": "2026-12-17T09:34:12.2656670Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 6212,
+        "created": "2026-12-17T05:35:55.3085540Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 6372,
+        "created": "2026-12-17T09:34:12.5186270Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 6772,
+        "created": "2026-12-17T09:34:12.5181690Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 7344,
+        "created": "2026-12-17T09:34:11.1578570Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 7552,
+        "created": "2026-12-17T09:34:12.1645610Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 8224,
+        "created": "2026-12-17T05:35:55.7746220Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 9388,
+        "created": "2026-12-17T09:34:11.1315910Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 9844,
+        "created": "2026-12-17T09:34:12.2004480Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 10284,
+        "created": "2026-12-17T05:35:39.5265750Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 10608,
+        "created": "2026-12-17T05:37:07.8927780Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 10688,
+        "created": "2026-12-17T05:37:07.8984400Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 10692,
+        "created": "2026-12-17T09:34:12.1365720Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 10868,
+        "created": "2026-12-17T05:35:44.0542190Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 11224,
+        "created": "2026-12-17T05:37:07.4940690Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 12000,
+        "created": "2026-12-17T05:37:08.2808630Z",
+        "name": "DeepSeek Harness.exe"
+      },
+      {
+        "pid": 14420,
+        "created": "2026-12-17T05:35:43.4672610Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 15108,
+        "created": "2026-12-17T09:34:12.3846190Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 15712,
+        "created": "2026-12-17T05:35:43.3483190Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 16436,
+        "created": "2026-12-17T09:34:42.9623750Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 17240,
+        "created": "2026-12-17T09:34:12.5069590Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 17876,
+        "created": "2026-12-17T09:34:34.7736580Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 17904,
+        "created": "2026-12-17T09:34:12.5661560Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 18148,
+        "created": "2026-12-17T05:35:56.3408280Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 18520,
+        "created": "2026-12-17T09:34:42.5109690Z",
+        "name": "Doubao.exe"
+      },
+      {
+        "pid": 18692,
+        "created": "2026-12-17T05:35:48.9960480Z",
+        "name": "QwenWorkCN.exe"
+      },
+      {
+        "pid": 18864,
+        "created": "2026-12-17T05:37:07.9446680Z",
+        "name": "DeepSeek Harness.exe"
+      }
+    ],
+    "bindings": {
+      "bridge-qivswd.agentid.cn": "manager",
+      "doubao-dqrdmz.agentid.cn": "doubao"
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "adapter": "doubao",
+        "transport": "cdp",
+        "port": 64504,
+        "cdp": true
+      }
+    },
+    "messagesSent": 0,
+    "verificationNotes": "进程快照按实际发现的执行文件名查询；当时 WorkBuddy 未运行。豆包已有 CDP，延后关联复用现有连接，本次不发送聊天消息。"
+  },
+  "delivery": {
+    "Passed": true,
+    "DeliveredPath": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.150.msi",
+    "Sha256": "312e7c21633e3dc27dbb048cdcf6d11fa3ef3900ab79b5333063b85564d81931",
+    "Bytes": 116139868,
+    "Removed": [
+      "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.149.msi"
+    ],
+    "Remaining": [
+      {
+        "FullName": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.150.msi",
+        "Length": 116139868
+      }
+    ],
+    "InstallationExecuted": false
+  },
+  "cleanup": {
+    "dailyPid": 12812,
+    "isolatedStopped": true,
+    "dailyHealth": "ok",
+    "scheduledTasksRemoved": true,
+    "passed": true
+  },
+  "localTests": {
+    "sourceCommit": "fbae03aaf2b02bfbd2ab06a8d39534c3e9255d62",
+    "buildPackagesPassed": true,
+    "targeted": {
+      "tests": 168,
+      "passed": 167,
+      "failed": 0,
+      "skipped": 1
+    },
+    "full": {
+      "tests": 3729,
+      "passed": 3687,
+      "failed": 0,
+      "skipped": 42,
+      "concurrency": 8
+    },
+    "timingRetest": {
+      "note": "默认并发一次 pending ack 时间断言耗时145ms，超过100ms；未改代码或断言，专项及整套限制并发复测均通过。",
+      "tests": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "diffCheckPassed": true
+  }
+}
