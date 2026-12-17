@@ -21,10 +21,12 @@ function agentTable(agents: AgentAbility[]): string {
     const abilities = agent.abilityStatus === "known"
       ? [...tasks.map(ability => ability.name), ...(other ? [`其他 ${other} 项`] : [])].join("、") || "未声明"
       : agent.abilityReason || "能力未知";
-    return `| ${[agent.id, agent.displayName, statuses[agent.status], agent.callable ? "是" : "否", abilities, agent.aids.join("、") || "未绑定", agent.reason || "—"].map(cell).join(" | ")} |`;
+    const connection = agent.connection ? `CDP ${agent.connection.host}:${agent.connection.port}` : "端口未知";
+    return `| ${[agent.id, agent.displayName, statuses[agent.status], agent.callable ? "是" : "否", connection, abilities, agent.aids.join("、") || "未绑定", agent.reason || "—"].map(cell).join(" | ")} |`;
   });
-  return ["本机桌面 Agent", "", "| 桌面ID | 名称 | 状态 | 可调用 | 声明的任务能力 | 绑定 AID | 说明 |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows,
+  return ["本机桌面 Agent", "", "| 桌面ID | 名称 | 状态 | 可调用 | 实际连接地址 | 声明的任务能力 | 绑定 AID | 说明 |", "| --- | --- | --- | --- | --- | --- | --- | --- |", ...rows,
     "", "表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。",
+    "连接地址属于桥接所在主机，仅反映本次查询；端口未知不能按默认端口判断监听失败。",
     "生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。",
     "能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。"].join("\n");
 }

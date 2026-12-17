@@ -1029,7 +1029,7 @@ export class PluginManager {
       ...await this.currentAgentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
   }
-  private async currentAgentAvailability(id: string, config: Readonly<Record<string, unknown>>, status: string): Promise<{ available: boolean; reason: string }> {
+  private async currentAgentAvailability(id: string, config: Readonly<Record<string, unknown>>, status: string): Promise<Pick<AgentAbility, "available" | "reason" | "connection">> {
     const loaded = this.plugins.get(id);
     if (!loaded?.instance || status !== "ready" || !["qwenwork", "workbuddy", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt"].includes(id)) return agentAvailability(id, config, status);
     const instance = loaded.instance;
@@ -1038,7 +1038,14 @@ export class PluginManager {
     catch { return { available: false, reason: "Agent 健康状态读取失败" }; }
     const current = this.plugins.get(id);
     if (current?.instance !== instance || current.record.status !== status) return { available: false, reason: "插件状态已变化，请重新扫描" };
-    return agentAvailability(id, config, current.record.status, health);
+    const availability = await agentAvailability(id, config, current.record.status, health);
+    const details = health.details;
+    // 只发布当前已连接的实际端口，千问中继模式中的 CDP 默认值不是监听地址。
+    const port = details?.transport === "cdp" ? details.port : id === "qwenwork" && !details?.relayTarget && !config.relayTarget ? details?.cdpPort : undefined;
+    const connection: AgentAbility["connection"] = health.status === "ready" && typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535
+      ? { transport: "cdp", host: "127.0.0.1", port } : undefined;
+    if (this.plugins.get(id)?.instance !== instance || current.record.status !== status) return { available: false, reason: "插件状态已变化，请重新扫描" };
+    return { ...availability, ...(connection ? { connection } : {}) };
   }
   private async authorizedManagementConfig(pluginId: string, peerId: string, recipientId?: string): Promise<Record<string, unknown>> {
     const config = await this.config(pluginId);

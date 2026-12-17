@@ -31,6 +31,8 @@ export interface AgentAbility {
   capabilities: string[];
   aids: string[];
   callable: boolean;
+  /** 本次健康检查确认的桥接主机本地 CDP 地址；缺失时端口未知，不得用默认配置补齐。 */
+  connection?: { transport: "cdp"; host: "127.0.0.1"; port: number };
   /** 本机插件声明的只读摘要，不代表 AUN 已发布或已获调用授权。 */
   abilities?: Pick<PluginAbilityDefinition, "path" | "name" | "summary">[];
   abilityStatus?: "known" | "unavailable" | "error";

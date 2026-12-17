@@ -19,6 +19,7 @@ export function managerHelp(error?: string) {
     instructions: [
       "通过 AUN 文本消息调用：将完整 command 作为消息正文发送给本管理 AID；/abcall 不是 AUN Ability 路径。",
       "人阅读发送 /ablist 查看表格；Agent 先发送 /ablist --json，从 agents[].id 选择本机桌面，并确认 callable 为 true；桌面ID 不是 AID 或显示名。",
+      "agents[].connection 是本次健康检查确认的桥接主机本地 CDP 地址，port 为实际监听端口，可能动态变化；缺失表示端口未知，禁止以默认端口补齐或据此判定监听失败。该本地地址不属于调用方主机；任务仍通过 /abcall 派发。",
       "按 agents[].abilities 的 path、name、summary 匹配任务。例如生图必须 abilityStatus 为 known 且含 agent/image/generate，视频需 agent/video/generate，文档需 agent/document/generate。chat、通用 task 或桌面名称不能代替具体能力声明。",
       "abilityStatus=known 表示成功读取本机声明，abilities=[] 表示未声明；unavailable 表示未就绪，error 表示读取失败，字段缺失表示旧后台能力未知。声明不代表 AUN 已发布或已授权，也不保证底层账号、本次生成必定成功。",
       "任务格式：/abcall <桌面ID> <消息正文>。例如 /abcall workbuddy 请生成一张夕阳下海边灯塔的图片。正文不能为空，可包含换行，并可随消息携带附件。",
