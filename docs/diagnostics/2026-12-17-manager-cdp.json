@@ -1,18 +1,19 @@
 {
-  "sourceCommit": "a330661945077c9cec757e1663d5e5c0116a03d9",
-  "candidateSha256": "e55f9a98c233cb019af7e1dbaa5099ab88276d5d0cf657bb2178661adae7a79d",
-  "validationMode": "隔离宿主加载候选后台和管理员，复用已安装 WorkBuddy 并连接真实 CDP；入口通道仅在进程内投递，不向外部 AUN 发消息",
+  "sourceCommit": "624ae1329fd317f1e53daa10fd10c6046dc5b62a",
+  "initialFixCommit": "a330661945077c9cec757e1663d5e5c0116a03d9",
+  "candidateSha256": "23dcecf16215a54408ec69f23fa686702565552028179a1637ae230761064ea4",
+  "validationMode": "隔离宿主加载候选后台、管理员与 AUN 目录处理代码，复用已安装 WorkBuddy 并连接真实 CDP；通道仅在进程内投递，不向外部 AUN 发消息",
   "productionPackagesChanged": false,
   "tests": {
-    "passed": 3658,
+    "passed": 3667,
     "failed": 0,
     "skipped": 42
   },
   "hosts": [
     {
       "host": "DESKTOP-HANKUMD",
-      "sourceCommit": "a330661945077c9cec757e1663d5e5c0116a03d9",
-      "pluginVersion": "1.1.52",
+      "sourceCommit": "624ae1329fd317f1e53daa10fd10c6046dc5b62a",
+      "pluginVersion": "1.1.53-test.20261217.1",
       "port": 55868,
       "ok": true,
       "listConnection": {
@@ -26,6 +27,11 @@
         "port": 55868
       },
       "table": "本机桌面 Agent\n\n| 桌面ID | 名称 | 状态 | 可调用 | 实际连接地址 | 声明的任务能力 | 绑定 AID | 说明 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| workbuddy | workbuddy | 就绪 | 是 | CDP 127.0.0.1:55868 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 6 项 | 未绑定 | — |\n\n表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。\n连接地址属于桥接所在主机，仅反映本次查询；端口未知不能按默认端口判断监听失败。\n生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。\n能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。",
+      "aunCatalogConnection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 55868
+      },
       "page": {
         "title": "WorkBuddy",
         "type": "page"
@@ -33,7 +39,7 @@
     },
     {
       "host": "DESKTOP-807RE41",
-      "sourceCommit": "a330661945077c9cec757e1663d5e5c0116a03d9",
+      "sourceCommit": "624ae1329fd317f1e53daa10fd10c6046dc5b62a",
       "pluginVersion": "1.1.52",
       "port": 62660,
       "ok": true,
@@ -48,6 +54,11 @@
         "port": 62660
       },
       "table": "本机桌面 Agent\n\n| 桌面ID | 名称 | 状态 | 可调用 | 实际连接地址 | 声明的任务能力 | 绑定 AID | 说明 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| workbuddy | workbuddy | 就绪 | 是 | CDP 127.0.0.1:62660 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 6 项 | 未绑定 | — |\n\n表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。\n连接地址属于桥接所在主机，仅反映本次查询；端口未知不能按默认端口判断监听失败。\n生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。\n能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。",
+      "aunCatalogConnection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 62660
+      },
       "page": {
         "title": "WorkBuddy",
         "type": "page"
