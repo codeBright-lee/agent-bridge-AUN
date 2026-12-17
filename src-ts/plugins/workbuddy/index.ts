@@ -28,7 +28,7 @@ export const workbuddyManifest = {
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
 
-export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
+export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number; nativeInput?: boolean }
 type Transport = "auto" | "cli" | "cdp";
 type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop" | "desktopStartup"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts" | "desktopCollaboration">>;
 
@@ -564,7 +564,7 @@ export class WorkbuddyPlugin {
     });
   }
 
-  private async complete(request: AgentRequest, modelRequest = false, expectedBlankTaskToken?: string, nativeInput = modelRequest): Promise<AgentResponse> {
+  private async complete(request: AgentRequest, modelRequest = false, expectedBlankTaskToken?: string, nativeInput = modelRequest || this.options.nativeInput !== false): Promise<AgentResponse> {
     let stage = "连接 WorkBuddy 桌面";
     try {
       await this.releaseStaleAbilityTask();

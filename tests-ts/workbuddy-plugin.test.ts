@@ -215,6 +215,24 @@ test("WorkBuddy 续接选项点击前再次核对桌面会话", async () => {
 });
 import { runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
+
+test("WorkBuddy 普通聊天复用原生编辑器输入，不依赖桌面按键焦点", async () => {
+  const received: string[] = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    direct: async () => { throw new Error("不应绕过结构化发送"); },
+    complete: async (request, _expert, _newTask, _expectedId, _blankToken, nativeInput) => {
+      assert.equal(nativeInput, true, "普通聊天也必须使用已经验证的 Slate 输入路径");
+      received.push(request.task);
+      return { text: "已收到" };
+    },
+  } });
+  await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    assert.equal((await plugin.handle({ task: "连接验收" })).text, "已收到");
+    assert.deepEqual(received, ["连接验收"]);
+  } finally { await plugin.deactivate("reload"); }
+});
 import { WorkbuddyCdpClient, chineseLocaleScript } from "../src-ts/plugins/workbuddy/cdp-client";
 
 test("WorkBuddy 连接只保存中文语言偏好，不重载或导航桌面任务", () => {
@@ -1429,7 +1447,14 @@ test("workbuddy CDP 新建接受旧版界面清空消息并取消旧任务选中
 test("workbuddy CDP 新建时立即分配会话 ID 后允许发送首条消息", async () => {
   let conversationId = "old-conversation";
   let messages = 1;
-  const editor: any = { innerText: "", focus() {}, querySelector: () => null, __reactFiberTest: { memoizedProps: { get viewConversationId() { return conversationId; } } }, cloneNode: () => ({ textContent: "", querySelectorAll: () => [{ remove() {} }] }) };
+  const editor: any = {
+    innerText: "", focus() {}, querySelector: () => null,
+    __reactFiberTest: { memoizedProps: {
+      get viewConversationId() { return conversationId; },
+      editor: { string: () => editor.innerText, start: () => 0, end: () => 0, select() {}, insertText(text: string) { editor.innerText = text; } },
+    } },
+    cloneNode: () => ({ textContent: editor.innerText, querySelectorAll: () => [{ remove() {} }] }),
+  };
   const createButton = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { conversationId = "new-conversation"; messages = 0; } };
   const sendButton = { disabled: false, click() {} };
   const document = {
@@ -1439,7 +1464,7 @@ test("workbuddy CDP 新建时立即分配会话 ID 后允许发送首条消息",
   };
   const client = new WorkbuddyCdpClient({ timeoutMs: 500 }) as any;
   client.evaluate = async (expression: string) => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" }, window: { getSelection() {} } });
-  client.cdp = async (_method: string, params: any) => { if (params.text) editor.innerText = params.text; };
+  client.cdp = async () => { assert.fail("原生输入不应依赖桌面按键"); };
   let bound: unknown;
   client.waitForReply = async (...args: unknown[]) => { bound = args[7]; return { text: "已完成" }; };
   client.connected = () => true;
@@ -1461,7 +1486,14 @@ test(`WorkBuddy 新建逻辑会话后专家召唤${mode}分配 ID 时校验专�
   let summoned = false;
   let searchReady = mode !== "搜索延迟" && mode !== "搜索回退" && mode !== "搜索失败";
   const listeners = new Map<string, () => void>();
-  const editor = { innerText: "", focus() {}, querySelector: () => null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }), __reactFiberTest: { memoizedProps: { get viewConversationId() { return editorId; } } } };
+  const editor: any = {
+    innerText: "", focus() {}, querySelector: () => null,
+    cloneNode: () => ({ textContent: editor.innerText, querySelectorAll: () => [] }),
+    __reactFiberTest: { memoizedProps: {
+      get viewConversationId() { return editorId; },
+      editor: { string: () => editor.innerText, start: () => 0, end: () => 0, select() {}, insertText(text: string) { editor.innerText = text; } },
+    } },
+  };
   const create = { textContent: "新建任务", disabled: false, getAttribute: () => null, click() { selected = editorId = "new-conversation"; messages = 0; } };
   const send = { disabled: false, click() { sentTo = selected; } };
   const summon = { getAttribute: () => null, click() {

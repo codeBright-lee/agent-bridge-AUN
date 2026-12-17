@@ -52,7 +52,7 @@ export class ZcodePlugin {
       },
     }))];
   }
-  private delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity });
+  private delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity, nativeInput: false });
   private active = false;
   private process?: ManagedDesktopProcess;
 
@@ -106,7 +106,7 @@ export class ZcodePlugin {
         }
       };
     }
-    this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity });
+    this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity, nativeInput: false });
     // 内部复用 WorkBuddy 适配器时，不能继承宿主注入的 WorkBuddy 端口。
     await this.delegate.activate({ ...context, runtime: { ...context.runtime, ports: { ...context.runtime?.ports, workbuddy: activePort } }, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
     activating = false;
@@ -125,7 +125,7 @@ export class ZcodePlugin {
       this.active = false;
       this.layoutExecutable = undefined;
       this.identity = undefined;
-      this.delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity });
+      this.delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity, nativeInput: false });
       if (!options?.preserveDesktop) await terminateOwnedProcess(child);
     }
   }
