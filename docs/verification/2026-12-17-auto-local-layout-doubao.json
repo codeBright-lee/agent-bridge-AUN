@@ -1,0 +1,189 @@
+{
+  "scope": "隔离 PluginManager 普通调用自动生成与复用本机布局；不含常驻升级、AUN Peer 回传或实际附件",
+  "localTests": {
+    "tests": 283,
+    "pass": 283,
+    "fail": 0,
+    "skipped": 0
+  },
+  "hosts": [
+    {
+      "host": ".246",
+      "sourceCommit": "6c82c5d315665dd648700baed415d687c9923bba",
+      "startedAt": "2026-12-17T06:56:21.997Z",
+      "pluginVersion": "1.0.59",
+      "residentPluginChanged": false,
+      "publisherConfigured": false,
+      "publicReads": 0,
+      "publicWrites": 0,
+      "ok": true,
+      "rounds": [
+        {
+          "round": 1,
+          "text": "唯一验收码及 37"
+        },
+        {
+          "round": 2,
+          "text": "唯一验收码及 74"
+        }
+      ],
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.40.20",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "capture": {
+        "sha256": "9a45b76853cde146660987809186d248ff74c116a178a9f74619f997cde9df2d",
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-testid": "chat_input_input"
+            }
+          },
+          "new-session": {
+            "attributes": {
+              "role": "button"
+            },
+            "ancestor": {
+              "attributes": {
+                "data-testid": "create_office_task_button"
+              }
+            }
+          }
+        },
+        "revision": 1
+      },
+      "regeneration": {
+        "sameVersion": true,
+        "revision": 2,
+        "previousPreserved": true
+      },
+      "reloadedHash": "79136dbc2147d241f48b99ba96b67b75958876a434ba3f09d00afdeeef8af733",
+      "resolution": {
+        "identity": {
+          "pluginId": "doubao",
+          "desktopVersion": "2.40.20",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "updatedAt": 1797490592939,
+        "status": "cached",
+        "profiles": [
+          {
+            "source": "local",
+            "version": "2.40.20",
+            "revision": 2,
+            "sha256": "79136dbc2147d241f48b99ba96b67b75958876a434ba3f09d00afdeeef8af733"
+          },
+          {
+            "source": "builtin",
+            "version": "2.40.20",
+            "revision": 1,
+            "sha256": "dea2d6c9c5bb9501bf5f12c35fb095a72947a1e7b1b59411905d9a4492062072"
+          },
+          {
+            "source": "builtin",
+            "version": "2.40.20",
+            "revision": 1,
+            "sha256": "622ff8ddae2ac5039a1079313079097bcfc4df75ee07eb07f1348a1ce4043fad"
+          }
+        ]
+      },
+      "finishedAt": "2026-12-17T06:56:37.794Z",
+      "archiveSha256": "012c9017af15ce6284f3e68ffe459eb712660f618f70d7d391c29246495a3622",
+      "nativeSessionIdSha256": "8c47a1ed7b0bc5628ce09751a17f934979846d509687cce372d6d9cc68f0daa1"
+    },
+    {
+      "host": ".225",
+      "sourceCommit": "6c82c5d315665dd648700baed415d687c9923bba",
+      "startedAt": "2026-12-17T06:57:18.548Z",
+      "pluginVersion": "1.0.59",
+      "residentPluginChanged": false,
+      "publisherConfigured": false,
+      "publicReads": 0,
+      "publicWrites": 0,
+      "ok": true,
+      "rounds": [
+        {
+          "round": 1,
+          "text": "唯一验收码及 37"
+        },
+        {
+          "round": 2,
+          "text": "唯一验收码及 74"
+        }
+      ],
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.41.10",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "capture": {
+        "sha256": "1e648f4e168d8523b6f21c259792a5c4696c62cc266ec745fe07935808222e85",
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-testid": "chat_input_input"
+            }
+          },
+          "new-session": {
+            "attributes": {
+              "role": "button"
+            },
+            "ancestor": {
+              "attributes": {
+                "data-testid": "create_office_task_button"
+              }
+            }
+          }
+        },
+        "revision": 1
+      },
+      "regeneration": {
+        "sameVersion": true,
+        "revision": 2,
+        "previousPreserved": true
+      },
+      "reloadedHash": "ab3acdf0849580f5f72274df9deaca5891b1f7f6208c04f66d0a8dafadae59b8",
+      "resolution": {
+        "identity": {
+          "pluginId": "doubao",
+          "desktopVersion": "2.41.10",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "updatedAt": 1797490647849,
+        "status": "cached",
+        "profiles": [
+          {
+            "source": "local",
+            "version": "2.41.10",
+            "revision": 2,
+            "sha256": "ab3acdf0849580f5f72274df9deaca5891b1f7f6208c04f66d0a8dafadae59b8"
+          },
+          {
+            "source": "builtin",
+            "version": "2.41.10",
+            "revision": 1,
+            "sha256": "6cc13d6d417f948f80d88dc2901a15e42fd7aa4a589207db4bb2670219dac261"
+          },
+          {
+            "source": "builtin",
+            "version": "2.41.10",
+            "revision": 1,
+            "sha256": "d45deea8a803b47fea077336f9f82d4d4a3c7b4457bb162d7470621e9bed0cc3"
+          }
+        ]
+      },
+      "finishedAt": "2026-12-17T06:57:34.800Z",
+      "archiveSha256": "012c9017af15ce6284f3e68ffe459eb712660f618f70d7d391c29246495a3622",
+      "nativeSessionIdSha256": "dfa44b3b832a655098027108b5b9d28e292c3d4cb26ba599cc4d11d34162d5e9"
+    }
+  ]
+}
