@@ -1,0 +1,262 @@
+{
+  "scope": "后台统一默认本机布局策略的隔离候选验收；不含常驻升级、AUN 回传、实际桌面恢复重启和未知窗口的模型推理",
+  "sourceCommit": "043dd6617238c3d0865e8895ca3ff9d345ed61e9",
+  "archive": {
+    "sha256": "6a846c84ffe5f6c787beb253437815019ad8b7dc1f299c9afee050eabd7036a7",
+    "sizeBytes": 1711705
+  },
+  "localTests": {
+    "tests": 3696,
+    "pass": 3654,
+    "fail": 0,
+    "skipped": 42,
+    "cancelled": 0
+  },
+  "doubao": {
+    "host": ".246",
+    "sourceCommit": "043dd6617238c3d0865e8895ca3ff9d345ed61e9",
+    "startedAt": "2026-12-17T07:57:50.668Z",
+    "pluginVersion": "1.0.59",
+    "residentPluginChanged": false,
+    "publisherConfigured": false,
+    "publicReads": 0,
+    "publicWrites": 0,
+    "ok": true,
+    "rounds": [
+      {
+        "round": 1,
+        "text": "唯一验收码及 37"
+      },
+      {
+        "round": 2,
+        "text": "唯一验收码及 74"
+      }
+    ],
+    "identity": {
+      "pluginId": "doubao",
+      "desktopVersion": "2.40.20",
+      "platform": "win32",
+      "channel": "stable",
+      "language": "zh-CN"
+    },
+    "generatedAtStartup": true,
+    "capture": {
+      "sha256": "9a45b76853cde146660987809186d248ff74c116a178a9f74619f997cde9df2d",
+      "controls": {
+        "input": {
+          "attributes": {
+            "data-testid": "chat_input_input"
+          }
+        },
+        "new-session": {
+          "attributes": {
+            "role": "button"
+          },
+          "ancestor": {
+            "attributes": {
+              "data-testid": "create_office_task_button"
+            }
+          }
+        }
+      },
+      "revision": 1
+    },
+    "regeneration": {
+      "sameVersion": true,
+      "revision": 2,
+      "previousPreserved": true
+    },
+    "reloadedHash": "79136dbc2147d241f48b99ba96b67b75958876a434ba3f09d00afdeeef8af733",
+    "resolution": {
+      "identity": {
+        "pluginId": "doubao",
+        "desktopVersion": "2.40.20",
+        "platform": "win32",
+        "channel": "stable",
+        "language": "zh-CN"
+      },
+      "updatedAt": 1797494279668,
+      "status": "cached",
+      "profiles": [
+        {
+          "source": "local",
+          "version": "2.40.20",
+          "revision": 2,
+          "sha256": "79136dbc2147d241f48b99ba96b67b75958876a434ba3f09d00afdeeef8af733"
+        },
+        {
+          "source": "builtin",
+          "version": "2.40.20",
+          "revision": 1,
+          "sha256": "dea2d6c9c5bb9501bf5f12c35fb095a72947a1e7b1b59411905d9a4492062072"
+        },
+        {
+          "source": "builtin",
+          "version": "2.40.20",
+          "revision": 1,
+          "sha256": "622ff8ddae2ac5039a1079313079097bcfc4df75ee07eb07f1348a1ce4043fad"
+        }
+      ]
+    },
+    "finishedAt": "2026-12-17T07:58:04.725Z",
+    "nativeSessionIdSha256": "0c562b89c18d471e4eb9ba778636101b5c37cad493172d520919453bca439b71"
+  },
+  "desktopReadOnly": {
+    "host": ".246",
+    "sourceCommit": "043dd6617238c3d0865e8895ca3ff9d345ed61e9",
+    "startedAt": "2026-12-17T07:58:25.179Z",
+    "publicReads": 0,
+    "publicWrites": 0,
+    "results": [
+      {
+        "id": "qwenwork",
+        "status": "skipped",
+        "reason": "常驻状态 disabled"
+      },
+      {
+        "id": "workbuddy",
+        "status": "passed",
+        "identity": {
+          "pluginId": "workbuddy",
+          "desktopVersion": "5.13.1",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-slate-editor": "true",
+              "contenteditable": "true"
+            }
+          },
+          "send": {
+            "tag": "button",
+            "attributes": {
+              "aria-label": "发送"
+            }
+          }
+        },
+        "generatedAtStartup": true,
+        "unchangedReused": true
+      },
+      {
+        "id": "doubao",
+        "status": "passed",
+        "identity": {
+          "pluginId": "doubao",
+          "desktopVersion": "2.40.20",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-testid": "chat_input_input"
+            }
+          },
+          "new-session": {
+            "attributes": {
+              "role": "button"
+            },
+            "ancestor": {
+              "attributes": {
+                "data-testid": "create_office_task_button"
+              }
+            }
+          }
+        },
+        "generatedAtStartup": true,
+        "unchangedReused": true
+      },
+      {
+        "id": "dsh",
+        "status": "passed",
+        "identity": {
+          "pluginId": "dsh",
+          "desktopVersion": "0.2.2-rc.5",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "controls": {
+          "input": {
+            "attributes": {
+              "data-composer-input": "true",
+              "contenteditable": "true"
+            }
+          },
+          "session": {
+            "attributes": {
+              "data-conversation-content": ""
+            }
+          }
+        },
+        "generatedAtStartup": true,
+        "unchangedReused": true
+      },
+      {
+        "id": "dsh-chrome",
+        "status": "skipped",
+        "reason": "fetch failed"
+      },
+      {
+        "id": "zcode",
+        "status": "passed",
+        "identity": {
+          "pluginId": "zcode",
+          "desktopVersion": "3.19.1",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "controls": {
+          "zcode-workspace": {
+            "attributes": {
+              "data-testid": "v4-pane-shell-workspace-main"
+            }
+          },
+          "session": {
+            "attributes": {
+              "data-testid": "v4-session-pane-workspace-main"
+            }
+          },
+          "input": {
+            "attributes": {
+              "data-testid": "v4-composer-input"
+            }
+          },
+          "send": {
+            "attributes": {
+              "data-testid": "v4-composer-send"
+            }
+          }
+        },
+        "generatedAtStartup": true,
+        "unchangedReused": true
+      },
+      {
+        "id": "chatgpt",
+        "status": "skipped",
+        "reason": "常驻状态 failed"
+      },
+      {
+        "id": "feishu-desktop",
+        "status": "skipped",
+        "reason": "未安装"
+      }
+    ],
+    "uiaDriverSyntax": "passed",
+    "finishedAt": "2026-12-17T07:58:26.974Z"
+  },
+  "reviewCorrections": [
+    "ZCode 只读采集允许空白输入的发送按钮禁用，实际提交仍检查可用",
+    "桌面 HTTP 写请求检查与收尾",
+    "空闲恢复的忙状态有限重试，独立于原请求且随插件停止或重载取消",
+    "DSH Chrome 使用 CDP 完整版本",
+    "飞书只读验收禁止选择侧栏"
+  ],
+  "residentUpgraded": false,
+  "npmPublished": false
+}
