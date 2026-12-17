@@ -3,7 +3,7 @@ import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import * as desktop from "../src-ts/plugins/desktop-launch";
 import { recoverDesktop } from "../src-ts/plugins/desktop-runtime";
@@ -309,6 +309,51 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   assert.doesNotMatch(script, /\$isQwen/);
 });
 
+test("千问新版路径检查和清理同时识别同安装目录的旧版本主进程", async () => {
+  let checked = "", cleaned = "";
+  assert.equal(await isWindowsExecutableRunning("C:\\Programs\\QwenWorkCN\\2.6.2-26121502\\QwenWorkCN.exe", "win32", async (_file, args) => {
+    checked = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+    return { stdout: checked.includes("$qwenRoot") ? "true" : "false" };
+  }), true);
+  await terminateWindowsDesktop("C:\\Programs\\QwenWorkCN\\2.6.2-26121502\\QwenWorkCN.exe", undefined, "win32", async (_file, args) => {
+    cleaned = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+    return { stdout: "[]" };
+  });
+  for (const script of [checked, cleaned]) {
+    assert.match(script, /\$qwenRoot/);
+    assert.match(script, /GetDirectoryName\(\[IO.Path\]::GetDirectoryName\(\$_\.ExecutablePath\)\)/);
+    assert.match(script, /Name -ieq 'QwenWorkCN\.exe'/);
+  }
+});
+
+test("Windows 千问跨版本恢复只清理同安装位置的主进程", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "qwen-version-process-"));
+  const children: ReturnType<typeof spawn>[] = [];
+  try {
+    const paths = [
+      join(root, "installed", "2.5.2-26120904", "QwenWorkCN.exe"),
+      join(root, "other", "2.5.2-26120904", "QwenWorkCN.exe"),
+      join(root, "installed", "helpers", "QwenWorkCN.exe"),
+    ];
+    for (const file of paths) {
+      await mkdir(dirname(file), { recursive: true });
+      await copyFile(process.execPath, file);
+      const child = spawn(file, ["-e", "setInterval(() => {}, 60000)"], { windowsHide: true, stdio: "ignore" });
+      children.push(child);
+      await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+    }
+    const updated = join(root, "installed", "2.6.2-26121502", "QwenWorkCN.exe");
+    assert.equal(await isWindowsExecutableRunning(updated), true);
+    assert.equal(await isWindowsExecutableRunning(join(root, "unrelated", "2.6.2-26121502", "QwenWorkCN.exe")), false);
+    assert.deepEqual(await terminateWindowsDesktop(updated), [children[0].pid]);
+    assert.equal(await isWindowsExecutableRunning(updated), false);
+    for (const child of children.slice(1)) process.kill(child.pid!, 0);
+  } finally {
+    for (const child of children) await terminateOwnedProcess(child);
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 test("Codex 清理匹配桌面主进程参数但排除 CLI 子命令，并报告跨用户权限阻塞", async () => {
   let script = "";
   await terminateWindowsDesktop("C:\\Users\\xbox\\AppData\\Local\\OpenAI\\Codex\\bin\\codex.exe", undefined, "win32", async (_file, args) => {
@@ -471,15 +516,13 @@ for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.e
     assert.ok(active);
     assert.deepEqual(await terminateWindowsDesktop(executable, otherPort), []);
     for (const child of children) process.kill(child.pid!, 0);
-    const ordinaryMain = fileName === "Doubao.exe" ? [children[6].pid!] : [];
-    const retainedHelper = fileName === "Doubao.exe" ? [] : [children[6].pid!];
-    const expected = [children[1].pid!, children[2].pid!, ...ordinaryMain];
+    const expected = [children[1].pid!, children[2].pid!, children[6].pid!];
     assert.deepEqual((await terminateWindowsDesktop(executable, active.port)).sort(), expected.sort());
-    for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!, ...retainedHelper]) process.kill(pid, 0);
+    for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable, active.port), []);
     const pids = await terminateWindowsDesktop(executable);
     assert.deepEqual(pids, [children[0].pid]);
-    for (const pid of [children[3].pid!, children[4].pid!, children[5].pid!, ...retainedHelper]) process.kill(pid, 0);
+    for (const pid of [children[3].pid!, children[4].pid!, children[5].pid!]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable), []);
   } finally {
     for (const child of children) await terminateOwnedProcess(child);

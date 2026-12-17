@@ -34,7 +34,7 @@ test("千问保存后台分配的实际 CDP 端口，重载时直接复用", asy
     await (plugin as any).startDesktop((plugin as any).client);
     assert.equal((await plugin.health()).details?.cdpPort, 19399);
     assert.deepEqual(JSON.parse(await readFile(join(root, "desktop-cdp.json"), "utf8")), { preferredPort: 19398, port: 19399 });
-    await plugin.deactivate("reload");
+    await plugin.deactivate("reload", { preserveDesktop: true });
     connects.length = 0;
     await plugin.activate({ ...context, desktopStartup: "connect-only" });
     assert.deepEqual(connects, [19399]);
@@ -42,7 +42,7 @@ test("千问保存后台分配的实际 CDP 端口，重载时直接复用", asy
     assert.equal(recover.mock.callCount(), 1, "重载应复用实际端口，不重新启动桌面");
     assert.equal(plugin.sessionHistory?.scope, originalScope, "动态端口变化和重载不得改变历史会话授权范围");
   } finally {
-    await plugin.deactivate("reload");
+    await plugin.deactivate("reload", { preserveDesktop: true });
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -59,6 +59,6 @@ for (const saved of [{ preferredPort: 19397, port: 19399 }, { preferredPort: 193
       await writeFile(join(root, "desktop-cdp.json"), JSON.stringify(saved));
       await plugin.activate({ dataDir: root, config: {}, runtime: { ports: { qwenwork: 19398 } }, desktopStartup: "connect-only" } as any);
       assert.deepEqual(observed, [19398]);
-    } finally { await plugin.deactivate("reload"); await rm(root, { recursive: true, force: true }); }
+    } finally { await plugin.deactivate("reload", { preserveDesktop: true }); await rm(root, { recursive: true, force: true }); }
   });
 }

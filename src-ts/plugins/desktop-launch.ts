@@ -83,8 +83,17 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
 export async function isWindowsExecutableRunning(executable: string, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<boolean> {
   if (platform !== "win32") return false;
   const target = resolve(executable).replace(/'/g, "''");
-  // WorkBuddy 启动器转交版本进程后退出，仍需保护同一安装目录中的窗口。
-  const script = `$ErrorActionPreference='Stop';$target='${target}';$versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null};$running=Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1;if($running){'true'}else{'false'}`;
+  // 启动器或客户端升级后，仍需识别同一安装目录中的旧版本窗口。
+  const script = `$ErrorActionPreference='Stop'
+$target='${target}'
+$versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null}
+$qwenRoot=if([IO.Path]::GetFileName($target) -ieq 'QwenWorkCN.exe' -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($target)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$'){[IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($target))}else{$null}
+$running=Get-CimInstance Win32_Process | Where-Object {
+  $_.ExecutablePath -ieq $target -or
+  ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase)) -or
+  ($qwenRoot -and $_.Name -ieq 'QwenWorkCN.exe' -and $_.ExecutablePath -and [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($_.ExecutablePath)) -ieq $qwenRoot -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($_.ExecutablePath)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$')
+} | Select-Object -First 1
+if($running){'true'}else{'false'}`;
   const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
   const result = stdout.trim().toLowerCase();
   if (result !== "true" && result !== "false") throw new Error("无法确认桌面进程状态，已跳过自动启动");
@@ -253,9 +262,10 @@ $isDoubao = [IO.Path]::GetFileName($target) -ieq 'Doubao.exe'
 $isCodex = [IO.Path]::GetFileName($target) -match '^(?:codex|chatgpt)(?:-desktop)?\\.exe$'
 $isWorkbuddy = [IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI|-app)?\\.exe$'
 $versions = if ([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$') { [IO.Path]::Combine([IO.Path]::GetDirectoryName($target), 'versions') + [char]92 } else { $null }
+$qwenRoot = if ([IO.Path]::GetFileName($target) -ieq 'QwenWorkCN.exe' -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($target)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$') { [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($target)) } else { $null }
 $candidates = @($all | Where-Object {
   $command = [string]$_.CommandLine
-  $matchesTarget = $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions, [StringComparison]::OrdinalIgnoreCase))
+  $matchesTarget = $_.ExecutablePath -ieq $target -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions, [StringComparison]::OrdinalIgnoreCase)) -or ($qwenRoot -and $_.Name -ieq 'QwenWorkCN.exe' -and $_.ExecutablePath -and [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($_.ExecutablePath)) -ieq $qwenRoot -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($_.ExecutablePath)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$')
   $mainCommand = $command.Trim().Trim('"') -ieq $_.ExecutablePath -or $command.TrimStart().StartsWith('"' + $_.ExecutablePath + '" ', [StringComparison]::OrdinalIgnoreCase) -or $command.TrimStart().StartsWith($_.ExecutablePath + ' ', [StringComparison]::OrdinalIgnoreCase)
   $hasCdpArguments = $command -match '(?i)--remote-debugging-(port|address)'
   $codexDesktopCommand = -not $isCodex -or ($mainCommand -and $command -notmatch '(?i)(?:^|[ "])(?:app-server|exec|resume|mcp-server|--headless)(?:$|[ "])')
