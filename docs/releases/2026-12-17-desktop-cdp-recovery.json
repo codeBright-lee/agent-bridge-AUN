@@ -1,6 +1,7 @@
 {
+  "date": "2026-12-17",
+  "status": "五包发布、公开 registry 复核、两机正式自动升级与真实聊天均已完成",
   "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
-  "status": "部分包已发布，后续发布与正式升级验收进行中",
   "packages": [
     {
       "name": "agent-bridge-aun",
@@ -22,7 +23,97 @@
       "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
       "previousVersion": "1.0.111",
       "registryVerified": true,
-      "registryVerifiedAt": "2026-12-17T05:47:01.506Z"
+      "registryVerifiedAt": "2026-12-17T05:47:01.506Z",
+      "tag": "agent-bridge-aun@1.0.113",
+      "tagTarget": "13f389aa45f4d5d04a025f4309e7e71fc1641262"
+    },
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.48",
+      "filename": "agent-bridge-qwenwork-1.0.48.tgz",
+      "integrity": "sha512-es0MWVjSnzTv6BgUldnNqzFIBheNwTVqjX/dmMkeNUmy5AqeNOHog9xNof3/Raf/RPVZMBObjuqbgMCYJOmz7Q==",
+      "shasum": "fe7d2e10264ee5db3ef9b7d807f8fa384d31b184",
+      "files": {
+        "config.schema.json": "1549b6359a198ed3b988e13488c2bc1f4edab4d899cabd9d0189a002e6ea6bae",
+        "dist/src-ts/plugins/desktop-launch.js": "05495f563883f56d0810b611072d601bb857cf6efe83d9a353910031ede0539d",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/qwenwork/index.js": "fef80f8ab67ead91d3ad03fdcd72e2f40a666294cfa78724dcb3c04e1ee1eabf",
+        "package.json": "554541b193f7d0a750d796bde94750b577273d3be4d2ff413d6fbeb443ee508b",
+        "plugin.json": "3daea36a8d21f7f1ffbb64f166aff2b9feb891da83fed53b4c75432d1a4e5593"
+      },
+      "fileCount": 26,
+      "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "previousVersion": "1.0.47",
+      "registryVerified": true,
+      "registryVerifiedAt": "2026-12-17T05:50:18.691Z",
+      "tag": "agent-bridge-qwenwork@1.0.48",
+      "tagTarget": "13f389aa45f4d5d04a025f4309e7e71fc1641262"
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.52",
+      "filename": "agent-bridge-workbuddy-1.1.52.tgz",
+      "integrity": "sha512-MCATcidJgzMkEqamCSnYHsT6o+E+6kSdRxQj0KQ51FZw6DZhr8POl1ATh8JX8g8k3bQZTDMGjYRBrRdwEJosCw==",
+      "shasum": "d9e9f09d56e5cab6f462dc1a8d7b8f5a090a76ca",
+      "files": {
+        "config.schema.json": "c62f76238c69e0991a3aa2fe6e85666b55f9b416efad319fcf14ab31cf0da89c",
+        "dist/src-ts/plugins/desktop-launch.js": "05495f563883f56d0810b611072d601bb857cf6efe83d9a353910031ede0539d",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/workbuddy/index.js": "b11e50e2d4e55f6155d3caa3a5c2d0cb59f502c67a7d1d2f2d139af7f555b3a7",
+        "package.json": "596d4f77e5790a6cec7d64ca353f1fa8861f746563a30928499890a7c632352b",
+        "plugin.json": "e52f461a68018760488ae084a90ea02cb9f9711b6fc221df33a18199948f3710"
+      },
+      "fileCount": 23,
+      "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "previousVersion": "1.1.51",
+      "registryVerified": true,
+      "registryVerifiedAt": "2026-12-17T05:54:33.183Z",
+      "tag": "agent-bridge-workbuddy@1.1.52",
+      "tagTarget": "13f389aa45f4d5d04a025f4309e7e71fc1641262"
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.52",
+      "filename": "agent-bridge-dsh-1.0.52.tgz",
+      "integrity": "sha512-YrI7hteiBfBy1f+wwlnhy1++5t95kJAZ0x7RKVfQn8P4q5/srQ3r+sRC7QZa+QiEC3jwWtBFYrgFvd686nnIkQ==",
+      "shasum": "12b8bf91e3b17e64fe9caaba9f6424f5d59d89b7",
+      "files": {
+        "config.schema.json": "71515267d26a2dd29c153d1eeb72e341a65a3073a6fec9fcf1ebf623a70425e1",
+        "dist/src-ts/plugins/desktop-launch.js": "05495f563883f56d0810b611072d601bb857cf6efe83d9a353910031ede0539d",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/dsh/index.js": "c71c28141a8850c9bc58bfb339c3aba0247bb8d5ec0ce0320cb839fb16efe0ca",
+        "package.json": "9bd735244550c4ea59e7116704dc56a885e2226990dd2fdb15d2f8ea5895a85a",
+        "plugin.json": "b7c804640da805c928902b77a30d486269c1ad210066dcfd76e77478278a474b"
+      },
+      "fileCount": 24,
+      "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "previousVersion": "1.0.51",
+      "registryVerified": true,
+      "registryVerifiedAt": "2026-12-17T05:55:53.793Z",
+      "tag": "agent-bridge-dsh@1.0.52",
+      "tagTarget": "13f389aa45f4d5d04a025f4309e7e71fc1641262"
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "version": "1.0.59",
+      "filename": "agent-bridge-doubao-1.0.59.tgz",
+      "integrity": "sha512-jxSEcnAHAcFnt1/dUtKjMiYXbF3Vk9plN96v5P0hU49zcGbrDvB+/wY6xRLb4Fum6WrsmoC4wYNKw5ZG8N4cZw==",
+      "shasum": "bcb06163cd1f0a2e4041e8939dc29738a2e97949",
+      "files": {
+        "config.schema.json": "1b496a2c8d0411e8881b460a054bf7c5ab0fa83bf67a33263897649cccbf33e5",
+        "dist/src-ts/plugins/desktop-launch.js": "05495f563883f56d0810b611072d601bb857cf6efe83d9a353910031ede0539d",
+        "dist/src-ts/plugins/desktop-runtime.js": "675d9d27a4c0bfefb440da36335b9b08b16f6792b4024b2353f8fe9eebbf98a9",
+        "dist/src-ts/plugins/doubao/index.js": "c545452ce138f1efa94075ca3a29d89796595b668c395a2150486ddaa146502b",
+        "package.json": "03a81a8c1281a6d350f1701361ca803991c9541eceb5a79468a4c511786328eb",
+        "plugin.json": "1c3a99bb7c92185d21f5c2923521bd1a9fcf94b2983a691b44f4eff9e196afc9"
+      },
+      "fileCount": 254,
+      "sourceCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "previousVersion": "1.0.58",
+      "registryVerified": true,
+      "registryVerifiedAt": "2026-12-17T05:58:05.005Z",
+      "tag": "agent-bridge-doubao@1.0.59",
+      "tagTarget": "13f389aa45f4d5d04a025f4309e7e71fc1641262"
     }
   ],
   "prepublishVerification": "../verification/2026-12-17-desktop-cdp-final-prepublish.json",
@@ -34,28 +125,688 @@
         "version": "1.0.113",
         "integrity": "sha512-arhG0hpJcfCixSGk56sGVAhHGrQ4o5r1es8QTZ00TcbSlbnEV/WbVr/abdXtN18Z/6P+NqXq/ytYYVI2eQbYkQ==",
         "tarballVerified": true
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.48",
+        "integrity": "sha512-es0MWVjSnzTv6BgUldnNqzFIBheNwTVqjX/dmMkeNUmy5AqeNOHog9xNof3/Raf/RPVZMBObjuqbgMCYJOmz7Q==",
+        "tarballVerified": true
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.52",
+        "integrity": "sha512-MCATcidJgzMkEqamCSnYHsT6o+E+6kSdRxQj0KQ51FZw6DZhr8POl1ATh8JX8g8k3bQZTDMGjYRBrRdwEJosCw==",
+        "tarballVerified": true
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.52",
+        "integrity": "sha512-YrI7hteiBfBy1f+wwlnhy1++5t95kJAZ0x7RKVfQn8P4q5/srQ3r+sRC7QZa+QiEC3jwWtBFYrgFvd686nnIkQ==",
+        "tarballVerified": true
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.59",
+        "integrity": "sha512-jxSEcnAHAcFnt1/dUtKjMiYXbF3Vk9plN96v5P0hU49zcGbrDvB+/wY6xRLb4Fum6WrsmoC4wYNKw5ZG8N4cZw==",
+        "tarballVerified": true
       }
     ]
   },
-  "acceptedRequests": [
-    {
-      "name": "agent-bridge-aun",
-      "version": "1.0.113",
-      "previousVersion": "1.0.111",
-      "acceptedAt": "2026-12-17T05:42:49Z",
-      "httpStatus": 202,
-      "source": "npm debug 日志"
+  "registryLatestVerification": {
+    "ok": true,
+    "checkedAt": "2026-12-17T06:05:35.466Z",
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.113",
+        "latestVerified": true,
+        "publishedAt": "2026-12-17T05:46:56.298Z",
+        "integrity": "sha512-arhG0hpJcfCixSGk56sGVAhHGrQ4o5r1es8QTZ00TcbSlbnEV/WbVr/abdXtN18Z/6P+NqXq/ytYYVI2eQbYkQ=="
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.48",
+        "latestVerified": true,
+        "publishedAt": "2026-12-17T05:50:12.519Z",
+        "integrity": "sha512-es0MWVjSnzTv6BgUldnNqzFIBheNwTVqjX/dmMkeNUmy5AqeNOHog9xNof3/Raf/RPVZMBObjuqbgMCYJOmz7Q=="
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.52",
+        "latestVerified": true,
+        "publishedAt": "2026-12-17T05:54:29.798Z",
+        "integrity": "sha512-MCATcidJgzMkEqamCSnYHsT6o+E+6kSdRxQj0KQ51FZw6DZhr8POl1ATh8JX8g8k3bQZTDMGjYRBrRdwEJosCw=="
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.52",
+        "latestVerified": true,
+        "publishedAt": "2026-12-17T05:55:51.884Z",
+        "integrity": "sha512-YrI7hteiBfBy1f+wwlnhy1++5t95kJAZ0x7RKVfQn8P4q5/srQ3r+sRC7QZa+QiEC3jwWtBFYrgFvd686nnIkQ=="
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.59",
+        "latestVerified": true,
+        "publishedAt": "2026-12-17T05:58:03.251Z",
+        "integrity": "sha512-jxSEcnAHAcFnt1/dUtKjMiYXbF3Vk9plN96v5P0hU49zcGbrDvB+/wY6xRLb4Fum6WrsmoC4wYNKw5ZG8N4cZw=="
+      }
+    ]
+  },
+  "hosts": {
+    "246": {
+      "before": {
+        "host": "DESKTOP-HANKUMD",
+        "pid": 18940,
+        "port": 26107,
+        "core": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.112",
+          "latestVersion": "1.0.111",
+          "latestPublishedAt": "2026-12-11T10:48:01.318Z",
+          "state": "latest",
+          "checkedAt": "2026-12-17T05:38:53.489Z"
+        },
+        "policy": {
+          "mode": "auto-install"
+        },
+        "plugins": [
+          {
+            "id": "qwenwork",
+            "version": "1.0.48-test.20261210.1",
+            "status": "disabled",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.51",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.51",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "doubao",
+            "version": "1.0.58",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "autoUpdate": true,
+            "enabled": null
+          }
+        ]
+      },
+      "after": {
+        "host": "DESKTOP-HANKUMD",
+        "pid": 11452,
+        "port": 26107,
+        "core": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.113",
+          "latestVersion": "1.0.113",
+          "latestPublishedAt": "2026-12-17T05:46:56.298Z",
+          "state": "latest",
+          "checkedAt": "2026-12-17T06:06:39.004Z"
+        },
+        "policy": {
+          "mode": "auto-install"
+        },
+        "plugins": [
+          {
+            "id": "qwenwork",
+            "version": "1.0.48",
+            "status": "disabled",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.52",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.52",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "doubao",
+            "version": "1.0.59",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "autoUpdate": true,
+            "enabled": null
+          }
+        ]
+      },
+      "health": {
+        "ok": true,
+        "checkedAt": "2026-12-17T06:07:14.6570759Z",
+        "pid": 11452,
+        "core": {
+          "status": "ok",
+          "plugins": 17
+        },
+        "plugins": [
+          {
+            "status": "disabled",
+            "skipped": true,
+            "id": "qwenwork"
+          },
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 9226,
+                "connected": true
+              }
+            },
+            "id": "dsh",
+            "version": "1.0.52"
+          },
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 55868
+              }
+            },
+            "id": "workbuddy",
+            "version": "1.1.52"
+          },
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "adapter": "doubao",
+                "transport": "cdp",
+                "port": 59553,
+                "cdp": true
+              }
+            },
+            "id": "doubao",
+            "version": "1.0.59"
+          }
+        ]
+      },
+      "officialDesktop": {
+        "host": "DESKTOP-HANKUMD",
+        "startedAt": "2026-12-17T06:00:33.950Z",
+        "ok": true,
+        "packages": [
+          {
+            "name": "agent-bridge-aun",
+            "version": "1.0.113",
+            "files": 122,
+            "registryFilesMatch": true
+          },
+          {
+            "name": "agent-bridge-qwenwork",
+            "version": "1.0.48",
+            "files": 26,
+            "registryFilesMatch": true
+          },
+          {
+            "name": "agent-bridge-workbuddy",
+            "version": "1.1.52",
+            "files": 23,
+            "registryFilesMatch": true
+          },
+          {
+            "name": "agent-bridge-dsh",
+            "version": "1.0.52",
+            "files": 24,
+            "registryFilesMatch": true
+          }
+        ],
+        "chats": [
+          {
+            "id": "qwenwork",
+            "skipped": true,
+            "reason": "保持用户禁用状态"
+          },
+          {
+            "id": "dsh",
+            "reply": "NPM_DSH_2B388CA4",
+            "session": "npm-release-edeceb3f-4c31-453e-94ec-c1d8b46879c4",
+            "realMessageVerified": true,
+            "originalSessionRestored": true,
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 9226,
+                "connected": true
+              }
+            }
+          },
+          {
+            "id": "workbuddy",
+            "reply": "NPM_WORKBUDDY_CBB5B245",
+            "session": "npm-release-91e91652-b1b2-4554-b84b-5008709f69b1",
+            "realMessageVerified": true,
+            "originalSessionRestored": false,
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 55868
+              }
+            }
+          }
+        ],
+        "finishedAt": "2026-12-17T06:01:08.224Z"
+      },
+      "officialDoubao": {
+        "host": "DESKTOP-HANKUMD",
+        "startedAt": "2026-12-17T06:04:53.074Z",
+        "ok": true,
+        "packages": [
+          {
+            "name": "agent-bridge-doubao",
+            "version": "1.0.59",
+            "files": 254,
+            "registryFilesMatch": true
+          }
+        ],
+        "chats": [
+          {
+            "id": "doubao",
+            "reply": "NPM_DOUBAO_4CF6BD3B",
+            "session": "npm-release-da5f6134-59d1-49b0-8c21-5d56b2c4c5d1",
+            "realMessageVerified": true,
+            "originalSessionRestored": true,
+            "health": {
+              "status": "ready",
+              "details": {
+                "adapter": "doubao",
+                "transport": "cdp",
+                "port": 59553,
+                "cdp": true
+              }
+            }
+          }
+        ],
+        "finishedAt": "2026-12-17T06:05:05.923Z"
+      },
+      "allPublishedFilesMatch": true,
+      "publishedFileCount": 449,
+      "backgroundPidChanged": true,
+      "automaticUpgradeVerified": true,
+      "upgradeEvents": [
+        {
+          "time": "2026-12-17T06:01:50.165Z",
+          "level": "info",
+          "message": "插件升级成功：doubao",
+          "packageName": "agent-bridge-doubao",
+          "version": "1.0.59"
+        },
+        {
+          "time": "2026-12-17T05:56:52.199Z",
+          "level": "info",
+          "message": "插件升级成功：workbuddy",
+          "packageName": "agent-bridge-workbuddy",
+          "version": "1.1.52"
+        },
+        {
+          "time": "2026-12-17T05:56:47.064Z",
+          "level": "info",
+          "message": "插件升级成功：dsh",
+          "packageName": "agent-bridge-dsh",
+          "version": "1.0.52"
+        },
+        {
+          "time": "2026-12-17T05:52:03.533Z",
+          "level": "info",
+          "message": "插件升级成功：qwenwork",
+          "packageName": "agent-bridge-qwenwork",
+          "version": "1.0.48"
+        }
+      ],
+      "supplementalWorkbuddyRestore": {
+        "ok": true,
+        "originalSessionRestored": true,
+        "source": "最终候选真机验收保存的原会话",
+        "at": "2026-12-17T06:01:50.243Z"
+      }
     },
-    {
-      "name": "agent-bridge-qwenwork",
-      "version": "1.0.48",
-      "previousVersion": "1.0.47",
-      "acceptedAt": "2026-12-17T05:47:06.403Z",
-      "source": "npm publish返回0"
+    "225": {
+      "before": {
+        "host": "DESKTOP-807RE41",
+        "pid": 17912,
+        "port": 26107,
+        "core": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.111",
+          "latestVersion": "1.0.111",
+          "latestPublishedAt": "2026-12-11T10:48:01.318Z",
+          "state": "latest",
+          "checkedAt": "2026-12-17T05:40:11.170Z"
+        },
+        "policy": {
+          "mode": "auto-install"
+        },
+        "plugins": [
+          {
+            "id": "qwenwork",
+            "version": "1.0.47",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.51",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.51",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "doubao",
+            "version": "1.0.58",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "autoUpdate": true,
+            "enabled": null
+          }
+        ]
+      },
+      "after": {
+        "host": "DESKTOP-807RE41",
+        "pid": 16748,
+        "port": 26107,
+        "core": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.113",
+          "latestVersion": "1.0.113",
+          "latestPublishedAt": "2026-12-17T05:46:56.298Z",
+          "state": "latest",
+          "checkedAt": "2026-12-17T06:06:27.095Z"
+        },
+        "policy": {
+          "mode": "auto-install"
+        },
+        "plugins": [
+          {
+            "id": "qwenwork",
+            "version": "1.0.48",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "dsh",
+            "version": "1.0.52",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "workbuddy",
+            "version": "1.1.52",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+            "autoUpdate": true,
+            "enabled": null
+          },
+          {
+            "id": "doubao",
+            "version": "1.0.59",
+            "status": "ready",
+            "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "autoUpdate": true,
+            "enabled": null
+          }
+        ]
+      },
+      "health": {
+        "ok": true,
+        "checkedAt": "2026-12-17T06:08:06.4604476Z",
+        "pid": 16748,
+        "core": {
+          "status": "ok",
+          "plugins": 7
+        },
+        "plugins": [
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "id": "qwenwork",
+            "version": "1.0.48"
+          },
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 9226,
+                "connected": true
+              }
+            },
+            "id": "dsh",
+            "version": "1.0.52"
+          },
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 62660
+              }
+            },
+            "id": "workbuddy",
+            "version": "1.1.52"
+          },
+          {
+            "health": {
+              "status": "ready",
+              "details": {
+                "adapter": "doubao",
+                "transport": "cdp",
+                "port": 54446,
+                "cdp": true
+              }
+            },
+            "id": "doubao",
+            "version": "1.0.59"
+          }
+        ]
+      },
+      "officialDesktop": {
+        "host": "DESKTOP-807RE41",
+        "startedAt": "2026-12-17T06:01:23.840Z",
+        "ok": true,
+        "packages": [
+          {
+            "name": "agent-bridge-aun",
+            "version": "1.0.113",
+            "files": 122,
+            "registryFilesMatch": true
+          },
+          {
+            "name": "agent-bridge-qwenwork",
+            "version": "1.0.48",
+            "files": 26,
+            "registryFilesMatch": true
+          },
+          {
+            "name": "agent-bridge-workbuddy",
+            "version": "1.1.52",
+            "files": 23,
+            "registryFilesMatch": true
+          },
+          {
+            "name": "agent-bridge-dsh",
+            "version": "1.0.52",
+            "files": 24,
+            "registryFilesMatch": true
+          }
+        ],
+        "chats": [
+          {
+            "id": "qwenwork",
+            "reply": "NPM_QWENWORK_4A3E87B6",
+            "session": "npm-release-9c5a342e-59df-4341-9585-b60e4a9f0b3e",
+            "realMessageVerified": true,
+            "originalSessionRestored": true,
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            }
+          },
+          {
+            "id": "dsh",
+            "reply": "NPM_DSH_083B2CD6",
+            "session": "npm-release-f87b8a08-4f6c-484a-a445-459749ac2e95",
+            "realMessageVerified": true,
+            "originalSessionRestored": false,
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 9226,
+                "connected": true
+              }
+            }
+          },
+          {
+            "id": "workbuddy",
+            "reply": "NPM_WORKBUDDY_6265A07F",
+            "session": "npm-release-7238de4c-df2f-417c-9738-238e80aa452d",
+            "realMessageVerified": true,
+            "originalSessionRestored": false,
+            "health": {
+              "status": "ready",
+              "details": {
+                "transport": "cdp",
+                "port": 62660
+              }
+            }
+          }
+        ],
+        "finishedAt": "2026-12-17T06:03:09.368Z"
+      },
+      "officialDoubao": {
+        "host": "DESKTOP-807RE41",
+        "startedAt": "2026-12-17T06:07:14.371Z",
+        "ok": true,
+        "packages": [
+          {
+            "name": "agent-bridge-doubao",
+            "version": "1.0.59",
+            "files": 254,
+            "registryFilesMatch": true
+          }
+        ],
+        "chats": [
+          {
+            "id": "doubao",
+            "reply": "NPM_DOUBAO_E64E180A",
+            "session": "npm-release-d4c89cd7-15a0-4632-87a1-83e5567be38a",
+            "realMessageVerified": true,
+            "originalSessionRestored": false,
+            "health": {
+              "status": "ready",
+              "details": {
+                "adapter": "doubao",
+                "transport": "cdp",
+                "port": 54446,
+                "cdp": true
+              }
+            }
+          }
+        ],
+        "finishedAt": "2026-12-17T06:07:41.214Z"
+      },
+      "allPublishedFilesMatch": true,
+      "publishedFileCount": 449,
+      "backgroundPidChanged": true,
+      "automaticUpgradeVerified": true,
+      "upgradeEvents": [
+        {
+          "time": "2026-12-17T06:06:41.569Z",
+          "level": "info",
+          "message": "插件升级成功：doubao",
+          "packageName": "agent-bridge-doubao",
+          "version": "1.0.59"
+        },
+        {
+          "time": "2026-12-17T05:56:44.373Z",
+          "level": "info",
+          "message": "插件升级成功：workbuddy",
+          "packageName": "agent-bridge-workbuddy",
+          "version": "1.1.52"
+        },
+        {
+          "time": "2026-12-17T05:56:35.903Z",
+          "level": "info",
+          "message": "插件升级成功：dsh",
+          "packageName": "agent-bridge-dsh",
+          "version": "1.0.52"
+        },
+        {
+          "time": "2026-12-17T05:51:42.240Z",
+          "level": "info",
+          "message": "插件升级成功：qwenwork",
+          "packageName": "agent-bridge-qwenwork",
+          "version": "1.0.48"
+        }
+      ]
     }
+  },
+  "boundaries": [
+    ".246 千问保留原停止状态，候选真机聊天通过；正式升级后只核验版本与文件，不额外启动聊天。",
+    ".225 DSH、WorkBuddy 与豆包恢复前无法读取原生会话快照，未宣称恢复原会话；验收使用独立会话。",
+    "本机布局采集需显式调用；尚未接入自动失效采集。",
+    "本轮未重建 MSI，未发布 ChatGPT、ZCode、DSH Chrome。"
   ],
-  "officialHostVerification": {
-    "246": "已请求通过正式接口检查后台更新，结果待核对",
-    "225": "未手工部署，仅允许正式 npm 更新"
+  "registryDelay": {
+    "publishAcceptedStatus": 202,
+    "sameVersionRepublished": false,
+    "localMetadataCache": "隔离安装首次读到发布前版本列表，强制在线查询后通过。",
+    "doubaoTarballCache": "普通下载地址短暂缓存404，响应21字节，SHA512与已观察错误样本一致；绕过缓存下载的完整包始终与候选一致，等待普通下载可用后才完成安装复核。",
+    "automaticRetry225": "首次下载404时保留旧版，下一轮定时重试后升级成功。"
   }
 }

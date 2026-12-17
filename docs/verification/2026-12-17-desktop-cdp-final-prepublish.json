@@ -281,5 +281,6 @@
     "windowsExit255OldImplementationFailed": true,
     "windowsExit255FixedImplementationPassed": true
   },
-  "publishStatus": "全部发布前验收通过，等待正式发布及自动升级复核"
+  "publishStatus": "五包正式发布、registry 隔离安装、两机自动升级与常驻聊天复核全部完成；详情见 formalReleaseRecord",
+  "formalReleaseRecord": "../releases/2026-12-17-desktop-cdp-recovery.json"
 }
