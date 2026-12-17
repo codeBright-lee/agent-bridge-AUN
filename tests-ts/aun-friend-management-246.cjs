@@ -132,6 +132,13 @@ async function main() {
       assert.ok(reply.encrypted); return reply;
     };
     await status(); report.checks.push("外部 Peer 无需人工配置即可经真实 AUN 和宿主管理鉴权调用 /abstatus");
+    const helpThread = randomUUID();
+    await client.call("message.send", { to: bridge, encrypt: true, message_id: randomUUID(), payload: { type: "text", text: "/abhelp --json", thread_id: helpThread } });
+    const helpReply = await wait(() => received.find(raw => raw.payload.thread_id === helpThread && raw.payload.text));
+    const help = JSON.parse(helpReply.payload.text);
+    assert.equal(help.aunFriends.discovery, "aba aun help friends");
+    assert.ok(help.aunFriends.localCli.invite.includes("--self <自身AID>"));
+    report.checks.push("已准入 Peer 从真实 Bridge 完整帮助发现好友 CLI、身份边界及审批入口");
     await closeHost(); await launch();
     assert.equal((await command(["friends", "status", outgoingId, "--self", bridge])).data.state, "accepted");
     await status(); report.checks.push("隔离宿主重新创建后名单及管理命令恢复");

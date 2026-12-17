@@ -33,7 +33,9 @@ test("AUN Bridge 默认帮助与错误使用短说明，完整 JSON 必须显式
       assert.equal(reply.payload.thread_id, "main-topic");
     }
     assert.equal(received[2], "/abhelp", "完整帮助选项由 AUN 适配，不要求更新 manager 插件");
-    assert.equal(replies[2].payload.text, full);
+    const expanded = JSON.parse(replies[2].payload.text);
+    assert.equal(expanded.aunFriends.discovery, "aba aun help friends");
+    delete expanded.aunFriends; assert.deepEqual(expanded, JSON.parse(full));
     assert.equal(replies[3].payload.text, full, "显式目录查询保留完整结构");
     assert.equal(replies[4].payload.text, full, "桌面执行正文不得被缩写");
   }, async message => {
