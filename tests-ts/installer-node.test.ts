@@ -241,6 +241,9 @@ test("预创建身份断开后可恢复原连接，并在稍后关联时复用�
   try {
     const setup = () => new AutomaticSetup(api, f.context, f.log, f.ui, async id => ["qwenwork", "workbuddy"].includes(id) ? "客户端.exe" : undefined, options).run();
     const first = await setup();
+    // 复现曾经关联、后来在外部解除的续装进度。
+    first.agents.qwenwork = { ...first.agents.qwenwork, mode: "bind", status: "bound" };
+    await saveJson(join(f.context.state, "installer-onboarding.json"), first);
     for (const agent of Object.values(first.agents)) disconnected.add(agent.aid!);
     assert.equal((await setup()).completed, true);
     const aid = first.agents.qwenwork.aid!;

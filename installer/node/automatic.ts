@@ -623,7 +623,7 @@ export class AutomaticSetup {
         } else {
           const current = await this.localIdentities();
           if (!current.managedAids.includes(aid)) throw new Error("本工程本地身份已不可用，未关联。");
-          if (preparedIdentity) {
+          if (preparedIdentity || this.options.identitiesOnly) {
             const ownership = await this.preparedOwnership(aid, state.bridgeAid);
             if (ownership?.type !== "agent" || ownership.declaredOwner !== state.bridgeAid) throw new OwnershipError(`预创建身份 ${aid} 的 Owner 已改变，未关联。`);
             await this.owner(aid, state.bridgeAid, 120_000);

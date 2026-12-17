@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 async function fixturePaths(...args: Parameters<typeof import("../installer/node/common").paths>) {
@@ -18,9 +18,12 @@ async function fixturePaths(...args: Parameters<typeof import("../installer/node
 async function cli(operation: string, input = "") {
   const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-cli-"));
   try {
+    const install = join(root, "安装目录"), dependencies = resolve("node_modules");
+    await cp(join(process.cwd(), "dist/installer/node"), join(install, "node"), { recursive: true });
+    await fixturePaths(install);
     return await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [join(process.cwd(), "dist/installer/node/entry.js"), "desktop", operation], {
-        env: { ...process.env, USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), AGENT_BRIDGE_STATE_DIR: join(root, "state") }, stdio: "pipe",
+      const child = spawn(process.execPath, [join(install, "node", "entry.js"), "desktop", operation], {
+        env: { ...process.env, NODE_PATH: dependencies, USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), AGENT_BRIDGE_STATE_DIR: join(root, "state") }, stdio: "pipe",
       });
       let stdout = "", stderr = "";
       child.stdout.on("data", data => stdout += data); child.stderr.on("data", data => stderr += data);
@@ -376,5 +379,5 @@ test("巡检状态与配置可离线使用，定时巡检离线不创建运行�
   const invalid = JSON.parse((await cli("inspection-configure", '{"enabled":true,"time":"25:00"}')).stdout);
   assert.equal(invalid.ok, false); assert.match(invalid.message, /HH:mm/);
   const tick = JSON.parse((await cli("inspection-tick", "{}")).stdout);
-  assert.equal(tick.ok, true); assert.equal(tick.data.running, false); assert.equal(tick.data.report, undefined);
+  assert.equal(tick.ok, true, tick.message); assert.equal(tick.data.running, false); assert.equal(tick.data.report, undefined);
 });
