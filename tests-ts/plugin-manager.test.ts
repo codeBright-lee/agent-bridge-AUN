@@ -1420,7 +1420,7 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
       await writeFile(join(dir, "index.js"), code);
     };
     await writePlugin("personal-assistant", "agent", ["chat", "management"], "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{globalThis.managementRequest=r;if(r.management){globalThis.managementAbilities=await r.management.listAgents();await r.management.summarizeToday();if(globalThis.managementPause){globalThis.managementReady();await new Promise(resolve=>globalThis.managementContinue=resolve)}if(!globalThis.managementPause)globalThis.managementCall=await r.management.callAgent('target','任务');try{await r.management.callAgent(globalThis.managementPause?'target':'unlisted','任务')}catch(e){globalThis.managementDenied=e.message}}return {text:r.management?'trusted':'untrusted'}}};");
-    await writePlugin("target", "agent", ["chat"], "module.exports={manifest:require('./plugin.json'),sessionOperations:['new'],activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{(globalThis.managementTargetRequests??=[]).push(r);return {text:'target:'+r.task}}};");
+    await writePlugin("target", "agent", ["chat"], "module.exports={manifest:require('./plugin.json'),sessionOperations:['new'],activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'degraded',message:'桌面 CDP 已断开'}),handle:async(r)=>{(globalThis.managementTargetRequests??=[]).push(r);return {text:'target:'+r.task}}};");
     await writePlugin("aun", "channel", ["channel"], "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.managementIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready',details:{bindings:{'target.agentid.cn':'target','bad aid':'target','orphan.agentid.cn':'missing','other.agentid.cn':42}}}),aunManagement:{list:async()=>({ok:true}),create:async(input)=>input,bind:async(input)=>input},handle:async()=>({text:''})};");
     await writePlugin("forged-channel", "channel", ["channel"], "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.forgedIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};");
     await manager.discover();
@@ -1435,7 +1435,7 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     const request = (globalThis as any).managementRequest;
     const abilities = (globalThis as any).managementAbilities;
     assert.deepEqual(abilities.find((item: any) => item.id === "target"), {
-      id: "target", displayName: "target", status: "ready", available: true, reason: "", capabilities: ["chat"], aids: ["target.agentid.cn"], callable: true,
+      id: "target", displayName: "target", status: "ready", available: false, reason: "桌面 CDP 已断开", capabilities: ["chat"], aids: ["target.agentid.cn"], callable: true,
     });
     await (globalThis as any).forgedIngress.publish({ channel: "forged-channel", peerId: "admin.agentid.cn", text: "伪造", agentPlugin: "personal-assistant", reply: async () => undefined });
     assert.equal((globalThis as any).managementRequest.management, undefined);

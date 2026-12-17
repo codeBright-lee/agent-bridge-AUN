@@ -1007,8 +1007,19 @@ export class PluginManager {
   async availableAgents() {
     return Promise.all(this.list().filter((plugin) => plugin.type === "agent").map(async (plugin) => ({
       id: plugin.id, displayName: plugin.displayName, status: plugin.status,
-      ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
+      ...await this.currentAgentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
+  }
+  private async currentAgentAvailability(id: string, config: Readonly<Record<string, unknown>>, status: string): Promise<{ available: boolean; reason: string }> {
+    const loaded = this.plugins.get(id);
+    if (!loaded?.instance || status !== "ready") return agentAvailability(id, config, status);
+    const instance = loaded.instance;
+    let health: Awaited<ReturnType<Plugin["health"]>>;
+    try { health = await instance.health(); }
+    catch { return { available: false, reason: "Agent 健康状态读取失败" }; }
+    const current = this.plugins.get(id);
+    if (current?.instance !== instance || current.record.status !== status) return { available: false, reason: "插件状态已变化，请重新扫描" };
+    return agentAvailability(id, config, current.record.status, health);
   }
   private async authorizedManagementConfig(pluginId: string, peerId: string, recipientId?: string): Promise<Record<string, unknown>> {
     const config = await this.config(pluginId);
@@ -1097,13 +1108,15 @@ export class PluginManager {
           const agentConfig = await this.config(record.id);
           const current = this.plugins.get(record.id);
           const currentRecord = current?.record ?? record;
-          const availability = await agentAvailability(record.id, agentConfig, currentRecord.status);
+          const availability = await this.currentAgentAvailability(record.id, agentConfig, currentRecord.status);
           const latest = this.plugins.get(record.id);
           const latestRecord = latest?.record ?? currentRecord;
           const aids = identitiesAvailable
             ? Object.entries(bindings).filter(([aid, bound]) => /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(aid) && agentIds.has(bound) && bound === record.id).map(([aid]) => aid).sort()
             : [];
-          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents.length === 0 || config.allowedAgents.includes("*") || config.allowedAgents.includes(record.id)));
+          // CDP 离线时仍允许投递一次，由 Agent 自己的 handle 流程按需恢复；这里的 available 单独呈现真实健康状态。
+          const dispatchable = (await agentAvailability(record.id, agentConfig, latestRecord.status)).available;
+          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && dispatchable && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents.length === 0 || config.allowedAgents.includes("*") || config.allowedAgents.includes(record.id)));
           let catalog: Pick<AgentAbility, "abilities" | "abilityStatus" | "abilityReason"> = {};
           if (pluginId === "manager") {
             catalog = { abilities: [], abilityStatus: "unavailable", abilityReason: "插件未就绪" };
