@@ -29,6 +29,8 @@ test("千问保存后台分配的实际 CDP 端口，重载时直接复用", asy
   const plugin = new QwenworkPlugin({ httpPort: 0, healthIntervalMs: 60_000 });
   try {
     await plugin.activate({ ...context, desktopStartup: "connect-only" });
+    const originalScope = plugin.sessionHistory?.scope;
+    assert.equal(originalScope, "qwenwork:cdp:19398");
     await (plugin as any).startDesktop((plugin as any).client);
     assert.equal((await plugin.health()).details?.cdpPort, 19399);
     assert.deepEqual(JSON.parse(await readFile(join(root, "desktop-cdp.json"), "utf8")), { preferredPort: 19398, port: 19399 });
@@ -38,6 +40,7 @@ test("千问保存后台分配的实际 CDP 端口，重载时直接复用", asy
     assert.deepEqual(connects, [19399]);
     assert.equal((await plugin.health()).details?.cdpPort, 19399);
     assert.equal(recover.mock.callCount(), 1, "重载应复用实际端口，不重新启动桌面");
+    assert.equal(plugin.sessionHistory?.scope, originalScope, "动态端口变化和重载不得改变历史会话授权范围");
   } finally {
     await plugin.deactivate("reload");
     await rm(root, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 {
   "id": "chatgpt",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "type": "agent",
   "displayName": "ChatGPT（Codex）",
   "entry": "dist/src-ts/plugins/chatgpt/index.js",

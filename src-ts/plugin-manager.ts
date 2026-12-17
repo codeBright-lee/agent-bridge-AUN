@@ -1012,7 +1012,7 @@ export class PluginManager {
   }
   private async currentAgentAvailability(id: string, config: Readonly<Record<string, unknown>>, status: string): Promise<{ available: boolean; reason: string }> {
     const loaded = this.plugins.get(id);
-    if (!loaded?.instance || status !== "ready") return agentAvailability(id, config, status);
+    if (!loaded?.instance || status !== "ready" || !["qwenwork", "workbuddy", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt"].includes(id)) return agentAvailability(id, config, status);
     const instance = loaded.instance;
     let health: Awaited<ReturnType<Plugin["health"]>>;
     try { health = await instance.health(); }

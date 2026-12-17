@@ -34,7 +34,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.48-test.20261210.1",
+  version: "1.0.48",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -351,7 +351,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger?.error("千问已保存端口读取失败，使用配置端口"); }
       }
       this.sessionHistory = new QwenworkSessionHistoryProvider({
-        scope: `qwenwork:cdp:${this.activeCdpPort}`,
+        scope: `qwenwork:cdp:${this.preferredCdpPort}`,
         unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "",
         query: async (path, input) => {
           if (!this.client?.queryHistory) throw new Error("当前千问客户端没有只读会话查询能力");
