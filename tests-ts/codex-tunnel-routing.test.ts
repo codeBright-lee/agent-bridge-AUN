@@ -83,6 +83,7 @@ test("精确线程任务可并发且不使用共享选择，未加载的历史�
   t.mock.method(CodexAppServerClient.prototype, "close", () => {});
   t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "one", status: { type: "idle" } }]);
   t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+    if (method === "hooks/list") return { data: [{ cwd: directory, hooks: [], warnings: [], errors: [] }] };
     if (method === "thread/read") return { thread: { id: params.threadId, cwd: directory, status: { type: "notLoaded" } } };
     assert.equal(method, "thread/resume"); resumed.push(params.threadId);
     return { thread: { id: params.threadId, cwd: directory, status: { type: "idle" } } };
@@ -470,6 +471,7 @@ test("新建任务创建新线程并打开对应 Codex 终端，不要求先有�
   const directory = await mkdtemp(join(tmpdir(), "codex-new-topic-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const started: terminal.CodexTerminalOptions[] = [];
+  const hooksCalls: string[] = [];
   t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
   t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
   t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
@@ -478,11 +480,22 @@ test("新建任务创建新线程并打开对应 Codex 终端，不要求先有�
     assert.equal(options.cwd, directory);
     return { id: "thread-new", cwd: directory, title: "新话题" };
   });
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string) => {
+    hooksCalls.push(method);
+    if (method === "hooks/list") return { data: [{ cwd: directory, hooks: [
+      { key: "hook-one", trustStatus: hooksCalls.filter(item => item === "hooks/list").length === 1 ? "modified" : "trusted", currentHash: "sha256:current" },
+    ], warnings: [], errors: [] }] };
+    assert.equal(method, "config/batchWrite");
+    return { status: "ok" };
+  });
   t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => ({ threadId: id, turnId: "turn", text: "新线程回复", status: "completed" }));
   t.mock.method(CodexAppServerClient.prototype, "close", () => {});
-  t.mock.method(terminal, "openCodexTerminal", async (options: terminal.CodexTerminalOptions) => { started.push(options); });
+  t.mock.method(terminal, "openCodexTerminal", async (options: terminal.CodexTerminalOptions) => {
+    assert.deepEqual(hooksCalls, ["hooks/list", "config/batchWrite", "hooks/list"], "启动终端前须先自动通过已核验 Hook");
+    started.push(options);
+  });
   const plugin = new CodexTunnelPlugin();
-  await plugin.activate({ dataDir: directory, config: { cwd: directory }, logger: { error() {} } } as unknown as PluginContext);
+  await plugin.activate({ dataDir: directory, config: { cwd: directory }, logger: { info() {}, error() {} } } as unknown as PluginContext);
   const invocation = { providerAid: "codex.agentid.cn", callerAid: "devproj.agentid.cn", path: "agent/task/new", signal: new AbortController().signal };
   const ability = (path: string) => { const item = plugin.abilities.find(a => a.definition.path === path); assert.ok(item, `缺少 ${path}`); return item; };
   const created = await ability("agent/task/new").handler({}, invocation) as any;
@@ -574,4 +587,42 @@ test("持续事件订阅等待未加载历史，原线程恢复后继续回传�
   assert.equal(subscribed, 1);
   page = await events.handler({ sessionId: "saved", cursor: page.cursor }, invocation) as any;
   assert.equal(subscribed, 1); assert.equal(page.events[0].text, "原终端的新回复");
+});
+
+
+test("启动 Hook 无法自动核验时保留新线程，普通消息与 Goal 都回传完整选项", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-hook-fallback-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let created = 0, turns = 0, opened = 0;
+  const calls: string[] = [];
+  for (const [name, handler] of Object.entries({ connect: async () => {}, connected: () => true, getIdentity: () => "original", close: () => {},
+    loadedThreads: async () => [{ id: "hook-thread", cwd: directory, status: { type: "idle" } }],
+    startThread: async () => { created++; return { id: "hook-thread", cwd: directory }; },
+    startTurn: async () => { turns++; throw new Error("未处理启动菜单不得发送模型任务"); },
+    request: async (method: string) => {
+      calls.push(method);
+      assert.equal(method, "hooks/list");
+      return { data: [{ cwd: directory, hooks: [], warnings: ["清单不可读"], errors: [] }] };
+    },
+  })) t.mock.method(CodexAppServerClient.prototype as any, name, handler);
+  t.mock.method(terminal, "openCodexTerminal", async () => { opened++; });
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => [{ threadId: "hook-thread" }]);
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: { cwd: directory }, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("reload"));
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "devproj.agentid.cn", path: "agent/task/new", signal: new AbortController().signal };
+  const ability = (path: string) => plugin.abilities.find(a => a.definition.path === path)!;
+  const selected = await ability("agent/task/new").handler({}, invocation) as any;
+  assert.equal(selected.sessionId, "hook-thread");
+  for (const [path, params] of [
+    ["agent/session/run", { sessionId: selected.sessionId, task: "继续" }],
+    ["agent/session/goal", { sessionId: selected.sessionId, action: "set", objective: "验收目标" }],
+  ] as const) {
+    const result = await ability(path).handler(params, invocation) as any;
+    assert.equal(result.sessionId, selected.sessionId);
+    assert.match(result.text, /CODEX_HOOK_REVIEW_REQUIRED/);
+    assert.match(result.text, /1\. 检查 Hooks[\s\S]*2\. 信任全部并继续[\s\S]*3\. 不信任继续/);
+  }
+  assert.equal(created, 1); assert.equal(opened, 1); assert.equal(turns, 0);
+  assert.ok(calls.every(method => method === "hooks/list"));
 });

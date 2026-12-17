@@ -27,6 +27,7 @@ for (const previousRecord of [false, true]) {
     t.mock.method(CodexAppServerClient.prototype, "goalStatus", async () => "none");
     t.mock.method(CodexAppServerClient.prototype, "stopThread", async (id: string, force: boolean) => { assert.equal(id, "owned"); assert.equal(force, false); stopped++; });
     t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+      if (method === "hooks/list") return { data: [{ cwd: root, hooks: [], warnings: [], errors: [] }] };
       assert.equal(params.threadId, "owned"); requests.push(method);
       if (method === "thread/unsubscribe") return { status: "unsubscribed" };
       assert.equal(method, "thread/read");
@@ -63,6 +64,7 @@ for (const previousRecord of [false, true]) for (const initiallyLoaded of [false
     t.mock.method(CodexAppServerClient.prototype, "close", () => {});
     t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => loaded ? [{ id: "owned", cwd: root, status: { type: "idle" } }] : []);
     t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+      if (method === "hooks/list") return { data: [{ cwd: root, hooks: [], warnings: [], errors: [] }] };
       assert.equal(params.threadId, "owned");
       assert.ok(["thread/resume", "thread/read"].includes(method));
       if (method === "thread/resume") { resumed++; loaded = true; }

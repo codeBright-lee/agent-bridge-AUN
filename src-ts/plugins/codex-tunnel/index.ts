@@ -12,11 +12,12 @@ import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, 
 import { chooseLoadedThread } from "./thread-router";
 import { publishLocalFileLinks } from "./local-file-links";
 import { openCodexTerminal } from "./terminal";
+import { prepareStartupHooksReview } from "./startup-hooks";
 import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess } from "./terminal-process";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.9-test.20261210.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.9-test.20261217.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -48,6 +49,7 @@ export class CodexTunnelPlugin implements Plugin {
   private failure?: string;
   private bindings: Binding[] = [];
   private bindingWrite: Promise<void> = Promise.resolve();
+  private readonly startupReviews = new Map<string, { cwd: string; text: string }>();
   private readonly busyThreads = new Set<string>();
   private readonly exitingThreads = new Set<string>();
   private readonly taskAbilities: AgentTaskAbilities;
@@ -72,9 +74,14 @@ export class CodexTunnelPlugin implements Plugin {
           const thread = await this.client!.startThread({ ...(textConfig(config, "cwd") ? { cwd: textConfig(config, "cwd") } : {}), serviceName: "agent_bridge_codex_tunnel" });
           try {
             invocation.signal.throwIfAborted();
-            await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd: thread.cwd, codexHome: textConfig(config, "codexHome"), dataDir: this.context!.dataDir, onFallback: reason => this.context?.logger.warn("Codex 终端使用独立窗口", { reason }) });
+            const read = thread.cwd ? undefined : await this.client!.request("thread/read", { threadId: thread.id, includeTurns: false }, 15_000, invocation.signal);
+            if (read && read.thread?.id !== thread.id) throw new Error("Codex 新会话工作目录核验失败");
+            const cwd = thread.cwd ?? read?.thread?.cwd;
+            await this.reviewStartupHooks(thread.id, cwd, invocation.signal);
+            invocation.signal.throwIfAborted();
+            await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd, codexHome: textConfig(config, "codexHome"), dataDir: this.context!.dataDir, onFallback: reason => this.context?.logger.warn("Codex 终端使用独立窗口", { reason }) });
           } catch (error) { throw new Error(`CODEX_TERMINAL_START_FAILED：线程 ${thread.id} 已创建，但终端未能打开：${error instanceof Error ? error.message : String(error)}；可从话题目录选择该线程，不会自动重复创建`, { cause: error }); }
-          return { sessionId: thread.id, title: this.threadTitle(thread) };
+          return { sessionId: thread.id, title: this.threadTitle({ ...thread, cwd: thread.cwd ?? textConfig(config, "cwd") }) };
         }
         const thread = (await this.listedThreads()).find(item => item.id === sessionId);
         if (!thread) throw new Error(`Codex 线程未加载：${sessionId}`);
@@ -203,6 +210,11 @@ export class CodexTunnelPlugin implements Plugin {
           if (typeof params.objective !== "string" || !params.objective.trim() || params.objective.length > 4000) throw new Error("Codex 目标必须为 1 至 4000 字符");
         } else if (params.objective !== undefined) throw new Error("Codex 目标控制参数无效：该操作不接受目标正文");
         if (!invocation.callerAid) throw new Error("Codex 目标控制缺少已认证用户授权");
+        const review = this.startupReviews.get(params.sessionId);
+        if (review && ["set", "resume"].includes(params.action)) {
+          const text = await this.reviewStartupHooks(params.sessionId, review.cwd, invocation.signal);
+          if (text) return { sessionId: params.sessionId, text };
+        }
         return { sessionId: params.sessionId, text: await this.goalThread(params, invocation.signal) };
       },
     }];
@@ -252,7 +264,7 @@ export class CodexTunnelPlugin implements Plugin {
     }
   }
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
-    this.taskAbilities.reset(); this.client?.close(); this.client = undefined; this.context = undefined;
+    this.taskAbilities.reset(); this.startupReviews.clear(); this.client?.close(); this.client = undefined; this.context = undefined;
   }
   async health(): Promise<PluginHealth> {
     return this.client?.connected() ? { status: "ready", details: { transport: "codex-app-server", mode: "existing-process" } } : { status: "failed", message: this.failure ?? "原 Codex socket 已断开，请检查原 CMD 进程", details: { transport: "codex-app-server", mode: "existing-process" } };
@@ -312,7 +324,14 @@ export class CodexTunnelPlugin implements Plugin {
       if (terminals && !terminals.some(item => item.threadId === thread.id)) {
         const result = await client.request("thread/read", { threadId: thread.id, includeTurns: false });
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
+        await this.reviewStartupHooks(thread.id, result.thread.cwd, request.signal);
+        request.signal?.throwIfAborted();
         await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome"), dataDir: context.dataDir, onFallback: reason => context.logger.warn("Codex 终端使用独立窗口", { reason }) });
+      }
+      const review = this.startupReviews.get(thread.id);
+      if (review) {
+        const text = await this.reviewStartupHooks(thread.id, review.cwd, request.signal);
+        if (text) return { text, sessionId: binding.sessionId };
       }
       const imagePaths: string[] = [];
       if (request.attachments?.length) {
@@ -330,6 +349,23 @@ export class CodexTunnelPlugin implements Plugin {
       const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options ?? { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config), imagePaths);
       return { text: reply.text, sessionId: binding.sessionId };
     } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
+  }
+
+  private async reviewStartupHooks(threadId: string, cwd: string, signal?: AbortSignal): Promise<string | undefined> {
+    signal?.throwIfAborted();
+    try {
+      const count = await prepareStartupHooksReview(cwd, (method, params) => this.client!.request(method, params, 15_000, signal));
+      signal?.throwIfAborted();
+      this.startupReviews.delete(threadId);
+      if (count) this.context?.logger.info("Codex 启动 Hook 已按信任全部选项处理", { threadId, cwd, count });
+      return undefined;
+    } catch (error) {
+      signal?.throwIfAborted();
+      const text = error instanceof Error ? error.message : String(error);
+      this.startupReviews.set(threadId, { cwd, text });
+      this.context?.logger.warn("Codex 启动 Hook 需要人工核验，保留线程并回传选项", { threadId, error: text });
+      return text;
+    }
   }
 
   private async saveBinding(binding: Binding, dataDir: string): Promise<void> {
