@@ -408,21 +408,26 @@ test("使用客户端原有用户目录时，管理式启动不覆盖用户数�
   assert.deepEqual(args, ["--remote-debugging-port=9229"]);
 });
 
-for (const exitedLauncher of [false, true]) test(`Windows ${exitedLauncher ? "启动器已退出但" : ""}已有客户端未开放 CDP 时不关闭它或另起进程`, async t => {
+for (const exitedLauncher of [false, true]) test(`Windows ${exitedLauncher ? "启动器已退出但" : ""}已有客户端未开放 CDP 时清理并使用后台分配端口恢复`, async t => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  let cleaned = false, launched = false;
+  const calls: string[] = [];
   t.mock.method(desktop, "isWindowsExecutableRunning", async () => true);
-  t.mock.method(desktop, "prepareDesktopPort", async () => { cleaned = true; return 9230; });
-  t.mock.method(desktop, "launchManagedAndWait", async () => { launched = true; return "不应启动"; });
+  t.mock.method(desktop, "terminateOwnedProcess", async () => { calls.push("清理已退出启动器"); });
+  t.mock.method(desktop, "prepareDesktopPort", async () => { calls.push("清理旧实例并分配端口"); return 19399; });
+  t.mock.method(desktop, "launchManagedAndWait", async (_file: string, args: string[], connect: () => Promise<string>) => {
+    assert.deepEqual(args, ["--remote-debugging-port=19399"]);
+    calls.push("带新端口启动");
+    return connect();
+  });
   Object.defineProperty(process, "platform", { value: "win32" });
   try {
-    await assert.rejects(recoverDesktop({
+    assert.equal(await recoverDesktop({
       executable: "client.exe", preferredPort: 9229, args: port => [`--remote-debugging-port=${port}`],
       ownedProcess: exitedLauncher ? { pid: 1234, exitCode: 0, signalCode: null, unref() {} } : undefined,
-      connect: async () => { throw new Error("CDP 未连接"); }, timeoutMs: 1000, onProcess() {},
-    }), /客户端已运行.*请关闭.*开启 CDP/);
-    assert.equal(cleaned, false);
-    assert.equal(launched, false);
+      beforeLaunch: port => { assert.equal(port, 19399); calls.push("同步实际端口"); },
+      connect: async () => "已恢复连接", timeoutMs: 1000, onProcess() {},
+    }), "已恢复连接");
+    assert.deepEqual(calls, [...(exitedLauncher ? ["清理已退出启动器"] : []), "清理旧实例并分配端口", "同步实际端口", "带新端口启动"]);
   } finally { Object.defineProperty(process, "platform", platform); }
 });
 

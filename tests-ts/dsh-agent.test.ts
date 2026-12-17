@@ -353,26 +353,33 @@ test("DSH autoStart=false 时 CDP 端口拒绝后不启动桌面", async () => {
   }
 });
 
-test("DSH 已运行但未开放 CDP 时保留窗口，不清理或重新启动", async t => {
+test("DSH 已运行但未开放 CDP 时清理旧实例并同步实际端口", async t => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-existing-desktop-"));
   const executable = join(directory, "DeepSeek Harness.exe");
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   await writeFile(executable, "");
-  t.mock.method(DshCdpClient.prototype, "connect", async () => {
-    throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
-  });
-  t.mock.method(DshCdpClient.prototype, "connected", () => false);
+  let connected = false;
+  t.mock.method(DshCdpClient.prototype, "connect", async () => { if (!connected) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" }); });
+  t.mock.method(DshCdpClient.prototype, "connected", () => connected);
+  const setPort = t.mock.method(DshCdpClient.prototype, "setPort", () => {});
   t.mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => true);
-  const launch = t.mock.method(desktopLaunch, "launchManagedAndWait", async () => { assert.fail("不得启动第二个客户端"); });
-  const cleanup = t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { assert.fail("不得结束原窗口"); });
+  const launch = t.mock.method(desktopLaunch, "launchManagedAndWait", async (_file: string, args: string[], connect: () => Promise<void>) => {
+    assert.ok(args.includes("--remote-debugging-port=19399"));
+    connected = true;
+    await connect();
+  });
+  const cleanup = t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
+  t.mock.method(desktopLaunch, "prepareDesktopPort", async (path: string) => { await desktopLaunch.terminateWindowsDesktop(path); return 19399; });
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DshPlugin();
   try {
-    await plugin.activate({ config: { executablePath: executable } });
-    assert.equal((await plugin.health()).status, "degraded");
-    assert.match((await plugin.health()).message ?? "", /客户端已运行.*请关闭/);
-    assert.equal(launch.mock.callCount(), 0);
-    assert.equal(cleanup.mock.callCount(), 0);
+    await plugin.activate({ config: { executablePath: executable }, dataDir: directory });
+    assert.equal((await plugin.health()).status, "ready");
+    assert.equal((await plugin.health()).details?.port, 19399);
+    assert.deepEqual(setPort.mock.calls.map(call => call.arguments), [[19399]]);
+    assert.deepEqual(JSON.parse(await readFile(join(directory, "desktop-cdp.json"), "utf8")), { preferredPort: 9226, port: 19399 });
+    assert.equal(launch.mock.callCount(), 1);
+    assert.equal(cleanup.mock.callCount(), 2, "恢复前清理旧实例，连接后保留实际端口对应进程");
   } finally {
     await plugin.deactivate();
     Object.defineProperty(process, "platform", platform);

@@ -140,6 +140,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private client?: QwenClient;
   private adapter?: OpenAIAdapter;
   private readonly configuredCdpPort?: number;
+  private preferredCdpPort?: number;
   private activeCdpPort?: number;
   private configuredHttpPort?: number;
   private relayTarget?: "dsh";
@@ -342,7 +343,13 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.collaborationConfigured = Boolean(context.desktopCollaboration);
       this.pluginStatus = context.pluginStatus;
       let startupError = "";
-      this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
+      this.activeCdpPort = this.preferredCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
+      if (context.dataDir && !this.injectedClient) {
+        try {
+          const saved = JSON.parse(await readFile(join(context.dataDir, "desktop-cdp.json"), "utf8"));
+          if (saved?.preferredPort === this.preferredCdpPort && Number.isInteger(saved.port) && saved.port > 0 && saved.port <= 65535) this.activeCdpPort = saved.port;
+        } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger?.error("千问已保存端口读取失败，使用配置端口"); }
+      }
       this.sessionHistory = new QwenworkSessionHistoryProvider({
         scope: `qwenwork:cdp:${this.activeCdpPort}`,
         unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "",
@@ -805,9 +812,15 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     try { await (this.context?.desktop ?? { recover: recoverDesktop }).recover({
       executable, preferredPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, ownedProcess: this.ownedProcess,
       args: port => [`--remote-debugging-port=${port}`],
-      beforeLaunch: port => {
+      beforeLaunch: async port => {
         this.activeCdpPort = port;
         client.setPort?.(port);
+        if (this.context?.dataDir && !this.injectedClient) {
+          await mkdir(this.context.dataDir, { recursive: true });
+          const path = join(this.context.dataDir, "desktop-cdp.json");
+          await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort: this.preferredCdpPort, port }), { mode: 0o600 });
+          await rename(`${path}.tmp`, path);
+        }
         this.context?.logger?.info(`正在启动千问办公，等待 CDP ${port}`, { executablePath: executable });
       },
       connect: () => client.connect(), timeoutMs: typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000,
