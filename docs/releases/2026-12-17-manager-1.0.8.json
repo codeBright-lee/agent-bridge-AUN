@@ -1,0 +1,183 @@
+{
+  "package": "agent-bridge-manager",
+  "previousVersion": "1.0.7",
+  "version": "1.0.8",
+  "sourceCommit": "19d161f093b5ad8b38c6b1beaf154d4aed6df4ad",
+  "tag": "agent-bridge-manager@1.0.8",
+  "registry": {
+    "version": "1.0.8",
+    "dist.integrity": "sha512-lXP0osq6eC29RJgIy3rTYRuPTkTur3H3ZpHQt5b89O0kGTff8DM8SLMzy/nT+KQdLFnXYgHltXfe7fo8pyb18Q==",
+    "dist.shasum": "3037a486eaf4d66881906d9701aa1fa6149ebb26",
+    "dist.tarball": "https://registry.npmjs.org/agent-bridge-manager/-/agent-bridge-manager-1.0.8.tgz"
+  },
+  "tarballSha256": "f49fb0a4f8e57d7baf8cd1c625a1d0de39fc40f3ec075d03d2b7f60280d2c22e",
+  "files": [
+    {
+      "path": "README.md",
+      "size": 7713,
+      "mode": 420
+    },
+    {
+      "path": "config.schema.json",
+      "size": 1057,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/agent-interaction.js",
+      "size": 2727,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/agent.js",
+      "size": 2289,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/aid-pattern.js",
+      "size": 1126,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/desktop-agents.js",
+      "size": 1105,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/plugin.js",
+      "size": 664,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/plugins/manager/abilities.js",
+      "size": 2638,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/plugins/manager/commands.js",
+      "size": 6795,
+      "mode": 420
+    },
+    {
+      "path": "dist/src-ts/plugins/manager/index.js",
+      "size": 12935,
+      "mode": 420
+    },
+    {
+      "path": "package.json",
+      "size": 817,
+      "mode": 420
+    },
+    {
+      "path": "plugin.json",
+      "size": 313,
+      "mode": 420
+    }
+  ],
+  "fileHashes": {
+    "README.md": "38fec2826f306850bd4aca697010523ffa00c1049c0ab38926df49c1f9855968",
+    "config.schema.json": "41d2f1105518ccffc2e680c9491cd14c9cf6cc7333ce8c75f8b0b62ab7c7aa7a",
+    "dist/src-ts/agent-interaction.js": "b5f33e661e193c08d4098f27838463ff7a23bd4f34aa769837a426738c30238a",
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/aid-pattern.js": "6a648fd9edc2dad48cbeef1db8b160e9da6ea66d4da60c622dd4563805ef26ea",
+    "dist/src-ts/desktop-agents.js": "581ab034bdae1c975e648249d16df6a3c71604488b849fef851f35a5b9bf50ab",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/plugins/manager/abilities.js": "82121560da207d3a3051ebc7fb965228cc2dc71d15490fc25fd24fc750cd38aa",
+    "dist/src-ts/plugins/manager/commands.js": "877190ee671dae69ea4e5e0dbda861072fd18947a608aa6fadae3a87d6f59de8",
+    "dist/src-ts/plugins/manager/index.js": "736ca986551f75572b99c25b0c35901cb8ee80c9fd6ea3a561bbec827d045455",
+    "package.json": "18e84ab39e6d40c5ee1b3828c4c9a8bd2e8de5b346afa47282c173ee7bf4edd0",
+    "plugin.json": "233b81fc3391468db92e8ebf6db663abd518bcc3e07fb789de94ba8913fe8c15"
+  },
+  "actualTarballDiff": {
+    "changed": [
+      "dist/src-ts/plugins/manager/commands.js",
+      "dist/src-ts/plugins/manager/index.js",
+      "package.json",
+      "plugin.json",
+      "README.md"
+    ],
+    "added": [
+      "dist/src-ts/agent-interaction.js"
+    ],
+    "removed": []
+  },
+  "versionGate": {
+    "registryBefore": "1.0.7",
+    "mainBefore": "1.0.7",
+    "host246Before": "1.0.7",
+    "host225Before": "1.0.7"
+  },
+  "validation": {
+    "targetedPassed": 20,
+    "fullTests": 3710,
+    "passed": 3668,
+    "failed": 0,
+    "skipped": 42,
+    "buildPackages": true,
+    "publishPreflight": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "registryInstalledFilesMatched": 12,
+    "host246Prepublish": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "19d161f093b5ad8b38c6b1beaf154d4aed6df4ad",
+      "pluginVersion": "1.1.53-test.20261217.1",
+      "coreVersion": "1.0.113",
+      "managerVersion": "1.0.8",
+      "port": 55868,
+      "ok": true,
+      "listConnection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 55868
+      },
+      "helpConnection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 55868
+      },
+      "table": "本机桌面 Agent\n\n| 桌面ID | 名称 | 状态 | 可调用 | 实际连接地址 | 声明的任务能力 | 绑定 AID | 说明 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| workbuddy | workbuddy | 就绪 | 是 | CDP 127.0.0.1:55868 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 6 项 | 未绑定 | — |\n\n表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。\n连接地址属于桥接所在主机，仅反映本次查询；端口未知不能按默认端口判断监听失败。\n生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。\n能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。",
+      "page": {
+        "title": "WorkBuddy",
+        "type": "page"
+      }
+    },
+    "host246Registry": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "19d161f093b5ad8b38c6b1beaf154d4aed6df4ad",
+      "pluginVersion": "1.1.53-test.20261217.1",
+      "coreVersion": "1.0.113",
+      "managerVersion": "1.0.8",
+      "port": 55868,
+      "ok": true,
+      "listConnection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 55868
+      },
+      "helpConnection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 55868
+      },
+      "table": "本机桌面 Agent\n\n| 桌面ID | 名称 | 状态 | 可调用 | 实际连接地址 | 声明的任务能力 | 绑定 AID | 说明 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| workbuddy | workbuddy | 就绪 | 是 | CDP 127.0.0.1:55868 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 6 项 | 未绑定 | — |\n\n表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。\n连接地址属于桥接所在主机，仅反映本次查询；端口未知不能按默认端口判断监听失败。\n生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。\n能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。",
+      "page": {
+        "title": "WorkBuddy",
+        "type": "page"
+      }
+    },
+    "host246Resident": {
+      "host": "DESKTOP-HANKUMD",
+      "version": "1.0.8",
+      "packagePath": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+      "health": {
+        "status": "ready",
+        "details": {
+          "modelConfigured": false
+        }
+      },
+      "verifiedFiles": 12,
+      "ok": true
+    }
+  },
+  "result": "已发布 npmjs latest，registry 版本和完整性复核通过，.246 常驻 Manager 已升级且健康就绪。"
+}
