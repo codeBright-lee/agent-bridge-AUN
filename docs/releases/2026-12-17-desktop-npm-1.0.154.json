@@ -124,14 +124,23 @@
     }
   },
   "publication": {
+    "published": true,
     "registryAccepted": true,
-    "registryVerified": false,
-    "status": "等待 npm 公开索引生效；尚未给发布物打标签，也尚未启动 .193 自动升级。"
+    "registryVerified": true,
+    "tag": "agent-bridge-desktop-win32-x64@1.0.154",
+    "tagSourceCommit": "8c96cb9ded1ab5ce9bed6a4fed053921936e5c62",
+    "sourceAndTagPushed": true,
+    "registryTarballByteIdentical": true,
+    "registryIsolatedPayloadFilesVerified": 237,
+    "registrySha256": "387ff0e2d082fecbabf6fa2d4a838df36e8937bb6ef9be146a2eeaf8510993d3",
+    "status": ".193 默认定时器自动升级验收进行中。"
   },
   "retryNotes": [
     "新增维护源码追溯首次使 9 个旧格式便携包与 MSI 用例失败；修正旧清单兼容后，相关 34 项及完整 3743 项通过。",
     "PowerShell 验收脚本先后缺少 stdin EOF 和 UTF8 输出设置；修正验收脚本后同版维护入口连接原后台通过。",
     "1.0.153 仅作未发布候选；兼容修正后的正式候选采用更高版本 1.0.154。",
-    "npm 发布返回已接收，但初次公开查询尚未可用；没有重复上传同一版本。"
+    "npm 发布返回已接收，但初次公开查询尚未可用；没有重复上传同一版本。",
+    "正式版本索引先出现、tarball 的旧 404 缓存仍存活（Cache-Control max-age=300）；以 cache 查询参数从同一 registry 下载，确认与候选逐字节一致并隔离安装，.193 仍等待正式默认下载地址返回 200。",
+    "npm 禁止直接安装 remote URL 类型，改为安装从 registry 实际下载并已核验的同一 tarball，没有修改 npm 的限制配置。"
   ]
 }
