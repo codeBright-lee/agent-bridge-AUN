@@ -27,11 +27,11 @@ async function filesAt(directory, filter = () => true, prefix = "", ignoreBuild 
   }
   return result;
 }
-export async function sourceSnapshot(project) {
+export async function sourceSnapshot(project, includeMaintenance = true) {
   const folder = "desktop/AgentBridge.Desktop/";
   const entries = await filesAt(join(project, folder), () => true, "", true);
   const source = Object.fromEntries(Object.entries(entries).map(([name, digest]) => [folder + name, digest]));
-  if (existsSync(join(project, "installer/node"))) {
+  if (includeMaintenance && existsSync(join(project, "installer/node"))) {
     for (const [name, digest] of Object.entries(await filesAt(join(project, "installer/node"), name => name.endsWith(".ts")))) source["installer/node/" + name] = digest;
   }
   return source;
@@ -52,7 +52,7 @@ export async function verifyDesktopPayload(project, directory, sourceCommit) {
   for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
   if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少自包含运行文件。");
   if (manifest.sourceFiles["installer/node/entry.ts"] && ["entry.js", "desktop.js", "desktop-friends.js", "common.js"].some(name => !manifest.files["maintenance/" + name])) throw new Error("桌面载荷缺少配套维护命令。");
-  const source = await sourceSnapshot(project);
+  const source = await sourceSnapshot(project, Object.keys(manifest.sourceFiles).some(name => name.startsWith("installer/node/")));
   if (JSON.stringify(source) !== JSON.stringify(manifest.sourceFiles)) throw new Error("桌面源码已改变，请重新发布桌面程序。");
   const actual = await filesAt(directory, name => name !== "desktop-build.json");
   if (Object.keys(actual).sort().join("\n") !== Object.keys(manifest.files).sort().join("\n")) throw new Error("桌面文件与构建清单不一致。");
