@@ -164,6 +164,19 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             window.GetType().GetField("taskId", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, null);
             state = Read(); state["fail"] = true; await Save(state); await Invoke(window, "RefreshFriendsAsync");
             Check(window.FindControl<TextBlock>("FriendsStatus")!.Text!.Contains("失败") && rows.Children.OfType<Border>().Count() == 3 && !rows.IsEnabled, "读取失败明确报错且保留旧名单为不可操作状态");
+            var bridgeEntry = window.FindControl<Button>("BridgeFriendsButton");
+            Check(bridgeEntry is not null && bridgeEntry.GetLogicalAncestors().OfType<TabItem>().Any(tab => tab.Header?.ToString() == "桥接身份"), "桥接身份页直接提供桥接好友入口");
+            state = Read(); state.Remove("fail");
+            state["agents"]!.AsArray().Add(new JsonObject { ["aid"] = "bridge-self.agentid.cn", ["pluginId"] = "manager", ["ownerAid"] = "external-owner.agentid.cn", ["canApprove"] = false,
+                ["allowedAids"] = new JsonArray(), ["deniedAids"] = new JsonArray(), ["requests"] = new JsonArray() });
+            await Save(state);
+            await Click(bridgeEntry!, window);
+            var bridgeCard = rows.Children.OfType<Border>().First();
+            Check(window.FindControl<TabControl>("Pages")!.SelectedIndex == 1 && bridgeCard.GetLogicalDescendants().OfType<TextBlock>().Any(item => item.Text?.Contains("桥接管理员（Bridge / Manager） · bridge-self.agentid.cn") == true), "桥接入口定位首张管理员卡片，不受后台绑定顺序影响");
+            bridgeCard.GetLogicalDescendants().OfType<TextBox>().First().Text = "other-bridge.agentid.cn";
+            await Click(bridgeCard.GetLogicalDescendants().OfType<Button>().Single(button => button.Content?.ToString() == "发送好友申请"), window);
+            var bridgeInvite = Calls("friends-invite").Last()["input"]!.AsObject();
+            Check(bridgeInvite["aid"]!.GetValue<string>() == "bridge-self.agentid.cn" && bridgeInvite["peerAid"]!.GetValue<string>() == "other-bridge.agentid.cn", "无已有好友且无审批权的桥接管理员仍可主动邀请另一管理员");
             var opened = false;
             var noticeType = typeof(MainWindow).Assembly.GetType("AgentBridge.Desktop.FriendRequestNotification") ?? throw new Exception("好友非模态通知窗口尚未实现");
             var requestA = new FriendRequestNotice("agent-a.agentid.cn", "owner-a.agentid.cn", "new-a.agentid.cn", "notice-a", "revision-a", true);

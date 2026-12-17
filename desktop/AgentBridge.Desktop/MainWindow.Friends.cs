@@ -75,11 +75,12 @@ public partial class MainWindow
         var newRequests = new List<FriendRequestNotice>();
         var pendingCount = 0;
         var unavailableCount = 0;
-        foreach (var agent in agents.OfType<JsonObject>())
+        foreach (var agent in agents.OfType<JsonObject>().OrderBy(agent => Text(agent, "pluginId") == "manager" ? 0 : 1))
         {
             var aid = Text(agent, "aid")!;
             var content = new StackPanel { Spacing = 8 };
-            content.Children.Add(FriendText((Text(agent, "label") ?? Text(agent, "pluginId") ?? "Agent") + " · " + aid, true));
+            var identityLabel = Text(agent, "pluginId") == "manager" ? "桥接管理员（Bridge / Manager）" : Text(agent, "label") ?? Text(agent, "pluginId") ?? "Agent";
+            content.Children.Add(FriendText(identityLabel + " · " + aid, true));
             var card = new Border { Child = content, Padding = new Thickness(12), CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Color.Parse("#0A000000")) };
             FriendRows.Children.Add(card);
             if (Text(agent, "error") is { Length: > 0 } error)
@@ -245,6 +246,12 @@ public partial class MainWindow
     private static TextBlock FriendText(string text, bool heading = false) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontWeight = heading ? FontWeight.SemiBold : FontWeight.Normal };
     private static bool PendingFriendRequest(JsonObject request) => Text(request, "state") == "pending" && request["expiresAt"] is JsonValue value && value.TryGetValue<long>(out var timestamp) && timestamp > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private async void FriendsRefreshClicked(object? sender, RoutedEventArgs e) => await RefreshFriendsAsync();
+    private async void BridgeFriendsClicked(object? sender, RoutedEventArgs e)
+    {
+        await RefreshFriendsAsync();
+        ShowFriends();
+        FriendRows.Children.OfType<Border>().FirstOrDefault()?.BringIntoView();
+    }
     public void ShowFriends() => Pages.SelectedIndex = 1;
 }
 
