@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { RequestManagement, AgentAbility } from "../src-ts/plugin";
 import { createTaskAbility, createTaskAliases } from "../src-ts/plugins/agent-task-ability";
 import type { AgentRequest } from "../src-ts/agent";
@@ -20,6 +22,43 @@ async function setup(overrides: Partial<RequestManagement> = {}) {
   const handle = (task: string, extra: Partial<AgentRequest> = {}) => plugin.handle({ task, sessionId: "管理会话", management, ...extra });
   return { plugin, management, handle };
 }
+
+test("旧后台目录缺少连接字段时管理员每次从宿主本机健康接口读取实际端口", async t => {
+  let health: Record<string, unknown> = { status: "ready", details: { transport: "cdp", port: 62660, privateValue: "内部资料" } };
+  let relayTarget: string | undefined;
+  const reads: string[] = [];
+  const server = createServer((req, res) => {
+    reads.push(req.url!);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(req.url?.endsWith("/config") ? { relayTarget } : health));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const { plugin, handle } = await setup({ listAgents: async () => [row("workbuddy"), row("qwenwork"), row("zcode")] });
+  await plugin.activate({ config, runtime: { controlUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` } });
+  for (const command of ["/ablist --json", "/abhelp"]) {
+    const response = (await handle(command)).text;
+    const agents = JSON.parse(response).agents;
+    assert.deepEqual(agents.find((item: any) => item.id === "workbuddy").connection, { transport: "cdp", host: "127.0.0.1", port: 62660 });
+    assert.equal(agents.find((item: any) => item.id === "zcode").connection, undefined);
+    assert.doesNotMatch(response, /内部资料|9229/);
+  }
+  health = { status: "ready", details: { transport: "cdp", port: 55868 } };
+  assert.match((await handle("/ablist")).text, /workbuddy.*127\.0\.0\.1:55868/);
+  health = { status: "ready", details: { cdpPort: 55123 } };
+  assert.equal(JSON.parse((await handle("/ablist --json")).text).agents.find((item: any) => item.id === "qwenwork").connection.port, 55123);
+  relayTarget = "dsh";
+  assert.equal(JSON.parse((await handle("/ablist --json")).text).agents.find((item: any) => item.id === "qwenwork").connection, undefined);
+  health = { status: "degraded", details: { transport: "cdp", port: 62660 } };
+  assert.ok(JSON.parse((await handle("/ablist --json")).text).agents.every((item: any) => item.connection === undefined));
+  for (const port of [undefined, 0, "9229"]) {
+    health = { status: "ready", details: { transport: "cdp", port } };
+    assert.ok(JSON.parse((await handle("/ablist --json")).text).agents.every((item: any) => item.connection === undefined));
+  }
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  assert.match((await handle("/ablist")).text, /端口未知/);
+  assert.ok(reads.every(path => /^\/api\/plugins\/(workbuddy|qwenwork)\/(health|config)$/.test(path)), "只读取已授权桌面连接信息");
+});
 
 test("管理员无需模型即可启动，帮助完整且列表仅含本机桌面", async () => {
   const { plugin, handle } = await setup();

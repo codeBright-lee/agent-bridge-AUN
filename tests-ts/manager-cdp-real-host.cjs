@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 
 async function main() {
-  const [candidateDir, outputDir] = process.argv.slice(2);
+  const [candidateDir, outputDir, managerPackage, mode] = process.argv.slice(2);
   assert.ok(candidateDir && outputDir, '须指定候选目录和独立结果目录');
   const root = path.resolve(candidateDir), output = path.resolve(outputDir);
   const build = JSON.parse(await fs.readFile(path.join(root, 'dist/src-ts/build-source.json'), 'utf8'));
@@ -26,13 +26,18 @@ async function main() {
   assert.equal(saved.port, port);
   await fs.mkdir(output);
   const pluginsDir = path.join(output, 'plugins'), stateDir = path.join(output, 'state');
-  const { PluginManager } = require(path.join(root, 'dist/src-ts/plugin-manager.js'));
+  const publishedHost = mode === '--published-host';
+  const paths = publishedHost ? JSON.parse(await fs.readFile(path.join(os.homedir(), '.agent-bridge/paths.json'), 'utf8')) : undefined;
+  const hostRoot = paths ? path.resolve(paths.cli, '../../..') : root;
+  const { PluginManager } = require(path.join(hostRoot, 'dist/src-ts/plugin-manager.js'));
   const host = new PluginManager({ pluginsDir, stateDir });
-  const result = { host: os.hostname(), sourceCommit: build.commit, pluginVersion: resident.version, port, ok: false };
+  if (publishedHost) host.setControlUrl('http://127.0.0.1:26107');
+  const managerEntry = managerPackage ? path.resolve(managerPackage) : path.join(root, 'dist/src-ts/plugins/manager/index.js');
+  const result = { host: os.hostname(), sourceCommit: build.commit, pluginVersion: resident.version, coreVersion: require(path.join(hostRoot, 'package.json')).version, managerVersion: require(managerEntry).managerManifest.version, port, ok: false };
   try {
     const fixtures = [
       ['aun', 'channel', ['channel'], `module.exports={activate:async c=>{globalThis.managerCdpIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready',details:{bindings:{'manager.agentid.cn':'manager'}}})};`],
-      ['manager', 'agent', ['chat', 'management'], `module.exports=new (require(${JSON.stringify(path.join(root, 'dist/src-ts/plugins/manager/index.js'))}).ManagerPlugin)();`],
+      ['manager', 'agent', ['chat', 'management'], `module.exports=new (require(${JSON.stringify(managerEntry)}).ManagerPlugin)();`],
       ['workbuddy', 'agent', ['chat', 'health'], `module.exports=()=>{const p=new (require(${JSON.stringify(path.join(resident.path, 'dist/src-ts/plugins/workbuddy/index.js'))}).WorkbuddyPlugin)();const activate=p.activate.bind(p);p.activate=c=>activate({...c,desktopCollaboration:undefined,desktopLayouts:undefined});return p;};`],
     ];
     for (const [id, type, capabilities, code] of fixtures) {
@@ -61,6 +66,7 @@ async function main() {
         result[task === '/abhelp' ? 'helpConnection' : 'listConnection'] = agent.connection;
       }
     }
+    if (!publishedHost) {
     const { AunCollaborationService } = require(path.join(root, 'dist/src-ts/plugins/aun/collaboration-service.js'));
     const { CollaborationContextStore } = require(path.join(root, 'dist/src-ts/plugins/aun/collaboration-context.js'));
     const { AunPeerMessagingStore } = require(path.join(root, 'dist/src-ts/plugins/aun/peer-messaging.js'));
@@ -83,6 +89,7 @@ async function main() {
     const restored = await service.execute({ action: 'result', requestId: catalog.data.request_id });
     assert.equal(restored.ok, true);
     assert.deepEqual(restored.data.agents.find(item => item.id === 'workbuddy').connection, connection);
+    }
     const response = await fetch(`http://127.0.0.1:${result.listConnection.port}/json/list`, { signal: AbortSignal.timeout(5000) });
     const pages = await response.json();
     const page = pages.find(item => item.type === 'page' && /WorkBuddy/i.test(item.title));

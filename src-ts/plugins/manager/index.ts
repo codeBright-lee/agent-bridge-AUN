@@ -2,11 +2,11 @@ import type { AgentRequest, AgentResponse } from "../../agent";
 import type { AgentAbility, PluginContext, PluginHealth } from "../../plugin";
 import { isDesktopAgent, isDesktopSessionCommand } from "../../desktop-agents";
 import { managerHelp } from "./commands";
-import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from "./abilities";
+import { bridgeCatalog, checkDesktop, desktopAgents, requireImage, TASK_ABILITY_PATHS } from "./abilities";
 import { AID_PATTERN } from "../../aid-pattern";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.7", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.8", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
@@ -34,7 +34,7 @@ function agentTable(agents: AgentAbility[]): string {
 export class ManagerPlugin {
   readonly manifest = managerManifest;
   readonly attachmentInput = true;
-  private context?: Pick<PluginContext, "config" | "pluginVersion">;
+  private context?: Pick<PluginContext, "config" | "pluginVersion" | "runtime">;
   private failure = "插件尚未启动";
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
@@ -46,6 +46,39 @@ export class ManagerPlugin {
   }
   async deactivate(): Promise<void> { this.context = undefined; this.failure = "插件已停止"; }
   async health(): Promise<PluginHealth> { return { status: this.failure ? "degraded" : "ready", ...(this.failure ? { message: this.failure } : {}), details: { modelConfigured: false } }; }
+  private async catalogAgents(request: AgentRequest): Promise<AgentAbility[]> {
+    const context = this.context;
+    const agents = desktopAgents(await request.management!.listAgents()).filter(agent => {
+      const allowed = context?.config.allowedAgents;
+      return Array.isArray(allowed) && (!allowed.length || allowed.includes(agent.id));
+    });
+    if (!context?.runtime?.controlUrl) return agents;
+    const origin = new URL(context.runtime.controlUrl);
+    if (origin.protocol !== "http:" || !["127.0.0.1", "[::1]", "localhost"].includes(origin.hostname) || origin.username || origin.password) return agents;
+    const signal = request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(3000)]) : AbortSignal.timeout(3000);
+    const read = async (id: string, kind: "health" | "config") => {
+      const response = await fetch(new URL(`/api/plugins/${id}/${kind}`, origin), { signal, redirect: "error" });
+      if (!response.ok) throw Error("桌面运行状态读取失败");
+      return response.json();
+    };
+    const result = await Promise.all(agents.map(async agent => {
+      if (agent.connection || agent.status !== "ready" || !["workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome"].includes(agent.id)) return agent;
+      try {
+        const health = await read(agent.id, "health");
+        const details = health?.details;
+        if (health?.status !== "ready") return agent;
+        // 已发布后台没有连接字段；只从当前健康状态取实际端口，千问另核对是否为中继模式。
+        if (agent.id === "qwenwork" && (details?.relayTarget || (await read(agent.id, "config"))?.relayTarget)) return agent;
+        const port = details?.transport === "cdp" ? details.port : agent.id === "qwenwork" ? details?.cdpPort : undefined;
+        return typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535
+          ? { ...agent, connection: { transport: "cdp" as const, host: "127.0.0.1" as const, port } } : agent;
+      } catch { request.signal?.throwIfAborted(); return agent; }
+    }));
+    request.signal?.throwIfAborted();
+    if (this.context !== context) throw Error("管理员已重载，请重新查询");
+    await request.management!.getCaller!();
+    return result;
+  }
   async handle(request: AgentRequest): Promise<AgentResponse> {
     request.signal?.throwIfAborted();
     const management = request.management;
@@ -53,7 +86,7 @@ export class ManagerPlugin {
     if (!management?.getCaller) return { text: "请通过已授权 AUN 管理身份访问。" };
     const help = async (error?: string): Promise<AgentResponse> => {
       let catalog;
-      try { catalog = bridgeCatalog((await management.getCaller!()).recipientId ?? String(this.context?.config.aid || ""), await management.listAgents()); }
+      try { catalog = bridgeCatalog((await management.getCaller!()).recipientId ?? String(this.context?.config.aid || ""), await this.catalogAgents(request)); }
       catch { request.signal?.throwIfAborted(); return { text: JSON.stringify({ ...managerHelp(error), catalogError: "桌面能力目录暂不可用，请稍后重查 /ablist --json。" }) }; }
       return { text: JSON.stringify({ ...managerHelp(error), ...catalog }) };
     };
@@ -70,7 +103,7 @@ export class ManagerPlugin {
       if (request.attachments?.length && !call) return await help("附件仅支持 /abcall <桌面ID> <消息正文> 透传。");
       if (text === "/abhelp") return await help();
       if (text === "/ablist" || text === "/ablist --json") {
-        const catalog = bridgeCatalog((await management.getCaller!()).recipientId ?? String(this.context?.config.aid || ""), await management.listAgents());
+        const catalog = bridgeCatalog((await management.getCaller!()).recipientId ?? String(this.context?.config.aid || ""), await this.catalogAgents(request));
         return { text: text === "/ablist --json" ? JSON.stringify(catalog) : agentTable(catalog.agents) };
       }
       if (text === "/abstatus") return { text: `桌面 Agent 管理员：就绪\n后台版本：${this.context?.pluginVersion?.("core") ?? "未知"}\n管理 AID：${this.context?.config.aid || "未配置"}\n管理层不使用模型` };

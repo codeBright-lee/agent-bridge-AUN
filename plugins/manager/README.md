@@ -16,6 +16,8 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:26107/api/plugins/manager/s
 
 发送 `/abhelp` 获取完整 JSON 命令清单。`/ablist` 默认用表格列出本机已安装桌面插件 ID、状态、可调用性、主要任务能力及 AID；`/ablist --json` 返回全部能力摘要，包含未就绪和未绑定项；不列 CLI、其他管理插件或跨机 Provider。第一版支持 WorkBuddy、千问办公、豆包、ChatGPT、DSH、DSH Chrome、ZCode、Hermes。
 
+Manager 1.0.8 支持单独升级：后台已提供连接字段时直接使用；已发布后台 1.0.113 尚无此字段时，通过宿主注入的本机只读健康接口补取实际端口，不读取配置默认端口。未注入本机接口的旧后台保留“端口未知”。
+
 支持实时连接信息的后台在 `/ablist --json` 和 `/abhelp` 的 `agents[].connection` 中返回本次健康检查确认的 CDP 地址，例如 `{"transport":"cdp","host":"127.0.0.1","port":62660}`；表格也展示实际地址。地址属于桥接所在主机，端口可能随桌面恢复动态变化，每次检查应重新查询。字段缺失表示离线、端口未知或旧后台未提供，不能用配置默认端口补齐，也不能仅凭默认端口未监听判定失败。千问中继模式不报告其未使用的 CDP 默认端口。外部 Agent 仍通过 `/abcall` 派发任务。
 
 devproj 等 Agent 通过 AUN 文本消息使用这个入口：先向管理 AID 发送 `/abhelp`，解析 `instructions`、`examples` 和 `commands`，再发送 `/ablist --json`，从 `agents[].id` 选择 `callable: true` 的本机桌面，并用 `abilities[].path` 匹配任务。把完整命令直接作为消息正文发送；不要把 `/abcall` 当成 Ability 路径，也不要直接发送“找下面的 Agent 生成图片”等自然语言来代替命令。示例中的桌面是否可用以 `/ablist` 为准，生成结果以桌面实际输出为准。
