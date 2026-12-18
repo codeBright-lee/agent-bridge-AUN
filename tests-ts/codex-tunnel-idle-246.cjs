@@ -26,6 +26,8 @@ async function waitFor(work, label, timeoutMs = 90000) {
 }
 (async () => {
   await fs.mkdir(root, { recursive: false }); await fs.mkdir(codexHome);
+  const account = (await run('whoami.exe', [])).stdout.trim();
+  await run('icacls.exe', [codexHome, '/inheritance:r', '/grant:r', `${account}:(OI)(CI)F`]);
   for (const name of ['config.toml', 'auth.json']) await fs.copyFile(join(homedir(), '.codex-md-test', name), join(codexHome, name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
   const discovery = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1).Source']);
   const command = discovery.stdout.trim(); assert.ok(command, '未找到 Codex');
@@ -34,7 +36,7 @@ async function waitFor(work, label, timeoutMs = 90000) {
   server = spawn(cli[0], [...cli.slice(1), 'app-server', '--listen', `unix://${socketPath}`], { env: { ...process.env, CODEX_HOME: codexHome }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   server.stdout.pipe(serverLog); server.stderr.pipe(serverLog); server.on('error', error => { report.serverError = error.message; });
   probe = new CodexAppServerClient({ socketPath, timeoutMs: 120000 });
-  await waitFor(async () => { try { await probe.connect(); return true; } catch { return false; } }, '独立 Codex 后台', 30000);
+  await waitFor(async () => { try { await probe.connect(); delete report.connectionError; return true; } catch (error) { report.connectionError = error.message; return false; } }, '独立 Codex 后台', 30000);
   backend = new CodexTunnelPlugin();
   const logger = Object.fromEntries(['info', 'warn', 'error'].map(level => [level, (text, data) => report.logs.push({ level, text, ...data })]));
   const dataDir = join(root, 'plugin'), cwd = join(root, 'workspace'); await fs.mkdir(cwd);
