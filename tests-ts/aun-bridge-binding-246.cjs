@@ -16,8 +16,8 @@ const root = resolve(args[0]), modules = resolve(args[1]), sourceCommit = args[2
 assert.match(sourceCommit, /^[a-f0-9]{40}$/);
 assert.equal(process.platform, "win32", "本脚本只能在 .246 的 Windows 测试主机执行");
 const bridge = "sdk31-246-100932.agentid.cn", caller = "209530905.agentid.cn";
-const baseline = "devproj.agentid.cn", aunPath = join(homedir(), "agent-bridge", "aun");
-const onlineState = join(homedir(), "AppData/Roaming/agent-bridge/state");
+const baseline = "devproj.agentid.cn", aunPath = join(homedir(), ".agent-bridge", "aun");
+const onlineState = join(homedir(), ".agent-bridge", "state");
 function canonicalPath(file) {
   let current = resolve(file);
   const missing = [];
