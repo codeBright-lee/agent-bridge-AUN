@@ -17,7 +17,7 @@ assert.match(sourceCommit, /^[a-f0-9]{40}$/);
 assert.equal(process.platform, "win32", "本脚本只能在 .246 的 Windows 测试主机执行");
 const bridge = "bridge246-verify-1116-v2.agentid.cn", caller = "sdk31-246-100932.agentid.cn";
 const workbuddyAid = "bridge246-verify-1116.agentid.cn";
-const baseline = "devproj.agentid.cn", aunPath = join(homedir(), ".agent-bridge", "aun");
+const baseline = "wb-continuity-246-1218.agentid.cn", aunPath = join(homedir(), ".agent-bridge", "aun");
 const onlineState = join(homedir(), ".agent-bridge", "state");
 function canonicalPath(file) {
   let current = resolve(file);
@@ -287,6 +287,9 @@ async function main() {
     const identity = store.load(caller); assert.equal(identity.ok, true, "真实调用端身份不可装载");
     assert.equal(store.load(bridge).ok, true, "真实 Bridge 身份不可装载");
     assert.equal(store.load(baseline).ok, true, "第二个 WorkBuddy 测试身份不可装载");
+    const alternateClient = new sdk.AUNClient(store.load(baseline).data.aid);
+    try { await alternateClient.connect(); }
+    finally { await alternateClient.close(); }
     client = new sdk.AUNClient(identity.data.aid);
     subscription = client.on("message.received", raw => { if (raw.from === bridge && raw.encrypted === true) received.push(raw); });
     await client.connect();
@@ -294,6 +297,9 @@ async function main() {
     const proof = await readAunOwnership(store, client, bridge);
     const callerProof = await readAunOwnership(store, client, caller);
     const workbuddyProof = await readAunOwnership(store, client, workbuddyAid);
+    const alternateProof = await readAunOwnership(store, client, baseline);
+    assert.equal(alternateProof.ownership.status, "consensus");
+    assert.equal(alternateProof.ownership.owner_aid, proof.ownership.owner_aid, "第二个 WorkBuddy 测试身份必须与 Manager 属于同一 Owner");
     assert.equal(proof.type, "agent"); assert.equal(proof.ownership.status, "consensus");
     assert.equal(callerProof.type, "agent"); assert.equal(callerProof.ownership.status, "consensus");
     assert.notEqual(callerProof.ownership.owner_aid, proof.ownership.owner_aid, "未绑定验收调用方必须与 Bridge Owner 不同");
