@@ -167,7 +167,7 @@
     "nativeConversationId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e"
   },
   "host225InstalledProof": {
-    "time": "2026-12-18T10:05:29.740Z",
+    "time": "2026-12-18T10:06:14.765Z",
     "host": "DESKTOP-807RE41",
     "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
     "health": {
@@ -200,7 +200,12 @@
         "registryIntegrity": "sha512-UNuWUla0UEJKIoqCbCfX7J1uPZoTVMaWcIk8Ss8+9ZtAWp0WSDQq6PX9ZoJt84VxfyBqh7NQPx9fNYdpK8XqiQ=="
       }
     ],
-    "coreUpdateLogs": []
+    "coreUpdateLogs": [],
+    "daemonAddress": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 14932
+    }
   },
   "host225Conversation": {
     "time": "2026-12-18T10:05:30.920Z",
@@ -328,5 +333,44 @@
     "完整测试中的 41 项 Windows 环境专用用例在 Linux 跳过，另 1 项飞书编号列表测试由既有测试声明跳过。未重复执行全部 MSI 安装矩阵。",
     "没有调用外部 Agent 管家的原生持久 skill 登记接口；真实加密 AUN、Manager、WorkBuddy 两轮对话已验证。"
   ],
-  "npmProcessing": "npm 首次接收后台包后进入 registry 异步处理；等待可见且完整性匹配后才继续，其间未给该包打正式标签或升级 .225。"
+  "npmProcessing": "npm 首次接收后台包后进入 registry 异步处理；等待可见且完整性匹配后才继续，其间未给该包打正式标签或升级 .225。",
+  "host225RuntimeProof": {
+    "time": "2026-12-18T10:07:13.007Z",
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 14932
+    },
+    "runtime": {
+      "ProcessId": 14932,
+      "CreationDate": "/Date(1797588129341)/",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\runtime\\node.exe",
+      "CommandLine": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\runtime\\node.exe C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\app\\node_modules\\agent-bridge-aun\\dist\\src-ts\\cli.js start"
+    },
+    "events": [
+      {
+        "file": "mab.log",
+        "time": "2026-12-17T05:50:08.950Z",
+        "level": "info",
+        "source": "核心升级",
+        "message": "发现 后台新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.111",
+          "latestVersion": "1.0.113"
+        }
+      },
+      {
+        "file": "mab.log",
+        "time": "2026-12-18T10:01:27.395Z",
+        "level": "info",
+        "source": "核心升级",
+        "message": "发现 后台新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.113",
+          "latestVersion": "1.0.114"
+        }
+      }
+    ],
+    "processStartedAt": "2026-12-18T10:02:09.341000+00:00"
+  }
 }
