@@ -42,6 +42,7 @@ export interface WorkbuddyClient {
   direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>;
   readonly attachmentInput?: boolean;
   complete?(request: AgentRequest, expert?: string, newTask?: boolean, expectedConversationId?: string | null, expectedBlankTaskToken?: string, nativeInput?: boolean): Promise<AgentResponse>;
+  aunMessage?(request: AgentRequest): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   respondInteraction?(response: AgentInteractionResponse, sessionId: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse>;
   conversationId?(request?: PreparationRequest): Promise<string | undefined>;
@@ -168,6 +169,44 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     return { ok: valid && identityMatches === true, reason: valid && identityMatches === true ? "WorkBuddy 控件及会话身份通过只读检查" : "WorkBuddy 控件歧义或原生会话不符", controls };
   }
   readonly attachmentInput = true;
+  async aunMessage(request: AgentRequest): Promise<AgentResponse> {
+    const message = request.aunMessage;
+    if (!message || !["origin", "reply"].includes(message.action) || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(message.nativeSessionId)) throw new Error("WorkBuddy 原生会话参数无效");
+    request.signal?.throwIfAborted();
+    if (message.action === "reply" && (!message.requestId || !request.task.trim())) throw new Error("WorkBuddy 原生会话回执缺少原请求或正文");
+    const digest = createHash("sha256").update(JSON.stringify([message.nativeSessionId, message.requestId])).digest("hex");
+    // 原生 SDK 只接受去横线的 UUIDv7；同一回执在重载后仍使用同一原生请求号。
+    const nativeRequestId = Math.max(0, message.createdAt ?? 0).toString(16).padStart(12, "0").slice(-12) + "7" + digest.slice(13, 16) + "8" + digest.slice(17, 32);
+    message.guard?.();
+    const state = await this.evaluate(`(async () => {
+      const id = ${JSON.stringify(message.nativeSessionId)}, requestId = ${JSON.stringify(nativeRequestId)};
+      const snapshot = await globalThis.__wbInvoke('wb:conversations:get', {}, id);
+      if (snapshot?.info?.id !== id || snapshot.info.transport !== 'local' || typeof snapshot.sourceInstanceId !== 'string' || !snapshot.sourceInstanceId) throw new Error('WorkBuddy 原生会话不存在或本机实例无法核验');
+      if (${JSON.stringify(message.action)} === 'origin') return { state: 'delivered' };
+      const conversation = await globalThis.wb?.conversations?.get(id);
+      if (conversation?.info?.id !== id || conversation.info.transport !== 'local' || typeof conversation.requests !== 'function' || typeof conversation.sendPrompt !== 'function' || typeof conversation.getDispatchState !== 'function') throw new Error('WorkBuddy 原生会话交付入口不可用');
+      const existing = await conversation.requests({ resultScope: 'all' });
+      if (!Array.isArray(existing?.items)) throw new Error('WorkBuddy 原生会话历史无法核验');
+      if (existing.items.some(item => item.id === requestId)) return { state: 'delivered', nativeRequestId: requestId };
+      const dispatch = await conversation.getDispatchState();
+      if (dispatch?.decision?.kind !== 'ready') return { state: 'waiting' };
+      const current = await globalThis.__wbInvoke('wb:conversations:get', {}, id);
+      if (current?.info?.id !== id || current.sourceInstanceId !== snapshot.sourceInstanceId) throw new Error('WorkBuddy 原生会话实例已变化，未交付');
+      const result = await conversation.sendPrompt([{ type: 'text', text: ${JSON.stringify(request.task)} }], {
+        clientRequestId: requestId, emitUserMessage: true, _admissionSource: 'external', _meta: { 'codebuddy.ai/conversationRequestId': requestId }
+      });
+      if (result?.errorCode || result?.__wbError) throw new Error('WorkBuddy 原生会话交付失败：' + (result.message || result.errorCode));
+      const saved = await conversation.requests({ resultScope: 'all' });
+      if (!Array.isArray(saved?.items) || !saved.items.some(item => item.id === requestId)) throw new Error('WorkBuddy 原生会话提交状态未知，未确认交付');
+      return { state: 'delivered', nativeRequestId: requestId };
+    })()`).catch(error => {
+      if (message.action === "reply" && error instanceof WorkbuddyCdpTransportError) return { state: "waiting", error: errorDetails(error) };
+      throw error;
+    }) as AgentResponse["aunMessage"];
+    request.signal?.throwIfAborted();
+    if (!state || !["waiting", "delivered"].includes(state.state)) throw new Error("WorkBuddy 原生会话交付状态无效");
+    return { text: state.state === "waiting" ? "原始会话忙，回执等待交付" : "已核验原始会话交付", sessionId: message.nativeSessionId, aunMessage: state };
+  }
   private socket?: WebSocket; private sequence = 0; private readonly pending = new Map<number, Pending>();
   private pendingInteraction?: WorkbuddyInteraction;
   private pendingInteractionCleanup?: string[];

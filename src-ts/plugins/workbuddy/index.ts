@@ -23,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.53-test.20261217.2", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.53-test.20261218.1", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -343,6 +343,20 @@ export class WorkbuddyPlugin {
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
+    if (request.aunMessage) {
+      if (!this.client?.aunMessage) throw new Error("WorkBuddy 原生会话回执入口不可用，请升级插件并检查 CDP 连接");
+      request.aunMessage.guard?.();
+      if (!this.client.connected()) {
+        try { await this.client.connect(); }
+        catch (error) {
+          if (request.aunMessage.action === "reply") return { text: "CDP 暂不可用，保留原回执等待恢复", sessionId: request.aunMessage.nativeSessionId,
+            aunMessage: { state: "waiting", error: error instanceof Error ? error.message : String(error) } };
+          throw error;
+        }
+      }
+      request.aunMessage.guard?.();
+      return this.client.aunMessage(request);
+    }
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     validateAttachments(request.attachments);
     this.requireNativeCollaborationSupport(request);

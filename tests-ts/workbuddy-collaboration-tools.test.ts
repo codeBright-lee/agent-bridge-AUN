@@ -283,7 +283,7 @@ test("WorkBuddy 官方注册期间实例变化时立即撤销刚登记的工具"
   } finally { await f.adapter.stop(); }
 });
 
-test("WorkBuddy 只在真实 beforeSend 注册六工具，同会话复用且实例变化重新绑定", async () => {
+test("WorkBuddy 只在真实 beforeSend 注册协作工具，同会话复用且实例变化重新绑定", async () => {
   const f = await fixture();
   assert.equal(f.calls.length, 0);
   assert.deepEqual(await f.beforeSend("conversation-a"), true);
@@ -292,7 +292,7 @@ test("WorkBuddy 只在真实 beforeSend 注册六工具，同会话复用且实�
   const registrations = f.calls.filter(call => call.command === "wb:conversations:registerClientTools");
   assert.equal(registrations.length, 1);
   assert.deepEqual(Array.from(registrations[0].args[2], (item: any) => item.id), ["aun_self", "aun_catalog", "aun_discover", "aun_devices", "aun_call", "aun_result",
-    "aun_friends", "aun_friend_invite", "aun_friend_status", "aun_friend_approve", "aun_friend_reject"]);
+    "aun_friends", "aun_friend_invite", "aun_friend_status", "aun_friend_approve", "aun_friend_reject", "aun_message"]);
   f.snapshot("instance-b");
   await f.beforeSend("conversation-a");
   assert.deepEqual(f.sessions, ["conversation-a", "conversation-a", "conversation-a"]);

@@ -18,6 +18,7 @@ export type FriendCollaborationInput = { action: "friends" }
   | { action: "friend_status"; inviteId: string }
   | { action: "friend_approve" | "friend_reject"; requestId: string };
 export type CollaborationInput = { action: "self" | "catalog" }
+  | { action: "message"; peerAid: string; text: string; threadId?: string }
   | { action: "discover"; providerAid: string; abilityPath?: string; windowSeconds?: number }
   | { action: "devices"; providerAid: string; abilityPath: string; discoveryId: string }
   | { action: "call"; providerAid: string; abilityPath: string; discoveryId: string; deviceId?: string; definitionId?: string; params: JsonObject; timeoutSeconds?: number }
@@ -30,6 +31,7 @@ export interface AunCollaborationServiceOptions {
   dataDir: string;
   readAunFile: AunFsReader;
   peerMessaging: AunPeerMessagingPort;
+  queryMessage?: (requestId: string) => Promise<AunPeerMessageRecord | undefined>;
   friends?: (selfAid: string, input: FriendCollaborationInput, guard: () => void) => Promise<unknown>;
   now?: () => number;
 }
@@ -37,6 +39,7 @@ const fields: Record<string, readonly string[]> = {
   self: [], catalog: [], discover: ["providerAid", "abilityPath", "windowSeconds"], devices: ["providerAid", "abilityPath", "discoveryId"],
   call: ["providerAid", "abilityPath", "discoveryId", "deviceId", "definitionId", "params", "timeoutSeconds"], result: ["requestId", "waitSeconds"],
   friends: [], friend_invite: ["peerAid", "introduction"], friend_status: ["inviteId"], friend_approve: ["requestId"], friend_reject: ["requestId"],
+  message: ["peerAid", "text", "threadId"],
 };
 const object = (value: unknown): value is JsonObject => !!value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const id = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
@@ -53,7 +56,8 @@ function checkInput(value: unknown): asserts value is CollaborationInput {
   if (["devices", "call"].includes(action) && (!path(input.abilityPath) || !id(input.discoveryId))) invalid();
   if (input.abilityPath !== undefined && !path(input.abilityPath) || input.deviceId !== undefined && !id(input.deviceId)
     || input.definitionId !== undefined && !id(input.definitionId) || ["result", "friend_approve", "friend_reject"].includes(action) && !id(input.requestId)
-    || action === "friend_status" && !id(input.inviteId) || action === "friend_invite" && !aid(input.peerAid)
+    || action === "friend_status" && !id(input.inviteId) || ["friend_invite", "message"].includes(action) && !aid(input.peerAid)
+    || action === "message" && (typeof input.text !== "string" || !input.text.trim() || Buffer.byteLength(input.text) > 96 * 1024 || input.threadId !== undefined && !id(input.threadId))
     || input.introduction !== undefined && (typeof input.introduction !== "string" || !input.introduction.trim() || input.introduction.includes("\0") || Buffer.byteLength(input.introduction) > 16 * 1024)) invalid();
   for (const [name, minimum, maximum] of [["windowSeconds", 1, 30], ["timeoutSeconds", 1, 600], ["waitSeconds", 0, 30]] as const) {
     if (input[name] !== undefined && (!Number.isSafeInteger(input[name]) || Number(input[name]) < minimum || Number(input[name]) > maximum)) invalid();
@@ -93,6 +97,27 @@ export class AunCollaborationService {
     let result: CollaborationResponse | undefined;
     try {
       this.guard(); checkInput(value); signal?.throwIfAborted();
+      if (value.action === "message") {
+        if (this.context.pluginId !== "workbuddy" || this.context.parent || this.context.requestId || value.peerAid === this.context.selfAid) return fail("COLLABORATION_INPUT_INVALID", "原生消息须由本机 WorkBuddy 发起，远程任务请使用带调用链的能力协作");
+        const requestId = `task-${randomUUID()}`, threadId = value.threadId ?? `thread-${randomUUID()}`;
+        result = { ok: true, message: "已记录原始 WorkBuddy 会话；回包会自动交回本会话，请勿重发任务", data: { request_id: requestId, selfAid: this.context.selfAid, peerAid: value.peerAid,
+          thread_id: threadId, native_session_id: this.context.nativeSessionId, sent: null, may_have_executed: true } };
+        try {
+          const record = await this.options.peerMessaging.send({ selfAid: this.context.selfAid, peerAid: value.peerAid, requestId, originSessionId: this.context.nativeSessionId,
+            payload: { type: "text", text: value.text, request_id: requestId, thread_id: threadId }, ttlSeconds: 600 });
+          result.data.sent = true; result.data.status = record.status;
+        } catch {
+          result.ok = false; result.message = "消息投递状态未知，请按原请求查询，勿重新派发";
+        }
+        this.guard(); return result;
+      }
+      if (value.action === "result" && value.requestId.startsWith("task-") && this.options.queryMessage) {
+        const record = await this.options.queryMessage(value.requestId); this.guard();
+        if (!record) return fail("REQUEST_NOT_FOUND", "当前原生会话及身份绑定没有该普通消息原请求");
+        return { ok: true, message: "已读取原普通消息及原生交付状态，未重新发送", data: { request_id: record.requestId, peer_aid: record.peerAid,
+          status: record.status, sent: record.deliveryStatus ? true : null, reply_delivery: record.replyDelivery,
+          replies: (record.replies ?? []).map(reply => ({ received_at: reply.receivedAt, payload: reply.payload })) } };
+      }
       if (value.action === "friends" || value.action === "friend_invite" || value.action === "friend_status" || value.action === "friend_approve" || value.action === "friend_reject") {
         if (!this.options.friends) return fail("FRIEND_UNAVAILABLE", "当前 AUN 好友服务不可用");
         if (value.action !== "friends" && value.action !== "friend_status") result = { ok: false, message: "好友操作结果待确认", data: {
@@ -102,7 +127,7 @@ export class AunCollaborationService {
           ...(value.action === "friend_invite" ? { sent: data.state !== "queued", next_action: { action: "friend_status", inviteId: data.inviteId, resend_allowed: false } } : {}) } };
         this.guard(); return result;
       }
-      if (value.action === "self") result = { ok: true, message: "已核验当前会话身份", data: { selfAid: this.context.selfAid, managerAid: this.context.managerAid, pluginId: this.context.pluginId, bindingVersion: this.context.bindingVersion } };
+      if (value.action === "self") result = { ok: true, message: "已核验当前会话身份", data: { selfAid: this.context.selfAid, managerAid: this.context.managerAid, pluginId: this.context.pluginId, nativeSessionId: this.context.nativeSessionId, bindingVersion: this.context.bindingVersion } };
       else if (value.action === "catalog") result = await this.catalog(signal);
       else if (value.action === "result" && value.requestId.startsWith(this.catalogPrefix)) {
         const record = await this.options.peerMessaging.query({ selfAid: this.context.selfAid, peerAid: this.context.managerAid, requestId: value.requestId });

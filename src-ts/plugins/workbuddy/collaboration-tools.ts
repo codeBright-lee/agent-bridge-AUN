@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { abortable, type AgentAttachment } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
-import { COLLABORATION_TOOLS, collaborationToolInput, maskInvalidatedCollaborationResponse } from "../aun/collaboration-mcp";
+import { COLLABORATION_TOOLS, WORKBUDDY_MESSAGE_TOOL, collaborationToolInput, maskInvalidatedCollaborationResponse } from "../aun/collaboration-mcp";
 
 export interface WorkbuddySessionEvidence { nativeSessionId: string; sourceInstanceId: string; }
 export interface WorkbuddyCollaborationCallbacks {
@@ -188,7 +188,7 @@ export class WorkbuddyCollaborationTools {
       const epoch = this.epoch = randomUUID(), binding = this.binding = `__abWb_${randomUUID().replaceAll("-", "")}`, slot = this.slot = `__abWbState_${randomUUID().replaceAll("-", "")}`;
       await this.cdp("Runtime.addBinding", { name: binding, executionContextId: contextId });
       if (!this.active || epoch !== this.epoch) return;
-      const definitions = COLLABORATION_TOOLS.map(item => ({ id: item.name, ...item }));
+      const definitions = [...COLLABORATION_TOOLS, WORKBUDDY_MESSAGE_TOOL].map(item => ({ id: item.name, ...item }));
       const providerId = `agent-bridge-${epoch}`;
       if (await this.evaluate(`(${installNativeBridge.toString()})(${JSON.stringify({ binding, slot, epoch, providerId, definitions })})`, contextId) !== true) throw Object.assign(new Error("WorkBuddy 当前桌面版本不支持原生协作工具"), { code: "WORKBUDDY_COLLABORATION_UNSUPPORTED" });
       if (this.active && this.epoch === epoch) this.ready = true;

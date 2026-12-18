@@ -15,7 +15,7 @@ const definition = { path: abilityPath, definition_id: "task-v1", name: "文字�
 const capability = { ...definition, detail_ref: `${provider}:/ability/task.json` };
 const catalog = { bridgeAid: managerAid, taskCommand: "管理命令", commands: ["管理说明"], agents: [{ id: "workbuddy", displayName: "工作助理", status: "ready", callable: true,
   aids: [provider, "other.agentid.cn"], abilities: [{ path: abilityPath, name: "文字任务", summary: "处理文字", detail: "内部说明" }], abilityStatus: "known", reason: "已就绪", internal: "内部资料" }] };
-async function fixture(options: { attachments?: Json[]; attachmentError?: boolean; contractError?: boolean; catalogText?: string; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void; onQuery?: (input: { requestId: string; attachmentOutput?: boolean }) => void; unknown?: boolean } = {}) {
+async function fixture(options: { attachments?: Json[]; attachmentError?: boolean; contractError?: boolean; catalogText?: string; onSend?: (input: AunPeerMessageRequest, record: AunPeerMessageRecord) => void; onQuery?: (input: { requestId: string; attachmentOutput?: boolean }) => void; unknown?: boolean; queryMessage?: (requestId: string) => Promise<AunPeerMessageRecord | undefined> } = {}) {
   assert.ok(process.env.TMPDIR, "专项测试须设置当前会话 TMPDIR");
   const dataDir = await mkdtemp(join(process.env.TMPDIR, "aun-collaboration-")), instance = {};
   const bindings = [{ pluginId: "workbuddy", instance, selfAid, managerAid, bindingVersion: "one" }];
@@ -58,7 +58,7 @@ async function fixture(options: { attachments?: Json[]; attachmentError?: boolea
     },
   };
   const create = (current: CollaborationSessionHandle = handle, readContext = () => contexts.read(current)) => new AunCollaborationService({ dataDir, readContext, peerMessaging: port,
-    readAunFile: async (aid, path, readOptions) => {
+    queryMessage: options.queryMessage, readAunFile: async (aid, path, readOptions) => {
       assert.equal(aid, provider); assert.equal(readOptions?.sourceAid, selfAid);
       if (path === "/.well-known/ability/index.json") return JSON.stringify({ schema: "aun.ability.index.v2", publisher: provider, capabilities: [selectedCapability] });
       assert.equal(path, "/ability/task.json"); return JSON.stringify(options.contractError ? { ...selectedDefinition, definition_id: "task-v2" } : selectedDefinition);
@@ -328,5 +328,61 @@ test("永久改绑后的新句柄和新范围不能读取旧结果或附件，�
     }
     assert.equal(f.bindings[0].bindingVersion, "permanent-binding-two");
     assert.equal(f.sends.length, sendCount); assert.equal(f.attachmentQueries.length, attachmentQueryCount);
+  } finally { await f.cleanup(); }
+});
+
+
+test("WorkBuddy 原生普通消息自动记录真实发起会话且不等待终态回包", async () => {
+  const f = await fixture();
+  try {
+    const own = await f.service.execute({ action: "self" });
+    assert.equal(own.data.nativeSessionId, "first");
+    const result = await f.service.execute({ action: "message", peerAid: provider, text: "只回复测试文字" });
+    assert.equal(result.ok, true, result.message); assert.equal(result.data.sent, true);
+    assert.equal(result.data.native_session_id, "first"); assert.equal(f.sends.length, 1);
+    assert.equal(f.sends[0].selfAid, selfAid); assert.equal(f.sends[0].originSessionId, "first");
+    assert.equal(f.sends[0].payload.request_id, result.data.request_id);
+    assert.match(String(f.sends[0].payload.thread_id), /^thread-[0-9a-f-]{36}$/);
+    assert.equal(f.sends[0].waitMs, undefined);
+    for (const input of [{ action: "message", peerAid: selfAid, text: "自身" },
+      { action: "message", peerAid: provider, text: " ", nativeSessionId: "other" },
+      { action: "message", peerAid: provider, text: "x", selfAid: provider }]) {
+      assert.equal((await f.service.execute(input)).ok, false);
+    }
+    const snapshot = f.contexts.read(f.handle);
+    const inbound = f.create(f.handle, () => ({ ...snapshot, requestId: "remote-request" }));
+    assert.equal((await inbound.execute({ action: "message", peerAid: provider, text: "禁止嵌套" })).ok, false);
+    assert.equal(f.sends.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("WorkBuddy 原生普通消息发送异常保留原请求，禁止自动重新派发", async () => {
+  const f = await fixture({ onSend: () => { throw new Error("投递状态未知"); } });
+  try {
+    const result = await f.service.execute({ action: "message", peerAid: provider, text: "只回复测试文字" });
+    assert.equal(result.ok, false); assert.equal(result.data.sent, null);
+    assert.equal(result.data.request_id, f.sends[0].requestId); assert.equal(f.sends.length, 1);
+    assert.match(result.message, /勿重新派发/);
+  } finally { await f.cleanup(); }
+});
+
+
+test("原生 aun_result 仅查询相同 WorkBuddy 原生会话的普通消息账本", async () => {
+  let queryMessage!: (requestId: string) => Promise<AunPeerMessageRecord | undefined>;
+  const f = await fixture({ queryMessage: requestId => queryMessage(requestId) });
+  try {
+    const origin = { agentPlugin: "workbuddy" as const, nativeSessionId: "first", bindingTime: "one" };
+    const sent = await f.store.send({ selfAid, peerAid: provider, requestId: "task-native-result", origin,
+      payload: { type: "text", request_id: "task-native-result", thread_id: "thread-query", text: "读取" } }, async () => ({ status: "sent" }));
+    await f.store.accept(selfAid, { from: provider, encrypted: true, payload: { type: "text", role: "reply", reply_state: "completed",
+      request_id: sent.requestId, thread_id: "thread-query", text: "只读结果" } });
+    queryMessage = requestId => f.store.queryOrigin(selfAid, requestId, origin);
+    const result = await f.service.execute({ action: "result", requestId: sent.requestId });
+    const data = result.data as { status?: string; reply_delivery?: { status?: string }; replies?: Array<{ payload: Json }>; origin?: unknown };
+    assert.equal(result.ok, true); assert.equal(data.status, "completed"); assert.equal(data.reply_delivery?.status, "pending");
+    assert.equal(data.replies?.[0].payload.text, "只读结果"); assert.equal("origin" in data, false);
+    queryMessage = requestId => f.store.queryOrigin(selfAid, requestId, { ...origin, nativeSessionId: "other" });
+    assert.equal((await f.create(f.issue("second")).execute({ action: "result", requestId: sent.requestId })).data.code, "REQUEST_NOT_FOUND");
+    assert.equal((await f.service.execute({ action: "result", requestId: "task-missing" })).data.code, "REQUEST_NOT_FOUND");
   } finally { await f.cleanup(); }
 });

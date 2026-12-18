@@ -18,6 +18,30 @@ async function fixture() {
   return { store, file, now: (value: number) => { now = value; }, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
+for (const status of ["completed", "failed"] as const) test(`晚到的 ${status} Reply 保留发送前的原生会话与待交付记录，重载后不串会话`, async () => {
+  const f = await fixture();
+  try {
+    const origin = { agentPlugin: "workbuddy", nativeSessionId: "native-original", bindingTime: "binding-one" };
+    const request = { selfAid: input.selfAid, peerAid: input.peerAid, requestId: "task-late", payload: { type: "text", text: "读取状态", thread_id: "topic-one", request_id: "task-late" }, origin };
+    await f.store.send(request as any, async params => {
+      assert.deepEqual((await f.store.query(request) as any).origin, origin, "发出前必须持久保存原始会话");
+      assert.equal(JSON.stringify(params).includes("native-original"), false, "本机来源不泄露给对端");
+      return { status: "delivered" };
+    });
+    const restored = await AunPeerMessagingStore.open(f.file, { now: () => 102000 });
+    const reply = event({ type: "text", role: "reply", reply_state: status, text: "真实执行结果", request_id: request.requestId, thread_id: "topic-one" });
+    assert.equal(await restored.accept(input.selfAid, reply), true);
+    const ready = await (restored as any).pendingReplyDeliveries();
+    assert.equal(ready.length, 1); assert.deepEqual(ready[0].origin, origin); assert.equal(ready[0].status, status);
+    await (restored as any).setReplyDelivery(request, "delivered");
+    assert.equal(await restored.accept(input.selfAid, reply), false);
+    assert.equal((await (restored as any).pendingReplyDeliveries()).length, 0);
+    const again = await AunPeerMessagingStore.open(f.file);
+    assert.equal((await again.query(request) as any).replyDelivery.status, "delivered");
+    await assert.rejects(again.send({ ...request, origin: { ...origin, nativeSessionId: "native-other" } } as any, async () => ({ status: "sent" })), /幂等/);
+  } finally { await f.cleanup(); }
+});
+
 test("发送落账后才发加密SDK消息，传输成功仅pending，重复operation不重发", async () => {
   const f = await fixture();
   try {

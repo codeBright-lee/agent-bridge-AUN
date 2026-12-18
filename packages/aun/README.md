@@ -213,3 +213,14 @@ AUN 自动文本回执、附件结果和桌面会话同步使用 `payload.role: 
 配套 Codex Tunnel 的 agent/session/files 能力会把助理正文中明确的本地 Markdown 文件链接转换成 AUN FS 附件引用与 HTTPS 链接。AUN 在完整正文分片前调用，再发送文件卡片及正文，覆盖普通回答、工具边界、Goal 和跨端持续输出。用户输入、工具参数、错误提示及历史查询不触发文件上传。
 
 文件限制由原生线程当前工作目录及现有附件限额确定；上传使用 public: true，持有对象地址者可读取。缺失、超限、越界或上传失败保留正常正文并标注具体原因；Codex 插件尚未升级时提示配套更新，不宣称已交付。
+
+
+## WorkBuddy 主动请求与原会话回执
+
+WorkBuddy 使用原生 `aun_message` 工具向另一 AID 发普通消息。工具的 `peerAid`、`text` 和可选 `threadId` 是业务参数；本端 AID 和原生 `conversationId` 由宿主核验后自动取得，模型不能指定其它来源。发送前将本端、对端、请求号、话题号、原生会话 ID 和身份绑定代次保存到 `aun/peer-requests.json`，原生会话元数据不发送给对端。
+
+本机管理 CLI 使用 WorkBuddy 身份发送普通消息时，必须加 `--origin-session <真实 WorkBuddy conversationId>`，插件先核验该原生会话存在再发送；缺少或核验失败时拒绝发送。可先在该会话调用 `aun_self` 获取 `nativeSessionId`；不要用 AUN 话题号或宿主逻辑会话号代替。需要机器读取账本时使用命令末尾的 `--json`。
+
+完成或失败的认证 Reply 先写入原请求，再自动交付到发起 WorkBuddy 原生会话，即使发送工具或轮询已结束。`record.status` 表示远端结果；`record.replyDelivery.status` 的 `pending`、`delivering`、`delivered`、`failed` 分别表示待交付、交付中、已确认写入原生会话、交付失败。原会话忙时等待，重载后恢复待交付记录；重复交付使用固定原生请求号去重。交付失败保留正文和错误，供管理员核查，不重发原业务。身份解绑或改绑后不会投递旧请求；原会话不存在时不新建，也不改投当前窗口。
+
+旧请求未记录原生会话时不猜测映射，不自动回填。该交付只表示回执已进入原生会话，不代表对端业务成功，仍应检查结果正文和远端状态。两台 WorkBuddy 的网络通信仍由各自的 AUN 通道进行，无须 Manager 插件中转。

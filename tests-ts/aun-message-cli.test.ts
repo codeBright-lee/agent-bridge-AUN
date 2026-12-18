@@ -9,6 +9,16 @@ const selfAid = "self.agentid.cn", peerAid = "bridge246.agentid.cn", threadId = 
 const sendArgs = ["send", "--self", selfAid, "--to", peerAid, "--thread", threadId, "--text", "读取桌面状态"];
 const queryArgs = ["query", "task-one", "--self", selfAid, "--to", peerAid];
 
+test("普通消息显式携带发起 WorkBuddy 原生会话，来源不混入远端正文", async () => {
+  const f = fixture();
+  const command = parseMessageCommand([...sendArgs, "--origin-session", "native-original"]);
+  assert.equal((command as any).originSessionId, "native-original");
+  await executeMessageCommand(command, f.port);
+  assert.equal((f.sends[0] as any).originSessionId, "native-original");
+  assert.equal(f.sends[0].payload.originSessionId, undefined);
+  assert.throws(() => parseMessageCommand([...sendArgs, "--origin-session", ""]));
+});
+
 function fixture(status: AunPeerMessageRecord["status"] = "pending") {
   const sends: AunPeerMessageRequest[] = [];
   const queries: Array<{ selfAid: string; peerAid: string; requestId: string; attachmentOutput?: boolean }> = [];

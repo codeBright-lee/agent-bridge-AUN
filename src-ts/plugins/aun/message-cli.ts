@@ -4,10 +4,11 @@ import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messagin
 
 /** 本工程 AUN 对端消息命令的最小参数面。输出格式由插件 HTTP 外壳统一封装。 */
 export const AUN_MESSAGE_USAGE =
-  "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--interaction-mode task-bound] [--format json]\n"
+  "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--origin-session <原生会话ID>] [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--interaction-mode task-bound] [--format json]\n"
   + "      aba aun message interaction-respond --self <本端AID> --to <对端AID> --thread <话题ID> --response '<结构化确认JSON>' [--format json]\n"
   + "      aba aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]\n"
   + "普通消息支持关联回复；delivered 仅表示送达，completed 表示本轮回复结束，仍需检查 replies 是否为结果或澄清问题。\n"
+  + "WorkBuddy 普通消息发送必须提供 --origin-session，或使用自动保存来源的原生 aun_message 工具。\n"
   + "--attachment-output 下载原请求成功完成后的回复附件；纯文本回复返回空列表，待回包时先查询 replies。";
 
 export class MessageCliError extends Error {
@@ -27,6 +28,7 @@ type MessageSendCommand = {
   waitMs?: number;
   ttlSeconds?: number;
   interactionMode?: "task-bound";
+  originSessionId?: string;
 };
 
 type MessageQueryCommand = {
@@ -105,7 +107,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
     const key = arg.slice(2);
     const booleanOption = key === "attachment-output";
     const allowed = action === "send"
-      ? ["self", "to", "thread", "text", "encrypt", "wait", "wait-ms", "ttl", "ttl-seconds", "interaction-mode"]
+      ? ["self", "to", "thread", "text", "encrypt", "wait", "wait-ms", "ttl", "ttl-seconds", "interaction-mode", "origin-session"]
       : action === "interaction-respond" ? ["self", "to", "thread", "response"] : ["self", "to", "attachment-output"];
     if (!allowed.includes(key) || options.has(key) || key === "wait-ms" && options.has("wait") || key === "wait" && options.has("wait-ms")
       || key === "ttl-seconds" && options.has("ttl") || key === "ttl" && options.has("ttl-seconds")) invalid(`不支持或重复的消息参数：${arg}`);
@@ -150,6 +152,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
   if (ttlMilliseconds !== undefined && ttlMilliseconds % 1000) invalid("--ttl 必须是整数秒");
   return {
     action, selfAid, peerAid, threadId, text, encrypt,
+    ...(options.has("origin-session") ? { originSessionId: requiredId(options.get("origin-session") as string, "--origin-session") } : {}),
     ...(options.has("interaction-mode") ? { interactionMode: "task-bound" as const } : {}),
     ...(waitMs === undefined ? {} : { waitMs }),
     ...(ttlMilliseconds === undefined ? {} : { ttlSeconds: ttlMilliseconds / 1000 }),
@@ -162,6 +165,7 @@ export async function executeMessageCommand(command: MessageCommand, port: AunPe
     const record = await port.send({
       selfAid: command.selfAid,
       peerAid: command.peerAid,
+      ...(command.originSessionId ? { originSessionId: command.originSessionId } : {}),
       payload: { type: "text", text: command.text, thread_id: command.threadId, ...(command.interactionMode ? { interaction_mode: command.interactionMode } : {}) },
       ...(command.waitMs === undefined ? {} : { waitMs: command.waitMs }),
       ...(command.ttlSeconds === undefined ? {} : { ttlSeconds: command.ttlSeconds }),

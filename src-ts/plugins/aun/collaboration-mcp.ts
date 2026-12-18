@@ -23,7 +23,7 @@ export function maskInvalidatedCollaborationResponse(result?: { ok: boolean; mes
 const text = { type: "string", minLength: 1 };
 const fields = {
   providerAid: text, abilityPath: text, discoveryId: text, deviceId: text, definitionId: text, requestId: text,
-  peerAid: text, introduction: text, inviteId: text,
+  peerAid: text, introduction: text, inviteId: text, text, threadId: text,
   params: { type: "object" }, windowSeconds: { type: "integer", minimum: 1, maximum: 30 },
   timeoutSeconds: { type: "integer", minimum: 1, maximum: 600 }, waitSeconds: { type: "integer", minimum: 0, maximum: 30 },
 };
@@ -44,8 +44,10 @@ export const COLLABORATION_TOOLS: readonly CollaborationToolDefinition[] = [
   tool("friend_reject", "由当前会话 Agent 的真实本机 Owner 拒绝入站好友申请。", ["requestId"]),
 ];
 
+export const WORKBUDDY_MESSAGE_TOOL = tool("message", "以当前 WorkBuddy AID 向另一 AID 发消息，自动保存本原生会话 ID；完成或失败的 Reply 会送回本会话，不需自行轮询或重发。", ["peerAid", "text"], ["threadId"]);
+
 export function collaborationToolInput(name: string, input: unknown): Record<string, unknown> {
-  const definition = COLLABORATION_TOOLS.find(item => item.name === name);
+  const definition = [...COLLABORATION_TOOLS, WORKBUDDY_MESSAGE_TOOL].find(item => item.name === name);
   if (!definition) throw Object.assign(new Error("未知协作工具"), { code: "COLLABORATION_TOOL_UNKNOWN" });
   const invalid = () => { throw Object.assign(new Error("协作工具参数不符合业务契约"), { code: "COLLABORATION_ARGUMENT_INVALID" }); };
   if (!input || typeof input !== "object" || Array.isArray(input)) invalid();

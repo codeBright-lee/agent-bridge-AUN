@@ -9,11 +9,12 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "bridge.agentid.cn", peer = "provider.agentid.cn";
 
-async function fixture(options: { authenticated?: boolean; sendError?: boolean } = {}) {
+async function fixture(options: { authenticated?: boolean; sendError?: boolean; withoutOrigin?: boolean; deliveryFails?: boolean; originMissing?: boolean; deliveryWaits?: boolean } = {}) {
   assert.ok(process.env.TMPDIR, "专项测试需要当前会话 TMPDIR");
   const root = await mkdtemp(join(process.env.TMPDIR, "aun-cli-discovery-"));
   const routes = new Map<string, any>(), sends: Record<string, any>[] = [], reads: string[] = [];
   const files = new Map<string, { data: Buffer; contentType: string }>(), fileReads: string[] = [];
+  const deliveries: any[] = [];
   let receive: ((message: unknown) => unknown) | undefined;
   const sdk = {
     AIDStore: class {
@@ -48,7 +49,14 @@ async function fixture(options: { authenticated?: boolean; sendError?: boolean }
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => { throw new Error("CLI 请求不应派发普通会话"); } } });
   await plugin.activate({ dataDir: root, config: { aun_path: join(root, "aids"), created_aids: [self], bindings: { [self]: "workbuddy" } },
-    logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
+    logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async (_id, request) => {
+      assert.equal(request.aunMessage?.nativeSessionId, "native-original");
+      request.aunMessage?.guard?.();
+      if (options.originMissing) throw new Error("原生会话不存在");
+      if (request.aunMessage?.action === "reply") { deliveries.push(request); if (options.deliveryFails) throw new Error("原会话交付失败");
+        if (options.deliveryWaits && deliveries.length === 1) return { text: "临时断线", sessionId: "native-original", aunMessage: { state: "waiting" as const, error: "CDP 暂时中断" } }; }
+      return { text: "已核验", sessionId: "native-original", aunMessage: { state: "delivered" as const } };
+    },
     managementActor: () => options.authenticated === false ? undefined : "local",
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} } });
   const definition = { path: "status/read", definition_id: "status-v1", name: "状态读取", summary: "读取状态", effects: ["state.read"],
@@ -61,9 +69,10 @@ async function fixture(options: { authenticated?: boolean; sendError?: boolean }
       ? { schema: "aun.ability.index.v2", publisher: peer, capabilities: [{ ...definition, detail_ref: `${peer}:/ability/status.json`, devices: ["desktop-one"] }] }
       : definition);
   } });
-  return { plugin, sends, reads, files, fileReads,
+  return { plugin, sends, reads, files, fileReads, deliveries,
     receive: (payload: unknown) => receiveAunMessage(plugin, async value => { await receive!(value); }, { from: peer, to: self, encrypted: true, payload }),
     async run(argv: string[]) {
+      if (!options.withoutOrigin && argv[0] === "message" && argv[1] === "send") argv = [...argv, "--origin-session", "native-original"];
       const request = Object.assign((async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv })); })(), { socket: { remoteAddress: "127.0.0.1" } });
       const response = Object.assign(new EventEmitter(), { statusCode: 0, writableEnded: false, body: undefined as any,
         setHeader() {}, end(text: string) { this.writableEnded = true; this.body = JSON.parse(text); } });
@@ -73,6 +82,52 @@ async function fixture(options: { authenticated?: boolean; sendError?: boolean }
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+for (const failed of [false, true]) test(`WorkBuddy CLI 结束后收到${failed ? "失败" : "完成"} Reply，自动交回原始原生会话且只交付一次`, async () => {
+  const f = await fixture();
+  try {
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "topic-late", "--text", "读取状态"]);
+    assert.equal(sent.body.ok, true, sent.body.message);
+    const record = sent.body.data.record;
+    assert.equal(record.origin.nativeSessionId, "native-original");
+    const reply = { type: "text", role: "reply", reply_state: failed ? "failed" : "completed", request_id: record.requestId, thread_id: "topic-late", text: "真实结果" };
+    await f.receive(reply);
+    await (f.plugin as any).flushReplyDeliveries();
+    assert.equal(f.deliveries.length, 1);
+    assert.equal(f.deliveries[0].aunMessage.nativeSessionId, "native-original");
+    assert.ok(f.deliveries[0].task.includes("真实结果"));
+    await f.receive(reply); await (f.plugin as any).flushReplyDeliveries();
+    assert.equal(f.deliveries.length, 1); assert.equal(f.sends.length, 1);
+    const result = await f.run(["message", "query", record.requestId, "--self", self, "--to", peer]);
+    assert.equal(result.body.data.record.replyDelivery.status, "delivered");
+  } finally { await f.close(); }
+});
+
+test("WorkBuddy 未记录或无法核验原生发起会话时禁止先发消息", async () => {
+  for (const options of [{ withoutOrigin: true }, { originMissing: true }]) {
+    const f = await fixture(options);
+    try {
+      const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "topic-one", "--text", "读取状态"]);
+      assert.equal(sent.body.ok, false); assert.equal(f.sends.length, 0);
+      assert.match(sent.body.message, /原始会话|原生会话/);
+    } finally { await f.close(); }
+  }
+});
+
+test("原生交付失败保留已收到的结果和交付错误，查询或重复 Reply 不重发任务", async () => {
+  const f = await fixture({ deliveryFails: true });
+  try {
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "topic-failed", "--text", "读取状态"]);
+    const record = sent.body.data.record;
+    await f.receive({ type: "text", role: "reply", reply_state: "completed", request_id: record.requestId, thread_id: "topic-failed", text: "真实结果" });
+    await (f.plugin as any).flushReplyDeliveries();
+    const result = await f.run(["message", "query", record.requestId, "--self", self, "--to", peer]);
+    assert.equal(result.body.data.record.status, "completed");
+    assert.equal(result.body.data.record.replyDelivery.status, "failed");
+    assert.match(result.body.data.record.replyDelivery.error, /原会话交付失败/);
+    assert.equal(f.sends.length, 1);
+  } finally { await f.close(); }
+});
 
 test("AUN CLI 管理入口支持本工程桌面身份，旧个人助理端口保持绑定限制", async () => {
   const f = await fixture();
@@ -129,7 +184,7 @@ for (const completed of [false, true]) test(`普通消息${completed ? "已回�
     const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "promo-topic", "--text", "生成推广方案"]);
     const requestId = sent.body.data.record.requestId;
     const reply = { type: "text", role: "reply", request_id: requestId, thread_id: "promo-topic", reply_state: "completed", text: "请先补充产品资料。" };
-    if (completed) await f.receive(reply);
+    if (completed) { await f.receive(reply); await (f.plugin as any).flushReplyDeliveries(); }
     const argv = ["message", "query", requestId, "--self", self, "--to", peer];
     const queried = await f.run(argv);
     assert.equal(queried.body.ok, true);
@@ -216,5 +271,56 @@ test("普通消息同一对象的附件元数据冲突时保留校验约束", as
     assert.equal(result.body.data.code, "AUN_MESSAGE_ATTACHMENT_READ_FAILED");
     assert.match(result.body.message, /同一附件.*元数据.*不一致/);
     assert.equal(f.fileReads.length, 0);
+  } finally { await f.close(); }
+});
+
+test("原生交付合并分段正文，空终态不丢失已收到结果", async () => {
+  const f = await fixture();
+  try {
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "topic-stream", "--text", "读取状态"]);
+    const correlation = { type: "text", role: "reply", request_id: sent.body.data.record.requestId, thread_id: "topic-stream" };
+    await f.receive({ ...correlation, text: "第一段实际结果", reply_state: "streaming" });
+    await f.receive({ ...correlation, text: "第二段实际结果", reply_state: "streaming" });
+    assert.equal(f.deliveries.length, 0);
+    await f.receive({ ...correlation, text: "", reply_state: "completed" });
+    await (f.plugin as any).flushReplyDeliveries();
+    assert.equal(f.deliveries.length, 1);
+    assert.match(f.deliveries[0].task, /第一段实际结果\n\n第二段实际结果/);
+  } finally { await f.close(); }
+});
+
+
+test("临时连接错误保留待交付和原因，恢复后只重试同一原生交付请求", async () => {
+  const f = await fixture({ deliveryWaits: true });
+  try {
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "topic-recover", "--text", "读取状态"]);
+    const record = sent.body.data.record;
+    await f.receive({ type: "text", role: "reply", reply_state: "completed", request_id: record.requestId, thread_id: "topic-recover", text: "已执行结果" });
+    await (f.plugin as any).flushReplyDeliveries();
+    const query = ["message", "query", record.requestId, "--self", self, "--to", peer];
+    const waiting = (await f.run(query)).body.data.record;
+    assert.equal(waiting.replyDelivery.status, "pending"); assert.match(waiting.replyDelivery.error, /暂时中断/);
+    await (f.plugin as any).flushReplyDeliveries();
+    assert.equal((await f.run(query)).body.data.record.replyDelivery.status, "delivered");
+    assert.equal(f.deliveries.length, 2);
+    assert.equal(f.deliveries[0].aunMessage.requestId, f.deliveries[1].aunMessage.requestId);
+    assert.equal(f.sends.length, 1);
+  } finally { await f.close(); }
+});
+
+test("交付账本落盘期间身份改绑时，不向原生会话提交旧身份回执", async () => {
+  const f = await fixture();
+  try {
+    const sent = await f.run(["message", "send", "--self", self, "--to", peer, "--thread", "topic-rebind", "--text", "读取状态"]);
+    const plugin = f.plugin as any, store = plugin.peerMessages, original = store.setReplyDelivery.bind(store);
+    store.setReplyDelivery = async (input: unknown, status: string, error?: string) => {
+      await original(input, status, error);
+      if (status === "delivering") plugin.bindingTimes[self] = "new-binding";
+    };
+    await f.receive({ type: "text", role: "reply", reply_state: "completed", request_id: sent.body.data.record.requestId, thread_id: "topic-rebind", text: "旧身份结果" });
+    await plugin.flushReplyDeliveries();
+    assert.equal(f.deliveries.length, 0); assert.equal(f.sends.length, 1);
+    const record = await store.query({ selfAid: self, peerAid: peer, requestId: sent.body.data.record.requestId });
+    assert.equal(record.replyDelivery.status, "failed"); assert.match(record.replyDelivery.error, /解绑或改绑/);
   } finally { await f.close(); }
 });

@@ -31,6 +31,8 @@ export interface AgentRequest {
   task: string;
   interactionMode?: "task-bound";
   readonly aunExecution?: AunExecutionContext;
+  /** AUN 插件的本机原始会话核验及结果交付，不作为远端消息传输。 */
+  aunMessage?: { action: "origin" | "reply"; nativeSessionId: string; requestId?: string; createdAt?: number; guard?: () => void };
   sessionId?: string;
   /** 首轮由后端分配真实会话 ID，不能把逻辑 ID 当作续聊目标。 */
   newSession?: boolean;
@@ -56,6 +58,7 @@ export interface AgentImage {
 }
 
 export interface AgentResponse {
+  aunMessage?: { state: "waiting" | "delivered"; error?: string; nativeRequestId?: string };
   interaction?: import("./agent-interaction").AgentInteraction;
   text: string;
   sessionId?: string;
