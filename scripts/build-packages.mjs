@@ -83,7 +83,7 @@ const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 if (native.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp"))) || native.binarySha256 !== digest(await readFile(helper))) throw new Error("npm 安装技能的 Windows 辅助程序与源码或完整性记录不一致。");
 await cp(helper, join(installScripts, "windows-host.exe"));
 const source = JSON.parse(await readFile(join(compiled, "build-source.json"), "utf8"));
-await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.113", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
+await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.114", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
 
 // 独立交付安装与卸载工具，运行时不依赖总包目录。
 const tools = join(root, "dist", "agent-bridge-install");

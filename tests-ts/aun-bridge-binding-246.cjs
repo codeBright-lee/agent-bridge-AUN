@@ -1,4 +1,4 @@
-// .246 真机验收：候选包、独立宿主进程及 state；仅发送不调用工具的随机串任务。
+// .246 真机验收：独立宿主与 state，验证相同身份话题的上下文续聊及换身份隔离。
 // 用法：node 本脚本 <全新验收目录> <候选node_modules绝对路径> <源码提交40位SHA>。
 // 运行前须先提交候选源码并确认允许部署；本脚本不安装包、不替换在线后台。
 const assert = require("node:assert/strict");
@@ -83,7 +83,10 @@ async function daemon() {
     void (async () => {
       const { id, action } = message;
       if (action === "allow") globalThis.__bindingAllowed.add(message.text);
-      else if (action === "stats") {
+      else if (action === "workbuddy-identity") {
+        assert.ok([workbuddyAid, baseline].includes(message.aid));
+        await manager.saveConfig("aun", { ...await manager.config("aun"), created_aids: [bridge, message.aid], bindings: { [bridge]: "manager", [message.aid]: "workbuddy" } });
+      } else if (action === "stats") {
         const aun = manager.get("aun")?.instance;
         return process.send({ id, counts: { ...counts }, inbound: globalThis.__bindingInbound,
           pending: aun?.pendingMessages?.size ?? 0, active: manager.activeIngress?.size ?? 0,
@@ -103,7 +106,7 @@ async function daemon() {
       await manager.start(id);
       assert.equal(manager.get(id).record.status, "ready", `候选 ${id} 未就绪`);
     }
-    process.send({ ready: true, base, pid: process.pid });
+    process.send({ ready: true, base, pid: process.pid, coreVersion: (await json(join(pkg("daemon"), "package.json"))).version });
   } catch { await stop().catch(() => {}); process.send({ error: "候选宿主启动失败；请检查隔离 state 日志" }); process.disconnect(); process.exitCode = 1; }
 }
 
@@ -162,7 +165,7 @@ async function desktopProbe(config, saveOriginal = false) {
 async function main() {
   let child, base, token, store, client, subscription, original, config, bindingId;
   const received = [], pending = new Map();
-  const report = { sourceCommit, bridge, caller, startedAt: new Date().toISOString(), checks: [], taskEvidence: [], daemonPids: [],
+  const report = { sourceCommit, bridge, caller, startedAt: new Date().toISOString(), checks: [], taskEvidence: [], daemonPids: [], daemonRuns: [], coreLifecycle: [],
     callerNativeSkill: { verified: false, reason: "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready" } };
   let sequence = 0;
   const control = (action, data = {}) => {
@@ -188,7 +191,7 @@ async function main() {
       child.once("exit", () => { clearTimeout(timer); reject(new Error("候选宿主提前退出")); });
       child.once("error", () => { clearTimeout(timer); reject(new Error("候选宿主进程错误")); });
     });
-    base = ready.base; report.daemonPids.push(ready.pid);
+    base = ready.base; report.daemonPids.push(ready.pid); report.daemonRuns.push({ pid: ready.pid, version: ready.coreVersion });
     const pairCode = await http(base, "GET", "/api/pair-code");
     assert.equal(pairCode.status, 200);
     const paired = await http(base, "POST", "/api/pair", { code: pairCode.body.code });
@@ -236,7 +239,7 @@ async function main() {
     assert.deepEqual(after.counts, before.counts, "未授权请求不得进入 Manager 或桌面入口");
     report.checks.push(label);
   };
-  const callDesktop = async (id, phase, threadId) => {
+  const callDesktop = async (id, phase, threadId, continuation) => {
     report.lastStep = `${phase}：准备调用 ${id}`;
     await poll(async () => {
       try { return await desktopProbe(config); }
@@ -246,12 +249,13 @@ async function main() {
         throw error;
       }
     }, "上一轮桌面生成结束", 30000);
-    const marker = `绑定验收_${id}_${randomUUID()}`, before = await control("stats"), started = Date.now();
-    await conversation(`/abcall ${id} 请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n${marker}`, text => text.includes(marker), 180000, threadId);
+    const marker = continuation?.expected ?? `绑定验收_${id}_${randomUUID()}`, before = await control("stats"), started = Date.now();
+    const prompt = continuation?.task ?? `请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n${marker}`;
+    const response = await conversation(`/abcall ${id} ${prompt}`, text => text.includes(marker), 180000, threadId);
     const after = await poll(async () => { const value = await control("stats"); return value.pending === 0 && value.active === 0 && value; }, "本轮实际任务完成并落盘");
     assert.equal(after.counts.manager, before.counts.manager + 1);
     assert.equal(after.counts[id], before.counts[id] + 1);
-    report.taskEvidence.push({ phase, desktop: id, markerMatched: true, before: before.counts, after: after.counts,
+    report.taskEvidence.push({ phase, desktop: id, threadId, prompt, response, markerMatched: true, before: before.counts, after: after.counts,
       ...(id === "workbuddy" ? { sessionId: after.workbuddySessionIds.at(-1), nativeSessionId: after.workbuddyNativeSessionIds.at(-1) } : {}), elapsedMs: Date.now() - started });
     report.checks.push(`${phase}：${id}真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次`);
     return after;
@@ -262,7 +266,7 @@ async function main() {
     const health = await http(online, "GET", "/api/health"); assert.equal(health.status, 200); assert.equal(health.body.status, "ok");
     const onlineAun = (await http(online, "GET", "/api/plugins/aun/config")).body;
     const aunConfig = onlineAun.config ?? onlineAun;
-    assert.ok([bridge, caller, workbuddyAid].every(aid => !aunConfig.bindings?.[aid]), "测试身份不能与在线通道关联");
+    assert.ok([bridge, caller, workbuddyAid, baseline].every(aid => !aunConfig.bindings?.[aid]), "测试身份不能与在线通道关联");
     const wbHealth = (await http(online, "GET", "/api/plugins/workbuddy/health")).body;
     const dshHealth = (await http(online, "GET", "/api/plugins/dsh/health")).body;
     assert.equal(wbHealth.status, "ready"); assert.equal(dshHealth.status, "ready");
@@ -282,6 +286,7 @@ async function main() {
     store = new sdk.AIDStore({ aunPath, encryptionSeed: "evol", verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `${topic}-caller` });
     const identity = store.load(caller); assert.equal(identity.ok, true, "真实调用端身份不可装载");
     assert.equal(store.load(bridge).ok, true, "真实 Bridge 身份不可装载");
+    assert.equal(store.load(baseline).ok, true, "第二个 WorkBuddy 测试身份不可装载");
     client = new sdk.AUNClient(identity.data.aid);
     subscription = client.on("message.received", raw => { if (raw.from === bridge && raw.encrypted === true) received.push(raw); });
     await client.connect();
@@ -328,21 +333,30 @@ async function main() {
     report.catalog = catalog.agents.map(({ id, displayName, status, callable, abilityStatus }) => ({ id, displayName, status, callable, abilityStatus }));
     const skill = await bindingReply(`/bridge skill ${bindingId}`, value => value.kind === "bridge.binding.skill" && value.bindingId === bindingId);
     assert.deepEqual(Object.keys(skill.skill.files).sort(), ["SKILL.md", "references/catalog.json", "references/connection.json"].sort());
-    const sameTopic = `${topic}-same-topic-${++sequence}`;
-    const firstWorkbuddy = await callDesktop("workbuddy", "同话题首次Manager调用", sameTopic);
-    const secondWorkbuddy = await callDesktop("workbuddy", "同Peer同话题再次Manager调用", sameTopic);
-    assert.notEqual(firstWorkbuddy.workbuddySessionIds.at(-1), secondWorkbuddy.workbuddySessionIds.at(-1), "相同 Peer 和话题的 Manager 桥接必须创建不同 WorkBuddy 会话");
-    assert.ok(firstWorkbuddy.workbuddyNativeSessionIds.at(-1), "WorkBuddy 未返回本次原生会话标识");
-    assert.ok(secondWorkbuddy.workbuddyNativeSessionIds.at(-1), "WorkBuddy 未返回第二次原生会话标识");
-    assert.notEqual(firstWorkbuddy.workbuddyNativeSessionIds.at(-1), secondWorkbuddy.workbuddyNativeSessionIds.at(-1), "相同 Peer 和话题的 Manager 桥接复用了旧 WorkBuddy 原生会话");
-    report.checks.push("同一Peer同一AUN话题连续两次真实Manager桥接，各创建独立WorkBuddy逻辑及原生会话");
+    const sameTopic = `${topic}-same-topic-${++sequence}`, memoryMarker = `续聊验收_${randomUUID()}`;
+    const firstWorkbuddy = await callDesktop("workbuddy", "天气首轮记忆", sameTopic, {
+      task: `本轮为会话测试。假设今天晴朗、22℃。记住校验串 ${memoryMarker}。请仅原样回复该校验串，不调用工具，不读写文件，不联网。`, expected: memoryMarker,
+    });
+    const followup = { task: "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。", expected: memoryMarker };
+    assert.ok(!followup.task.includes(memoryMarker), "第二句不能重新提供第一句的校验串");
+    const sameSession = (value, label) => {
+      assert.equal(value.workbuddySessionIds.at(-1), firstWorkbuddy.workbuddySessionIds.at(-1), `${label}必须复用同一逻辑会话`);
+      assert.ok(firstWorkbuddy.workbuddyNativeSessionIds.at(-1));
+      assert.equal(value.workbuddyNativeSessionIds.at(-1), firstWorkbuddy.workbuddyNativeSessionIds.at(-1), `${label}必须复用同一原生 Conversation ID`);
+    };
+    sameSession(await callDesktop("workbuddy", "同话题第二句引用首轮天气及校验串", sameTopic, followup), "连续第二句");
+    const other = await callDesktop("workbuddy", "不同话题隔离", `${topic}-other-topic`);
+    assert.notEqual(other.workbuddySessionIds.at(-1), firstWorkbuddy.workbuddySessionIds.at(-1));
+    assert.notEqual(other.workbuddyNativeSessionIds.at(-1), firstWorkbuddy.workbuddyNativeSessionIds.at(-1));
+    sameSession(await callDesktop("workbuddy", "切回原话题继续上下文", sameTopic, followup), "切回话题");
+    report.checks.push("相同双方身份及话题复用同一逻辑及原生会话；第二句不携带首轮校验串仍从上下文返回；不同话题独立，切回原话题恢复上下文");
     await callDesktop("dsh", "首次绑定后");
     const reload = await http(base, "POST", "/api/plugins/aun/reload", {}, token); assert.equal(reload.status, 200);
     const restored = await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId);
     assert.equal(restored.bindingState, "bound");
     assert.equal(restored.expectedCallerAid, caller);
     await conversation("/ablist --json", text => { try { return JSON.parse(text).agents.some(agent => agent.id === "workbuddy" && agent.callable); } catch { return false; } });
-    await callDesktop("workbuddy", "AUN重载后");
+    sameSession(await callDesktop("workbuddy", "AUN重载后续聊", sameTopic, followup), "AUN重载后");
     report.checks.push("真实AUN插件重载后绑定及真实目录可用");
     await stop(); await launch();
     assert.notEqual(report.daemonPids[0], report.daemonPids[1]);
@@ -350,8 +364,37 @@ async function main() {
     assert.equal(restarted.bindingState, "bound");
     assert.equal(restarted.expectedCallerAid, caller);
     await conversation("/ablist --json", text => { try { return JSON.parse(text).agents.some(agent => agent.id === "dsh" && agent.callable); } catch { return false; } });
+    sameSession(await callDesktop("workbuddy", "daemon进程重启后续聊", sameTopic, followup), "宿主重启后");
     await callDesktop("dsh", "daemon进程重启后");
     report.checks.push("隔离daemon进程真实退出并以同一state重启，绑定和目录恢复");
+    const currentCore = pkg("daemon"), candidateCore = currentCore + ".candidate", rollbackCore = currentCore + ".rollback";
+    const previousCore = join(modules, "..", "previous-core", "node_modules", "agent-bridge-aun");
+    assert.equal((await json(join(previousCore, "package.json"))).version, "1.0.113");
+    assert.equal((await json(join(currentCore, "package.json"))).version, "1.0.114");
+    await fs.cp(previousCore, rollbackCore, { recursive: true, errorOnExist: true, force: false });
+    await stop();
+    await fs.rename(currentCore, candidateCore);
+    try {
+      await fs.rename(rollbackCore, currentCore);
+      await launch();
+      assert.equal(report.daemonRuns.at(-1).version, "1.0.113");
+      const rollbackHealth = await http(base, "GET", "/api/health");
+      assert.equal(rollbackHealth.body.status, "ok");
+      assert.equal((await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId)).bindingState, "bound");
+      await conversation("/ablist --json", text => { try { return JSON.parse(text).agents.some(agent => agent.id === "workbuddy" && agent.callable); } catch { return false; } });
+      report.coreLifecycle.push({ from: "1.0.114", to: "1.0.113", healthy: true, bindingRestored: true, pid: report.daemonPids.at(-1) });
+      await stop();
+    } finally {
+      await stop();
+      if (existsSync(currentCore)) await fs.rename(currentCore, rollbackCore);
+      await fs.rename(candidateCore, currentCore);
+    }
+    await launch();
+    assert.equal(report.daemonRuns.at(-1).version, "1.0.114");
+    sameSession(await callDesktop("workbuddy", "真实回滚后重新升级仍恢复原话题", sameTopic, followup), "回滚后重新升级");
+    report.coreLifecycle.push({ from: "1.0.113", to: "1.0.114", healthy: true, originalConversationRestored: true, pid: report.daemonPids.at(-1) });
+    report.checks.push("隔离后台真实替换为 registry 1.0.113 回滚包并重启，健康与绑定可恢复；重新升级 1.0.114 后同话题仍续接原生上下文");
+
     const revoked = await command(["unbind", bindingId]); assert.equal(revoked.status, 200); assert.equal(revoked.body.data.bindingState, "revoked");
     assert.equal((await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId)).bindingState, "revoked");
     await rejectTask("撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面");
@@ -369,8 +412,37 @@ async function main() {
     const old = await bindingReply(created.body.data.command, value => value.invitationId === invitation.invitationId);
     assert.equal(old.bindingState, "revoked", "旧邀请不能恢复旧绑定");
     bindingId = second.bindingId;
-    await callDesktop("workbuddy", "同AID解绑重新绑定后");
+    sameSession(await callDesktop("workbuddy", "同AID重新授权后原话题续聊", sameTopic, followup), "相同身份重新授权后");
+    await control("workbuddy-identity", { aid: baseline });
+    const changed = await callDesktop("workbuddy", "目标子AID改变后同话题隔离", sameTopic);
+    assert.notEqual(changed.workbuddySessionIds.at(-1), firstWorkbuddy.workbuddySessionIds.at(-1));
+    assert.notEqual(changed.workbuddyNativeSessionIds.at(-1), firstWorkbuddy.workbuddyNativeSessionIds.at(-1));
+    await control("workbuddy-identity", { aid: workbuddyAid });
+    const reboundTarget = await callDesktop("workbuddy", "目标AID重绑后隔离旧代次", sameTopic);
+    assert.notEqual(reboundTarget.workbuddySessionIds.at(-1), firstWorkbuddy.workbuddySessionIds.at(-1));
+    assert.notEqual(reboundTarget.workbuddyNativeSessionIds.at(-1), firstWorkbuddy.workbuddyNativeSessionIds.at(-1));
+    report.checks.push("相同管理来源及话题更换 WorkBuddy 子 AID 后创建新会话；原 AID 重绑后隔离旧绑定代次");
     report.checks.push("同一AID解绑后新邀请自动绑定；旧邀请保持revoked；新绑定实际桌面调用通过");
+    const { WorkbuddyCdpClient } = require(entry("workbuddy", "cdp-client"));
+    const proofClient = new WorkbuddyCdpClient({ port: config.workbuddy.cdpPort });
+    try {
+      await proofClient.connect();
+      const nativeId = firstWorkbuddy.workbuddyNativeSessionIds.at(-1);
+      const rounds = await proofClient.evaluate(`(async () => {
+        const conversation = await wb.conversations.get(${JSON.stringify(nativeId)});
+        return (await conversation.requests({resultScope:'all'})).items.map(item => ({ id: item.id, state: item.state,
+          user: (item.userMessage?.content ?? []).filter(part => part.type === 'text').map(part => part.text).join(''),
+          output: (item.assistantMessage?.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('') }));
+      })()`);
+      assert.ok(rounds.length >= 6);
+      assert.ok(rounds[0].user.includes(memoryMarker));
+      assert.ok(!rounds[1].user.includes(memoryMarker));
+      assert.equal(rounds[1].state, "completed");
+      assert.ok(rounds[1].output.includes(memoryMarker));
+      assert.match(rounds[1].output, /晴|22|散步|骑|跑|野餐|户外/);
+      report.nativeConversation = { id: nativeId, memoryMarker, rounds };
+      report.checks.push("原生历史证明首轮及第二句在同一 Conversation ID：第二句未提供校验串，结果仍引用校验串并给出天气相关活动建议");
+    } finally { proofClient.close(); }
     report.ok = true;
   } catch (error) { report.ok = false; report.error = { code: error.code, message: error.message }; process.exitCode = 1; }
   finally {

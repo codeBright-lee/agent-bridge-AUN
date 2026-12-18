@@ -1547,27 +1547,28 @@ test("管理能力可读取合法 AUN 请求的可信调用者", async () => {
   }
 });
 
-test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话，Manager 桥接每次新建会话", async () => {
+test("Manager 按双方 AID、话题及目标绑定复用 WorkBuddy 会话，重载后保持连续", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-management-workbuddy-"));
-  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  let manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
   try {
     for (const [id, type, capabilities, code] of [
       ["manager", "agent", ["chat", "management"], "handle:async(r)=>r.management.callAgent('workbuddy',r.task)"],
       ["personal-assistant", "agent", ["chat", "management"], "handle:async(r)=>r.management.callAgent('workbuddy',r.task)"],
       ["workbuddy", "agent", ["chat"], "sessionOperations:['new'],handle:async(r)=>{(globalThis.workbuddyManagementRequests??=[]).push(r);return {text:r.task}}"],
-      ["aun", "channel", ["channel"], "activate:async(c)=>{globalThis.workbuddyManagementIngress=c.ingress},handle:async()=>({text:''})"],
+      ["aun", "channel", ["channel"], "aunCollaboration:{bindings:async(id)=>globalThis.workbuddyManagementBindings.filter(b=>b.pluginId===id)},activate:async(c)=>{globalThis.workbuddyManagementIngress=c.ingress},handle:async()=>({text:''})"],
     ] as const) {
       const dir = join(root, id);
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, capabilities, version: "1.0.0", entry: "index.js", apiVersion: "1" }));
       await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),${code}};`);
     }
+    (globalThis as any).workbuddyManagementBindings = [{ pluginId: "workbuddy", selfAid: "workbuddy-a.agentid.cn", managerAid: "manager.agentid.cn", bindingVersion: "binding-one" }];
     await manager.discover();
     await manager.saveConfig("workbuddy", { executablePath: process.execPath });
-    await manager.saveConfig("manager", { aid: "manager.agentid.cn", allowedPeers: ["admin.agentid.cn"], allowedAgents: ["workbuddy"] });
+    await manager.saveConfig("manager", { aid: "manager.agentid.cn", allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["workbuddy"] });
     await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["workbuddy"] });
     for (const id of ["workbuddy", "personal-assistant", "manager", "aun"]) await manager.start(id);
-    const ingress = (globalThis as any).workbuddyManagementIngress;
+    let ingress = (globalThis as any).workbuddyManagementIngress;
     for (const peerId of ["admin.agentid.cn", "second.agentid.cn", "admin.agentid.cn"]) {
       await ingress.publish({ channel: "aun", peerId, text: "任务", agentPlugin: "personal-assistant", reply: async () => undefined });
     }
@@ -1578,14 +1579,46 @@ test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话
     assert.equal(requests[0].sessionId, requests[2].sessionId);
     assert.ok(requests.every((request: any) => request.management === undefined));
     const managerReplies: string[] = [];
-    for (let i = 0; i < 3; i++) await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", recipientId: "manager.agentid.cn", text: "任务", agentPlugin: "manager", reply: async (text: string) => { managerReplies.push(text); } });
-    assert.deepEqual(managerReplies, ["任务", "任务", "任务"]);
-    const managerRequests = (globalThis as any).workbuddyManagementRequests.slice(3);
-    assert.equal(managerRequests.length, 3);
-    assert.ok(managerRequests.every((request: any) => /^management-/.test(request.sessionId)));
-    assert.equal(new Set(managerRequests.map((request: any) => request.sessionId)).size, 3);
+    const call = async (peerId = "admin.agentid.cn", threadId = "weather", recipientId = "manager.agentid.cn") => {
+      await ingress.publish({ channel: "aun", peerId, recipientId, threadId, text: "任务", agentPlugin: "manager", reply: async (text: string) => { managerReplies.push(text); } });
+      return (globalThis as any).workbuddyManagementRequests.at(-1).sessionId;
+    };
+    const first = await call();
+    assert.equal(await call(), first, "相同身份和话题的第二句必须沿用第一句会话");
+    assert.notEqual(await call("admin.agentid.cn", "travel"), first, "不同话题不能串会话");
+    assert.notEqual(await call("second.agentid.cn"), first, "不同对端不能串会话");
+    const bindings = (globalThis as any).workbuddyManagementBindings;
+    bindings[0].selfAid = "workbuddy-b.agentid.cn";
+    const changedSelf = await call();
+    assert.notEqual(changedSelf, first, "目标子 AID 改变时不能恢复旧原生会话");
+    assert.equal(await call(), changedSelf);
+    bindings[0].bindingVersion = "binding-two";
+    const rebound = await call();
+    assert.notEqual(rebound, changedSelf, "同 AID 重绑后不能复用旧身份代次");
+    assert.equal(await call(), rebound);
+    for (const id of ["aun", "manager", "workbuddy", "personal-assistant"]) await manager.stop(id);
+    manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover();
+    for (const id of ["workbuddy", "personal-assistant", "manager", "aun"]) await manager.start(id);
+    ingress = (globalThis as any).workbuddyManagementIngress;
+    assert.equal(await call(), rebound, "宿主重启后必须由持久话题映射恢复同一目标会话");
+    bindings[0].managerAid = "manager-new.agentid.cn";
+    await manager.saveConfig("manager", { aid: "manager-new.agentid.cn", allowedPeers: ["admin.agentid.cn"], allowedAgents: ["workbuddy"] });
+    const changedManager = await call("admin.agentid.cn", "weather", "manager-new.agentid.cn");
+    assert.notEqual(changedManager, rebound, "桥接接收 AID 改变时不能串会话");
+    assert.equal(await call("admin.agentid.cn", "weather", "manager-new.agentid.cn"), changedManager);
+    const count = (globalThis as any).workbuddyManagementRequests.length;
+    bindings.push({ ...bindings[0], selfAid: "ambiguous.agentid.cn" });
+    await assert.rejects(call("admin.agentid.cn", "weather", "manager-new.agentid.cn"), /身份绑定缺失或不唯一/);
+    assert.equal((globalThis as any).workbuddyManagementRequests.length, count, "身份不唯一时应在派发前拒绝");
+    bindings.length = 0;
+    await assert.rejects(call("admin.agentid.cn", "weather", "manager-new.agentid.cn"), /身份绑定缺失或不唯一/);
+    assert.equal((globalThis as any).workbuddyManagementRequests.length, count, "身份缺失时不能回退旧会话");
+    assert.ok(managerReplies.every(text => text === "任务"));
+
   } finally {
     for (const id of ["aun", "manager", "workbuddy", "personal-assistant"]) if (manager.get(id)?.instance) await manager.stop(id);
+    delete (globalThis as any).workbuddyManagementBindings;
     delete (globalThis as any).workbuddyManagementIngress;
     delete (globalThis as any).workbuddyManagementRequests;
     await rm(root, { recursive: true, force: true });

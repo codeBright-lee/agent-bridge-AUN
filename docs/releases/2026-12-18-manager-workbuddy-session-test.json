@@ -265,5 +265,7 @@
       }
     ],
     "time": "2026-12-18T09:16:47.802Z"
-  }
+  },
+  "acceptanceStatus": "superseded-invalid-continuity",
+  "acceptanceCorrection": "原同 Peer 同话题每次新建会话的验收条件错误；须重新验证相同 Conversation ID 及连续上下文。"
 }

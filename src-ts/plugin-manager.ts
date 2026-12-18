@@ -1168,10 +1168,21 @@ export class PluginManager {
         const target = this.plugins.get(id);
         if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready" || target.record.capabilities.includes("management") || id === pluginId) throw new AgentError("目标 Agent 不可调用");
         if (!(await agentAvailability(id, await this.config(id), target.record.status)).available) throw new AgentError("目标 Agent 当前不可用");
+        let sessionScope = `${logicalSessionId}\0${id}`;
+        if (pluginId === "manager" && id === "workbuddy" && target.instance.sessionOperations?.includes("new")) {
+          const aun = this.plugins.get("aun"), aunInstance = aun?.instance, port = aunInstance?.aunCollaboration;
+          if (!aun || aun.record.status !== "ready" || !port) throw new AgentError("WorkBuddy 的 AUN 身份绑定服务未就绪");
+          const bindings = await this.runPluginTask(aun, output?.signal ?? cancellation!.signal, () => port.bindings(id));
+          if (aun.instance !== aunInstance || aun.record.status !== "ready" || aunInstance!.aunCollaboration !== port) throw new AgentError("AUN 身份绑定已改变，未派发任务");
+          const binding = bindings.length === 1 ? bindings[0] : undefined;
+          if (!binding || binding.pluginId !== id || !AID_PATTERN.test(binding.selfAid) || binding.managerAid !== output?.recipientId || !binding.bindingVersion) throw new AgentError("WorkBuddy 的 AUN 身份绑定缺失或不唯一，未派发任务");
+          // 话题沿用来源账本；目标身份或绑定代次变化时才切换原生会话。
+          sessionScope += `\0${binding.selfAid}\0${binding.bindingVersion}`;
+        }
         await allowed(id);
         // shortcut: 仅 WorkBuddy 已验证未知逻辑会话 ID 可安全建会话，其他插件验证后再扩展。
         const sessionId = id === "workbuddy" && target.instance?.sessionOperations?.includes("new")
-          ? `management-${pluginId === "manager" ? randomUUID() : createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
+          ? `management-${createHash("sha256").update(sessionScope).digest("hex")}`
           : undefined;
         const signal = output?.signal ? AbortSignal.any([output.signal, cancellation!.signal]) : cancellation!.signal;
         const response = await this.handle(id, { task, ...(output ? { signal: output.signal, onMessage: output.onMessage, attachmentOutput: output.attachmentOutput } : {}), signal, ...(attachments?.length ? { attachments: [...attachments] } : {}), ...(sessionId ? { sessionId } : {}) });
