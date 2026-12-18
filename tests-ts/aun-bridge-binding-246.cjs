@@ -220,9 +220,7 @@ async function main() {
     // 在消息确已到达后观察拒绝窗口，并确认实际 AUN 队列和宿主任务已清空。
     await delay(3000);
     const after = await poll(async () => { const value = await control("stats"); return value.pending === 0 && value.active === 0 && value; }, "拒绝后的队列清空");
-    assert.equal(after.counts.manager, before.counts.manager + 1, "未授权请求必须由 Manager 鉴权并拒绝");
-    assert.equal(after.counts.workbuddy, before.counts.workbuddy, "未授权请求不得进入 WorkBuddy");
-    assert.equal(after.counts.dsh, before.counts.dsh, "未授权请求不得进入 DSH");
+    assert.deepEqual(after.counts, before.counts, "未授权请求不得进入 Manager 或桌面入口");
     report.checks.push(label);
   };
   const callDesktop = async (id, phase, threadId) => {
@@ -300,6 +298,8 @@ async function main() {
     assert.equal(invitation.expiresAt - created.body.data.record.createdAt, 24 * 60 * 60_000);
     assert.ok(ack.nextAction);
     assert.deepEqual(Object.keys(ack.skill.files).sort(), ["SKILL.md", "references/catalog.json", "references/connection.json"].sort());
+    const grantedManagerConfig = (await http(base, "GET", "/api/plugins/manager/config", undefined, token)).body;
+    assert.ok((grantedManagerConfig.config ?? grantedManagerConfig).allowedPeers.includes(caller), "批准绑定后 Manager 必须允许真实调用 AID");
     bindingId = ack.bindingId; assert.ok(bindingId);
     const state = await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId);
     assert.equal(state.bindingState, "bound"); assert.equal(state.callerSetupStatus, "not_reported");
