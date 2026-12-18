@@ -1,0 +1,509 @@
+{
+  "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+  "hardware246": {
+    "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+    "bridge": "bridge246-verify-1116-v2.agentid.cn",
+    "caller": "sdk31-246-100932.agentid.cn",
+    "startedAt": "2026-12-18T09:53:45.933Z",
+    "checks": [
+      "未绑定的真实调用端请求被拒绝，管理插件和两桌面入口次数均未增加",
+      "本机指定AID生成预授权邀请，目标真实加密bind直接bound并取得三文件技能，无人工批准",
+      "天气首轮记忆：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "同话题第二句引用首轮天气及校验串：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "不同话题隔离：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "切回原话题继续上下文：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "相同双方身份及话题复用同一逻辑及原生会话；第二句不携带首轮校验串仍从上下文返回；不同话题独立，切回原话题恢复上下文",
+      "首次绑定后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "AUN重载后续聊：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "真实AUN插件重载后绑定及真实目录可用",
+      "daemon进程重启后续聊：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "daemon进程重启后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "隔离daemon进程真实退出并以同一state重启，绑定和目录恢复",
+      "真实回滚后重新升级仍恢复原话题：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "隔离后台真实替换为 registry 1.0.113 回滚包并重启，健康与绑定可恢复；重新升级 1.0.114 后同话题仍续接原生上下文",
+      "撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面",
+      "同AID重新授权后原话题续聊：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "目标子AID改变后同话题隔离：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "目标AID重绑后隔离旧代次：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "相同管理来源及话题更换 WorkBuddy 子 AID 后创建新会话；原 AID 重绑后隔离旧绑定代次",
+      "同一AID解绑后新邀请自动绑定；旧邀请保持revoked；新绑定实际桌面调用通过",
+      "原生历史证明首轮及第二句在同一 Conversation ID：第二句未提供校验串，结果仍引用校验串并给出天气相关活动建议"
+    ],
+    "taskEvidence": [
+      {
+        "phase": "天气首轮记忆",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "本轮为会话测试。假设今天晴朗、22℃。记住校验串 续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa。请仅原样回复该校验串，不调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 12440
+      },
+      {
+        "phase": "同话题第二句引用首轮天气及校验串",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，宜散步、骑行、野餐、慢跑或打球，注意防晒补水。",
+        "markerMatched": true,
+        "before": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 4,
+          "workbuddy": 2,
+          "dsh": 0
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 4970
+      },
+      {
+        "phase": "不同话题隔离",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-other-topic",
+        "prompt": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n绑定验收_workbuddy_1b7400c4-db72-45f7-8479-a1db43798e11",
+        "response": "绑定验收_workbuddy_1b7400c4-db72-45f7-8479-a1db43798e11",
+        "markerMatched": true,
+        "before": {
+          "manager": 4,
+          "workbuddy": 2,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 5,
+          "workbuddy": 3,
+          "dsh": 0
+        },
+        "sessionId": "management-619ccf29c7942b2d471f29952267daa1bb8b4d1802ee199f629b94fb2dd7c701",
+        "nativeSessionId": "0103d714-a314-4cbb-a746-92840c83f774",
+        "elapsedMs": 12272
+      },
+      {
+        "phase": "切回原话题继续上下文",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐或慢跑，记得防晒补水。",
+        "markerMatched": true,
+        "before": {
+          "manager": 5,
+          "workbuddy": 3,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 6,
+          "workbuddy": 4,
+          "dsh": 0
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 6109
+      },
+      {
+        "phase": "首次绑定后",
+        "desktop": "dsh",
+        "prompt": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n绑定验收_dsh_e5231ba7-34bf-483c-b9fa-28b9e0c6dbac",
+        "response": "绑定验收_dsh_e5231ba7-34bf-483c-b9fa-28b9e0c6dbac",
+        "markerMatched": true,
+        "before": {
+          "manager": 6,
+          "workbuddy": 4,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 7,
+          "workbuddy": 4,
+          "dsh": 1
+        },
+        "elapsedMs": 6933
+      },
+      {
+        "phase": "AUN重载后续聊",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，宜散步、骑行、野餐、放风筝或球类运动，注意防晒补水。",
+        "markerMatched": true,
+        "before": {
+          "manager": 8,
+          "workbuddy": 4,
+          "dsh": 1
+        },
+        "after": {
+          "manager": 9,
+          "workbuddy": 5,
+          "dsh": 1
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 5847
+      },
+      {
+        "phase": "daemon进程重启后续聊",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐、慢跑或打球，注意防晒补水。",
+        "markerMatched": true,
+        "before": {
+          "manager": 1,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 2,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 5939
+      },
+      {
+        "phase": "daemon进程重启后",
+        "desktop": "dsh",
+        "prompt": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n绑定验收_dsh_862efbd3-af29-4084-815f-9cbb9c864ea8",
+        "response": "绑定验收_dsh_862efbd3-af29-4084-815f-9cbb9c864ea8",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "elapsedMs": 7669
+      },
+      {
+        "phase": "真实回滚后重新升级仍恢复原话题",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐或慢跑，记得防晒补水。",
+        "markerMatched": true,
+        "before": {
+          "manager": 0,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 1,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 6394
+      },
+      {
+        "phase": "同AID重新授权后原话题续聊",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐或慢跑，注意防晒补水。",
+        "markerMatched": true,
+        "before": {
+          "manager": 1,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 2,
+          "workbuddy": 2,
+          "dsh": 0
+        },
+        "sessionId": "management-b48421872c934997bfa82832db5f50bcd4b66c1bd0932587e599d7b361d4c42c",
+        "nativeSessionId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+        "elapsedMs": 5459
+      },
+      {
+        "phase": "目标子AID改变后同话题隔离",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n绑定验收_workbuddy_4b4d402a-1681-4974-83f4-fa7e08976f41",
+        "response": "绑定验收_workbuddy_4b4d402a-1681-4974-83f4-fa7e08976f41",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 2,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 3,
+          "dsh": 0
+        },
+        "sessionId": "management-6fa9b4ff8270cc4adddcdc8a9b1481d159f7c35c942a2d6679537903161c27d3",
+        "nativeSessionId": "ec341961-e0ae-4eac-8ea7-3ebe983918f4",
+        "elapsedMs": 9307
+      },
+      {
+        "phase": "目标AID重绑后隔离旧代次",
+        "desktop": "workbuddy",
+        "threadId": "binding-246-f9ff3991-46df-4edb-98af-882e952ba2ef-same-topic-4",
+        "prompt": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n绑定验收_workbuddy_1ef40270-8f19-4a30-96bd-08052f662b13",
+        "response": "绑定验收_workbuddy_1ef40270-8f19-4a30-96bd-08052f662b13",
+        "markerMatched": true,
+        "before": {
+          "manager": 3,
+          "workbuddy": 3,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 4,
+          "workbuddy": 4,
+          "dsh": 0
+        },
+        "sessionId": "management-4f6f6d928173f5f539d382f8a99072cffbd0a9dbdd229f36d38f69047ce91c3e",
+        "nativeSessionId": "a00eeb30-fa2b-4db7-9b59-87b6ad75ddf6",
+        "elapsedMs": 10108
+      }
+    ],
+    "daemonPids": [
+      16232,
+      21312,
+      13416,
+      6484
+    ],
+    "daemonRuns": [
+      {
+        "pid": 16232,
+        "version": "1.0.114"
+      },
+      {
+        "pid": 21312,
+        "version": "1.0.114"
+      },
+      {
+        "pid": 13416,
+        "version": "1.0.113"
+      },
+      {
+        "pid": 6484,
+        "version": "1.0.114"
+      }
+    ],
+    "coreLifecycle": [
+      {
+        "from": "1.0.114",
+        "to": "1.0.113",
+        "healthy": true,
+        "bindingRestored": true,
+        "pid": 13416
+      },
+      {
+        "from": "1.0.113",
+        "to": "1.0.114",
+        "healthy": true,
+        "originalConversationRestored": true,
+        "pid": 6484
+      }
+    ],
+    "callerNativeSkill": {
+      "verified": false,
+      "reason": "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready"
+    },
+    "owner": {
+      "aid": "bridge246.agentid.cn",
+      "callerOwnerAid": "209530905.agentid.cn",
+      "consensus": true,
+      "cached": true,
+      "callerCached": true
+    },
+    "bindingId": "73f3ebe6-9865-4147-afc8-d31ef256b0ff",
+    "catalog": [
+      {
+        "id": "dsh",
+        "displayName": "DeepSeek Harness",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      },
+      {
+        "id": "workbuddy",
+        "displayName": "WorkBuddy",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      }
+    ],
+    "lastStep": "目标AID重绑后隔离旧代次：准备调用 workbuddy",
+    "bindingChanges": [
+      {
+        "id": "80d29a9e-1b94-4c35-9135-260d172358d9",
+        "ok": true,
+        "previous": {
+          "pluginId": "workbuddy",
+          "selfAid": "bridge246-verify-1116.agentid.cn",
+          "managerAid": "bridge246-verify-1116-v2.agentid.cn",
+          "bindingVersion": "00e164c3339e5bb5ac0b4afe7087ae4d6cc578b8e42990cb0b08e3d240f259da",
+          "runtimeVersion": "4c4e1a10-e0f7-49bc-bfc5-35e781c796ac:b15e8aa8-a78d-425a-a805-df0c860559f5:1b16c069-6860-4d82-b6eb-8849ab696959:3eca0c53-130c-40af-bd13-6de704ef147f"
+        },
+        "current": {
+          "pluginId": "workbuddy",
+          "selfAid": "wb-continuity-246-1218.agentid.cn",
+          "managerAid": "bridge246-verify-1116-v2.agentid.cn",
+          "bindingVersion": "50a6cc5b19ec0afc72c3229e01b01a7a7682ed86da21a7979cf96c54d9058520",
+          "runtimeVersion": "5f8c76f6-d0ee-4ded-99a1-c2c71e50860f:b15e8aa8-a78d-425a-a805-df0c860559f5:1b16c069-6860-4d82-b6eb-8849ab696959:3eca0c53-130c-40af-bd13-6de704ef147f"
+        }
+      },
+      {
+        "id": "e804d495-33fc-4372-8171-d7ef2cdb4ac7",
+        "ok": true,
+        "previous": {
+          "pluginId": "workbuddy",
+          "selfAid": "wb-continuity-246-1218.agentid.cn",
+          "managerAid": "bridge246-verify-1116-v2.agentid.cn",
+          "bindingVersion": "50a6cc5b19ec0afc72c3229e01b01a7a7682ed86da21a7979cf96c54d9058520",
+          "runtimeVersion": "5f8c76f6-d0ee-4ded-99a1-c2c71e50860f:b15e8aa8-a78d-425a-a805-df0c860559f5:1b16c069-6860-4d82-b6eb-8849ab696959:3eca0c53-130c-40af-bd13-6de704ef147f"
+        },
+        "current": {
+          "pluginId": "workbuddy",
+          "selfAid": "bridge246-verify-1116.agentid.cn",
+          "managerAid": "bridge246-verify-1116-v2.agentid.cn",
+          "bindingVersion": "947637fb851a3c7651944d7555dc3eba61e7f4ab7a5efedb2665e66192db5e92",
+          "runtimeVersion": "d4724606-8cc6-442d-8952-31c4bcca8507:b15e8aa8-a78d-425a-a805-df0c860559f5:1b16c069-6860-4d82-b6eb-8849ab696959:3eca0c53-130c-40af-bd13-6de704ef147f"
+        }
+      }
+    ],
+    "nativeConversation": {
+      "id": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e",
+      "memoryMarker": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa",
+      "rounds": [
+        {
+          "id": "01a28892a09578929d3539539cc1b34f",
+          "state": "completed",
+          "user": "本轮为会话测试。假设今天晴朗、22℃。记住校验串 续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa。请仅原样回复该校验串，不调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa"
+        },
+        {
+          "id": "01a28892ceb174aab655f8038be57c0f",
+          "state": "completed",
+          "user": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，宜散步、骑行、野餐、慢跑或打球，注意防晒补水。"
+        },
+        {
+          "id": "01a2889313c37d7bb10a558de5dc5e68",
+          "state": "completed",
+          "user": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐或慢跑，记得防晒补水。"
+        },
+        {
+          "id": "01a288934b72746089543657ee01a5d1",
+          "state": "completed",
+          "user": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，宜散步、骑行、野餐、放风筝或球类运动，注意防晒补水。"
+        },
+        {
+          "id": "01a28893764e7bb9866ed267ec0d37c2",
+          "state": "completed",
+          "user": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐、慢跑或打球，注意防晒补水。"
+        },
+        {
+          "id": "01a28893fb40796cabfd372d2f4703b7",
+          "state": "completed",
+          "user": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐或慢跑，记得防晒补水。"
+        },
+        {
+          "id": "01a288942bd27bdabce58b4755c27218",
+          "state": "completed",
+          "user": "结合我上一句给出的天气，适合做什么户外活动？回复必须以我上轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+          "output": "续聊验收_776f0bf7-d495-4f58-a72e-51333daf72aa\n\n晴朗22℃，适合散步、骑行、野餐或慢跑，注意防晒补水。"
+        }
+      ]
+    },
+    "ok": true,
+    "desktopRestored": true,
+    "onlineHealthy": true,
+    "finishedAt": "2026-12-18T09:56:07.378Z"
+  },
+  "packageProof": {
+    "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+    "checked": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.114",
+        "fileCount": 133,
+        "tarballSha256": "ea86443c9299c6619f262ff84fcf49a0d6f67a66926a6329cba265f222cc1b6d",
+        "tarballIntegrity": "sha512-b0NkKusq8S/OHs999ZZGScJAUPz1n6SLbzmqGAarN2RuW6tkIYNEtN6Ab/MvNTnBOJ1hxst8DvRjCb1NV/boHw==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-auncore",
+        "version": "1.0.101",
+        "fileCount": 61,
+        "tarballSha256": "6cfb46a088fece179eda03c63c005831634c88e3a1fd07f2a9fd1990b2fba26a",
+        "tarballIntegrity": "sha512-kmocRJ9sjBk7Rx92yhvsviQT61tf4yDQswoNSqlzXjCQrRA3ECTmWWITiW5yUNqp9l+wPbB6qgateU4i10zCbQ==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.52",
+        "fileCount": 24,
+        "tarballSha256": "8b61ca165e68c73ccab777b66a4ac566904bdf08278708eecb49fb35cd50b7e7",
+        "tarballIntegrity": "sha512-f4Z44MmyTshg34vA3z1yQusBYZORGb/4Ot9N3Juev/zobmw0u6iTvMc7Gz3JfFcA0Tto7FAssfq23n2tryI0BA==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-manager",
+        "version": "1.0.8",
+        "fileCount": 12,
+        "tarballSha256": "5c81d65a8071873efc1566b1cda1be6245dccc9c29012b1d881f09d44e59c9ec",
+        "tarballIntegrity": "sha512-is8qytABeugToAJLyY/KrkRz7gaTsT/+aVSdhe/xPG/Ct3bHw9xv0WkqKlZVfGfOX4OxGH5plQCm/zS01olTQg==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.54",
+        "fileCount": 23,
+        "tarballSha256": "466c8ac0da18dd72e268fbaaf053b6637ae9030af401d31d3cc6943564cb1cec",
+        "tarballIntegrity": "sha512-UNuWUla0UEJKIoqCbCfX7J1uPZoTVMaWcIk8Ss8+9ZtAWp0WSDQq6PX9ZoJt84VxfyBqh7NQPx9fNYdpK8XqiQ==",
+        "allFilesMatch": true
+      }
+    ],
+    "time": "2026-12-18T09:56:12.273Z"
+  },
+  "tests": {
+    "targeted": {
+      "passed": 240,
+      "failed": 0
+    },
+    "full": {
+      "passed": 3791,
+      "failed": 0,
+      "skipped": 42
+    },
+    "skippedReason": "41 项为 Windows 专用环境验证；另有 1 项飞书编号列表测试由现有测试声明跳过；相关会话和回滚另有 .246 真机闭环"
+  },
+  "previousAttempt": {
+    "sourceCommit": "88a683c7ac6275039f2a9a0b1ee20d911f4c217f",
+    "passed": false,
+    "reason": "测试身份 devproj 只有证书、缺少匹配私钥，未通过换身份验收；未发布。换成同 Owner 的独立测试身份，并增加连接和归属前置校验后重跑。"
+  },
+  "secondAttempt": {
+    "sourceCommit": "25e1938c7ff90f1194538cc590ebbb24f722f3bc",
+    "passed": false,
+    "reason": "验收脚本直接覆盖身份配置，未通过正式解绑、绑定接口生成新的绑定时间；改为调用正式身份接口后完整重跑。"
+  },
+  "publicationStatus": "等待正式发布"
+}
