@@ -11,7 +11,7 @@ import { codexToolEvent } from "./tool-events";
 const WebSocket = require("ws");
 export type GoalStatus = "none" | "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete" | "unknown";
 export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string; status?: { type: string; activeFlags?: string[] }; goalStatus?: GoalStatus }
-export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number }
+export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number; onThreadActivity?: (threadId: string) => void }
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
 interface Pending { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
@@ -80,6 +80,7 @@ export class CodexAppServerClient {
       else pending.resolve(message.result);
       return;
     }
+    if (typeof message.method === "string" && typeof message.params?.threadId === "string") this.options.onThreadActivity?.(message.params.threadId);
     const pendingAnswer = this.pendingAnswers.get(message.params?.threadId);
     if (message.method === "turn/completed" && pendingAnswer?.params.turnId === message.params?.turn?.id) this.pendingAnswers.delete(message.params.threadId);
     this.captureEvent(message);

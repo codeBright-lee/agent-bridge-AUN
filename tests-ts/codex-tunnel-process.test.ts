@@ -60,3 +60,20 @@ test("实际进程按线程区分内存，正常退出目标后保留另一终�
   const remaining = await codexTerminalProcesses(socket);
   assert.deepEqual(remaining.map(item => item.pid), [children[1].pid]);
 });
+
+
+test("自动退出只关闭受管宿主及其子进程，同线程手动终端保留", { skip: process.platform !== "linux" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "codex-owned-process-")), wrapper = join(root, "terminal-entry.js"), script = join(root, "codex.js");
+  await writeFile(script, "if (process.env.MAB_IDLE_LEAF) { setInterval(() => {}, 1000); process.stdout.write('ready'); } else { const child = require('node:child_process').spawn(process.execPath, [__filename, ...process.argv.slice(2)], {env:{...process.env,MAB_IDLE_LEAF:'1'},stdio:['ignore','pipe','ignore']}); child.stdout.on('data', () => process.stdout.write('ready')); setInterval(() => {}, 1000); }\n");
+  await writeFile(wrapper, "const child = require('node:child_process').spawn(process.execPath, [process.argv[3], ...process.argv.slice(4)], {stdio:['ignore','pipe','ignore']}); child.stdout.on('data', () => process.stdout.write('ready')); setInterval(() => {}, 1000);\n");
+  const socket = join(root, "socket"), args = ["--remote", `unix://${socket}`, "resume", randomUUID()];
+  const children = [spawn(process.execPath, [wrapper, "/rollout", script, ...args]), spawn(process.execPath, [script, ...args], {env:{...process.env,MAB_IDLE_LEAF:"1"}})];
+  let pids: number[] = [];
+  t.after(async () => { for (const pid of pids) try { process.kill(pid); } catch {} for (const child of children) child.kill(); await rm(root, { recursive: true, force: true }); });
+  await Promise.all(children.map(child => new Promise<void>((resolve, reject) => { child.once("error", reject); child.stdout!.once("data", () => resolve()); })));
+  const before = await codexTerminalProcesses(socket); pids = before.map(row => row.pid);
+  assert.equal(before.length, 4);
+  assert.equal(before.filter(row => row.managed).length, 3, "宿主的 Codex 子进程必须继承受管归属");
+  assert.equal(await (closeCodexTerminals as (...args: any[]) => Promise<number>)(socket, args.at(-1), undefined, true), 3);
+  assert.deepEqual((await codexTerminalProcesses(socket)).map(row => row.pid), [children[1].pid]);
+});

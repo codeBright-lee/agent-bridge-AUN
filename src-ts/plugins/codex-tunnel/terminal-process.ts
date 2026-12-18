@@ -4,7 +4,23 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-export interface CodexTerminalProcess { pid: number; start: string; threadId: string; memoryBytes: number; managed?: boolean }
+export interface CodexTerminalProcess { pid: number; start: string; threadId: string; memoryBytes: number; managed?: boolean; parentPid?: number }
+
+function managedDescendants(rows: CodexTerminalProcess[]): CodexTerminalProcess[] {
+  const byPid = new Map(rows.map(row => [row.pid, row]));
+  for (const row of rows) {
+    const seen = new Set<number>();
+    let parent = row;
+    while (!parent.managed && parent.parentPid && !seen.has(parent.pid)) {
+      seen.add(parent.pid);
+      const next = byPid.get(parent.parentPid);
+      if (!next || next.threadId !== row.threadId || BigInt(next.start) > BigInt(parent.start)) break;
+      parent = next;
+    }
+    if (parent.managed) row.managed = true;
+  }
+  return rows;
+}
 
 /** 按 Windows 原生引号与反斜杠规则解析，不使用 shell 执行命令行。 */
 export function splitWindowsCommandLine(value: string): string[] {
@@ -67,9 +83,9 @@ async function linuxProcess(pid: number, socketPath: string): Promise<CodexTermi
     const threadId = codexTerminalThread(args, socketPath);
     if (!threadId) return;
     const raw = await readFile(`${root}/stat`, "utf8");
-    const start = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19];
+    const fields = raw.slice(raw.lastIndexOf(")") + 2).split(" "), start = fields[19];
     const memory = /VmRSS:\s+(\d+) kB/.exec(await readFile(`${root}/status`, "utf8"));
-    return { pid, start, threadId, memoryBytes: Number(memory?.[1] ?? 0) * 1024,
+    return { pid, start, threadId, parentPid: Number(fields[1]), memoryBytes: Number(memory?.[1] ?? 0) * 1024,
       ...(args[1]?.endsWith("/terminal-entry.js") ? { managed: true } : {}) };
   } catch (error) { if (["ENOENT", "ESRCH", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
 }
@@ -82,7 +98,7 @@ export async function codexTerminalProcesses(socketPath: string): Promise<CodexT
       const item = await linuxProcess(Number(entry), socketPath);
       if (item) result.push(item);
     }
-    return result;
+    return managedDescendants(result);
   }
   if (process.platform !== "win32") throw new Error("CODEX_TERMINAL_STATUS_UNSUPPORTED：当前系统不支持终端进程检测");
   // 沿用 socket 连接的本地令牌核验，避免逐个 CIM 归属查询随终端数量线性拖慢。
@@ -109,7 +125,9 @@ public static class MabCodexTerminalOwner {
 }
 '@
 $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$rows=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe'"|ForEach-Object{
+$all=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe' OR Name='cmd.exe'")
+$byPid=@{};foreach($item in $all){$byPid[[int]$item.ProcessId]=$item}
+$rows=@($all|ForEach-Object{
  try {
   $command=$_.CommandLine
   if($_.Name -eq 'powershell.exe' -and $command -match '(?i)-EncodedCommand\s+"?([A-Za-z0-9+/=]+)"?(?:\s|$)'){
@@ -118,7 +136,13 @@ $rows=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe' OR Name='node.ex
   if($command -notlike '*--remote*resume*'){return}
   if([MabCodexTerminalOwner]::Sid($_.ProcessId) -eq $sid){
    $p=Get-Process -Id $_.ProcessId -ErrorAction Stop
-   @{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}
+   $parentId=$_.ParentProcessId;$parent=$byPid[[int]$parentId];$seen=@{}
+   while($parent -and $parent.Name -eq 'cmd.exe' -and -not $seen.ContainsKey([int]$parent.ProcessId)) {
+    $seen[[int]$parent.ProcessId]=$true
+    if($parent.CreationDate -gt $_.CreationDate -or [MabCodexTerminalOwner]::Sid($parent.ProcessId) -ne $sid){return}
+    $parentId=$parent.ParentProcessId;$parent=$byPid[[int]$parentId]
+   }
+   @{pid=$p.Id;parentPid=$parentId;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}
   }
  } catch {}
 })
@@ -127,21 +151,33 @@ ConvertTo-Json -Compress -InputObject $rows
   const { stdout } = await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
   const rows = JSON.parse(stdout.replace(/^\uFEFF/, ""));
   if (!Array.isArray(rows)) throw new Error("CODEX_TERMINAL_STATUS_INVALID：Windows 进程检测结果无效");
-  return rows.flatMap(row => {
+  return managedDescendants(rows.flatMap(row => {
     const threadId = typeof row.command === "string" ? codexTerminalThread(splitWindowsCommandLine(row.command), socketPath) : undefined;
     return threadId && Number.isSafeInteger(row.pid) && row.pid > 0 && /^\d+$/.test(row.start) && Number.isSafeInteger(row.memoryBytes) && row.memoryBytes >= 0
-      ? [{ pid: row.pid, start: row.start, memoryBytes: row.memoryBytes, threadId,
-        ...(splitWindowsCommandLine(row.command)[0]?.split(/[\\/]/).at(-1)?.toLowerCase() === "powershell.exe" ? { managed: true } : {}) }] : [];
-  });
+      ? [{ pid: row.pid, start: row.start, memoryBytes: row.memoryBytes, threadId, parentPid: row.parentPid,
+        ...(splitWindowsCommandLine(row.command)[0]?.split(/[\\/]/).at(-1)?.toLowerCase() === "powershell.exe"
+          || splitWindowsCommandLine(row.command)[1]?.replace(/\\/g, "/").endsWith("/terminal-entry.js") ? { managed: true } : {}) }] : [];
+  }));
 }
 
-export async function closeCodexTerminals(socketPath: string, threadId: string, signal?: AbortSignal): Promise<number> {
+export async function closeCodexTerminals(socketPath: string, threadId: string, signal?: AbortSignal, managedOnly = false): Promise<number> {
   signal?.throwIfAborted();
-  const targets = (await codexTerminalProcesses(socketPath)).filter(item => item.threadId === threadId);
+  const matches = (item: CodexTerminalProcess) => item.threadId === threadId && (!managedOnly || item.managed === true);
+  // 先退出子进程，再退出宿主；宿主消失后不能再把孤儿进程推断为受管终端。
+  const targets = (await codexTerminalProcesses(socketPath)).filter(matches);
+  if (managedOnly) {
+    const parents = new Map(targets.map(row => [row.pid, row.parentPid]));
+    const depth = (row: CodexTerminalProcess) => {
+      const seen = new Set<number>();
+      for (let pid: number | undefined = row.pid; pid && parents.has(pid) && !seen.has(pid); pid = parents.get(pid)) seen.add(pid);
+      return seen.size;
+    };
+    targets.sort((a, b) => depth(b) - depth(a));
+  }
   for (const item of targets) {
     const current = (await codexTerminalProcesses(socketPath)).find(row => row.pid === item.pid);
     if (!current) continue;
-    if (current.start !== item.start || current.threadId !== threadId) throw new Error("CODEX_TERMINAL_CHANGED：终端进程身份已变化，拒绝关闭");
+    if (current.start !== item.start || !matches(current)) throw new Error("CODEX_TERMINAL_CHANGED：终端进程身份已变化，拒绝关闭");
     signal?.throwIfAborted();
     if (process.platform === "linux") { try { process.kill(item.pid, "SIGTERM"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; } }
     else {
@@ -151,7 +187,7 @@ export async function closeCodexTerminals(socketPath: string, threadId: string, 
     }
   }
   const deadline = Date.now() + 5000;
-  while ((await codexTerminalProcesses(socketPath)).some(item => item.threadId === threadId)) {
+  while ((await codexTerminalProcesses(socketPath)).some(matches)) {
     signal?.throwIfAborted();
     if (Date.now() >= deadline) throw new Error("CODEX_TERMINAL_EXIT_TIMEOUT：对应终端尚未退出，未强杀其它进程");
     await delay(100);

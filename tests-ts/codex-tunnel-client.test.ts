@@ -1286,3 +1286,16 @@ test("队列 RPC 超时保留状态未知且不重发，同一超时预算限制
   await assert.rejects(client.request("thread/queue/add", { overload: true }, 30), { code: "CODEX_RPC_-32001" });
   assert.equal(requests, 2);
 });
+
+
+test("仅原生线程通知上报活动，RPC 读取回包不会续期", () => {
+  const activity: string[] = [];
+  const client = new CodexAppServerClient({ socketPath: "/unused", onThreadActivity: (id: string) => activity.push(id) } as any);
+  const receive = (message: unknown) => (client as any).receive(message);
+  receive({ id: 100, result: { thread: { id: "owned" } } });
+  receive({ method: "item/reasoning/textDelta", params: { threadId: "owned", delta: "进展" } });
+  receive({ method: "item/started", params: { threadId: "owned", item: { type: "userMessage" } } });
+  receive({ method: "turn/completed", params: { threadId: "owned", turn: { id: "done" } } });
+  receive({ method: "account/updated", params: {} });
+  assert.deepEqual(activity, ["owned", "owned", "owned"]);
+});

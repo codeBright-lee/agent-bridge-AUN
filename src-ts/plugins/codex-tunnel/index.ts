@@ -17,7 +17,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.9-test.20261217.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.9-test.20261218.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -52,6 +52,10 @@ export class CodexTunnelPlugin implements Plugin {
   private readonly startupReviews = new Map<string, { cwd: string; text: string }>();
   private readonly busyThreads = new Set<string>();
   private readonly exitingThreads = new Set<string>();
+  private readonly terminalActivity = new Map<string, { at: number; closing?: AbortController }>();
+  private idleTimer?: NodeJS.Timeout;
+  private idleLifecycle?: AbortController;
+  private idleCleanup?: Promise<void>;
   private readonly taskAbilities: AgentTaskAbilities;
   readonly abilities: readonly PluginAbility[];
 
@@ -229,10 +233,22 @@ export class CodexTunnelPlugin implements Plugin {
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; this.bindings = []; }
     const terminalPid = context.config.terminalPid;
     if (terminalPid !== undefined && (!Number.isSafeInteger(terminalPid) || Number(terminalPid) <= 0)) throw new Error("Codex CMD 进程 PID 必须是正整数");
-    const options: CodexAppServerOptions = { socketPath: socketPath(context.config), timeoutMs: timeoutConfig(context.config), clientVersion: manifest.version, ...(terminalPid ? { terminalPid: Number(terminalPid) } : {}) };
+    const options: CodexAppServerOptions = { socketPath: socketPath(context.config), timeoutMs: timeoutConfig(context.config), clientVersion: manifest.version, onThreadActivity: id => this.recordTerminalActivity(id), ...(terminalPid ? { terminalPid: Number(terminalPid) } : {}) };
     this.client = new CodexAppServerClient(options);
     try { await this.client.connect(); }
     catch (error) { this.failure = error instanceof Error ? error.message : String(error); context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); this.client.close(); throw error; }
+    const configured = context.config.terminalIdleTimeoutMs;
+    const idleMs = typeof configured === "number" && Number.isSafeInteger(configured) && configured >= 0 ? configured : 86_400_000;
+    if (idleMs) {
+      const lifecycle = this.idleLifecycle = new AbortController();
+      this.idleTimer = setInterval(() => {
+        if (this.idleCleanup || !this.client?.connected()) return;
+        this.idleCleanup = this.closeIdleTerminals(idleMs, lifecycle.signal).catch(error => {
+          if (!lifecycle.signal.aborted) context.logger.warn("Codex 空闲终端清理未完成，保留未确认的终端", { error: error instanceof Error ? error.message : String(error) });
+        }).finally(() => { this.idleCleanup = undefined; });
+      }, Math.min(60_000, idleMs));
+      this.idleTimer.unref();
+    }
   }
   async waitForPendingMessages(_agentPlugin: string, signal: AbortSignal): Promise<void> {
     const client = this.client;
@@ -264,7 +280,56 @@ export class CodexTunnelPlugin implements Plugin {
     }
   }
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
+    clearInterval(this.idleTimer); this.idleTimer = undefined; this.idleLifecycle?.abort();
+    await this.idleCleanup; this.terminalActivity.clear();
     this.taskAbilities.reset(); this.startupReviews.clear(); this.client?.close(); this.client = undefined; this.context = undefined;
+  }
+  private recordTerminalActivity(threadId: string): void {
+    const state = this.terminalActivity.get(threadId);
+    if (state) { state.at = Date.now(); state.closing?.abort(); }
+  }
+  private async closeIdleTerminals(idleMs: number, lifecycle: AbortSignal): Promise<void> {
+    const client = this.client!, context = this.context!, path = socketPath(context.config), identity = client.getIdentity();
+    const owned = new Set((await codexTerminalProcesses(path)).filter(row => row.managed).map(row => row.threadId));
+    for (const id of this.terminalActivity.keys()) if (!owned.has(id)) this.terminalActivity.delete(id);
+    for (const threadId of owned) {
+      lifecycle.throwIfAborted();
+      const state = this.terminalActivity.get(threadId);
+      // 不能证明重载前一直空闲，从本次首次观察开始计时。
+      if (!state) { this.terminalActivity.set(threadId, { at: Date.now() }); continue; }
+      if (this.busyThreads.has(threadId) || this.exitingThreads.has(threadId)) { state.at = Date.now(); continue; }
+      if (Date.now() - state.at < idleMs) continue;
+      const controller = new AbortController(), signal = AbortSignal.any([lifecycle, controller.signal]);
+      state.closing = controller; this.exitingThreads.add(threadId);
+      const check = () => {
+        signal.throwIfAborted();
+        if (this.client !== client || this.context !== context || !client.connected() || client.getIdentity() !== identity) throw new Error("Codex 连接已变化，停止空闲清理");
+      };
+      try {
+        const read = await client.request("thread/read", { threadId, includeTurns: false }, 15_000, signal);
+        check();
+        const thread = read?.thread;
+        const updatedAt = typeof thread?.updatedAt === "number" ? thread.updatedAt * 1000 : Date.parse(thread?.updatedAt ?? "");
+        if (thread?.id !== threadId || !["idle", "notLoaded"].includes(thread.status?.type) || !Number.isFinite(updatedAt) || updatedAt < 0) { state.at = Date.now(); continue; }
+        state.at = Math.max(state.at, updatedAt);
+        if (Date.now() - state.at < idleMs) continue;
+        const goal = await client.goalStatus(threadId);
+        check();
+        const queue = await client.request("thread/queue/list", { threadId }, 15_000, signal);
+        check();
+        if (!["none", "complete"].includes(goal) || !Array.isArray(queue?.data) || queue.data.length || queue.nextCursor) { state.at = Date.now(); continue; }
+        await client.stopThread(threadId, false, signal);
+        check();
+        const count = await closeCodexTerminals(path, threadId, signal, true);
+        check();
+        const unsubscribed = await client.request("thread/unsubscribe", { threadId }, 15_000, signal);
+        if (!["notLoaded", "notSubscribed", "unsubscribed"].includes(unsubscribed?.status)) throw new Error("Codex 空闲终端已退出，但取消订阅状态未确认");
+        this.terminalActivity.delete(threadId);
+        context.logger.info("Codex 长期空闲的受管终端已退出，历史和话题绑定保留", { threadId, count, idleMs });
+      } catch (error) {
+        if (!signal.aborted) context.logger.warn("Codex 空闲终端状态未确认，跳过本次清理", { threadId, error: error instanceof Error ? error.message : String(error) });
+      } finally { state.closing = undefined; this.exitingThreads.delete(threadId); }
+    }
   }
   async health(): Promise<PluginHealth> {
     return this.client?.connected() ? { status: "ready", details: { transport: "codex-app-server", mode: "existing-process" } } : { status: "failed", message: this.failure ?? "原 Codex socket 已断开，请检查原 CMD 进程", details: { transport: "codex-app-server", mode: "existing-process" } };
@@ -297,6 +362,7 @@ export class CodexTunnelPlugin implements Plugin {
         loaded.push(result.thread);
       }
       const thread = chooseLoadedThread(loaded, exactId, textConfig(context.config, "threadId"), binding || selectedId ? undefined : textConfig(context.config, "cwd"));
+      this.recordTerminalActivity(thread.id);
       if (/^\/(?:status|exit)(?:\s|$)/i.test(task)) {
         const command = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(task);
         if (!command || command[1].toLowerCase() === "status" && command[2]) throw new Error("用法：/status、/exit 或 /exit force");
@@ -414,6 +480,7 @@ export class CodexTunnelPlugin implements Plugin {
   private async goalThread(params: { sessionId: string; action: string; objective?: string }, signal: AbortSignal): Promise<string> {
     const client = this.client, context = this.context, threadId = params.sessionId;
     if (!client?.connected() || !context) throw new Error("Codex app-server 未连接");
+    if (params.action !== "get") this.recordTerminalActivity(threadId);
     const binding = this.bindings.find(item => item.threadId === threadId);
     if (binding && (binding.identity !== client.getIdentity() || binding.socketPath !== socketPath(context.config))) throw new Error("Codex 原进程或 socket 已变化，拒绝控制旧目标");
     chooseLoadedThread(await client.loadedThreads(), threadId);
