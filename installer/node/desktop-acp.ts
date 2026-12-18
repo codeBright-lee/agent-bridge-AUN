@@ -128,7 +128,7 @@ export class DesktopAcp {
     return { schemaVersion: targets.length === 1 ? 1 : 2, sessionId, selfAid: saved.selfAid, targets, ...(saved.pending ? { pending: saved.pending } : {}) };
   }
   private async read(session: Session, target: PeerSession): Promise<any> {
-    const result = await this.chat.run("chat-read", { peerAid: target.peerAid, threadId: target.threadId });
+    const result = await this.chat.run("chat-read", { peerAid: target.peerAid, threadId: target.threadId, ...(session.pending ? { batchId: session.pending.batchId } : {}) });
     if (!object(result) || !object(result.thread) || !Array.isArray(result.messages)
       || result.thread.selfAid !== session.selfAid || result.thread.peerAid !== target.peerAid || result.thread.threadId !== target.threadId
       || result.thread.binding !== target.binding || result.thread.bindingTime !== target.bindingTime || result.thread.managerTime !== target.managerTime) {

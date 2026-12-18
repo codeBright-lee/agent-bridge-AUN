@@ -17,12 +17,13 @@ interface Outcome { status: string; requestId?: string; record?: any; error?: st
 export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; requestId?: string; interaction?: AgentInteraction; }
 
 export function validateChatInput(operation: string, input: unknown): Record<string, any> {
-  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
+  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId", "batchId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
   if (!allowed[operation] || !object(input) || Object.keys(input).some(key => !allowed[operation].includes(key))) throw new Error("聊天操作包含不支持的参数。");
   const peer = (value: unknown) => { if (typeof value !== "string" || !aidPattern.test(value) || value.length > 254) throw new Error("聊天目标 AID 无效。"); };
   const thread = (value: unknown) => { if (typeof value !== "string" || !threadPattern.test(value)) throw new Error("聊天话题编号无效。"); };
   if (["chat-create", "chat-read", "chat-interaction-respond"].includes(operation)) peer(input.peerAid);
   if (["chat-read", "chat-interaction-respond"].includes(operation)) thread(input.threadId);
+  if (operation === "chat-read" && input.batchId !== undefined && (typeof input.batchId !== "string" || !uuidPattern.test(input.batchId))) throw new Error("聊天批次编号无效。");
   if (operation === "chat-interaction-respond" && (!uuidPattern.test(input.batchId) || !isInteractionResponse(input.response))) throw new Error("聊天确认响应或原批次无效。");
   if (operation === "chat-create" && input.name !== undefined && (typeof input.name !== "string" || !input.name.trim() || [...input.name].length > 32 || /[\u0000-\u001f]/.test(input.name))) throw new Error("会话名称需为 1–32 个字符。");
   if (operation === "chat-send") {
@@ -154,10 +155,11 @@ export class DesktopChat {
   private async history(identity: Identity, input: any): Promise<any> {
     const thread = await this.thread(identity, input.peerAid, input.threadId), directory = this.directory(identity.selfAid, input.peerAid, input.threadId);
     const messages: ChatMessage[] = []; let pending = false; const errors: string[] = [];
-    const files = (await readdir(directory)).filter(name => /^[a-f0-9-]{36}\.intent\.json$/i.test(name));
+    const files = input.batchId === undefined ? (await readdir(directory)).filter(name => /^[a-f0-9-]{36}\.intent\.json$/i.test(name)) : [input.batchId + ".intent.json"];
     for (const file of files) {
       const turn = await this.read<Turn>(join(directory, file), undefined as any);
-      if (!turn || turn.selfAid !== identity.selfAid || turn.peerAid !== input.peerAid || turn.threadId !== input.threadId || !uuidPattern.test(turn.batchId) || typeof turn.text !== "string") throw new Error("聊天发送意图无效，已保留原文件。");
+      if (!turn || turn.selfAid !== identity.selfAid || turn.peerAid !== input.peerAid || turn.threadId !== input.threadId || !uuidPattern.test(turn.batchId) || typeof turn.text !== "string"
+        || input.batchId !== undefined && turn.batchId !== input.batchId) throw new Error("聊天发送意图无效，已保留原文件。");
       const resultFile = join(directory, turn.batchId + ".result.json");
       let outcome = await this.read<Outcome>(resultFile, { status: "unknown", error: "原发送状态未知，未自动重发。" });
       if (outcome.requestId && (["pending", "unknown"].includes(outcome.status) || outcome.record?.status === "pending")) {
@@ -182,8 +184,8 @@ export class DesktopChat {
         messages.push({ id: turn.batchId + ":" + (typeof reply.payload.chunk_id === "string" && requestPattern.test(reply.payload.chunk_id) ? reply.payload.chunk_id : digest(reply.payload.text).slice(0, 12)), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });
       }
     }
-    // 管理员的 message 账本不一定同步进话题历史；合并既有历史并避免重复正文。
-    try {
+    // ACP 原批次已有完整凭证；远端话题历史不能阻塞本地流式账本。
+    if (input.batchId === undefined) try {
       const history = (await this.api.command<any>(["thread", "history", input.threadId, "--self", identity.selfAid, "--limit", "100"])).data;
       if (history?.threadId !== input.threadId || history.peer !== input.peerAid || !Array.isArray(history.messages)) throw new Error("话题历史与当前会话不一致。");
       for (const item of history.messages) {

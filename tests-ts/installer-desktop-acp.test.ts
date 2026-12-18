@@ -86,6 +86,20 @@ test("ACP 文本会话复用管理员聊天并在重启后恢复原话题", asyn
   assert.equal(api.sent[0].payload.thread_id, api.sent[1].payload.thread_id);
 }));
 
+test("ACP 增量轮询携带原批次，不读取整段远端历史", async () => fixture(async (service) => {
+  const created = await call(service, "session/new"), run = service.chat.run.bind(service.chat);
+  let batchId: string | undefined, polls = 0;
+  service.chat.run = async (operation: string, input: any) => {
+    if (operation === "chat-send") batchId = input.batchId;
+    if (operation === "chat-read" && batchId) { assert.equal(input.batchId, batchId); polls++; }
+    return run(operation, input);
+  };
+  const notices: any[] = [];
+  await call(service, "session/prompt", { sessionId: created.sessionId, prompt: [{ type: "text", text: "即时回复" }] }, message => notices.push(message));
+  assert.ok(polls > 0);
+  assert.deepEqual(notices.map(message => message.params.update.content.text), ["回复：即时回复"]);
+}));
+
 test("ACP 不接受附件、空白或未知方法，绑定变更后不能恢复会话", async () => fixture(async (service, api, context, Type) => {
   const created = await call(service, "session/new");
   for (const prompt of [[{ type: "image", data: "x" }], [{ type: "resource", text: "x" }], [{ type: "text", text: " " }], []]) {
@@ -564,7 +578,7 @@ for (const action of ["cancel", "stale", "unknown"]) test(`ACP ${action} 确认�
   let batchId = "", sends = 0, responses = 0, altered = false, requests = 0;
   const base = new DesktopChat(api, context);
   const chat = { async run(operation: string, input: any) {
-    if (operation === "chat-send") { sends++; batchId = input.batchId; return { results: input.targets.map((target: any) => ({ ...target, status: "pending" })) }; }
+    if (operation === "chat-send") { sends++; batchId = input.batchId; return base.run(operation, input); }
     if (operation === "chat-interaction-respond") { responses++; throw new Error("不应响应"); }
     const result = await base.run(operation, input);
     if (operation === "chat-read" && batchId) result.messages = [{ id: batchId, role: "user", text: "原任务", status: "pending", streaming: true, requestId: "original-one", interaction: { ...interaction, ...(altered ? { revision: "revision-two" } : {}) } }];
@@ -592,7 +606,7 @@ test("ACP stdio 将客户端 result 关联到 elicitation 请求，忽略未知�
   let batchId = "", sends = 0, responses = 0;
   const base = new DesktopChat(api, context);
   const chat = { async run(operation: string, input: any) {
-    if (operation === "chat-send") { sends++; batchId = input.batchId; return { results: input.targets.map((target: any) => ({ ...target, status: "pending" })) }; }
+    if (operation === "chat-send") { sends++; batchId = input.batchId; return base.run(operation, input); }
     if (operation === "chat-interaction-respond") { responses++; assert.equal(input.response.optionId, "native-yes"); return { status: "pending", requestId: input.response.responseId }; }
     const result = await base.run(operation, input);
     if (operation === "chat-read" && batchId) result.messages = [{ id: batchId, role: "user", text: "原任务", status: responses ? "completed" : "pending", streaming: true, requestId: "original-one", ...(!responses ? { interaction } : {}) },

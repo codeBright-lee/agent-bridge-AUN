@@ -222,6 +222,38 @@ test("聊天按认证 chunk_id 保留相同增量正文，轮询和最终回执�
   assert.equal(api.sent.length, 1);
 }));
 
+test("流式批次查询不等待话题历史或其它旧批次，并保留终态与绑定校验", async () => fixture(async (service, api, context, Type) => {
+  const { thread } = await service.run("chat-create", { peerAid: "doubao.agentid.cn" });
+  const target = { peerAid: thread.peerAid, threadId: thread.threadId }, batchId = randomUUID();
+  await service.run("chat-send", { batchId: randomUUID(), text: "旧任务", targets: [target] });
+  await service.run("chat-send", { batchId, text: "当前任务", targets: [target] });
+  const record = api.sent[1], command = api.command.bind(api);
+  let completed = false, historyCalls = 0;
+  api.command = async function<T>(argv: string[]): Promise<T> {
+    if (argv[0] === "thread" && argv[1] === "history") { historyCalls++; throw new Error("话题历史暂时无法返回"); }
+    if (argv[0] !== "message" || argv[1] !== "query") return command(argv);
+    assert.equal(argv[2], record.requestId, "不能被无关旧批次阻塞");
+    return { data: { record: { ...record, status: completed ? "completed" : "pending", replies: [
+      { payload: { type: "text", text: "即时正文", role: "reply", reply_state: "streaming", chunk_id: "chunk-first", thread_id: target.threadId, request_id: record.requestId }, receivedAt: Date.now() },
+    ] } } } as T;
+  };
+  const restarted = new Type(api, context);
+  const middle = await restarted.run("chat-read", { ...target, batchId });
+  assert.deepEqual(middle.messages.map((m: any) => m.text), ["当前任务", "即时正文"]);
+  assert.equal(middle.pending, true);
+  assert.equal(middle.messages[0].streaming, true);
+  completed = true;
+  const done = await restarted.run("chat-read", { ...target, batchId });
+  assert.equal(done.pending, false);
+  assert.equal(done.messages[0].status, "completed");
+  assert.equal(historyCalls, 0);
+  await assert.rejects(restarted.run("chat-read", { ...target, batchId: "../其它文件" }), /批次/);
+  await assert.rejects(restarted.run("chat-read", { ...target, batchId: randomUUID() }), /意图/);
+  api.bindingTimes[target.peerAid] = "重新绑定";
+  await assert.rejects(restarted.run("chat-read", { ...target, batchId }), /关联/);
+  assert.equal(api.sent.length, 2);
+}));
+
 test("聊天确认失败后重启仍用同一响应凭证重试，接收端重复回包保持幂等", async () => fixture(async (service, api, context, Type) => {
   const { thread } = await service.run("chat-create", { peerAid: "doubao.agentid.cn" });
   const target = { peerAid: thread.peerAid, threadId: thread.threadId }, batchId = randomUUID();
