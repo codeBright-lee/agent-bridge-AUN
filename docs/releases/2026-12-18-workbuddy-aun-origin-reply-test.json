@@ -1,0 +1,128 @@
+{
+  "日期": "2026-12-18",
+  "状态": "候选真机验收通过，尚未发布 npm，未升级 .225",
+  "源码提交": "e9472fa7f12194c25eadd36160e582e54ec03e37",
+  "原故障": {
+    "本端主机": ".225",
+    "本端AID": "wb37305.agentid.cn",
+    "对端AID": "wb31489.agentid.cn",
+    "请求号": "task-68d32f70-2a79-4904-a0a5-81f51478c375",
+    "发起北京时间": "2026-12-18T10:08:36.012+08:00",
+    "回包北京时间": "2026-12-18T10:10:17.851+08:00",
+    "AUN状态": "failed",
+    "已收到Reply": true,
+    "原生来源元数据存在": false,
+    "原始WorkBuddy会话": "1e3eaff9-549f-4d97-bd18-dfceaac39605",
+    "原会话来源": "只读核对本机原生历史及转录，不自动回填旧账本",
+    "回包错误": "当前账号未连接可创建会议的服务；流式正文已被目标改写，未重复回传完整结果"
+  },
+  "候选包": [
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.100-test.20261218.1",
+      "fileCount": 61,
+      "allFilesMatch": true,
+      "sha256": "55cd3a867560ef82fbbd121d63779437a740a8dd8223aec2358da9a5632d18ce"
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.53-test.20261218.1",
+      "fileCount": 23,
+      "allFilesMatch": true,
+      "sha256": "a8129824c32f4b47051658a6d26f9d9744e36140e066bcd3b1106e70f35c8697"
+    }
+  ],
+  "真实闭环": {
+    "发起主机": ".246",
+    "接收主机": ".225",
+    "selfAid": "workbuddy246.agentid.cn",
+    "peerAid": "workbuddy-z1fkf2.agentid.cn",
+    "requestId": "task-d6de30e7-7336-4b55-80e2-c273292b921c",
+    "threadId": "aun-origin-20261218-ddbf84",
+    "origin": {
+      "agentPlugin": "workbuddy",
+      "nativeSessionId": "ddbf84fb-8768-41d2-82cf-d3ed47064939",
+      "bindingTime": "2026-11-12T04:28:49.565Z"
+    },
+    "初始工具返回状态": "pending",
+    "发起轮完成UTC": "2026-12-18T04:11:41.240Z",
+    "Reply接收UTC": "2026-12-18T04:11:49.838000+00:00",
+    "Reply交付UTC": "2026-12-18T04:11:52.563000+00:00",
+    "status": "completed",
+    "replyDelivery": {
+      "status": "delivered",
+      "updatedAt": 1797567112563
+    },
+    "Reply正文": "AUN-ORIGIN-20261218-DDBF84：测试完成。",
+    "WorkBuddy原生回执请求": "01a2875924317584814f59fe02622ff3",
+    "对端原生会话": "313fbe3d-cbbc-47c8-bbe3-88fa471455f2",
+    "原会话查询工具": "aun_result",
+    "查询返回": {
+      "ok": true,
+      "message": "已读取原普通消息及原生交付状态，未重新发送",
+      "data": {
+        "request_id": "task-d6de30e7-7336-4b55-80e2-c273292b921c",
+        "peer_aid": "workbuddy-z1fkf2.agentid.cn",
+        "status": "completed",
+        "sent": true,
+        "reply_delivery": {
+          "status": "delivered",
+          "updatedAt": 1797567112563
+        },
+        "replies": [
+          {
+            "received_at": 1797567109838,
+            "payload": {
+              "chunk_id": "c063c859-e9d1-4c3a-8e11-8319d24ec8c8",
+              "format": "markdown",
+              "ref_message_id": "m-8f5173bacaba472db6e5f59078b365a0",
+              "reply_state": "completed",
+              "request_id": "task-d6de30e7-7336-4b55-80e2-c273292b921c",
+              "role": "reply",
+              "text": "AUN-ORIGIN-20261218-DDBF84：测试完成。",
+              "thread_id": "aun-origin-20261218-ddbf84",
+              "type": "text"
+            }
+          }
+        ]
+      }
+    },
+    "重复交付次数": 2,
+    "重复前原生请求数": 2,
+    "重复后原生请求数": 2,
+    "CDP重新连接后去重": true,
+    "动态CDP端口": {
+      ".246": 55868,
+      ".225": 62660
+    },
+    "发起业务发送次数": 1,
+    "两台桌面恢复原选中会话": true
+  },
+  "本地验证": {
+    "专项": {
+      "命令": "TMPDIR=/tmp/ab-aun-investigation/final-testtmp node --test dist/tests-ts/{workbuddy-aun-reply,aun-peer-messaging,aun-cli-discovery-integration,aun-collaboration-service,aun-message-cli,workbuddy-collaboration-tools}.test.js",
+      "总数": 111,
+      "通过": 111,
+      "失败": 0,
+      "跳过": 0
+    },
+    "完整npmTest": {
+      "总数": 3779,
+      "通过": 3737,
+      "失败": 0,
+      "跳过": 42,
+      "跳过原因": "Linux 环境不执行 Windows 路径、进程、安装和卸载等真实系统测试"
+    },
+    "构建": "npm run build:packages 通过",
+    "包预检": "两个候选包均通过",
+    "打包预览": "两个候选包均已 npm pack --dry-run",
+    "隔离安装加载": "两个候选包均通过"
+  },
+  "未执行": [
+    "npm 正式发布、registry 复测和正式发布标签",
+    ".225 插件升级",
+    "旧会议重新预约或缺少来源证据的旧请求自动回填",
+    "本轮真机断开传输或重启 daemon 后的恢复试验；以专项回归覆盖 pending 恢复和账本重开"
+  ],
+  "原始证据目录": "/tmp/ab-aun-investigation"
+}
