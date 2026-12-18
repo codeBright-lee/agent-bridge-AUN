@@ -33,6 +33,7 @@ async function waitFor(work, label, timeoutMs = 90000) {
   const discovery = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1).Source']);
   const command = discovery.stdout.trim(); assert.ok(command, '未找到 Codex');
   const cli = command.toLowerCase().endsWith('.cmd') ? [process.execPath, join(dirname(command), 'node_modules/@openai/codex/bin/codex.js')] : [command];
+  report.cliVersion = (await run(cli[0], [...cli.slice(1), '--version'])).stdout.trim();
   serverLog = createWriteStream(join(root, 'server.log'));
   server = spawn(cli[0], [...cli.slice(1), 'app-server', '--listen', `unix://${socketPath}`], { env: { ...process.env, CODEX_HOME: codexHome }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   server.stdout.pipe(serverLog); server.stderr.pipe(serverLog); server.on('error', error => { report.serverError = error.message; });
@@ -50,7 +51,7 @@ async function waitFor(work, label, timeoutMs = 90000) {
   const first = await backend.handle({ sessionId: 'idle-real', newSession: true, task: `这是纯文本验收，不调用工具、不读写文件。记住 ${marker}，只回复该口令。`, signal: AbortSignal.timeout(180000) });
   assert.ok(first.text.includes(marker), '首轮真实回复缺少校验码'); report.firstReply = true;
   const before = await fs.readFile(join(dataDir, 'bindings.json'));
-  const manual = `$Host.UI.RawUI.WindowTitle='手动终端隔离验收';& ${ps(command)} '--remote' ${ps(`unix://${socketPath}`)} 'resume' ${ps(threadId)};exit $LASTEXITCODE`;
+  const manual = `Start-Transcript -LiteralPath ${ps(join(root, 'manual.log'))}|Out-Null;$Host.UI.RawUI.WindowTitle='手动终端隔离验收';& ${ps(command)} '--remote' ${ps(`unix://${socketPath}`)} 'resume' ${ps(threadId)};$code=$LASTEXITCODE;Stop-Transcript|Out-Null;exit $code`;
   // 直接 spawn 并重定向标准输入会使原生 TUI 退出；让 PowerShell 创建真实控制台。
   const manualLaunch = `$p=Start-Process powershell.exe -ArgumentList '-NoLogo','-NoProfile','-EncodedCommand','${Buffer.from(manual, 'utf16le').toString('base64')}' -PassThru;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString()}|ConvertTo-Json -Compress`;
   manualHost = JSON.parse((await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(manualLaunch, 'utf16le').toString('base64')], { env: { ...process.env, CODEX_HOME: codexHome }, windowsHide: true })).stdout.replace(/^\uFEFF/, ''));
@@ -73,11 +74,12 @@ async function waitFor(work, label, timeoutMs = 90000) {
   await waitFor(async () => !(await codexTerminalProcesses(socketPath)).length, '续聊后再次自动清理');
   report.ok = true;
 })().catch(error => { report.error = error.stack; process.exitCode = 1; }).finally(async () => {
+  if (!report.ok) report.manualOutput = await fs.readFile(join(root, 'manual.log'), 'utf8').catch(() => '尚未生成终端日志');
   await backend?.deactivate('stop');
   if (report.threadId) await closeCodexTerminals(socketPath, report.threadId).catch(error => { report.cleanupError = error.message; });
   probe?.close();
   if (manualHost) {
-    const cleanup = `$p=Get-Process -Id ${manualHost.pid} -ErrorAction SilentlyContinue;if($p -and $p.StartTime.ToFileTimeUtc().ToString() -eq '${manualHost.start}'){Stop-Process -InputObject $p}`;
+    const cleanup = `$ProgressPreference='SilentlyContinue';$p=Get-Process -Id ${manualHost.pid} -ErrorAction SilentlyContinue;if($p -and $p.StartTime.ToFileTimeUtc().ToString() -eq '${manualHost.start}'){Stop-Process -InputObject $p};exit 0`;
     await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cleanup, 'utf16le').toString('base64')], { windowsHide: true }).catch(error => { report.manualCleanupError = error.message; });
   }
   if (server && server.exitCode === null) await run('taskkill.exe', ['/PID', String(server.pid), '/T', '/F']).catch(() => {});
