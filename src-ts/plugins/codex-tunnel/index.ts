@@ -284,9 +284,14 @@ export class CodexTunnelPlugin implements Plugin {
     await this.idleCleanup; this.terminalActivity.clear();
     this.taskAbilities.reset(); this.startupReviews.clear(); this.client?.close(); this.client = undefined; this.context = undefined;
   }
-  private recordTerminalActivity(threadId: string): void {
-    const state = this.terminalActivity.get(threadId);
-    if (state) { state.at = Date.now(); state.closing?.abort(); }
+  private recordTerminalActivity(_threadId: string): void {
+    // 原生窗口可在同一进程内切换话题，启动参数不能证明当前话题。
+    for (const state of this.terminalActivity.values()) { state.at = Date.now(); state.closing?.abort(); }
+  }
+  private async cancelIdleCleanup(threadId: string, signal?: AbortSignal): Promise<void> {
+    const closing = this.terminalActivity.get(threadId)?.closing;
+    this.recordTerminalActivity(threadId);
+    if (closing && this.idleCleanup) await abortable(this.idleCleanup, signal);
   }
   private async closeIdleTerminals(idleMs: number, lifecycle: AbortSignal): Promise<void> {
     const client = this.client!, context = this.context!, path = socketPath(context.config), identity = client.getIdentity();
@@ -306,6 +311,18 @@ export class CodexTunnelPlugin implements Plugin {
         if (this.client !== client || this.context !== context || !client.connected() || client.getIdentity() !== identity) throw new Error("Codex 连接已变化，停止空闲清理");
       };
       try {
+        let backendIdle = !this.busyThreads.size;
+        // 无法确认窗口当前显示哪个话题，后台所有已加载话题均空闲才允许自动关窗。
+        for (const other of await abortable(client.loadedThreads(true), signal)) {
+          check();
+          const updated = Date.parse(other.updatedAt ?? "");
+          if (other.status?.type !== "idle" || !["none", "complete"].includes(other.goalStatus ?? "unknown")
+            || !Number.isFinite(updated) || Date.now() - updated < idleMs) { backendIdle = false; break; }
+          const pending = await client.request("thread/queue/list", { threadId: other.id }, 15_000, signal);
+          check();
+          if (!Array.isArray(pending?.data) || pending.data.length || pending.nextCursor) { backendIdle = false; break; }
+        }
+        if (!backendIdle) { state.at = Date.now(); continue; }
         const read = await client.request("thread/read", { threadId, includeTurns: false }, 15_000, signal);
         check();
         const thread = read?.thread;
@@ -353,6 +370,7 @@ export class CodexTunnelPlugin implements Plugin {
       const path = socketPath(context.config), identity = client.getIdentity();
       if (binding && (binding.identity !== identity || binding.socketPath !== path)) throw new Error("Codex 原进程或 socket 已变化，拒绝自动迁移旧会话");
       const exactId = binding?.threadId ?? selectedId;
+      if (exactId) await this.cancelIdleCleanup(exactId, request.signal);
       const loaded = await client.loadedThreads();
       if (exactId && !loaded.some(thread => thread.id === exactId)) {
         const result = /^\/(?:status|exit)(?:\s|$)/i.test(task)
@@ -362,7 +380,7 @@ export class CodexTunnelPlugin implements Plugin {
         loaded.push(result.thread);
       }
       const thread = chooseLoadedThread(loaded, exactId, textConfig(context.config, "threadId"), binding || selectedId ? undefined : textConfig(context.config, "cwd"));
-      this.recordTerminalActivity(thread.id);
+      await this.cancelIdleCleanup(thread.id, request.signal);
       if (/^\/(?:status|exit)(?:\s|$)/i.test(task)) {
         const command = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(task);
         if (!command || command[1].toLowerCase() === "status" && command[2]) throw new Error("用法：/status、/exit 或 /exit force");
@@ -480,7 +498,7 @@ export class CodexTunnelPlugin implements Plugin {
   private async goalThread(params: { sessionId: string; action: string; objective?: string }, signal: AbortSignal): Promise<string> {
     const client = this.client, context = this.context, threadId = params.sessionId;
     if (!client?.connected() || !context) throw new Error("Codex app-server 未连接");
-    if (params.action !== "get") this.recordTerminalActivity(threadId);
+    if (params.action !== "get") await this.cancelIdleCleanup(threadId, signal);
     const binding = this.bindings.find(item => item.threadId === threadId);
     if (binding && (binding.identity !== client.getIdentity() || binding.socketPath !== socketPath(context.config))) throw new Error("Codex 原进程或 socket 已变化，拒绝控制旧目标");
     chooseLoadedThread(await client.loadedThreads(), threadId);

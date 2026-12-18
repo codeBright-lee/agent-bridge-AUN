@@ -80,7 +80,8 @@ export class CodexAppServerClient {
       else pending.resolve(message.result);
       return;
     }
-    if (typeof message.method === "string" && typeof message.params?.threadId === "string") this.options.onThreadActivity?.(message.params.threadId);
+    const activityThread = message.params?.threadId ?? (message.method === "thread/started" ? message.params?.thread?.id : undefined);
+    if (typeof message.method === "string" && typeof activityThread === "string") this.options.onThreadActivity?.(activityThread);
     const pendingAnswer = this.pendingAnswers.get(message.params?.threadId);
     if (message.method === "turn/completed" && pendingAnswer?.params.turnId === message.params?.turn?.id) this.pendingAnswers.delete(message.params.threadId);
     this.captureEvent(message);

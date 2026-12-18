@@ -23,6 +23,7 @@ async function idleFixture(t: any, config: Record<string, unknown> = {}) {
   t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
   t.mock.method(CodexAppServerClient.prototype, "close", () => {});
   t.mock.method(CodexAppServerClient.prototype, "goalStatus", async () => state.goal);
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "owned", updatedAt: new Date(state.updatedAt * 1000).toISOString(), status: { type: state.status }, goalStatus: state.goal }]);
   t.mock.method(CodexAppServerClient.prototype, "stopThread", async (_id: string, force: boolean) => { assert.equal(force, false); await state.beforeClose?.(); });
   t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
     state.requests.push(method);
@@ -103,6 +104,43 @@ test("退出前收到新活动会中止清理", async t => {
   state.beforeClose = async () => { state.activity!("owned"); };
   await tick(1000); await tick(1000);
   assert.deepEqual(state.closed, []);
+});
+
+test("原生切到其它话题后的活动也会阻止旧启动线程触发关窗", async t => {
+  const { state, tick } = await idleFixture(t, { terminalIdleTimeoutMs: 1000 });
+  await tick(1000); await tick(500); state.activity!("switched-thread");
+  await tick(500); assert.deepEqual(state.closed, []);
+  await tick(1000); assert.deepEqual(state.closed, ["owned"]);
+});
+
+for (const condition of ["active", "goal", "queue", "recent", "unknown"]) {
+  test(`切换后其它话题仍有任务或状态未知时保留受管窗口：${condition}`, async t => {
+    const { state, tick } = await idleFixture(t, { terminalIdleTimeoutMs: 1000 });
+    await tick(1000);
+    t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "switched-thread", updatedAt: new Date(state.updatedAt * 1000 + (condition === "recent" ? 1500 : 0)).toISOString(), status: { type: condition === "active" ? "active" : "idle" }, goalStatus: condition === "goal" ? "active" : condition === "unknown" ? "unknown" : "none" }]);
+    if (condition === "queue") state.queue = { data: [{ id: "pending" }] };
+    await tick(1000); assert.deepEqual(state.closed, []);
+  });
+}
+
+test("清理过程中收到新消息会等待取消后投递，显式退出仍保持互斥", async t => {
+  const { state, plugin, tick } = await idleFixture(t, { terminalIdleTimeoutMs: 1000 });
+  const original = CodexAppServerClient.prototype.request;
+  let entered = false, delivered = 0;
+  t.mock.method(CodexAppServerClient.prototype, "request", async function(this: CodexAppServerClient, method: string, params: any, timeout?: number, signal?: AbortSignal): Promise<any> {
+    if (method === "thread/read" && signal) {
+      entered = true;
+      await new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    }
+    return original.call(this, method, params, timeout, signal);
+  });
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async () => { delivered++; return { text: "已继续" }; });
+  (plugin as any).bindings = [{ sessionId: "host", threadId: "owned", identity: "original", socketPath: (plugin as any).context.config.socketPath }];
+  await tick(1000); await tick(1000); assert.ok(entered);
+  assert.equal((await plugin.handle({ sessionId: "host", task: "继续" })).text, "已继续");
+  assert.equal(delivered, 1); assert.deepEqual(state.closed, []);
+  (plugin as any).exitingThreads.add("owned");
+  await assert.rejects(plugin.handle({ sessionId: "host", task: "再继续" }), /正在退出/);
 });
 
 test("卸载插件停止定时清理", async t => {

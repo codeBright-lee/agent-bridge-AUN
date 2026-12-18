@@ -1297,5 +1297,6 @@ test("仅原生线程通知上报活动，RPC 读取回包不会续期", () => {
   receive({ method: "item/started", params: { threadId: "owned", item: { type: "userMessage" } } });
   receive({ method: "turn/completed", params: { threadId: "owned", turn: { id: "done" } } });
   receive({ method: "account/updated", params: {} });
-  assert.deepEqual(activity, ["owned", "owned", "owned"]);
+  receive({ method: "thread/started", params: { thread: { id: "switched" } } });
+  assert.deepEqual(activity, ["owned", "owned", "owned", "switched"]);
 });

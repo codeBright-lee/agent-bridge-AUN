@@ -28,7 +28,8 @@ async function waitFor(work, label, timeoutMs = 90000) {
   await fs.mkdir(root, { recursive: false }); await fs.mkdir(codexHome);
   const account = (await run('whoami.exe', [])).stdout.trim();
   await run('icacls.exe', [codexHome, '/inheritance:r', '/grant:r', `${account}:(OI)(CI)F`]);
-  for (const name of ['config.toml', 'auth.json']) await fs.copyFile(join(homedir(), '.codex-md-test', name), join(codexHome, name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  // 在线 socket 位于单独目录，但实际加载的是用户 .codex 配置；不能把 socket 目录当配置根。
+  for (const name of ['config.toml', 'auth.json']) await fs.copyFile(join(homedir(), '.codex', name), join(codexHome, name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
   const discovery = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1).Source']);
   const command = discovery.stdout.trim(); assert.ok(command, '未找到 Codex');
   const cli = command.toLowerCase().endsWith('.cmd') ? [process.execPath, join(dirname(command), 'node_modules/@openai/codex/bin/codex.js')] : [command];
