@@ -1171,7 +1171,7 @@ export class PluginManager {
         await allowed(id);
         // shortcut: 仅 WorkBuddy 已验证未知逻辑会话 ID 可安全建会话，其他插件验证后再扩展。
         const sessionId = id === "workbuddy" && target.instance?.sessionOperations?.includes("new")
-          ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
+          ? `management-${pluginId === "manager" ? randomUUID() : createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
           : undefined;
         const signal = output?.signal ? AbortSignal.any([output.signal, cancellation!.signal]) : cancellation!.signal;
         const response = await this.handle(id, { task, ...(output ? { signal: output.signal, onMessage: output.onMessage, attachmentOutput: output.attachmentOutput } : {}), signal, ...(attachments?.length ? { attachments: [...attachments] } : {}), ...(sessionId ? { sessionId } : {}) });

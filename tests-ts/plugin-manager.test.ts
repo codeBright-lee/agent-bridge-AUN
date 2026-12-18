@@ -1547,11 +1547,12 @@ test("管理能力可读取合法 AUN 请求的可信调用者", async () => {
   }
 });
 
-test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话", async () => {
+test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话，Manager 桥接每次新建会话", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-management-workbuddy-"));
   const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
   try {
     for (const [id, type, capabilities, code] of [
+      ["manager", "agent", ["chat", "management"], "handle:async(r)=>r.management.callAgent('workbuddy',r.task)"],
       ["personal-assistant", "agent", ["chat", "management"], "handle:async(r)=>r.management.callAgent('workbuddy',r.task)"],
       ["workbuddy", "agent", ["chat"], "sessionOperations:['new'],handle:async(r)=>{(globalThis.workbuddyManagementRequests??=[]).push(r);return {text:r.task}}"],
       ["aun", "channel", ["channel"], "activate:async(c)=>{globalThis.workbuddyManagementIngress=c.ingress},handle:async()=>({text:''})"],
@@ -1563,8 +1564,9 @@ test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话
     }
     await manager.discover();
     await manager.saveConfig("workbuddy", { executablePath: process.execPath });
+    await manager.saveConfig("manager", { aid: "manager.agentid.cn", allowedPeers: ["admin.agentid.cn"], allowedAgents: ["workbuddy"] });
     await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["workbuddy"] });
-    for (const id of ["workbuddy", "personal-assistant", "aun"]) await manager.start(id);
+    for (const id of ["workbuddy", "personal-assistant", "manager", "aun"]) await manager.start(id);
     const ingress = (globalThis as any).workbuddyManagementIngress;
     for (const peerId of ["admin.agentid.cn", "second.agentid.cn", "admin.agentid.cn"]) {
       await ingress.publish({ channel: "aun", peerId, text: "任务", agentPlugin: "personal-assistant", reply: async () => undefined });
@@ -1575,8 +1577,15 @@ test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话
     assert.notEqual(requests[0].sessionId, requests[1].sessionId);
     assert.equal(requests[0].sessionId, requests[2].sessionId);
     assert.ok(requests.every((request: any) => request.management === undefined));
+    const managerReplies: string[] = [];
+    for (let i = 0; i < 3; i++) await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", recipientId: "manager.agentid.cn", text: "任务", agentPlugin: "manager", reply: async (text: string) => { managerReplies.push(text); } });
+    assert.deepEqual(managerReplies, ["任务", "任务", "任务"]);
+    const managerRequests = (globalThis as any).workbuddyManagementRequests.slice(3);
+    assert.equal(managerRequests.length, 3);
+    assert.ok(managerRequests.every((request: any) => /^management-/.test(request.sessionId)));
+    assert.equal(new Set(managerRequests.map((request: any) => request.sessionId)).size, 3);
   } finally {
-    for (const id of ["aun", "workbuddy", "personal-assistant"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const id of ["aun", "manager", "workbuddy", "personal-assistant"]) if (manager.get(id)?.instance) await manager.stop(id);
     delete (globalThis as any).workbuddyManagementIngress;
     delete (globalThis as any).workbuddyManagementRequests;
     await rm(root, { recursive: true, force: true });

@@ -67,6 +67,7 @@ async function daemon() {
   globalThis.__bindingAllowed = new Set();
   globalThis.__bindingInbound = 0;
   globalThis.__bindingTopic = topic;
+  globalThis.__bindingWorkbuddySessionIds = [];
   const counts = globalThis.__bindingCounts = { manager: 0, workbuddy: 0, dsh: 0 };
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
@@ -82,7 +83,8 @@ async function daemon() {
       else if (action === "stats") {
         const aun = manager.get("aun")?.instance;
         return process.send({ id, counts: { ...counts }, inbound: globalThis.__bindingInbound,
-          pending: aun?.pendingMessages?.size ?? 0, active: manager.activeIngress?.size ?? 0 });
+          pending: aun?.pendingMessages?.size ?? 0, active: manager.activeIngress?.size ?? 0,
+          workbuddySessionIds: [...globalThis.__bindingWorkbuddySessionIds] });
       } else if (action === "stop") { await stop(); process.send({ id, stopped: true }); process.disconnect(); return; }
       process.send({ id, ok: true });
     })().catch(() => process.send({ id: message.id, error: "候选进程控制失败" }));
@@ -123,7 +125,7 @@ class IsolatedClient extends sdk.AUNClient {
   }:handler)}
 }
 module.exports=new AunPlugin({sdk:{...sdk,AIDStore:IsolatedStore,AUNClient:IsolatedClient}});
-` : `const mod=require(${JSON.stringify(entry(id))});const value=mod.default??mod.plugin??mod;const instance=typeof value==='function'?new value():value;const handle=instance.handle.bind(instance);instance.handle=async request=>{globalThis.__bindingCounts[${JSON.stringify(id)}]++;return handle(request)};module.exports=instance;`;
+` : `const mod=require(${JSON.stringify(entry(id))});const value=mod.default??mod.plugin??mod;const instance=typeof value==='function'?new value():value;const handle=instance.handle.bind(instance);instance.handle=async request=>{globalThis.__bindingCounts[${JSON.stringify(id)}]++;${id === "workbuddy" ? "globalThis.__bindingWorkbuddySessionIds.push(request.sessionId ?? null);" : ""}return handle(request)};module.exports=instance;`;
     await fs.writeFile(join(directory, "entry.cjs"), code);
     await fs.mkdir(join(root, "state", id), { recursive: true });
     await fs.writeFile(join(root, "state", id, "config.json"), JSON.stringify(config[id]));
@@ -204,8 +206,8 @@ async function main() {
     await send(text);
     return poll(() => received.slice(start).map(raw => { try { return JSON.parse(raw.payload?.text); } catch { return undefined; } }).find(value => value && predicate(value)), "真实加密绑定响应");
   };
-  const conversation = async (text, predicate, timeout = 45000) => {
-    const thread = `${topic}-${++sequence}`, start = received.length;
+  const conversation = async (text, predicate, timeout = 45000, threadId) => {
+    const thread = threadId ?? `${topic}-${++sequence}`, start = received.length;
     await send(text, thread);
     return poll(() => received.slice(start).filter(raw => raw.payload?.thread_id === thread).find(raw => predicate(raw.payload?.text ?? ""))?.payload.text, "真实加密桌面回复", timeout);
   };
@@ -219,7 +221,7 @@ async function main() {
     assert.deepEqual(after.counts, before.counts, "未授权请求不得进入管理插件或桌面入口");
     report.checks.push(label);
   };
-  const callDesktop = async (id, phase) => {
+  const callDesktop = async (id, phase, threadId) => {
     report.lastStep = `${phase}：准备调用 ${id}`;
     await poll(async () => {
       try { return await desktopProbe(config); }
@@ -230,12 +232,13 @@ async function main() {
       }
     }, "上一轮桌面生成结束", 30000);
     const marker = `绑定验收_${id}_${randomUUID()}`, before = await control("stats"), started = Date.now();
-    await conversation(`/abcall ${id} 请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n${marker}`, text => text.includes(marker), 180000);
+    await conversation(`/abcall ${id} 请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n${marker}`, text => text.includes(marker), 180000, threadId);
     const after = await control("stats");
     assert.equal(after.counts.manager, before.counts.manager + 1);
     assert.equal(after.counts[id], before.counts[id] + 1);
     report.taskEvidence.push({ phase, desktop: id, markerMatched: true, before: before.counts, after: after.counts, elapsedMs: Date.now() - started });
     report.checks.push(`${phase}：${id}真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次`);
+    return after;
   };
   try {
     assert.equal(existsSync(root), false, "每次使用不存在的全新验收目录");
@@ -301,7 +304,12 @@ async function main() {
     report.catalog = catalog.agents.map(({ id, displayName, status, callable, abilityStatus }) => ({ id, displayName, status, callable, abilityStatus }));
     const skill = await bindingReply(`/bridge skill ${bindingId}`, value => value.kind === "bridge.binding.skill" && value.bindingId === bindingId);
     assert.deepEqual(Object.keys(skill.skill.files).sort(), ["SKILL.md", "references/catalog.json", "references/connection.json"].sort());
-    for (const id of ["workbuddy", "dsh"]) await callDesktop(id, "首次绑定后");
+    const sameTopic = `${topic}-same-topic-${++sequence}`;
+    const firstWorkbuddy = await callDesktop("workbuddy", "同话题首次Manager调用", sameTopic);
+    const secondWorkbuddy = await callDesktop("workbuddy", "同Peer同话题再次Manager调用", sameTopic);
+    assert.notEqual(firstWorkbuddy.workbuddySessionIds.at(-1), secondWorkbuddy.workbuddySessionIds.at(-1), "相同 Peer 和话题的 Manager 桥接必须创建不同 WorkBuddy 会话");
+    report.checks.push("同一Peer同一AUN话题连续两次真实Manager桥接，各创建独立WorkBuddy会话");
+    await callDesktop("dsh", "首次绑定后");
     const reload = await http(base, "POST", "/api/plugins/aun/reload", {}, token); assert.equal(reload.status, 200);
     const restored = await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId);
     assert.equal(restored.bindingState, "bound");
