@@ -1,0 +1,68 @@
+{
+  "host": ".246",
+  "candidate": {
+    "sourceCommit": "327e0b85b91a793827581698e910087b1d328d11",
+    "artifacts": [
+      {
+        "id": "workbuddy",
+        "filename": "agent-bridge-workbuddy-1.1.53-test.20261218.1.tgz",
+        "version": "1.1.53-test.20261218.1",
+        "integrity": "sha512-KAiPVXI3eLMvomwW5qes+LYkSTOB/jYy0lk3f2+zPeziicldpB/efFSFVBZSEe0IZapzB2JC7xv2pDcjnFYE3Q==",
+        "sha256": "fd131cbf46e80debe00f1716c3a30d8e5a9d28b218b4f1f358bb61c112d9160a",
+        "files": 23
+      },
+      {
+        "id": "manager",
+        "filename": "agent-bridge-manager-1.0.8.tgz",
+        "version": "1.0.8",
+        "integrity": "sha512-is8qytABeugToAJLyY/KrkRz7gaTsT/+aVSdhe/xPG/Ct3bHw9xv0WkqKlZVfGfOX4OxGH5plQCm/zS01olTQg==",
+        "sha256": "5c81d65a8071873efc1566b1cda1be6245dccc9c29012b1d881f09d44e59c9ec",
+        "files": 12
+      }
+    ]
+  },
+  "verification": {
+    "sourceCommit": "327e0b85b91a793827581698e910087b1d328d11",
+    "startedAt": "2026-12-18T07:23:21.882Z",
+    "steps": [
+      {
+        "name": "管理员拒绝会话能力冒充任务",
+        "passed": true,
+        "calls": 0
+      },
+      {
+        "name": "管理员到真实 WorkBuddy 首轮及流式交付",
+        "passed": true,
+        "sessionHash": "6abc947bbdb71fa34ccda888d71834e44ab488377b3636feeac0471d677882bb",
+        "length": 12,
+        "chunks": 1
+      },
+      {
+        "name": "同会话长回复及回执丢失恢复",
+        "passed": true,
+        "clicks": 1,
+        "reconnectNotices": 2,
+        "length": 970,
+        "chunks": 8
+      },
+      {
+        "name": "真实桌面注入未提交故障，不交付历史正文或附件",
+        "passed": true,
+        "ignoredClicks": 1,
+        "streamed": 0,
+        "artifactReads": 0
+      }
+    ],
+    "passed": true,
+    "restoredOriginal": true,
+    "finishedAt": "2026-12-18T07:23:47.920Z"
+  },
+  "localTests": {
+    "command": "TMPDIR=/tmp npm test",
+    "total": 3831,
+    "passed": 3789,
+    "failed": 0,
+    "skipped": 42,
+    "newRegressions": 17
+  }
+}
