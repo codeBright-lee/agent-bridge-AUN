@@ -51,7 +51,7 @@ async function waitFor(work, label, timeoutMs = 90000) {
   const first = await backend.handle({ sessionId: 'idle-real', newSession: true, task: `这是纯文本验收，不调用工具、不读写文件。记住 ${marker}，只回复该口令。`, signal: AbortSignal.timeout(180000) });
   assert.ok(first.text.includes(marker), '首轮真实回复缺少校验码'); report.firstReply = true;
   const before = await fs.readFile(join(dataDir, 'bindings.json'));
-  const manual = `Start-Transcript -LiteralPath ${ps(join(root, 'manual.log'))}|Out-Null;$Host.UI.RawUI.WindowTitle='手动终端隔离验收';& ${ps(command)} '--remote' ${ps(`unix://${socketPath}`)} 'resume' ${ps(threadId)};$code=$LASTEXITCODE;Stop-Transcript|Out-Null;exit $code`;
+  const manual = `Start-Transcript -LiteralPath ${ps(join(root, 'manual.log'))}|Out-Null;$Host.UI.RawUI.WindowTitle='手动终端隔离验收';& ${ps(command)} '-c' 'check_for_update_on_startup=false' '-c' 'tui.resume_cwd="session"' '-a' 'never' '-s' 'danger-full-access' '--remote' ${ps(`unix://${socketPath}`)} 'resume' ${ps(threadId)};$code=$LASTEXITCODE;Stop-Transcript|Out-Null;exit $code`;
   // 直接 spawn 并重定向标准输入会使原生 TUI 退出；让 PowerShell 创建真实控制台。
   const manualLaunch = `$p=Start-Process powershell.exe -ArgumentList '-NoLogo','-NoProfile','-EncodedCommand','${Buffer.from(manual, 'utf16le').toString('base64')}' -PassThru;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString()}|ConvertTo-Json -Compress`;
   manualHost = JSON.parse((await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(manualLaunch, 'utf16le').toString('base64')], { env: { ...process.env, CODEX_HOME: codexHome }, windowsHide: true })).stdout.replace(/^\uFEFF/, ''));
