@@ -23,7 +23,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.60-test.20261217.1",
+  version: "1.0.61-test.20261218.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -145,7 +145,7 @@ export class DoubaoPlugin {
         await this.createLayoutSession(undefined, context.signal);
       }
       context.signal.throwIfAborted();
-      const response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken);
+      const response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken, request.onMessage);
       if (!response.sessionId || !/^\d+$/.test(response.sessionId) || nativeId && response.sessionId !== nativeId) throw new Error("豆包任务返回的原生会话身份不一致，未交付其他会话结果");
       if (pending) this.pendingAbilityTask = undefined;
       return { ...response, sessionId: response.sessionId };

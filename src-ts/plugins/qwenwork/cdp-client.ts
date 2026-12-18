@@ -991,14 +991,15 @@ export class QwenCdpClient implements QwenClient {
       let stablePolls = 0;
       let seenGenerating = false;
       let stoppedPolls = 0;
-      const forwarded = new Set<string>();
+      let forwarded = "";
+      let forwardFailure: unknown;
       const sessionGuard = this.taskGuard(session);
       const verifySession = async () => {
         await this.readTaskState();
         if (await this.evaluate(sessionGuard) !== true) throw new Error("千问会话已切换，停止读取其他任务正文；原任务未被停止");
       };
       let deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline || signal?.aborted) {
+      while (Date.now() < deadline || signal?.aborted || forwardFailure) {
         // 上游取消不停止桌面生成；确认结束前保留插件队列。
         await wait(2_000);
         await this.restoreVisible();
@@ -1018,6 +1019,13 @@ export class QwenCdpClient implements QwenClient {
         await verifySession();
         seenGenerating ||= generating === true;
         stoppedPolls = seenGenerating && generating === false ? stoppedPolls + 1 : 0;
+        if (onMessage && !signal?.aborted && reply && !forwardFailure && !isQwenApiUnavailableReply(reply)) {
+          if (!reply.startsWith(forwarded)) forwardFailure = new Error("千问已回传的流式正文发生改写，保留原任务，未重复提交");
+          else if (reply.length > forwarded.length) {
+            try { await onMessage(reply.slice(forwarded.length), { delta: true }); forwarded = reply; }
+            catch (error) { forwardFailure = error; }
+          }
+        }
         if (signal?.aborted && !reply && stoppedPolls >= 2 && messages.some(message => message.id && !beforeIds.has(message.id))) {
           const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl, sessionGuard);
           await verifySession();
@@ -1026,16 +1034,13 @@ export class QwenCdpClient implements QwenClient {
           throw new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件");
         }
         if (!generating && (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3)) {
+          if (forwardFailure) throw forwardFailure;
           stage = "读取千问办公已完成任务的产物（尚未上传 AUN FS）";
           code = "QWEN_ARTIFACT_READ_FAILED";
           const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl, sessionGuard);
           await verifySession();
           const sessionId = session.chatId;
           return { text: reply, ...(sessionId ? { sessionId } : {}), ...(attachments.length ? { attachments } : {}) };
-        }
-        if (onMessage && generating && reply && stablePolls >= 1 && !forwarded.has(reply) && !isQwenApiUnavailableReply(reply)) {
-          await onMessage(reply);
-          forwarded.add(reply);
         }
       }
       const permission = await this.permissionStatus(sessionUrl, session.chatId);

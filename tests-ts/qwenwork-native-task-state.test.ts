@@ -916,6 +916,65 @@ test("千问无 URL ID 的原生续聊成功返回实际任务身份", async t =
   assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
 });
 
+test("千问桌面回复生成中逐段回调差量，不等完整回复结束", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  const chunks: Array<{ text: string; delta?: boolean }> = [];
+  let generating = false;
+  const querySelector = page.document.querySelector;
+  page.document.querySelector = (selector: string) => selector.includes("停止") && generating ? {} : querySelector(selector);
+  const click = page.send.click;
+  page.send.click = () => { click(); generating = true; page.setReplyParts(["流"]); };
+  const result = page.client.complete("继续任务", 30_000, undefined, undefined, undefined, async (text: string, options?: { delta?: boolean }) => {
+    chunks.push({ text, ...(options?.delta === undefined ? {} : { delta: options.delta }) });
+    if (chunks.length === 1) page.setReplyParts(["流式"]);
+    else if (chunks.length === 2) page.setReplyParts(["流式回复"]);
+    else if (chunks.length === 3) generating = false;
+  }, true, undefined, "native-chat").then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  t.mock.timers.tick(2000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(chunks, [{ text: "流", delta: true }]);
+  for (let index = 0; index < 20; index++) {
+    t.mock.timers.tick(2000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  assert.deepEqual(chunks, [
+    { text: "流", delta: true },
+    { text: "式", delta: true },
+    { text: "回复", delta: true },
+  ]);
+  assert.deepEqual(await result, { value: { text: "流式回复", sessionId: "native-chat" } });
+});
+
+for (const rewrites of [false, true]) test(`千问流式${rewrites ? "正文改写" : "回传失败"}后等待原任务结束再报告，不释放执行中的队列`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  let generating = false, settled = false, calls = 0;
+  const querySelector = page.document.querySelector;
+  page.document.querySelector = (selector: string) => selector.includes("停止") && generating ? {} : querySelector(selector);
+  const click = page.send.click;
+  page.send.click = () => { click(); generating = true; };
+  page.setReplyParts(["原正文"]);
+  const result = page.client.complete("继续任务", 30_000, undefined, undefined, undefined, async () => {
+    calls++;
+    if (!rewrites) throw new Error("原话题回传失败");
+  }, true, undefined, "native-chat").then(() => { settled = true; }, (error: Error) => { settled = true; return error; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 20; index++) {
+    t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve));
+    if (rewrites) page.setReplyParts(["已改写正文"]);
+  }
+  assert.equal(settled, false);
+  assert.equal(calls, 1);
+  generating = false;
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  const error = await result;
+  assert.ok(error instanceof Error);
+  assert.match(error.message, rewrites ? /流式正文发生改写/ : /原话题回传失败/);
+  assert.equal(calls, 1);
+});
+
 test("千问首轮无 URL 变化也必须绑定原生分配的真实任务", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const page = nativeTaskPage(); page.update(undefined);

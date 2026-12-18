@@ -17,12 +17,14 @@ async function fixture() {
     blankTaskToken: async (_create = false) => blank || undefined,
     listHistory: async (_cursor: string | undefined, limit: number) => ({ conversations: sessions.slice(0, limit), complete: true, missingReasons: [] }),
     readHistory: async (id: string) => ({ conversationId: id, messages: [{ id: "message-1", role: "assistant" as const, text: "真实正文", time: "2026-11-10T10:00:00Z" }], hasMore: false, complete: true, missingReasons: [] }),
-    complete: async (task: string, signal?: AbortSignal, _attachments?: unknown[], conversationId = "", expectedBlankToken?: string) => {
+    complete: async (task: string, signal?: AbortSignal, _attachments?: unknown[], conversationId = "", expectedBlankToken?: string, onMessage?: PluginAbilityInvocation["onMessage"]) => {
       signal?.throwIfAborted();
       if (expectedBlankToken && blank !== expectedBlankToken) throw new Error("豆包空白任务绑定失效");
       const id = conversationId || String(200 + sequence);
       if (!conversationId) { sessions.push({ id, title: "新任务", messages: [], truncated: false }); blank = ""; }
       sent.push({ task, id });
+      await onMessage?.("真实", { delta: true });
+      await onMessage?.("回复", { delta: true });
       return { text: "真实回复", sessionId: changedResponse ? "999" : id };
     },
   };
@@ -38,6 +40,25 @@ async function fixture() {
     close: () => plugin.deactivate(),
   };
 }
+
+test("豆包原生能力首轮和原会话续聊均透传流式差量回调", async () => {
+  const f = await fixture();
+  try {
+    const ability = f.plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
+    const chunks: Array<{ text: string; delta?: boolean }> = [];
+    const context: PluginAbilityInvocation = {
+      providerAid: "doubao.agentid.cn", callerAid: "peer.agentid.cn", path: ability.definition.path,
+      signal: new AbortController().signal,
+      onMessage: async (text, options) => { chunks.push({ text, delta: options?.delta }); },
+    };
+    await f.call("new");
+    for (const task of ["首轮", "原会话续聊"]) {
+      assert.equal((await ability.handler({ task }, context) as { sessionId: string }).sessionId, "201");
+      assert.deepEqual(chunks.splice(0), [{ text: "真实", delta: true }, { text: "回复", delta: true }]);
+    }
+    assert.deepEqual(f.sent.map(item => item.id), ["201", "201"]);
+  } finally { await f.close(); }
+});
 
 test("豆包 recent/read 读取原生历史且不切换或发送", async () => {
   const f = await fixture();

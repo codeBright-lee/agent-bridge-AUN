@@ -101,7 +101,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.100-test.20261218.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.100-test.20261218.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3722,7 +3722,7 @@ export class AunPlugin implements Plugin {
         if (options?.delta) {
           pendingDelta += text;
           // 各桌面共用有界批次，不能把已经到达的正文一直留到任务结束。
-          if (!timer) { timer = setTimeout(() => { void flushPendingDelta().catch(() => undefined); }, 1000); timer.unref(); }
+          if (!timer) { timer = setTimeout(() => { void flushPendingDelta().catch(() => undefined); }, 100); timer.unref(); }
           return;
         }
         await flushPendingDelta();
