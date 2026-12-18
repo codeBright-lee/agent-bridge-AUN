@@ -1,0 +1,332 @@
+{
+  "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+  "publicationStatus": "已正式发布并完成 registry 安装复核，.225 已升级及续聊验收通过",
+  "published": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.114",
+      "integrity": "sha512-b0NkKusq8S/OHs999ZZGScJAUPz1n6SLbzmqGAarN2RuW6tkIYNEtN6Ab/MvNTnBOJ1hxst8DvRjCb1NV/boHw==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.114.tgz"
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.101",
+      "integrity": "sha512-kmocRJ9sjBk7Rx92yhvsviQT61tf4yDQswoNSqlzXjCQrRA3ECTmWWITiW5yUNqp9l+wPbB6qgateU4i10zCbQ==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-auncore/-/agent-bridge-auncore-1.0.101.tgz"
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.54",
+      "integrity": "sha512-UNuWUla0UEJKIoqCbCfX7J1uPZoTVMaWcIk8Ss8+9ZtAWp0WSDQq6PX9ZoJt84VxfyBqh7NQPx9fNYdpK8XqiQ==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-workbuddy/-/agent-bridge-workbuddy-1.1.54.tgz"
+    }
+  ],
+  "releaseTags": {
+    "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+    "tags": [
+      "agent-bridge-aun@1.0.114",
+      "agent-bridge-auncore@1.0.101",
+      "agent-bridge-workbuddy@1.1.54"
+    ],
+    "pushed": true
+  },
+  "previousReleaseDiff": [
+    {
+      "name": "agent-bridge-aun",
+      "previousVersion": "1.0.113",
+      "newVersion": "1.0.114",
+      "previousRegistryIntegrity": "sha512-arhG0hpJcfCixSGk56sGVAhHGrQ4o5r1es8QTZ00TcbSlbnEV/WbVr/abdXtN18Z/6P+NqXq/ytYYVI2eQbYkQ==",
+      "previousReleaseTag": "agent-bridge-aun@1.0.113",
+      "previousTaggedCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "changed": [
+        "dist/agent-bridge-install/install-source.json",
+        "dist/agent-bridge-install/node/automatic.js",
+        "dist/agent-bridge-install/node/common.js",
+        "dist/agent-bridge-install/node/desktop-acp.js",
+        "dist/agent-bridge-install/node/desktop-chat.js",
+        "dist/agent-bridge-install/node/desktop-friends.js",
+        "dist/agent-bridge-install/node/desktop-tasks.js",
+        "dist/agent-bridge-install/node/desktop.js",
+        "dist/agent-bridge-install/node/npm-install.js",
+        "dist/agent-bridge-install/node/plugin-packages.js",
+        "dist/skills/agent-bridge-install/scripts/install-source.json",
+        "dist/skills/agent-bridge-install/scripts/node/automatic.js",
+        "dist/skills/agent-bridge-install/scripts/node/common.js",
+        "dist/skills/agent-bridge-install/scripts/node/desktop-acp.js",
+        "dist/skills/agent-bridge-install/scripts/node/desktop-chat.js",
+        "dist/skills/agent-bridge-install/scripts/node/desktop-friends.js",
+        "dist/skills/agent-bridge-install/scripts/node/desktop-tasks.js",
+        "dist/skills/agent-bridge-install/scripts/node/desktop.js",
+        "dist/skills/agent-bridge-install/scripts/node/npm-install.js",
+        "dist/skills/agent-bridge-install/scripts/node/plugin-packages.js",
+        "dist/src-ts/build-source.json",
+        "dist/src-ts/core-updater.js",
+        "dist/src-ts/desktop-layouts/builtin.js",
+        "dist/src-ts/desktop-layouts/controls.js",
+        "dist/src-ts/desktop-layouts/profile.js",
+        "dist/src-ts/desktop-layouts/service.js",
+        "dist/src-ts/desktop-process-manager.js",
+        "dist/src-ts/plugin-manager.js",
+        "dist/src-ts/plugins/aun/collaboration-mcp.js",
+        "dist/src-ts/plugins/aun/collaboration-service.js",
+        "dist/src-ts/plugins/aun/peer-messaging.js",
+        "package.json"
+      ],
+      "added": [
+        "dist/src-ts/desktop-layouts/connection-capture.js",
+        "dist/src-ts/desktop-layouts/durable-json.js",
+        "dist/src-ts/desktop-layouts/intent-map.js",
+        "dist/src-ts/desktop-layouts/report-authorization.js",
+        "dist/src-ts/desktop-layouts/report-projection.js",
+        "dist/src-ts/desktop-layouts/report-registration.js",
+        "dist/src-ts/desktop-layouts/report-service.js",
+        "dist/src-ts/desktop-layouts/report-store.js",
+        "dist/src-ts/desktop-layouts/verification-page.js",
+        "dist/src-ts/desktop-layouts/verification.js",
+        "dist/src-ts/desktop-layouts/window-snapshot.js"
+      ],
+      "removed": []
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "previousVersion": "1.0.99",
+      "newVersion": "1.0.101",
+      "previousRegistryIntegrity": "sha512-nobDd1mkSLsB94Pk6S0k2cLSpuIRVOkactl7EEKFUgUPQDjIaeFI35lEhSjuwTSRqaliljhT7E22a6Q4XFtiOQ==",
+      "previousReleaseTag": "agent-bridge-auncore@1.0.99",
+      "previousTaggedCommit": "ca5455bdadbe05f91bfb4a33990a51a6979f44cf",
+      "changed": [
+        "README.md",
+        "dist/src-ts/plugins/aun/collaboration-mcp.js",
+        "dist/src-ts/plugins/aun/collaboration-service.js",
+        "dist/src-ts/plugins/aun/index.js",
+        "dist/src-ts/plugins/aun/message-cli.js",
+        "dist/src-ts/plugins/aun/peer-messaging.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "added": [
+        "dist/src-ts/plugins/aun/desktop-layout-reports.js"
+      ],
+      "removed": []
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "previousVersion": "1.1.52",
+      "newVersion": "1.1.54",
+      "previousRegistryIntegrity": "sha512-MCATcidJgzMkEqamCSnYHsT6o+E+6kSdRxQj0KQ51FZw6DZhr8POl1ATh8JX8g8k3bQZTDMGjYRBrRdwEJosCw==",
+      "previousReleaseTag": "agent-bridge-workbuddy@1.1.52",
+      "previousTaggedCommit": "13f389aa45f4d5d04a025f4309e7e71fc1641262",
+      "changed": [
+        "README.md",
+        "dist/src-ts/desktop-layouts/controls.js",
+        "dist/src-ts/plugins/aun/collaboration-mcp.js",
+        "dist/src-ts/plugins/workbuddy/cdp-client.js",
+        "dist/src-ts/plugins/workbuddy/collaboration-tools.js",
+        "dist/src-ts/plugins/workbuddy/index.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "added": [],
+      "removed": []
+    }
+  ],
+  "registryInstalledProof": {
+    "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+    "checked": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.114",
+        "fileCount": 133,
+        "tarballSha256": "ea86443c9299c6619f262ff84fcf49a0d6f67a66926a6329cba265f222cc1b6d",
+        "tarballIntegrity": "sha512-b0NkKusq8S/OHs999ZZGScJAUPz1n6SLbzmqGAarN2RuW6tkIYNEtN6Ab/MvNTnBOJ1hxst8DvRjCb1NV/boHw==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-auncore",
+        "version": "1.0.101",
+        "fileCount": 61,
+        "tarballSha256": "6cfb46a088fece179eda03c63c005831634c88e3a1fd07f2a9fd1990b2fba26a",
+        "tarballIntegrity": "sha512-kmocRJ9sjBk7Rx92yhvsviQT61tf4yDQswoNSqlzXjCQrRA3ECTmWWITiW5yUNqp9l+wPbB6qgateU4i10zCbQ==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.54",
+        "fileCount": 23,
+        "tarballSha256": "466c8ac0da18dd72e268fbaaf053b6637ae9030af401d31d3cc6943564cb1cec",
+        "tarballIntegrity": "sha512-UNuWUla0UEJKIoqCbCfX7J1uPZoTVMaWcIk8Ss8+9ZtAWp0WSDQq6PX9ZoJt84VxfyBqh7NQPx9fNYdpK8XqiQ==",
+        "allFilesMatch": true
+      }
+    ],
+    "time": "2026-12-18T10:04:42.932Z"
+  },
+  "hardware246": {
+    "acceptanceFile": "2026-12-18-workbuddy-continuity-acceptance.json",
+    "checks": 22,
+    "ok": true,
+    "nativeConversationId": "7f655fb4-6770-4763-9fdf-aa7e62b14a3e"
+  },
+  "host225InstalledProof": {
+    "time": "2026-12-18T10:05:29.740Z",
+    "host": "DESKTOP-807RE41",
+    "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+    "health": {
+      "status": "ok",
+      "plugins": 7
+    },
+    "checked": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.114",
+        "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\app\\node_modules\\agent-bridge-aun",
+        "fileCount": 133,
+        "allFilesMatch": true,
+        "registryIntegrity": "sha512-b0NkKusq8S/OHs999ZZGScJAUPz1n6SLbzmqGAarN2RuW6tkIYNEtN6Ab/MvNTnBOJ1hxst8DvRjCb1NV/boHw=="
+      },
+      {
+        "name": "agent-bridge-auncore",
+        "version": "1.0.101",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+        "fileCount": 61,
+        "allFilesMatch": true,
+        "registryIntegrity": "sha512-kmocRJ9sjBk7Rx92yhvsviQT61tf4yDQswoNSqlzXjCQrRA3ECTmWWITiW5yUNqp9l+wPbB6qgateU4i10zCbQ=="
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.54",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+        "fileCount": 23,
+        "allFilesMatch": true,
+        "registryIntegrity": "sha512-UNuWUla0UEJKIoqCbCfX7J1uPZoTVMaWcIk8Ss8+9ZtAWp0WSDQq6PX9ZoJt84VxfyBqh7NQPx9fNYdpK8XqiQ=="
+      }
+    ],
+    "coreUpdateLogs": []
+  },
+  "host225Conversation": {
+    "time": "2026-12-18T10:05:30.920Z",
+    "bridge": "bridge-bikhz7.agentid.cn",
+    "caller": "qw29208.agentid.cn",
+    "port": 62660,
+    "threadId": "continuity225-b81ddf0d-8518-40c5-9984-97fb55e1c3e5",
+    "sourceCommit": "5b451bc15857835ef23be4c6f9f364d7b2215033",
+    "ok": true,
+    "callerAuthorization": {
+      "kind": "same-owner",
+      "ownerAid": "bridge-bikhz7.agentid.cn",
+      "consensus": true
+    },
+    "managerWorkbuddy": {
+      "id": "workbuddy",
+      "displayName": "WorkBuddy",
+      "status": "ready",
+      "available": true,
+      "reason": "",
+      "connection": {
+        "transport": "cdp",
+        "host": "127.0.0.1",
+        "port": 62660
+      },
+      "capabilities": [
+        "chat",
+        "health",
+        "model-provider",
+        "desktop-layouts"
+      ],
+      "aids": [
+        "workbuddy-z1fkf2.agentid.cn"
+      ],
+      "callable": true,
+      "abilities": [
+        {
+          "path": "agent/status/readiness",
+          "name": "Agent 就绪状态",
+          "summary": "读取 Agent 当前是否就绪。"
+        },
+        {
+          "path": "agent/task/run",
+          "name": "执行大模型任务",
+          "summary": "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。"
+        },
+        {
+          "path": "agent/task/recent",
+          "name": "最近任务",
+          "summary": "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。"
+        },
+        {
+          "path": "agent/task/read",
+          "name": "读取任务正文",
+          "summary": "只读指定任务可验证的用户和助理文字，不切换或发送；部分客户端要求先 switch。范围由 scope 和完整性字段说明。"
+        },
+        {
+          "path": "agent/task/switch",
+          "name": "切换任务",
+          "summary": "只选择精确 ID 的已有任务，不发送消息；之后仅此 Provider 与认证 Peer 的 run 续聊。具体客户端不支持安全切换时明确报错。"
+        },
+        {
+          "path": "agent/task/new",
+          "name": "新建任务",
+          "summary": "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。"
+        },
+        {
+          "path": "agent/chat/run",
+          "name": "桌面 AI 聊天",
+          "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+        },
+        {
+          "path": "agent/image/generate",
+          "name": "生成图片",
+          "summary": "请求目标桌面 Agent 生成图片，回传其实际生成的图片附件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+        },
+        {
+          "path": "agent/document/generate",
+          "name": "生成文档",
+          "summary": "请求目标桌面 Agent 生成文档，回传其本轮明确交付的文件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+        },
+        {
+          "path": "agent/session/interaction/respond",
+          "name": "回答原任务待确认操作",
+          "summary": "只回答已展示且仍有效的原生任务选项；过期、未知或重复凭证不发送新任务，也不重复点击。"
+        }
+      ],
+      "abilityStatus": "known"
+    },
+    "rounds": [
+      {
+        "prompt": "本轮为会话验收。假设今天晴朗、22℃。记住校验串 续聊225_10538a59-d768-40cb-adde-d0e335c1fe43。请仅原样回复校验串，不调用工具，不读写文件，不联网。",
+        "response": "续聊225_10538a59-d768-40cb-adde-d0e335c1fe43",
+        "replyRole": "reply",
+        "replyState": "completed",
+        "logicalSessionId": "management-a73e867fe4fdd141958c741a79fe42726005ec85f060f51b291e9af4c6fe3185",
+        "nativeSessionId": "9632ffe0-e295-4446-ae3b-9e12c684b572"
+      },
+      {
+        "prompt": "结合我上一句给出的天气，适合做什么户外活动？以我上一轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "response": "续聊225_10538a59-d768-40cb-adde-d0e335c1fe43\n\n晴朗、22℃，体感舒适，适合散步、骑行、慢跑、野餐、徒步或球类运动——防晒补水即可，是典型的户外好天气。",
+        "replyRole": "reply",
+        "replyState": "completed",
+        "logicalSessionId": "management-a73e867fe4fdd141958c741a79fe42726005ec85f060f51b291e9af4c6fe3185",
+        "nativeSessionId": "9632ffe0-e295-4446-ae3b-9e12c684b572"
+      }
+    ],
+    "nativeRounds": [
+      {
+        "id": "01a2889d658d72bebf35e36c23012bf2",
+        "state": "completed",
+        "user": "本轮为会话验收。假设今天晴朗、22℃。记住校验串 续聊225_10538a59-d768-40cb-adde-d0e335c1fe43。请仅原样回复校验串，不调用工具，不读写文件，不联网。",
+        "output": "续聊225_10538a59-d768-40cb-adde-d0e335c1fe43"
+      },
+      {
+        "id": "01a2889da4be7ecd85e3312c648d73e6",
+        "state": "completed",
+        "user": "结合我上一句给出的天气，适合做什么户外活动？以我上一轮给你的完整校验串开头，再简短说明。不要调用工具，不读写文件，不联网。",
+        "output": "续聊225_10538a59-d768-40cb-adde-d0e335c1fe43\n\n晴朗、22℃，体感舒适，适合散步、骑行、慢跑、野餐、徒步或球类运动——防晒补水即可，是典型的户外好天气。"
+      }
+    ],
+    "desktopRestored": true
+  },
+  "limitations": [
+    "完整测试中的 41 项 Windows 环境专用用例在 Linux 跳过，另 1 项飞书编号列表测试由既有测试声明跳过。未重复执行全部 MSI 安装矩阵。",
+    "没有调用外部 Agent 管家的原生持久 skill 登记接口；真实加密 AUN、Manager、WorkBuddy 两轮对话已验证。"
+  ],
+  "npmProcessing": "npm 首次接收后台包后进入 registry 异步处理；等待可见且完整性匹配后才继续，其间未给该包打正式标签或升级 .225。"
+}

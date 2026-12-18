@@ -505,5 +505,5 @@
     "passed": false,
     "reason": "验收脚本直接覆盖身份配置，未通过正式解绑、绑定接口生成新的绑定时间；改为调用正式身份接口后完整重跑。"
   },
-  "publicationStatus": "等待正式发布"
+  "publicationStatus": "已发布并完成 .225 升级；详见 2026-12-18-workbuddy-continuity-release.json"
 }
