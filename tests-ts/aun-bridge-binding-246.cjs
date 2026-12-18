@@ -85,7 +85,16 @@ async function daemon() {
       if (action === "allow") globalThis.__bindingAllowed.add(message.text);
       else if (action === "workbuddy-identity") {
         assert.ok([workbuddyAid, baseline].includes(message.aid));
-        await manager.saveConfig("aun", { ...await manager.config("aun"), created_aids: [bridge, message.aid], bindings: { [bridge]: "manager", [message.aid]: "workbuddy" } });
+        const aun = manager.get("aun").instance;
+        const previous = await aun.aunCollaboration.bindings("workbuddy");
+        assert.equal(previous.length, 1);
+        await aun.identity.unbind("workbuddy", previous[0].selfAid);
+        await aun.identity.bind("workbuddy", message.aid, 0);
+        const current = await aun.aunCollaboration.bindings("workbuddy");
+        assert.equal(current.length, 1);
+        assert.equal(current[0].selfAid, message.aid);
+        assert.notEqual(current[0].bindingVersion, previous[0].bindingVersion);
+        process.send({ id, ok: true, previous: previous[0], current: current[0] }); return;
       } else if (action === "stats") {
         const aun = manager.get("aun")?.instance;
         return process.send({ id, counts: { ...counts }, inbound: globalThis.__bindingInbound,
@@ -274,7 +283,7 @@ async function main() {
     const onlineWb = (await http(online, "GET", "/api/plugins/workbuddy/config")).body;
     const onlineDsh = (await http(online, "GET", "/api/plugins/dsh/config")).body;
     const safeDesktopConfig = value => { const source = value.config ?? value; return Object.fromEntries(["executablePath", "pageUrlPrefix", "sessionsRoot"].filter(key => typeof source[key] === "string").map(key => [key, source[key]])); };
-    config = { aun: { aun_path: aunPath, created_aids: [bridge, workbuddyAid], bindings: { [bridge]: "manager", [workbuddyAid]: "workbuddy" } },
+    config = { aun: { aun_path: aunPath, created_aids: [bridge, workbuddyAid, baseline], bindings: { [bridge]: "manager", [workbuddyAid]: "workbuddy" } },
       manager: { aid: bridge, allowedPeers: [baseline], allowedAgents: ["workbuddy", "dsh"] },
       workbuddy: { ...safeDesktopConfig(onlineWb), cdpPort: wbHealth.details.port, transport: "cdp", autoStart: false, dailyPoints: false },
       dsh: { ...safeDesktopConfig(onlineDsh), cdpPort: dshHealth.details.port, autoStart: false } };
@@ -419,11 +428,11 @@ async function main() {
     assert.equal(old.bindingState, "revoked", "旧邀请不能恢复旧绑定");
     bindingId = second.bindingId;
     sameSession(await callDesktop("workbuddy", "同AID重新授权后原话题续聊", sameTopic, followup), "相同身份重新授权后");
-    await control("workbuddy-identity", { aid: baseline });
+    report.bindingChanges = [await control("workbuddy-identity", { aid: baseline })];
     const changed = await callDesktop("workbuddy", "目标子AID改变后同话题隔离", sameTopic);
     assert.notEqual(changed.workbuddySessionIds.at(-1), firstWorkbuddy.workbuddySessionIds.at(-1));
     assert.notEqual(changed.workbuddyNativeSessionIds.at(-1), firstWorkbuddy.workbuddyNativeSessionIds.at(-1));
-    await control("workbuddy-identity", { aid: workbuddyAid });
+    report.bindingChanges.push(await control("workbuddy-identity", { aid: workbuddyAid }));
     const reboundTarget = await callDesktop("workbuddy", "目标AID重绑后隔离旧代次", sameTopic);
     assert.notEqual(reboundTarget.workbuddySessionIds.at(-1), firstWorkbuddy.workbuddySessionIds.at(-1));
     assert.notEqual(reboundTarget.workbuddyNativeSessionIds.at(-1), firstWorkbuddy.workbuddyNativeSessionIds.at(-1));
