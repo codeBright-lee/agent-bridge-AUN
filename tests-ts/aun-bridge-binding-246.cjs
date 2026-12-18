@@ -15,7 +15,7 @@ assert.equal(args.length, childMode ? 4 : 3, "需要验收目录、候选 node_m
 const root = resolve(args[0]), modules = resolve(args[1]), sourceCommit = args[2];
 assert.match(sourceCommit, /^[a-f0-9]{40}$/);
 assert.equal(process.platform, "win32", "本脚本只能在 .246 的 Windows 测试主机执行");
-const bridge = "bridge246-verify-1116-v2.agentid.cn", caller = "bridge246-verify-1116.agentid.cn";
+const bridge = "sdk31-246-100932.agentid.cn", caller = "bridge246-verify-1116.agentid.cn";
 const baseline = "devproj.agentid.cn", aunPath = join(homedir(), ".agent-bridge", "aun");
 const onlineState = join(homedir(), ".agent-bridge", "state");
 function canonicalPath(file) {
@@ -220,7 +220,9 @@ async function main() {
     // 在消息确已到达后观察拒绝窗口，并确认实际 AUN 队列和宿主任务已清空。
     await delay(3000);
     const after = await poll(async () => { const value = await control("stats"); return value.pending === 0 && value.active === 0 && value; }, "拒绝后的队列清空");
-    assert.deepEqual(after.counts, before.counts, "未授权请求不得进入管理插件或桌面入口");
+    assert.equal(after.counts.manager, before.counts.manager + 1, "未授权请求必须由 Manager 鉴权并拒绝");
+    assert.equal(after.counts.workbuddy, before.counts.workbuddy, "未授权请求不得进入 WorkBuddy");
+    assert.equal(after.counts.dsh, before.counts.dsh, "未授权请求不得进入 DSH");
     report.checks.push(label);
   };
   const callDesktop = async (id, phase, threadId) => {
@@ -275,9 +277,11 @@ async function main() {
     const { readAunOwnership } = require(entry("aun", "ownership"));
     const proof = await readAunOwnership(store, client, bridge);
     const callerProof = await readAunOwnership(store, client, caller);
-    assert.equal(proof.type, "agent"); assert.equal(proof.ownership.status, "consensus"); assert.equal(proof.ownership.owner_aid, "bridge246.agentid.cn");
-    assert.equal(callerProof.type, "agent"); assert.equal(callerProof.ownership.status, "consensus"); assert.equal(callerProof.ownership.owner_aid, proof.ownership.owner_aid);
-    report.owner = { aid: proof.ownership.owner_aid, consensus: true, cached: proof.ownership.cached, callerCached: callerProof.ownership.cached };
+    assert.equal(proof.type, "agent"); assert.equal(proof.ownership.status, "consensus");
+    assert.equal(callerProof.type, "agent"); assert.equal(callerProof.ownership.status, "consensus");
+    assert.notEqual(callerProof.ownership.owner_aid, proof.ownership.owner_aid, "未绑定验收调用方必须与 Bridge Owner 不同");
+    report.owner = { aid: proof.ownership.owner_aid, callerOwnerAid: callerProof.ownership.owner_aid,
+      consensus: true, cached: proof.ownership.cached, callerCached: callerProof.ownership.cached };
     await fs.mkdir(root, { recursive: false });
     await preparePackages(config);
     await launch();
