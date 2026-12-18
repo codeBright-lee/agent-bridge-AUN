@@ -1,4 +1,4 @@
-// 在 .246 普通桌面用户会话运行：node 本文件 安装目录 源码提交；只使用独立 Codex 后台和本轮终端。
+// 在 .246 普通桌面用户会话运行：node 本文件 安装目录 源码提交 [Codex 可执行文件]；只使用独立后台和本轮终端。
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { createWriteStream } = require('node:fs');
@@ -8,7 +8,7 @@ const { join, dirname, resolve } = require('node:path');
 const { homedir } = require('node:os');
 const { randomUUID } = require('node:crypto');
 const run = promisify(execFile), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const [install, sourceCommit] = process.argv.slice(2);
+const [install, sourceCommit, codexExecutable] = process.argv.slice(2);
 assert.ok(install && sourceCommit, '需要隔离安装目录和源码提交');
 assert.equal(process.platform, 'win32', '本脚本用于 Windows 真机验收');
 const pkg = join(resolve(install), 'node_modules/agent-bridge-codex-tunnel');
@@ -30,8 +30,9 @@ async function waitFor(work, label, timeoutMs = 90000) {
   await run('icacls.exe', [codexHome, '/inheritance:r', '/grant:r', `${account}:(OI)(CI)F`]);
   // 在线 socket 位于单独目录，但实际加载的是用户 .codex 配置；不能把 socket 目录当配置根。
   for (const name of ['config.toml', 'auth.json']) await fs.copyFile(join(homedir(), '.codex', name), join(codexHome, name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
-  const discovery = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1).Source']);
-  const command = discovery.stdout.trim(); assert.ok(command, '未找到 Codex');
+  if (codexExecutable) process.env.PATH = `${dirname(resolve(codexExecutable))};${process.env.PATH ?? ''}`;
+  const command = codexExecutable ? resolve(codexExecutable) : (await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1).Source'])).stdout.trim();
+  assert.ok(command, '未找到 Codex');
   const cli = command.toLowerCase().endsWith('.cmd') ? [process.execPath, join(dirname(command), 'node_modules/@openai/codex/bin/codex.js')] : [command];
   report.cliVersion = (await run(cli[0], [...cli.slice(1), '--version'])).stdout.trim();
   serverLog = createWriteStream(join(root, 'server.log'));
