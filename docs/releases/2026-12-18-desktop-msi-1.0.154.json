@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-18",
+  "scope": "按用户要求构建既有正式 1.0.154 的 MSI，交付 .193 实际桌面并删除本工程旧包；本轮不修改业务源码、不执行安装、不重新发布 npm。",
+  "previousDesktopMsiVersion": "1.0.150",
+  "build": {
+    "passed": true,
+    "version": "1.0.154",
+    "sourceCommit": "8c96cb9ded1ab5ce9bed6a4fed053921936e5c62",
+    "desktopIntegritySha256": "387ff0e2d082fecbabf6fa2d4a838df36e8937bb6ef9be146a2eeaf8510993d3",
+    "desktopFiles": 237,
+    "portableFiles": 3354,
+    "msi": "C:\\Users\\molian\\agent-bridge-msi-1.0.154\\agent-bridge-desktop-1.0.154.msi",
+    "bytes": 116237498,
+    "sha256": "74448a3f52e29fd9d58d506289a8eb195228f5d7956e7e8eaefb6d990649af1d",
+    "properties": {
+      "UpgradeCode": "{28B171A4-6783-4AE7-ABCB-5A88BB740C83}",
+      "ProductName": "Agent Bridge 桌面",
+      "ProductVersion": "1.0.154",
+      "ProductCode": "{135DA263-7266-4CB8-8AE2-3BFAB0E74063}"
+    },
+    "wixVersion": "6.0.2+b3f3403",
+    "builtUtc": "2026-12-18T03:01:47.6453234Z"
+  },
+  "verification": {
+    "passed": true,
+    "version": "1.0.154",
+    "sourceCommit": "8c96cb9ded1ab5ce9bed6a4fed053921936e5c62",
+    "msiSha256": "74448a3f52e29fd9d58d506289a8eb195228f5d7956e7e8eaefb6d990649af1d",
+    "msiBytes": 116237498,
+    "payload": "C:\\Users\\molian\\agent-bridge-msi-1.0.154\\extracted\\LocalApp\\agent-bridge-aun",
+    "portableFilesVerified": 3351,
+    "desktopFilesVerified": 237,
+    "maintenanceFilesVerified": 19,
+    "registryManifestByteIdentical": true,
+    "nodeVersion": "v22.16.0",
+    "maintenanceLoad": {
+      "passed": true,
+      "version": "1.0.154",
+      "desktopFiles": 237
+    },
+    "installed": false,
+    "verifiedUtc": "2026-12-18T03:03:51.5007506Z"
+  },
+  "delivery": {
+    "passed": true,
+    "desktop": "C:\\Users\\molian\\Desktop",
+    "filename": "agent-bridge-desktop-1.0.154.msi",
+    "file": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.154.msi",
+    "version": "1.0.154",
+    "bytes": 116237498,
+    "sha256": "74448a3f52e29fd9d58d506289a8eb195228f5d7956e7e8eaefb6d990649af1d",
+    "verifiedBeforeCleanup": true,
+    "removed": [
+      "agent-bridge-desktop-1.0.150.msi"
+    ],
+    "skipped": [],
+    "projectMsiCount": 1,
+    "desktopMsi": [
+      {
+        "Name": "agent-bridge-desktop-1.0.154.msi",
+        "Length": 116237498
+      }
+    ],
+    "installed": false,
+    "health": "ok",
+    "daemonPid": 14820,
+    "desktops": [
+      {
+        "ProcessId": 23036,
+        "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.154\\agent-bridge-desktop.exe"
+      }
+    ],
+    "deliveredUtc": "2026-12-18T03:05:17.5422664Z"
+  },
+  "checks": {
+    "targetedTests": 27,
+    "passed": 27,
+    "failed": 0,
+    "skipped": 0,
+    "sourceHashesMatched": 42,
+    "buildTaskRemoved": true,
+    "localDownloadedMsiSha256Matches": true
+  },
+  "limitations": [
+    "仅做 MSI 数据库、管理展开、载荷哈希和维护模块加载核验；没有执行此 MSI 的真实安装、升级或卸载。",
+    "1.0.154 的桌面与 AUN 真机通信、自更新验收沿用 2026-12-17 既有发布记录，本轮未重复通信测试。"
+  ],
+  "notes": [
+    "复用正式源码标签 agent-bridge-desktop-win32-x64@1.0.154 和已发布 npm 桌面载荷；未改写原发布物或发布标签。",
+    "Windows 临时源码副本初次被 Git 转为 CRLF，使用 core.autocrlf=false 新建原始 LF 源码副本后，42 个源码摘要全部匹配，工作区干净。",
+    "首次本地专项未设置必需 TMPDIR 而失败；设置隔离 TMPDIR 后 27 项全部通过。",
+    "构建调度脚本遇到 Windows PowerShell 原生命令输出、空输出及集合计数差异；调整临时编排后由 SSH 会话调用既有构建器成功，仓库构建代码保持正式版本。",
+    "先复制并核验新 MSI 的大小和 SHA-256，再删除数据库产品标识确认属于本工程的旧 MSI，最后重新列举桌面确认仅留新版。"
+  ]
+}
