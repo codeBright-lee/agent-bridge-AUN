@@ -15,7 +15,8 @@ assert.equal(args.length, childMode ? 4 : 3, "需要验收目录、候选 node_m
 const root = resolve(args[0]), modules = resolve(args[1]), sourceCommit = args[2];
 assert.match(sourceCommit, /^[a-f0-9]{40}$/);
 assert.equal(process.platform, "win32", "本脚本只能在 .246 的 Windows 测试主机执行");
-const bridge = "sdk31-246-100932.agentid.cn", caller = "bridge246-verify-1116.agentid.cn";
+const bridge = "bridge246-verify-1116-v2.agentid.cn", caller = "sdk31-246-100932.agentid.cn";
+const workbuddyAid = "bridge246-verify-1116.agentid.cn";
 const baseline = "devproj.agentid.cn", aunPath = join(homedir(), ".agent-bridge", "aun");
 const onlineState = join(homedir(), ".agent-bridge", "state");
 function canonicalPath(file) {
@@ -69,6 +70,7 @@ async function daemon() {
   globalThis.__bindingTopic = topic;
   globalThis.__bindingWorkbuddySessionIds = [];
   globalThis.__bindingWorkbuddyNativeSessionIds = [];
+  globalThis.__bindingTaskErrors = [];
   const counts = globalThis.__bindingCounts = { manager: 0, workbuddy: 0, dsh: 0 };
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
@@ -86,7 +88,7 @@ async function daemon() {
         return process.send({ id, counts: { ...counts }, inbound: globalThis.__bindingInbound,
           pending: aun?.pendingMessages?.size ?? 0, active: manager.activeIngress?.size ?? 0,
           workbuddySessionIds: [...globalThis.__bindingWorkbuddySessionIds],
-          workbuddyNativeSessionIds: [...globalThis.__bindingWorkbuddyNativeSessionIds] });
+          workbuddyNativeSessionIds: [...globalThis.__bindingWorkbuddyNativeSessionIds], taskErrors: [...globalThis.__bindingTaskErrors] });
       } else if (action === "stop") { await stop(); process.send({ id, stopped: true }); process.disconnect(); return; }
       process.send({ id, ok: true });
     })().catch(() => process.send({ id: message.id, error: "候选进程控制失败" }));
@@ -127,7 +129,7 @@ class IsolatedClient extends sdk.AUNClient {
   }:handler)}
 }
 module.exports=new AunPlugin({sdk:{...sdk,AIDStore:IsolatedStore,AUNClient:IsolatedClient}});
-` : `const mod=require(${JSON.stringify(entry(id))});const value=mod.default??mod.plugin??mod;const instance=typeof value==='function'?new value():value;const handle=instance.handle.bind(instance);instance.handle=async request=>{globalThis.__bindingCounts[${JSON.stringify(id)}]++;${id === "workbuddy" ? "globalThis.__bindingWorkbuddySessionIds.push(request.sessionId ?? null);" : ""}const response=await handle(request);${id === "workbuddy" ? "globalThis.__bindingWorkbuddyNativeSessionIds.push(await instance.client?.conversationId?.() ?? null);" : ""}return response};module.exports=instance;`;
+` : `const mod=require(${JSON.stringify(entry(id))});const value=mod.default??mod.plugin??mod;const instance=typeof value==='function'?new value():value;const handle=instance.handle.bind(instance);instance.handle=async request=>{globalThis.__bindingCounts[${JSON.stringify(id)}]++;${id === "workbuddy" ? "globalThis.__bindingWorkbuddySessionIds.push(request.sessionId ?? null);" : ""}try{const response=await handle(request);${id === "workbuddy" ? "globalThis.__bindingWorkbuddyNativeSessionIds.push(await instance.client?.conversationId?.() ?? null);" : ""}return response}catch(error){globalThis.__bindingTaskErrors.push({pluginId:${JSON.stringify(id)},message:error.message,stage:error.stage});throw error}};module.exports=instance;`;
     await fs.writeFile(join(directory, "entry.cjs"), code);
     await fs.mkdir(join(root, "state", id), { recursive: true });
     await fs.writeFile(join(root, "state", id, "config.json"), JSON.stringify(config[id]));
@@ -211,7 +213,18 @@ async function main() {
   const conversation = async (text, predicate, timeout = 45000, threadId) => {
     const thread = threadId ?? `${topic}-${++sequence}`, start = received.length;
     await send(text, thread);
-    return poll(() => received.slice(start).filter(raw => raw.payload?.thread_id === thread).find(raw => predicate(raw.payload?.text ?? ""))?.payload.text, "真实加密桌面回复", timeout);
+    return poll(async () => {
+      const replies = received.slice(start).filter(raw => raw.payload?.thread_id === thread);
+      for (const raw of replies) {
+        const text = raw.payload?.text ?? "";
+        if (predicate(text)) return text;
+        let payload; try { payload = JSON.parse(text); } catch { continue; }
+        if (payload?.error) {
+          const stats = await control("stats");
+          throw new Error(`真实任务失败：${stats.taskErrors.at(-1)?.message ?? payload.error}`);
+        }
+      }
+    }, "真实加密桌面回复", timeout);
   };
   const rejectTask = async label => {
     const before = await control("stats"), thread = `${topic}-${++sequence}`;
@@ -249,7 +262,7 @@ async function main() {
     const health = await http(online, "GET", "/api/health"); assert.equal(health.status, 200); assert.equal(health.body.status, "ok");
     const onlineAun = (await http(online, "GET", "/api/plugins/aun/config")).body;
     const aunConfig = onlineAun.config ?? onlineAun;
-    assert.ok(!aunConfig.bindings?.[bridge] && !aunConfig.bindings?.[caller], "测试身份不能与在线通道关联");
+    assert.ok([bridge, caller, workbuddyAid].every(aid => !aunConfig.bindings?.[aid]), "测试身份不能与在线通道关联");
     const wbHealth = (await http(online, "GET", "/api/plugins/workbuddy/health")).body;
     const dshHealth = (await http(online, "GET", "/api/plugins/dsh/health")).body;
     assert.equal(wbHealth.status, "ready"); assert.equal(dshHealth.status, "ready");
@@ -257,7 +270,7 @@ async function main() {
     const onlineWb = (await http(online, "GET", "/api/plugins/workbuddy/config")).body;
     const onlineDsh = (await http(online, "GET", "/api/plugins/dsh/config")).body;
     const safeDesktopConfig = value => { const source = value.config ?? value; return Object.fromEntries(["executablePath", "pageUrlPrefix", "sessionsRoot"].filter(key => typeof source[key] === "string").map(key => [key, source[key]])); };
-    config = { aun: { aun_path: aunPath, created_aids: [bridge], bindings: { [bridge]: "manager" } },
+    config = { aun: { aun_path: aunPath, created_aids: [bridge, workbuddyAid], bindings: { [bridge]: "manager", [workbuddyAid]: "workbuddy" } },
       manager: { aid: bridge, allowedPeers: [baseline], allowedAgents: ["workbuddy", "dsh"] },
       workbuddy: { ...safeDesktopConfig(onlineWb), cdpPort: wbHealth.details.port, transport: "cdp", autoStart: false, dailyPoints: false },
       dsh: { ...safeDesktopConfig(onlineDsh), cdpPort: dshHealth.details.port, autoStart: false } };
@@ -275,9 +288,11 @@ async function main() {
     const { readAunOwnership } = require(entry("aun", "ownership"));
     const proof = await readAunOwnership(store, client, bridge);
     const callerProof = await readAunOwnership(store, client, caller);
+    const workbuddyProof = await readAunOwnership(store, client, workbuddyAid);
     assert.equal(proof.type, "agent"); assert.equal(proof.ownership.status, "consensus");
     assert.equal(callerProof.type, "agent"); assert.equal(callerProof.ownership.status, "consensus");
     assert.notEqual(callerProof.ownership.owner_aid, proof.ownership.owner_aid, "未绑定验收调用方必须与 Bridge Owner 不同");
+    assert.equal(workbuddyProof.ownership.status, "consensus"); assert.equal(workbuddyProof.ownership.owner_aid, proof.ownership.owner_aid, "WorkBuddy 测试身份必须与 Manager 属于同一 Owner");
     report.owner = { aid: proof.ownership.owner_aid, callerOwnerAid: callerProof.ownership.owner_aid,
       consensus: true, cached: proof.ownership.cached, callerCached: callerProof.ownership.cached };
     await fs.mkdir(root, { recursive: false });
