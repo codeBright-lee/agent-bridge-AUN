@@ -25,7 +25,7 @@ test("终端组键包含真实目录、socket、状态目录和桌面身份", as
   assert.equal(first.cwd, alias.cwd);
 });
 
-test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access 脚本", { skip: process.platform !== "linux" }, async t => {
+test("Windows Terminal 按目录命名窗口，恢复精确线程并继承原权限", { skip: process.platform !== "linux" }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-windows-terminal-"));
   await writeFile(join(directory, "wt.exe"), "", { mode: 0o700 });
   const previous = { PATH: process.env.PATH, Path: process.env.Path, SESSIONNAME: process.env.SESSIONNAME }, platform = process.platform;
@@ -51,7 +51,8 @@ test("Windows Terminal 按目录命名窗口，保留精确线程和 Full Access
   assert.deepEqual(new Set(launchedThreads), new Set(["thread-one", "thread-two"]));
   for (const [index, thread] of launchedThreads.entries()) assert.ok(launches[index].args[4].endsWith(` · Codex ${thread}`), "窗口标题必须对应其实际线程");
   const script = Buffer.from(launches[0].args.at(-1)!, "base64").toString("utf16le");
-  assert.ok(script.includes("'danger-full-access'")); assert.ok(script.includes("'never'")); assert.ok(script.includes("Test-Path -LiteralPath"));
+  assert.ok(!script.includes("'danger-full-access'") && !script.includes("'never'"), "远程恢复不支持覆盖权限，必须继承原线程设置");
+  assert.ok(script.includes("Test-Path -LiteralPath"));
   process.env.SESSIONNAME = "another-session";
   await open({ ...options, threadId: "thread-three" });
   assert.notEqual(launches[0].args[1], launches[2].args[1], "不同桌面登录会话不能共享命名窗口");
@@ -91,8 +92,7 @@ test("Linux 备用终端启动后立即返回，不等待窗口退出或结束�
     assert.ok(args.includes("thread-new")); assert.ok(args.some(value => value.endsWith("terminal-entry.js")));
     assert.ok(args.includes('tui.resume_cwd="session"'), "恢复会话目录，不弹出终端继承目录选择");
     assert.ok(args.includes("check_for_update_on_startup=false"), "远程新话题不能被 Codex 启动更新选择阻塞");
-    assert.ok(args.includes("danger-full-access"));
-    assert.ok(args.includes("never"));
+    assert.ok(!args.includes("danger-full-access") && !args.includes("never"), "远程恢复必须继承原线程权限");
     assert.ok(!args.includes("-C"), "不能用启动旧目录覆盖落盘前的 /cd");
     queueMicrotask(() => child.emit("spawn"));
     return child;
