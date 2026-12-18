@@ -1,0 +1,269 @@
+{
+  "kind": "candidate-validation",
+  "published": false,
+  "deployedTo225": false,
+  "sourceCommits": {
+    "managerFreshSession": "063c4c51b21d1ca20277be44393a2df290af7147",
+    "workbuddySlate": "ef1e5f674e6d61c0c1debd6bdb861a9ba1dad40b"
+  },
+  "observed225": {
+    "time": "2026-12-18T08:48:51.823Z",
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.99",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.8",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.52",
+        "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+      }
+    ],
+    "workbuddyHealth": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 62660
+      }
+    },
+    "currentWorkbuddyAid": "workbuddy-z1fkf2.agentid.cn",
+    "persistedActive": {
+      "sessionId": "management-f8bd470918786d0534dea0e4046aa47350cd94530b23ec4f5e102ecf0d49128b",
+      "conversationId": "1e3eaff9-549f-4d97-bd18-dfceaac39605",
+      "expert": null
+    },
+    "persistedActiveSelfAid": "wb37305.agentid.cn"
+  },
+  "multilineEvidence": {
+    "nativeConversationId": "2b1b0388-1f0f-4312-bc45-f625bdbbf80f",
+    "nativeRequestId": "01a2885cc2217a40a8a0f83818d97053",
+    "state": "completed",
+    "submittedText": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n绑定验收_workbuddy_49a58739-2f52-4e6c-b693-b9b94abb3280",
+    "renderedText": "请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n\n绑定验收_workbuddy_49a58739-2f52-4e6c-b693-b9b94abb3280"
+  },
+  "tests": {
+    "total": 3833,
+    "passed": 3791,
+    "failed": 0,
+    "skipped": 42,
+    "skipReason": "Linux 无法执行的 Windows 路径、进程和安装卸载等平台验证",
+    "diffCheck": true,
+    "workbuddyPublishPreflight": true
+  },
+  "hardware246": {
+    "sourceCommit": "ef1e5f674e6d61c0c1debd6bdb861a9ba1dad40b",
+    "bridge": "bridge246-verify-1116-v2.agentid.cn",
+    "caller": "sdk31-246-100932.agentid.cn",
+    "startedAt": "2026-12-18T09:13:21.654Z",
+    "checks": [
+      "未绑定的真实调用端请求被拒绝，管理插件和两桌面入口次数均未增加",
+      "本机指定AID生成预授权邀请，目标真实加密bind直接bound并取得三文件技能，无人工批准",
+      "同话题首次Manager调用：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "同Peer同话题再次Manager调用：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "同一Peer同一AUN话题连续两次真实Manager桥接，各创建独立WorkBuddy逻辑及原生会话",
+      "首次绑定后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "AUN重载后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "真实AUN插件重载后绑定及真实目录可用",
+      "daemon进程重启后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "隔离daemon进程真实退出并以同一state重启，绑定和目录恢复",
+      "撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面",
+      "同AID解绑重新绑定后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "同一AID解绑后新邀请自动绑定；旧邀请保持revoked；新绑定实际桌面调用通过"
+    ],
+    "taskEvidence": [
+      {
+        "phase": "同话题首次Manager调用",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "sessionId": "management-2bdf13d9-f9c4-4bf6-8446-a08d5e3057d0",
+        "nativeSessionId": "9d27bf11-82dc-4c73-ae2e-3ffac5ede528",
+        "elapsedMs": 10336
+      },
+      {
+        "phase": "同Peer同话题再次Manager调用",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 4,
+          "workbuddy": 2,
+          "dsh": 0
+        },
+        "sessionId": "management-1e7c1739-6262-4dfd-b39c-59e9eb733cf4",
+        "nativeSessionId": "483b757a-9ea7-4061-a1ed-56aabd098ed0",
+        "elapsedMs": 8762
+      },
+      {
+        "phase": "首次绑定后",
+        "desktop": "dsh",
+        "markerMatched": true,
+        "before": {
+          "manager": 4,
+          "workbuddy": 2,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 5,
+          "workbuddy": 2,
+          "dsh": 1
+        },
+        "elapsedMs": 6271
+      },
+      {
+        "phase": "AUN重载后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 6,
+          "workbuddy": 2,
+          "dsh": 1
+        },
+        "after": {
+          "manager": 7,
+          "workbuddy": 3,
+          "dsh": 1
+        },
+        "sessionId": "management-931c081d-c2c3-4ce1-84d8-4c3bdacfb28f",
+        "nativeSessionId": "55e89392-fd04-4828-898f-6bf8ab668572",
+        "elapsedMs": 9059
+      },
+      {
+        "phase": "daemon进程重启后",
+        "desktop": "dsh",
+        "markerMatched": true,
+        "before": {
+          "manager": 1,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 1
+        },
+        "elapsedMs": 8870
+      },
+      {
+        "phase": "同AID解绑重新绑定后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 1
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "sessionId": "management-fe3dfc33-561d-447c-9700-62850a4a4246",
+        "nativeSessionId": "99305cf4-b8a9-4418-8be5-52c3ef697884",
+        "elapsedMs": 9853
+      }
+    ],
+    "daemonPids": [
+      17676,
+      12544
+    ],
+    "callerNativeSkill": {
+      "verified": false,
+      "reason": "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready"
+    },
+    "owner": {
+      "aid": "bridge246.agentid.cn",
+      "callerOwnerAid": "209530905.agentid.cn",
+      "consensus": true,
+      "cached": true,
+      "callerCached": true
+    },
+    "bindingId": "a43532a7-d2ea-4874-a4c0-4bd86a84ccfb",
+    "catalog": [
+      {
+        "id": "dsh",
+        "displayName": "DeepSeek Harness",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      },
+      {
+        "id": "workbuddy",
+        "displayName": "WorkBuddy",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      }
+    ],
+    "lastStep": "同AID解绑重新绑定后：准备调用 workbuddy",
+    "ok": true,
+    "desktopRestored": true,
+    "onlineHealthy": true,
+    "finishedAt": "2026-12-18T09:14:39.730Z"
+  },
+  "packageProof": {
+    "sourceCommit": "ef1e5f674e6d61c0c1debd6bdb861a9ba1dad40b",
+    "checked": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.113",
+        "fileCount": 133,
+        "tarballSha256": "a6fd3eb05ac178b6da31db4dcda4dea5d1632b2197b0388c1a023432de81b317",
+        "tarballIntegrity": "sha512-Obrf8V6EnlY7o7Z5ghjiNRw+y104/HxjkOkQXAv+Ftu1WVmGgF/UQWlqhUNwLxKgjsR5l6mYHGDne4ucF805VA==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-auncore",
+        "version": "1.0.100-test.20261218.2",
+        "fileCount": 61,
+        "tarballSha256": "d9a34c236bd7983f46842caba3e752f9681615e273af3cd3c85980a85850045d",
+        "tarballIntegrity": "sha512-Esla/vZkLmZqgkU1pR+jcmiiPXnq3qaNtY6Jrcd+nWzdECs7zN4hIwVxBcxiUQ11m2eoMvcikDFTpJc0m1WEGg==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.52",
+        "fileCount": 24,
+        "tarballSha256": "8b61ca165e68c73ccab777b66a4ac566904bdf08278708eecb49fb35cd50b7e7",
+        "tarballIntegrity": "sha512-f4Z44MmyTshg34vA3z1yQusBYZORGb/4Ot9N3Juev/zobmw0u6iTvMc7Gz3JfFcA0Tto7FAssfq23n2tryI0BA==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-manager",
+        "version": "1.0.8",
+        "fileCount": 12,
+        "tarballSha256": "5c81d65a8071873efc1566b1cda1be6245dccc9c29012b1d881f09d44e59c9ec",
+        "tarballIntegrity": "sha512-is8qytABeugToAJLyY/KrkRz7gaTsT/+aVSdhe/xPG/Ct3bHw9xv0WkqKlZVfGfOX4OxGH5plQCm/zS01olTQg==",
+        "allFilesMatch": true
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.53-test.20261218.1",
+        "fileCount": 23,
+        "tarballSha256": "0dd1379ddc3210c04f680aa5d9c3be6da0bf171957877ad01d8d3b12a4ba419e",
+        "tarballIntegrity": "sha512-7V5QhPewVbi+U6KOgnFSE7ZEO8LSERnENSDLxo/684n8jRvgobUjEzr5DyR6GintWEwSus0jmhwEbNb6+opmvg==",
+        "allFilesMatch": true
+      }
+    ],
+    "time": "2026-12-18T09:16:47.802Z"
+  }
+}
