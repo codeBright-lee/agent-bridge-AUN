@@ -25,6 +25,7 @@ export function managerHelp(error?: string) {
       "任务格式：/abcall <桌面ID> <消息正文>。例如 /abcall workbuddy 请生成一张夕阳下海边灯塔的图片。正文不能为空，可包含换行，并可随消息携带附件。",
       "本 bridge 通过 /abhelp 和 /ablist --json 返回 bridgeAid、agents 和按任务路径汇总的 abilities[].agentIds，提供能力总览及具体命令格式；任务统一通过 /abcall 文本消息执行。上级 Agent 自动选择已有连接中的 bridge 及桌面，无需用户填写 AID；多个 bridge 的目录不能混用。本入口不要求 AUN Ability 公开注册。",
       "CLI 可用 /abcall doubao --ability agent/image/generate 请生成一张海边灯塔的图片；bridge 核验指定桌面的能力，剥离参数后透传正文。未返回实际图片即未完成；失败不转投其他桌面。旧的无能力参数格式仍可用。",
+      "--ability 仅接受汇总 abilities[].path 中的执行类路径；agents[].abilities 还可能包含 agent/task/new、recent、read、switch，它们属于独立的会话管理 Ability，不能通过 /abcall 执行。新建会话需使用已发布并获授权的 agent/task/new Ability，参数为 {}；普通任务使用 /abcall workbuddy <非空正文>。",
       "每次只发送一条命令，不要添加 Markdown 代码围栏或命令外的解释。先按用户意图选择桌面，再把任务正文放在 /abcall 后；管理层不会从普通自然语言中猜测目标或自动派发。",
       "桌面执行结果通过当前 Peer 的原话题回传，管理层不做模型总结。需要只读汇集消息时使用 /absessions today 或 /absessions last。",
       "发送 /abhelp 可再次获取这份完整帮助。未确认完成的写操作应先查询，不要自动重试。",

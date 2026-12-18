@@ -118,7 +118,7 @@ export class ManagerPlugin {
         let path: string | undefined;
         if (/^[ \t]*--ability(?:\s|$)/.test(body)) {
           const option = body.match(/^[ \t]*--ability[ \t]+([^\s]+)[ \t]([\s\S]+)$/);
-          if (!option || !option[2].trim() || !(TASK_ABILITY_PATHS as readonly string[]).includes(option[1])) return await help("能力参数格式：/abcall <桌面ID> --ability <任务能力路径> <非空正文>");
+          if (!option || !option[2].trim() || !(TASK_ABILITY_PATHS as readonly string[]).includes(option[1])) return await help(`能力参数格式：/abcall <桌面ID> --ability <任务能力路径> <非空正文>；仅支持 ${TASK_ABILITY_PATHS.join("、")}。agent/task/new、recent、read、switch 属于独立的会话管理 Ability，不能通过 /abcall 执行。`);
           path = option[1]; body = option[2];
         }
         try { await checkDesktop(management, this.context?.config.allowedAgents as string[], call[1], path); }

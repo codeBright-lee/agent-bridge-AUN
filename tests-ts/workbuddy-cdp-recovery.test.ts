@@ -215,7 +215,7 @@ for (const kind of ["断线", "发送失败", "请求超时", "发送确认丢�
       if (expression.includes("finished:")) {
         polls++;
         if (polls === 3 && kind !== "发送确认丢失") throw failure;
-        return JSON.stringify([{ id: "new", text: "已完成第一步", finished: polls >= 4, stopped: false, conversationId: "original" }]);
+        return JSON.stringify([{ id: "submitted-user", userText: "生成 PDF", text: "", finished: false }, { id: "new", text: "已完成第一步", finished: polls >= 4, stopped: false, conversationId: "original" }]);
       }
       if (expression.includes("button.click(); return true;")) { sends++; if (kind === "发送确认丢失") throw failure; }
       if (expression.includes(".map(element => ({ id:")) return "[]";
@@ -232,6 +232,70 @@ for (const kind of ["断线", "发送失败", "请求超时", "发送确认丢�
     assert.equal(messages.filter(text => text === "已完成第一步").length, 1);
     assert.ok(messages.some(text => /CDP.*恢复/.test(text)));
   });
+}
+
+for (const kind of ["点击未生效", "发送回执丢失且未提交", "发送回执丢失但已提交", "正常提交"] as const) {
+  for (const native of [false, true]) {
+    for (const oldVisible of [true, false]) {
+      test(`WorkBuddy ${kind}时只交付本轮用户消息之后的回复，不交付延迟挂载的历史（${native ? "新版独立用户节点" : "旧版用户节点"}，旧用户消息${oldVisible ? "已挂载" : "未挂载"}）`, async t => {
+        t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+        const client = new WorkbuddyCdpClient({ timeoutMs: 1000 }) as any;
+        const failure = await disconnected(client);
+        const submitted = kind === "正常提交" || kind === "发送回执丢失但已提交";
+        let attempted = false; let sends = 0; let reconnects = 0; let artifactReads = 0; let polls = 0;
+        const messages: string[] = [];
+        const task = "核对当前任务";
+        const editor = { innerText: "", focus() {}, cloneNode() { return { textContent: this.innerText, querySelectorAll: () => [] }; }, __reactFiberTest: { memoizedProps: { viewConversationId: "original" } } };
+        const message = (id: string, text: string, user = false) => ({
+          getAttribute: (attribute: string) => attribute === "data-user-message-id" && native ? user ? id : id.startsWith("old") ? "old-user" : "current-user"
+            : attribute === "data-message-id" && (!user || !native) ? id : null,
+          querySelector: (selector: string) => selector === (user ? native ? ".cr-user-content" : "[data-user-content]" : "[data-assistant-content]") ? { innerText: text }
+            : selector.includes("conversation-finished-footer") && !user && (!submitted || polls >= 2) ? {} : null,
+          querySelectorAll: () => [],
+        });
+        // 旧请求与新请求正文相同，不能只按文本或助手 ID 判断提交成功。
+        const oldUser = message("old-user", task, true);
+        const oldReply = message("old-reply", "历史结果，不能交付");
+        const user = message("current-user", task, true);
+        const reply = message("current-reply", "本轮真实结果");
+        const button = { disabled: false, click() { if (submitted) editor.innerText = ""; } };
+        client.cdp = async (method: string, params: any) => { if (method === "Input.insertText") editor.innerText = params.text; };
+        client.connect = async () => { reconnects++; };
+        client.readArtifacts = async (ids: Set<string>) => { artifactReads++; assert.deepEqual([...ids], ["current-reply"]); return []; };
+        client.evaluate = async (expression: string) => {
+          if (expression.includes("finished:")) polls++;
+          if (expression.includes("button.click(); return true;")) {
+            attempted = true; sends++;
+            if (kind === "发送回执丢失且未提交") throw failure;
+            const result = evaluate(expression);
+            if (kind === "发送回执丢失但已提交") throw failure;
+            return result;
+          }
+          return evaluate(expression);
+        };
+        const evaluate = (expression: string) => runInNewContext(expression, { window: { getSelection() {} }, document: {
+          querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => "original" }]
+            : selector === ".cr-agent[data-message-id],.cr-self-message[data-user-message-id]" || selector === ".cr-agent[data-message-id]" ?
+              (attempted ? [oldUser, oldReply, ...(submitted ? [user, reply] : [])] : oldVisible ? [oldUser] : []).filter(item => !native ||
+                (item !== oldUser && item !== user) || selector.includes("cr-self-message") && polls < 2) : [],
+          querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('button[aria-label="发送"]') ? button : null,
+          createRange: () => ({ selectNodeContents() {} }),
+        } });
+        const result = client.complete({ task, sessionId: "peer", timeoutMs: 3000, onMessage: async (text: string) => { messages.push(text); } }, undefined, false, "original");
+        const checked = submitted ? result.then((response: unknown) => assert.deepEqual(response, { text: "本轮真实结果" }))
+          : assert.rejects(result, /尚未确认本轮用户消息.*未返回历史/);
+        void checked.catch(() => undefined);
+        await flush();
+        await tick(t, 4);
+        await checked;
+        assert.equal(sends, 1);
+        assert.equal(reconnects, kind.includes("回执") ? 1 : 0);
+        assert.equal(artifactReads, submitted ? 1 : 0);
+        assert.ok(messages.every(text => !text.includes("历史结果")));
+        assert.equal(messages.filter(text => text === "本轮真实结果").length, submitted ? 1 : 0);
+      });
+    }
+  }
 }
 
 test("WorkBuddy CDP 重连失败报告端口和具体原因并有界重试", async t => {

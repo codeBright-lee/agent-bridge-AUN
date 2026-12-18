@@ -210,6 +210,22 @@ test("能力未声明、未知、未授权或参数不完整时不派发，也�
   assert.equal(calls, 0);
 });
 
+test("管理员明确拒绝把新建会话能力当作任务派发，并说明正确边界", async () => {
+  let calls = 0;
+  const { handle } = await setup({
+    listAgents: async () => [{ ...row("workbuddy"), abilityStatus: "known", abilities: [{ path: "agent/task/new", name: "新建任务", summary: "新建会话" }] }],
+    callAgent: async () => { calls++; return { text: "不应调用" }; },
+  });
+  for (const command of ["/abcall workbuddy --ability agent/task/new", "/abcall workbuddy --ability agent/task/new 新任务"]) {
+    const reply = JSON.parse((await handle(command)).text);
+    assert.match(reply.error, /agent\/task\/new.*会话/);
+    assert.match(reply.error, /agent\/task\/run/);
+  }
+  const help = JSON.parse((await handle("/abhelp")).text);
+  assert.match(help.instructions.join("\n"), /agent\/task\/new.*独立.*Ability/);
+  assert.equal(calls, 0);
+});
+
 test("指定生图没有实际图片时明确未完成，保留桌面解释且不自动重试", async () => {
   let calls = 0;
   const { handle } = await setup({

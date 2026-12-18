@@ -637,7 +637,7 @@ test("workbuddy CDP 等待附件处理完成才点击发送", async () => {
   internal.readArtifacts = async () => [];
   internal.evaluate = async (expression) => {
     if (expression.includes('button[aria-label="发送"]')) return runInNewContext(expression, { document: { querySelector: () => button } });
-    if (expression.includes("JSON.stringify")) return expression.includes("finished:") ? JSON.stringify([{ id: "new", text: "已读取", finished: true }]) : "[]";
+    if (expression.includes("JSON.stringify")) return expression.includes("finished:") ? JSON.stringify([{ id: "user", userText: "读取附件" }, { id: "new", text: "已读取", finished: true }]) : "[]";
     return true;
   };
   assert.deepEqual(await client.complete({ task: "读取附件", attachments: [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: new Uint8Array([1]) }] }), { text: "已读取" });
@@ -654,7 +654,7 @@ test("workbuddy CDP 页面已停止但没有完成标记时仍回传可见文本
   internal.evaluate = async (expression) => {
     if (expression.includes("finished:")) {
       polls++;
-      return JSON.stringify([{ id: "new", text: "视频已停止", finished: false, stopped: true }]);
+      return JSON.stringify([{ id: "user", userText: "继续" }, { id: "new", text: "视频已停止", finished: false, stopped: true }]);
     }
     if (expression.includes("conversation-input-area")) return "[]";
     if (expression.includes('button[aria-label="发送"]')) return true;
@@ -906,7 +906,7 @@ test("workbuddy CDP 选择框先回传选项，收到序号后点击并继续等
     if (expression.includes("finished:")) {
       polls++;
       return JSON.stringify(polls === 1
-        ? [{ id: "new", text: "", finished: false, stopped: false }]
+        ? [{ id: "user", userText: "生成视频" }, { id: "new", text: "", finished: false, stopped: false }]
         : [{ id: "new", text: "视频已开始", finished: true, stopped: true }]);
     }
     if (expression.includes("option.click")) { clicks++; return true; }
@@ -1081,7 +1081,7 @@ test("workbuddy CDP 允许只包含产物的完成回复", async () => {
   const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; cdp(): Promise<unknown>; readArtifacts(ids: Set<string>): Promise<unknown> };
   internal.cdp = async () => undefined;
   internal.readArtifacts = async (ids) => { assert.deepEqual([...ids], ["new"]); return [output]; };
-  internal.evaluate = async (expression) => expression.includes("JSON.stringify") ? expression.includes("finished:") ? JSON.stringify([{ id: "new", finished: true }]) : "[]" : true;
+  internal.evaluate = async (expression) => expression.includes("JSON.stringify") ? expression.includes("finished:") ? JSON.stringify([{ id: "user", userText: "生成附件" }, { id: "new", finished: true }]) : "[]" : true;
   assert.deepEqual(await client.complete({ task: "生成附件", timeoutMs: 2 }), { text: "", attachments: [output] });
 });
 
@@ -1107,7 +1107,7 @@ test("workbuddy CDP 成功和发送失败均清理本次临时文件", async () 
     internal.injectAttachments = async (_items, paths) => { paths.push("C:\\Temp\\workbuddy-artifacts\\unique\\输入.txt"); if (fail) throw new Error("附件投递失败"); };
     internal.cleanupTemporaryFiles = async (paths) => { cleaned.push([...paths]); };
     internal.readArtifacts = async () => [];
-    internal.evaluate = async (expression) => expression.includes("JSON.stringify") ? expression.includes("finished:") ? JSON.stringify([{ id: "new", text: "完成", finished: true }]) : "[]" : true;
+    internal.evaluate = async (expression) => expression.includes("JSON.stringify") ? expression.includes("finished:") ? JSON.stringify([{ id: "user", userText: "读取附件" }, { id: "new", text: "完成", finished: true }]) : "[]" : true;
     const run = () => client.complete({ task: "读取附件", attachments: [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: new Uint8Array([1]) }] });
     if (fail) await assert.rejects(run, /附件投递失败/);
     else assert.equal((await run()).text, "完成");

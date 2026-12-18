@@ -60,6 +60,7 @@ export interface WorkbuddyClient {
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
+const taskMessageSelector = '.cr-agent[data-message-id],.cr-self-message[data-user-message-id]';
 // 技能和附件属于 Slate void 标签，标签名称不能作为输入正文。
 const editorTextFunction = `(editor => {
   const text = editor?.cloneNode(true);
@@ -511,7 +512,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       }
       stage = "填写 WorkBuddy 输入框";
       await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(this.layoutEditorSelector)}))`, "WorkBuddy 输入框未就绪");
-      const before = JSON.parse(String(await this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => ({ id: element.getAttribute('data-message-id') })))`))) as Array<{ id: string | null }>;
+      const before = JSON.parse(String(await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(taskMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id') || element.getAttribute('data-user-message-id') })))`))) as Array<{ id: string | null }>;
       const beforeIds = new Set(before.map((item) => item.id).filter((id): id is string => Boolean(id)));
       request.signal?.throwIfAborted();
       if (nativeInput) {
@@ -603,8 +604,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           })()`)) throw new Error("WorkBuddy 发送按钮不可用、正文已变化或桌面会话已切换，未发送消息");
         } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
       }
-      stage = "等待 WorkBuddy 回复（任务已提交，桌面未被停止）";
-      const response = await this.waitForReply(beforeIds, timeoutMs, undefined, undefined, request.sessionId, request.onMessage, request.signal, expectedConversationId ?? undefined, submissionError, request.interactionMode === "task-bound");
+      stage = "等待 WorkBuddy 本轮消息与回复（不重复提交，桌面未被停止）";
+      const response = await this.waitForReply(beforeIds, timeoutMs, undefined, undefined, request.sessionId, request.onMessage, request.signal, expectedConversationId ?? undefined, submissionError, request.interactionMode === "task-bound", text);
       if (this.pendingInteraction && temporaryPaths.length) this.pendingInteractionCleanup = temporaryPaths;
       return expectedBlankTaskToken ? { ...response, sessionId: expectedConversationId ?? undefined } : response;
       } catch (error) { failure = error; throw error; }
@@ -692,7 +693,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       }
     }
   }
-  private async waitForReply(beforeIds: Set<string>, timeoutMs: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, initialReadError?: WorkbuddyCdpTransportError, taskBound = false): Promise<AgentResponse> {
+  private async waitForReply(beforeIds: Set<string>, timeoutMs: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, initialReadError?: WorkbuddyCdpTransportError, taskBound = false, submittedText?: string): Promise<AgentResponse> {
     if (expectedConversationId === null) throw conversationChangedError();
     timeoutMs = Math.min(timeoutMs, WORKBUDDY_MAX_WAIT_MS);
     const started = Date.now();
@@ -702,7 +703,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     let firstCdpError: unknown;
     let lastCdpError: unknown;
     let conversationStateUnknown = false;
-    const timeoutError = () => new AgentOperationError("WORKBUDDY_REPLY_TIMEOUT", "等待 WorkBuddy 回复", new Error(`已等待 ${Math.round((Date.now() - started) / 1000)} 秒，未读取到可确认完成的回复${conversationStateUnknown ? `；WorkBuddy 桌面会话状态未知（CDP 端口 ${this.port}），未读取其他会话数据` : ""}${firstCdpError ? `；首次 CDP 故障（端口 ${this.port}）：${errorDetails(firstCdpError)}` : ""}${lastCdpError && lastCdpError !== firstCdpError ? `；最后恢复失败：${errorDetails(lastCdpError)}` : ""}；桌面任务未被停止，请勿重复提交`));
+    let submissionConfirmed = submittedText === undefined;
+    let submittedUserId: string | undefined;
+    const timeoutError = () => new AgentOperationError("WORKBUDDY_REPLY_TIMEOUT", "等待 WorkBuddy 回复", new Error(`已等待 ${Math.round((Date.now() - started) / 1000)} 秒，未读取到可确认完成的回复${!submissionConfirmed ? "；尚未确认本轮用户消息进入会话，未返回历史正文或附件" : ""}${conversationStateUnknown ? `；WorkBuddy 桌面会话状态未知（CDP 端口 ${this.port}），未读取其他会话数据` : ""}${firstCdpError ? `；首次 CDP 故障（端口 ${this.port}）：${errorDetails(firstCdpError)}` : ""}${lastCdpError && lastCdpError !== firstCdpError ? `；最后恢复失败：${errorDetails(lastCdpError)}` : ""}；桌面任务未被停止，请勿重复提交`));
     const read = async <T>(operation: () => Promise<T>): Promise<T> => {
       for (;;) {
         try {
@@ -763,7 +766,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           }
           conversationStateUnknown = false;
         }
-        const current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => {
+        if (!submissionConfirmed && !await read(() => this.evaluate(`${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)})) === ''`))) continue;
+        let current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(submittedText === undefined ? '.cr-agent[data-message-id]' : taskMessageSelector)})].map(element => {
           const conversationId = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id');
           const content = element.querySelector('[data-assistant-content]');
           let text = '';
@@ -797,14 +801,26 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]'));
           const stopped = Boolean(text) && !(${generatingReplyScript});
           const reasoningLength = [...(element.querySelectorAll?.('.cr-reasoning') || [])].reduce((size, node) => size + (node.textContent || '').length, 0);
-          return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId, reasoningLength };
-        }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string; reasoningLength?: number }>;
+          const user = element.querySelector('[data-user-content]') || element.querySelector('.cr-user-content');
+          const userText = user ? (user.innerText || user.textContent || '').trim() : undefined;
+          return { id: element.getAttribute('data-message-id') || element.getAttribute('data-user-message-id'), text, finished: finished, stopped: stopped, conversationId, reasoningLength, userText, userId: element.getAttribute('data-user-message-id') || undefined };
+        }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string; reasoningLength?: number; userText?: string; userId?: string }>;
         const currentId = current.find(item => item.conversationId)?.conversationId;
         if (originalConversationId && currentId && currentId !== originalConversationId) {
           conversationStateUnknown = true;
           continue;
         }
         originalConversationId ??= currentId;
+        if (submittedText !== undefined) {
+          // 历史可能延迟挂载；只接受新用户消息之后的回复，点击回执不能证明提交成功。
+          const index = current.map(item => item.userText !== undefined).lastIndexOf(true);
+          const user = current[index];
+          if (!submittedUserId && user?.id && !beforeIds.has(user.id) && user.userText === submittedText.trim()) submittedUserId = user.id;
+          submissionConfirmed = Boolean(submittedUserId);
+          if (!submissionConfirmed || user?.id && !beforeIds.has(user.id) && user.id !== submittedUserId) continue;
+          // 虚拟列表可卸载用户节点；新版回复自带所属用户 ID，仍须绑定原轮次。
+          current = current.filter((item, position) => item.userText === undefined && (item.userId ? item.userId === submittedUserId : user?.id === submittedUserId && position > index));
+        }
         let interaction: WorkbuddyInteraction | undefined;
         try { interaction = await read(() => this.readInteraction(originalConversationId)); }
         catch (error) {

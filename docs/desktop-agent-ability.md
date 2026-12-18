@@ -37,7 +37,11 @@ Claude CLI 和 Codex CLI 只注册 `agent/task/run`，不声明 `recent`、`read
 
 ## 任务管理能力的通用行为
 
+`/abcall <桌面ID> [--ability <任务能力路径>] <非空正文>` 是管理员的任务文本入口，`--ability` 只核验目标声明后透传正文，不执行同名 Ability handler。它仅接受 `agent/task/run`、`agent/chat/run`、`agent/image/generate`、`agent/video/generate`、`agent/document/generate`。不能写成 `/abcall workbuddy --ability agent/task/new`，也不能靠追加正文将它变成新建会话操作；新建需调用已发布并获授权的独立 `agent/task/new` Ability，参数为 `{}`。管理员目录的 `agents[].abilities` 保留插件全部声明，汇总 `abilities[].path` 只列可用于 `/abcall --ability` 的执行类路径。
+
 以下四项能力只读取或操作真实任务入口，不发送聊天消息：
+
+WorkBuddy 提交正文后，插件先核验输入框已清空及本轮新用户消息的稳定 ID，再回传属于该轮的助手正文、交互或附件；新版回复的用户 ID 关联在虚拟列表卸载用户节点后仍然有效。点击成功、助手消息此前未出现在 DOM 中，都不能单独证明本轮提交成功。发送回执丢失后只恢复连接读取原任务，不重发；始终无法确认本轮用户消息时明确报错，不以历史回复替代。
 
 | 路径 | 参数 | 作用 |
 | --- | --- | --- |
