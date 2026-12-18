@@ -802,7 +802,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           const stopped = Boolean(text) && !(${generatingReplyScript});
           const reasoningLength = [...(element.querySelectorAll?.('.cr-reasoning') || [])].reduce((size, node) => size + (node.textContent || '').length, 0);
           const user = element.querySelector('[data-user-content]') || element.querySelector('.cr-user-content');
-          const userText = user ? (user.innerText || user.textContent || '').trim() : undefined;
+          // 只读历史会在段落间加入展示换行，按 Slate 块恢复发送时的正文。
+          const slate = user?.querySelector?.('[data-slate-editor]');
+          const userText = user ? (slate ? [...slate.children].map(block => block.textContent || '').join('\\n').replace(/[\\uFEFF\\u200B]/g, '') : user.innerText || user.textContent || '').trim() : undefined;
           return { id: element.getAttribute('data-message-id') || element.getAttribute('data-user-message-id'), text, finished: finished, stopped: stopped, conversationId, reasoningLength, userText, userId: element.getAttribute('data-user-message-id') || undefined };
         }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string; reasoningLength?: number; userText?: string; userId?: string }>;
         const currentId = current.find(item => item.conversationId)?.conversationId;
