@@ -51,8 +51,10 @@ async function waitFor(work, label, timeoutMs = 90000) {
   assert.ok(first.text.includes(marker), '首轮真实回复缺少校验码'); report.firstReply = true;
   const before = await fs.readFile(join(dataDir, 'bindings.json'));
   const manual = `$Host.UI.RawUI.WindowTitle='手动终端隔离验收';& ${ps(command)} '--remote' ${ps(`unix://${socketPath}`)} 'resume' ${ps(threadId)};exit $LASTEXITCODE`;
-  manualHost = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-EncodedCommand', Buffer.from(manual, 'utf16le').toString('base64')], { env: { ...process.env, CODEX_HOME: codexHome }, stdio: 'ignore', windowsHide: false });
-  const processes = await waitFor(async () => { const rows = await codexTerminalProcesses(socketPath); return rows.some(row => row.managed) && rows.some(row => !row.managed) ? rows : undefined; }, '受管终端和同线程手动终端');
+  // 直接 spawn 并重定向标准输入会使原生 TUI 退出；让 PowerShell 创建真实控制台。
+  const manualLaunch = `$p=Start-Process powershell.exe -ArgumentList '-NoLogo','-NoProfile','-EncodedCommand','${Buffer.from(manual, 'utf16le').toString('base64')}' -PassThru;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString()}|ConvertTo-Json -Compress`;
+  manualHost = JSON.parse((await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(manualLaunch, 'utf16le').toString('base64')], { env: { ...process.env, CODEX_HOME: codexHome }, windowsHide: true })).stdout.replace(/^\uFEFF/, ''));
+  const processes = await waitFor(async () => { const rows = report.before = await codexTerminalProcesses(socketPath); return rows.some(row => row.managed) && rows.some(row => !row.managed) ? rows : undefined; }, '受管终端和同线程手动终端');
   report.before = processes;
   assert.ok(processes.every(row => row.threadId === threadId), '隔离 socket 中存在其它线程');
   await backend.deactivate('reload');
@@ -62,7 +64,7 @@ async function waitFor(work, label, timeoutMs = 90000) {
   assert.ok(remaining.length, '同线程手动终端没有保留'); report.manualPreserved = true; report.after = remaining;
   assert.deepEqual(await fs.readFile(join(dataDir, 'bindings.json')), before, '自动清理改变了会话绑定');
   // 只清理本脚本独立 socket 的手动验收终端，再验证无窗口时恢复原会话。
-  await closeCodexTerminals(socketPath, threadId); manualHost.kill();
+  await closeCodexTerminals(socketPath, threadId);
   const continued = await backend.handle({ sessionId: 'idle-real', task: '只回复最初记住的完整口令，不调用工具。', signal: AbortSignal.timeout(180000) });
   assert.ok(continued.text.includes(marker), '关窗后没有恢复原会话历史');
   assert.deepEqual(await fs.readFile(join(dataDir, 'bindings.json')), before, '续聊替换了原会话绑定');
@@ -73,7 +75,11 @@ async function waitFor(work, label, timeoutMs = 90000) {
 })().catch(error => { report.error = error.stack; process.exitCode = 1; }).finally(async () => {
   await backend?.deactivate('stop');
   if (report.threadId) await closeCodexTerminals(socketPath, report.threadId).catch(error => { report.cleanupError = error.message; });
-  probe?.close(); manualHost?.kill();
+  probe?.close();
+  if (manualHost) {
+    const cleanup = `$p=Get-Process -Id ${manualHost.pid} -ErrorAction SilentlyContinue;if($p -and $p.StartTime.ToFileTimeUtc().ToString() -eq '${manualHost.start}'){Stop-Process -InputObject $p}`;
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cleanup, 'utf16le').toString('base64')], { windowsHide: true }).catch(error => { report.manualCleanupError = error.message; });
+  }
   if (server && server.exitCode === null) await run('taskkill.exe', ['/PID', String(server.pid), '/T', '/F']).catch(() => {});
   serverLog?.end();
   await fs.rm(codexHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(error => { report.homeCleanupError = error.message; });
