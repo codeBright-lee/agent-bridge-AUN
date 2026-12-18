@@ -1,0 +1,77 @@
+{
+  "sourceCommit": "4aefc461ed4fa924d91aa521a7c855b91c56f098",
+  "version": "1.0.9-test.20261218.2",
+  "host": "246",
+  "ok": true,
+  "logs": [
+    {
+      "level": "info",
+      "text": "Codex 长期空闲的受管终端已退出，历史和话题绑定保留",
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "count": 3,
+      "idleMs": 3000
+    }
+  ],
+  "cliVersion": "codex-cli 0.172.0",
+  "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+  "firstReply": true,
+  "before": [
+    {
+      "pid": 9504,
+      "start": "134420436248652990",
+      "memoryBytes": 80863232,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 13640,
+      "managed": true
+    },
+    {
+      "pid": 8068,
+      "start": "134420436269123768",
+      "memoryBytes": 46825472,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 9504,
+      "managed": true
+    },
+    {
+      "pid": 2156,
+      "start": "134420436269818202",
+      "memoryBytes": 79413248,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 8068,
+      "managed": true
+    },
+    {
+      "pid": 12236,
+      "start": "134420436345292122",
+      "memoryBytes": 47247360,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 12544
+    },
+    {
+      "pid": 9200,
+      "start": "134420436346059507",
+      "memoryBytes": 83984384,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 12236
+    }
+  ],
+  "manualPreserved": true,
+  "after": [
+    {
+      "pid": 12236,
+      "start": "134420436345292122",
+      "memoryBytes": 47247360,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 12544
+    },
+    {
+      "pid": 9200,
+      "start": "134420436346059507",
+      "memoryBytes": 87375872,
+      "threadId": "01a28785-d42e-7c41-ad4d-4ad6397830a2",
+      "parentPid": 12236
+    }
+  ],
+  "resumed": true,
+  "historyPreserved": true
+}
