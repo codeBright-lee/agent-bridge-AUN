@@ -20,10 +20,14 @@ MSI 1.0.155 只包含 `online-bootstrap.ps1` 和无控制台宿主 `WindowsHost`
 
 正式 MSI SHA-256：`c0f353bd6d0aa15c1514b148f4e68d7e25bba1f95911b78df26b67f36c9423ab`。UpgradeCode 保持 `{28B171A4-6783-4AE7-ABCB-5A88BB740C83}`。
 
-## 当前发布状态
+## 发布与交付结果
 
-使用开发机 `.env` 中现有凭据验证 npm 身份成功，凭据未复制到远端或仓库。2026-12-21 17:51（北京时间）提交发布，npm 返回 HTTP 202，提示发布物正在处理。待 registry 可下载后继续逐字节复核、正式包在线安装与自动升级验收，再交付 `.193` 桌面并创建正式标签。
+使用开发机 `.env` 中现有凭据发布；凭据未复制到远端或仓库。npm 初次返回 HTTP 202 后延迟公开，随后 registry latest 为 1.0.155。registry tarball 与候选包逐字节相同：102,465,392 字节，SHA-256 `bfae3cfae62c57cf988d8646b80145887fcc866974bba3d51effde4e5fde4708`，SHA-512 `sha512-axTzSN+q+yedMux3xHDX4SBYdiF/asOdjYJNZ89kGGPGgTkMXeOmKWr3u5LV5Dk5kJ8kg3TQP3dqThmhMPkmJA==`。
 
-当前没有将未验证的在线 MSI 替换 `.193` 桌面的旧包。真人完整初始化点击流程尚未重做，安装需要联网访问 Node 官方、npm 和 AUN 服务。
+`.246` 使用未替换 `@latest` 的 MSI 在线脚本从 npm 下载并安装 1.0.155，完整维护配套可加载，桌面 CLI 探测通过。随后在隔离目录将原版托盘自动更新器从 1.0.154 自动升级至 1.0.155，正式包校验、切换指针和新托盘启动确认通过。
+
+MSI 已复制至 `.193` 实际桌面 `C:\Users\molian\Desktop\agent-bridge-desktop-1.0.155.msi`，复制后核验 SHA-256，再删除同工程旧 1.0.154。桌面复核只剩这个 MSI；其它软件文件未删除。
+
+本记录提交在 06ce 之后的主线。附注标签须指向实际构建源码 `06ce678b2eaacfdcd77bf10013878fd5fb84f5d6`，不会将新标签指到未参与构建的提交。完整人工点击 MSI 初始化业务流程未执行；隔离 MSI 验证用于事务回滚与文件选择，用户交互通过原界面回归和原向导入口检查。安装需联网访问 Node 官方、npm 和 AUN 服务。
 
 机器可读证据见 [验收证据](2026-12-21-desktop-online-msi-evidence.json)。
