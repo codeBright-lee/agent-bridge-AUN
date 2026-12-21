@@ -9,7 +9,7 @@ import test from "node:test";
 
 const run = promisify(execFile);
 const load = () => (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop-portable.mjs")).href);
-const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+const digest = (text: string | Buffer) => createHash("sha256").update(text).digest("hex");
 
 async function fixture() {
   const directory = await mkdtemp(join(process.env.TMPDIR ?? "/tmp", "desktop-portable-"));
@@ -36,9 +36,10 @@ async function fixture() {
   await writeFile(join(project, "dist/installer/node/nested/future.js"), "module.exports={future:true};");
   await writeFile(join(project, "dist/installer/node/entry.js.map"), "调试文件不能进入交付");
   await mkdir(desktop);
-  const desktopFiles = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, digest(name)]));
-  for (const name of Object.keys(desktopFiles)) await writeFile(join(desktop, name), name);
-  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ version: "1.0.126", protocolVersion: 1, rid: "win-x64", sourceCommit: commit, sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(files["desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"]), "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: desktopFiles }));
+  const desktopFiles = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, digest(name)]));
+  for (const name of Object.keys(desktopFiles)) await writeFile(join(desktop, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name);
+  desktopFiles["agent-bridge-desktop.runtimeconfig.json"] = digest(await readFile(join(desktop, "agent-bridge-desktop.runtimeconfig.json")));
+  await writeFile(join(desktop, "desktop-build.json"), JSON.stringify({ version: "1.0.126", protocolVersion: 1, rid: "win-x64", sourceCommit: commit, runtime: { framework: "Microsoft.NETCore.App", minimumVersion: "10.0.0" }, sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(files["desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"]), "desktop/AgentBridge.Desktop/Program.cs": digest("桌面源码") }, files: desktopFiles }));
   await mkdir(join(runtime, "node_modules/npm/bin"), { recursive: true });
   await writeFile(join(runtime, "node.exe"), "Windows Node.js");
   await writeFile(join(runtime, "node_modules/npm/bin/npm-cli.js"), "npm 配套");

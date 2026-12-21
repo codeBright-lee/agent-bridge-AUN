@@ -7,6 +7,8 @@
     <Product>Agent Bridge 桌面</Product>
     <Version>1.0.156</Version>
     <TargetFramework>net10.0</TargetFramework>
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>../runtime/dotnet</AppHostRelativeDotNet>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>

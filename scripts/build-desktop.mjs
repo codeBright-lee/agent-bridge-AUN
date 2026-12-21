@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = data => createHash("sha256").update(data).digest("hex");
-const required = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+const required = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
 function safePath(base, name) {
   if (typeof name !== "string" || !name || name.includes("\\") || isAbsolute(name) || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("桌面清单存在无效路径。");
   return join(base, name);
@@ -47,10 +47,14 @@ export async function verifyDesktopPayload(project, directory, sourceCommit) {
   if (manifest.protocolVersion !== 1 || manifest.rid !== "win-x64") throw new Error("桌面载荷版本或平台不支持。");
   if (manifest.version !== await desktopVersion(project)) throw new Error("桌面载荷版本与源码不一致。");
   if (manifest.sourceCommit !== sourceCommit) throw new Error("桌面载荷与本次源码提交不一致。");
+  if (manifest.runtime?.framework !== "Microsoft.NETCore.App" || manifest.runtime?.minimumVersion !== "10.0.0") throw new Error("桌面运行时要求清单无效。");
   if (!manifest.files || !manifest.sourceFiles) throw new Error("桌面构建清单缺失。");
   for (const name of Object.keys(manifest.files)) safePath(directory, name);
   for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
-  if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少自包含运行文件。");
+  if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少桌面程序文件。");
+  const runtimeConfig = JSON.parse(await readFile(join(directory, "agent-bridge-desktop.runtimeconfig.json"), "utf8"));
+  const frameworks = [runtimeConfig.runtimeOptions?.framework, ...(runtimeConfig.runtimeOptions?.frameworks ?? [])].filter(Boolean);
+  if (!frameworks.some(item => item.name === manifest.runtime.framework && item.version === manifest.runtime.minimumVersion)) throw new Error("桌面 .NET 运行时配置与清单不一致。");
   if (manifest.sourceFiles["installer/node/entry.ts"] && ["entry.js", "desktop.js", "desktop-friends.js", "common.js"].some(name => !manifest.files["maintenance/" + name])) throw new Error("桌面载荷缺少配套维护命令。");
   const source = await sourceSnapshot(project, Object.keys(manifest.sourceFiles).some(name => name.startsWith("installer/node/")));
   if (JSON.stringify(source) !== JSON.stringify(manifest.sourceFiles)) throw new Error("桌面源码已改变，请重新发布桌面程序。");
@@ -70,7 +74,7 @@ async function main() {
   await mkdir(destination, { recursive: true });
   if ((await readdir(destination)).length) throw new Error("桌面发布目录必须为空，避免混入旧运行文件。");
   const dotnet = options.dotnet ?? "dotnet";
-  const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
+  const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "false", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
   if (result.stdout) process.stdout.write(result.stdout);
   const maintenance = await mkdtemp(join(tmpdir(), "bridge-desktop-maintenance-"));
   try {
@@ -79,7 +83,7 @@ async function main() {
   } finally { await rm(maintenance, { recursive: true, force: true }); }
   const files = await filesAt(destination);
   const sizes = await Promise.all(Object.keys(files).map(async name => (await lstat(join(destination, name))).size));
-  const manifest = { protocolVersion: 1, rid, version: await desktopVersion(root), sourceCommit: commit, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
+  const manifest = { protocolVersion: 1, rid, version: await desktopVersion(root), sourceCommit: commit, runtime: { framework: "Microsoft.NETCore.App", minimumVersion: "10.0.0" }, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
   await writeFile(join(destination, "desktop-build.json"), JSON.stringify(manifest, null, 2));
   await verifyDesktopPayload(root, destination, commit);
   console.log(JSON.stringify({ directory: destination, files: Object.keys(files).length, bytes: manifest.bytes, sourceCommit: commit }));

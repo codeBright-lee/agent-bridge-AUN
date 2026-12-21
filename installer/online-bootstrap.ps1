@@ -78,7 +78,7 @@ function Test-BootstrapArchive([string]$Archive, [string]$Integrity) {
 
 function Invoke-BootstrapDownload([string]$Url, [string]$Destination) {
     $uri = [Uri]$Url
-    if ($uri.Scheme -ne 'https' -or $uri.Host -notin @('nodejs.org', 'registry.npmjs.org') -or -not $uri.IsDefaultPort -or $uri.UserInfo) { throw '在线下载来源无效。' }
+    if ($uri.Scheme -ne 'https' -or $uri.Host -notin @('nodejs.org', 'registry.npmjs.org', 'dotnetcli.blob.core.windows.net', 'builds.dotnet.microsoft.com', 'dotnetcli.azureedge.net') -or -not $uri.IsDefaultPort -or $uri.UserInfo) { throw '在线下载来源无效。' }
     $name = [IO.Path]::GetFileName($uri.AbsolutePath)
     if ($name -eq 'latest') { $name = 'agent-bridge-desktop-win32-x64 最新版本信息' }
     $request = [Net.HttpWebRequest]::Create($uri); $request.AllowAutoRedirect = $false
@@ -150,6 +150,109 @@ function Invoke-BootstrapProcess([string]$Exe, [string[]]$Arguments) {
     } finally { $process.Dispose() }
 }
 
+function Test-CompatibleNodeVersion([string]$Version) {
+    try {
+        $parsed = [version](($Version -replace '^v', ''))
+        return $parsed -ge [version]'22.16.0'
+    } catch { return $false }
+}
+
+function Test-BootstrapX64Executable([string]$Path) {
+    $stream = $null; $reader = $null
+    try {
+        $stream = [IO.File]::OpenRead($Path); $reader = [IO.BinaryReader]::new($stream)
+        if ($stream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) { return $false }
+        $stream.Position = 60; $offset = $reader.ReadInt32()
+        if ($offset -lt 64 -or $offset -gt $stream.Length - 6) { return $false }
+        $stream.Position = $offset
+        return $reader.ReadUInt32() -eq 0x4550 -and $reader.ReadUInt16() -eq 0x8664
+    } catch { return $false }
+    finally { if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() } }
+}
+
+function Find-CompatibleNode([string]$InstallRoot) {
+    $candidates = @([IO.Path]::Combine($InstallRoot, 'runtime', 'node.exe')) + @(Get-Command node.exe -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    foreach ($node in @($candidates | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { continue }
+        if (-not (Test-BootstrapX64Executable $node)) { continue }
+        try { $versionText = (& $node --version) -replace '^v', '' } catch { continue }
+        if (-not (Test-CompatibleNodeVersion $versionText)) { continue }
+        $version = [version]$versionText
+        $npm = Join-Path (Split-Path -Parent $node) 'node_modules\npm\bin\npm-cli.js'
+        if (Test-Path -LiteralPath $npm -PathType Leaf) {
+            Write-BootstrapStatus "复用现有 Node.js $version 和 npm，不下载 Node.js。"
+            return @{ Node = $node; Npm = $npm; Source = 'system' }
+        }
+    }
+    return $null
+}
+
+function Get-DotnetRootFromRuntimeList([string[]]$Lines) {
+    foreach ($line in $Lines) {
+        $match = [regex]::Match($line, '^Microsoft\.NETCore\.App\s+10\.\d+\.\d+\s+\[(.+)\\shared\\Microsoft\.NETCore\.App\]$')
+        if ($match.Success) {
+            $root = [IO.Path]::GetFullPath($match.Groups[1].Value)
+            if (Test-Path -LiteralPath ([IO.Path]::Combine($root, 'dotnet.exe')) -PathType Leaf) { return $root }
+        }
+    }
+    return $null
+}
+
+function Get-DotnetRuntimeFile($Metadata) {
+    foreach ($release in $Metadata.releases) {
+        if ($release.runtime.version -notmatch '^10\.\d+\.\d+$') { continue }
+        $file = @($release.runtime.files | Where-Object { $_.rid -eq 'win-x64' -and $_.name -eq 'dotnet-runtime-win-x64.zip' } | Select-Object -First 1)[0]
+        if (-not $file) { continue }
+        if ($file.hash -notmatch '^[a-fA-F0-9]{128}$') { throw '官方 .NET 10 Runtime 缺少 SHA-512 摘要。' }
+        $uri = [Uri]$file.url
+        if ($uri.Host -notin @('builds.dotnet.microsoft.com', 'dotnetcli.azureedge.net')) { throw '官方 .NET 10 Runtime 下载地址无效。' }
+        return $file
+    }
+    return $null
+}
+
+function Find-InstalledDotnet10([string]$InstallRoot) {
+    $candidates = @()
+    foreach ($command in @(Get-Command dotnet.exe -All -ErrorAction SilentlyContinue)) { $candidates += $command.Source }
+    foreach ($root in @([Environment]::GetEnvironmentVariable('DOTNET_ROOT_X64', 'Process'), [Environment]::GetEnvironmentVariable('DOTNET_ROOT', 'Process'))) {
+        if ($root) { $candidates += [IO.Path]::Combine($root, 'dotnet.exe') }
+    }
+    foreach ($folder in @((Join-Path $env:ProgramFiles 'dotnet'), (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'), (Join-Path $env:USERPROFILE '.dotnet'))) {
+        if ($folder) { $candidates += [IO.Path]::Combine($folder, 'dotnet.exe') }
+    }
+    $marker = [IO.Path]::Combine($InstallRoot, 'dotnet-root.txt')
+    if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        $previousRoot = [IO.File]::ReadAllText($marker).Trim()
+        if ($previousRoot) { $candidates += [IO.Path]::Combine($previousRoot, 'dotnet.exe') }
+    }
+    foreach ($candidate in @($candidates | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf) -or -not (Test-BootstrapX64Executable $candidate)) { continue }
+        try {
+            $root = Get-DotnetRootFromRuntimeList @(& $candidate --list-runtimes 2>$null)
+            if ($root) { Write-BootstrapStatus "复用现有 .NET 10 Runtime：$root"; return $root }
+        } catch { }
+    }
+    return $null
+}
+
+function Install-DotnetRuntime([string]$Destination, [string]$Stage) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Write-BootstrapStatus '未检测到 .NET 10 Runtime，正在单独下载官方运行时。'
+    $metadataPath = [IO.Path]::Combine($Stage, 'dotnet-releases.json')
+    Invoke-BootstrapDownload 'https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/10.0/releases.json' $metadataPath
+    $metadata = [IO.File]::ReadAllText($metadataPath) | ConvertFrom-Json
+    $file = Get-DotnetRuntimeFile $metadata
+    if (-not $file) { throw '官方 .NET 10 发布清单缺少 Windows x64 Runtime。' }
+    $uri = [Uri]$file.url
+    $archive = [IO.Path]::Combine($Stage, 'dotnet-runtime.zip')
+    Invoke-BootstrapDownload $uri.AbsoluteUri $archive
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ine $file.hash) { throw '官方 .NET 10 Runtime 校验失败。' }
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $Destination)
+    if (-not (Test-Path -LiteralPath ([IO.Path]::Combine($Destination, 'dotnet.exe')) -PathType Leaf) -or
+        -not (Test-Path -LiteralPath ([IO.Path]::Combine($Destination, 'shared\Microsoft.NETCore.App')) -PathType Container)) { throw '解压后的 .NET 10 Runtime 不完整。' }
+    Write-BootstrapStatus '官方 .NET 10 Runtime 已校验并准备完成。'
+}
+
 function Complete-BootstrapFiles([string]$Root, [switch]$Rollback) {
     $Root = Get-BootstrapNativePath $Root
     $backup = [IO.Path]::Combine($Root, '.online-rollback')
@@ -180,6 +283,7 @@ function Install-BootstrapFiles([string]$Source, [string]$Destination) {
             $target = [IO.Path]::Combine($Destination, $name)
             if ($name -in $original) { Move-Item -LiteralPath $target -Destination ([IO.Path]::Combine($backup, $name)) }
             $inputFile = [IO.Path]::Combine($Source, $name)
+            if ($name -eq 'dotnet-root.txt' -and -not (Test-Path -LiteralPath $inputFile)) { continue }
             if (-not (Test-Path -LiteralPath $inputFile)) { throw "在线安装配套缺失：$name" }
             Copy-Item -LiteralPath $inputFile -Destination $target -Recurse
             if (-not (Test-Path -LiteralPath $target)) { throw "在线安装配套未复制：$name" }
@@ -208,18 +312,23 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
     $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('ab-online-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)))
     New-Item -ItemType Directory -Force $stage | Out-Null
     try {
-        Write-BootstrapStatus '正在查询并下载官方 Node.js 运行环境。'
-        $sums = [IO.Path]::Combine($stage, 'SHASUMS256.txt')
-        Invoke-BootstrapDownload 'https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt' $sums
-        $match = [regex]::Match([IO.File]::ReadAllText($sums), '(?m)^([a-f0-9]{64})\s+(node-v[0-9.]+-win-x64.zip)\r?$')
-        if (-not $match.Success) { throw '官方 Node.js 校验清单缺少 Windows x64 归档。' }
-        $archive = [IO.Path]::Combine($stage, $match.Groups[2].Value)
-        Invoke-BootstrapDownload ('https://nodejs.org/dist/latest-v22.x/' + $match.Groups[2].Value) $archive
-        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $match.Groups[1].Value) { throw '官方 Node.js 归档校验失败。' }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::ExtractToDirectory($archive, ([IO.Path]::Combine($stage, 'node-runtime')))
-        $runtime = Join-Path ([IO.Path]::Combine($stage, 'node-runtime')) ($match.Groups[2].Value -replace '\.zip$', '')
-        $node = [IO.Path]::Combine($runtime, 'node.exe'); $npm = [IO.Path]::Combine($runtime, 'node_modules\npm\bin\npm-cli.js')
+        $nodeInfo = Find-CompatibleNode $Root
+        if (-not $nodeInfo) {
+            Write-BootstrapStatus '未检测到 Node.js 22.16.0 或更高版本，正在下载官方 Node.js。'
+            $sums = [IO.Path]::Combine($stage, 'SHASUMS256.txt')
+            Invoke-BootstrapDownload 'https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt' $sums
+            $match = [regex]::Match([IO.File]::ReadAllText($sums), '(?m)^([a-f0-9]{64})\s+(node-v[0-9.]+-win-x64.zip)\r?$')
+            if (-not $match.Success) { throw '官方 Node.js 校验清单缺少 Windows x64 归档。' }
+            $archive = [IO.Path]::Combine($stage, $match.Groups[2].Value)
+            Invoke-BootstrapDownload ('https://nodejs.org/dist/latest-v22.x/' + $match.Groups[2].Value) $archive
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $match.Groups[1].Value) { throw '官方 Node.js 归档校验失败。' }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $nodeExtract = [IO.Path]::Combine($stage, 'node-runtime'); [IO.Compression.ZipFile]::ExtractToDirectory($archive, $nodeExtract)
+            $nodeRoot = Join-Path $nodeExtract ($match.Groups[2].Value -replace '\.zip$', '')
+            $nodeInfo = @{ Node = [IO.Path]::Combine($nodeRoot, 'node.exe'); Npm = [IO.Path]::Combine($nodeRoot, 'node_modules\npm\bin\npm-cli.js'); Source = 'download' }
+        }
+        $node = $nodeInfo.Node; $npm = $nodeInfo.Npm
+        if ($nodeInfo.Source -eq 'download') { Write-BootstrapStatus '已下载并校验 Node.js 运行环境，将仅复制 Node 与 npm 必需文件。' }
         Write-BootstrapStatus '正在从 npm 下载最新 Agent Bridge 桌面和首次安装配套；完成后继续原安装向导。'
         $download = [IO.Path]::Combine($stage, 'npm')
         New-Item -ItemType Directory $download | Out-Null
@@ -250,6 +359,19 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
             if ($manifest.protocolVersion -ne 1 -or $manifest.version -ne $metadata.version -or $manifest.rid -ne 'win-x64' -or $manifest.sourceCommit -notmatch '^[a-f0-9]{40}$') { throw '桌面与安装配套清单版本无效。' }
         }
         if ($desktopManifest.sourceCommit -ne $setupManifest.sourceCommit) { throw '桌面与安装配套源码不一致。' }
+        $dotnetRoot = $null; $dotnetLocal = $false; $dotnetDownload = $null
+        if ($desktopManifest.runtime) {
+            if ($desktopManifest.runtime.framework -ne 'Microsoft.NETCore.App' -or $desktopManifest.runtime.minimumVersion -ne '10.0.0') { throw '桌面运行时要求清单无效。' }
+            $dotnetRoot = Find-InstalledDotnet10 $Root
+            if (-not $dotnetRoot) {
+                $dotnetDownload = [IO.Path]::Combine($stage, 'dotnet-runtime')
+                Install-DotnetRuntime $dotnetDownload $stage
+                $dotnetLocal = $true
+            } else {
+                $standardRoots = @((Join-Path $env:ProgramFiles 'dotnet')) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') }
+                $dotnetLocal = -not ($standardRoots -contains [IO.Path]::GetFullPath($dotnetRoot).TrimEnd('\'))
+            }
+        }
         Write-BootstrapStatus ('正在校验桌面 {0} 与全部配套文件。' -f $metadata.version)
         Test-BootstrapFiles $desktop $desktopManifest.files
         Test-BootstrapFiles $setup $setupManifest.files
@@ -261,7 +383,20 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
         }
         $prepared = [IO.Path]::Combine($stage, 'prepared'); New-Item -ItemType Directory $prepared | Out-Null
         foreach ($name in @('node', 'node_modules', 'mobile', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1')) { Copy-Item -LiteralPath (Get-BootstrapNativePath ([IO.Path]::Combine($setup, $name))) -Destination (Get-BootstrapNativePath ([IO.Path]::Combine($prepared, $name))) -Recurse }
-        Move-Item -LiteralPath $runtime -Destination ([IO.Path]::Combine($prepared, 'runtime'))
+        $preparedRuntime = [IO.Path]::Combine($prepared, 'runtime'); New-Item -ItemType Directory $preparedRuntime | Out-Null
+        Copy-Item -LiteralPath $node -Destination ([IO.Path]::Combine($preparedRuntime, 'node.exe'))
+        $npmRoot = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($npm))
+        New-Item -ItemType Directory -Force ([IO.Path]::Combine($preparedRuntime, 'node_modules')) | Out-Null
+        Copy-Item -LiteralPath $npmRoot -Destination ([IO.Path]::Combine($preparedRuntime, 'node_modules', 'npm')) -Recurse
+        if ($dotnetLocal) {
+            $localDotnet = [IO.Path]::Combine($preparedRuntime, 'dotnet'); New-Item -ItemType Directory -Force $localDotnet | Out-Null
+            $dotnetSource = if ($dotnetDownload) { $dotnetDownload } else { $dotnetRoot }
+            foreach ($name in @('dotnet.exe', 'host')) { Copy-Item -LiteralPath ([IO.Path]::Combine($dotnetSource, $name)) -Destination $localDotnet -Recurse }
+            $shared = [IO.Path]::Combine($localDotnet, 'shared', 'Microsoft.NETCore.App'); New-Item -ItemType Directory -Force $shared | Out-Null
+            Get-ChildItem -LiteralPath ([IO.Path]::Combine($dotnetSource, 'shared', 'Microsoft.NETCore.App')) -Directory | Where-Object { $_.Name -match '^10\.\d+\.\d+$' } | Copy-Item -Destination $shared -Recurse
+            $dotnetRoot = [IO.Path]::Combine([IO.Path]::GetFullPath($Root), 'runtime', 'dotnet')
+        }
+        if ($dotnetRoot) { [IO.File]::WriteAllText(([IO.Path]::Combine($prepared, 'dotnet-root.txt')), $dotnetRoot, [Text.UTF8Encoding]::new($false)) }
         Move-Item -LiteralPath $desktop -Destination ([IO.Path]::Combine($prepared, 'desktop'))
         $source = [IO.File]::ReadAllText(([IO.Path]::Combine($prepared, 'install-source.json'))) | ConvertFrom-Json
         $source | Add-Member -NotePropertyName packaging -NotePropertyValue 'msi-online' -Force
@@ -276,7 +411,7 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
     finally { try { Remove-Item -LiteralPath (Get-BootstrapNativePath $stage) -Recurse -Force } catch { Write-BootstrapStatus ('下载暂存目录未清理，请保留日志后处理：' + $stage) } }
 }
 
-$script:payloadNames = @('runtime', 'node', 'node_modules', 'mobile', 'desktop', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1', '.online-desktop.json')
+$script:payloadNames = @('runtime', 'node', 'node_modules', 'mobile', 'desktop', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1', '.online-desktop.json', 'dotnet-root.txt')
 
 # 点源加载供隔离测试复用函数，不执行下载或修改安装。
 if ($MyInvocation.InvocationName -eq '.') { return }
