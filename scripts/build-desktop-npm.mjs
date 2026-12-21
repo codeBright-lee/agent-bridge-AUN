@@ -1,5 +1,7 @@
 // 将同一源码提交构建的完整 Windows 桌面目录封装为独立 npm 发布包。
-import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +24,15 @@ export async function writeDesktopSetup(project, portable, output, portableManif
   await writeFile(join(output, "setup", "setup-build.json"), JSON.stringify({ protocolVersion: 1, version, rid: portableManifest.rid, sourceCommit: portableManifest.sourceCommit, files }, null, 2));
 }
 
+export async function archiveDesktopSetup(output) {
+  const setup = join(output, "setup"), archive = join(output, "setup.zip");
+  if (process.platform === "win32") {
+    const code = "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:BRIDGE_SETUP_SOURCE, $env:BRIDGE_SETUP_ARCHIVE)";
+    await promisify(execFile)(join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(code, "utf16le").toString("base64")], { windowsHide: true, timeout: 300_000, env: { ...process.env, BRIDGE_SETUP_SOURCE: setup, BRIDGE_SETUP_ARCHIVE: archive } });
+  } else await promisify(execFile)("7z", ["a", "-tzip", "-mx=5", archive, "."], { cwd: setup, timeout: 300_000 });
+  await rm(setup, { recursive: true });
+}
+
 export async function buildDesktopNpm(project, desktop, output, sourceCommit, portable) {
   const manifest = await verifyDesktopPayload(project, desktop, sourceCommit);
   const portableManifest = portable ? await verifyDesktopPortable(project, portable, sourceCommit) : undefined;
@@ -30,18 +41,22 @@ export async function buildDesktopNpm(project, desktop, output, sourceCommit, po
   if ((await readdir(output)).length) throw new Error("桌面 npm 输出必须是空目录。");
   await cp(desktop, join(output, "payload"), { recursive: true });
   await verifyDesktopPayload(project, join(output, "payload"), sourceCommit);
-  if (portableManifest) await writeDesktopSetup(project, portable, output, portableManifest, manifest.version);
+  if (portableManifest) {
+    await writeDesktopSetup(project, portable, output, portableManifest, manifest.version);
+    // npm 会过滤依赖的点文件，归档保留配套清单中的全部文件。
+    await archiveDesktopSetup(output);
+  }
   const metadata = {
     name: "agent-bridge-desktop-win32-x64", version: manifest.version,
     description: "Agent Bridge Windows x64 桌面程序、自包含运行时及配套维护命令。",
-    os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", ...(portableManifest ? ["setup/"] : []), "README.md"],
+    os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", ...(portableManifest ? ["setup.zip"] : []), "README.md"],
     publishConfig: { access: "public", registry: "https://registry.npmjs.org" },
     repository: { type: "git", url: "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
     gitHead: sourceCommit,
-    agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", sourceCommit, ...(portableManifest ? { onlineSetup: "setup/setup-build.json" } : {}) }
+    agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", sourceCommit, ...(portableManifest ? { onlineSetup: "setup.zip" } : {}) }
   };
   await writeFile(join(output, "package.json"), JSON.stringify(metadata, null, 2) + "\n");
-  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包的 payload/ 包含完整 EXE、应用 DLL、Avalonia、.NET 运行时和同版本维护命令；setup/ 提供在线首次安装所需的维护模块、手机共享、生产依赖和辅助程序。由在线 MSI 或桌面更新器下载、校验，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。Node.js 由在线安装器从官方网站获取。\n\n日常桌面更新仍只切换 payload/，沿用首次安装的 Node、共享配套、身份与后台目录。首次安装请使用本工程在线 Windows 安装包，安装时下载最新桌面后继续原安装向导；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
+  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包的 payload/ 包含完整 EXE、应用 DLL、Avalonia、.NET 运行时和同版本维护命令；setup.zip 提供在线首次安装所需的维护模块、手机共享、生产依赖和辅助程序。由在线 MSI 或桌面更新器下载、校验，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。Node.js 由在线安装器从官方网站获取。\n\n日常桌面更新仍只切换 payload/，沿用首次安装的 Node、共享配套、身份与后台目录。首次安装请使用本工程在线 Windows 安装包，安装时下载最新桌面后继续原安装向导；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
   return metadata;
 }
 

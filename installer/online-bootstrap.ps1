@@ -16,24 +16,31 @@ function Write-BootstrapStatus([string]$Message) {
 
 function Get-BootstrapPath([string]$Root, [string]$Name) {
     if (-not $Name -or $Name.Contains('\') -or $Name -match '[<>:"|?*\x00-\x1f]' -or @($Name.Split('/') | Where-Object { -not $_ -or $_ -eq '.' -or $_ -eq '..' -or $_.EndsWith('.') -or $_.EndsWith(' ') }).Count) { throw "下载清单路径无效：$Name" }
-    $full = [IO.Path]::GetFullPath((Join-Path $Root $Name))
+    $full = [IO.Path]::GetFullPath(([IO.Path]::Combine($Root, $Name)))
     if (-not $full.StartsWith([IO.Path]::GetFullPath($Root).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw '下载清单超出程序目录。' }
     return $full
+}
+
+function Get-BootstrapNativePath([string]$Path) {
+    if ($Path.StartsWith('\\?\')) { return $Path }
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($full.StartsWith('\\')) { return '\\?\UNC\' + $full.Substring(2) }
+    return '\\?\' + $full
 }
 
 function Test-BootstrapFiles([string]$Root, $Files) {
     if (-not $Files -or -not @($Files.PSObject.Properties).Count) { throw '下载文件清单为空。' }
     $expected = @{}
     foreach ($item in $Files.PSObject.Properties) {
-        $file = Get-BootstrapPath $Root $item.Name
+        $file = Get-BootstrapNativePath (Get-BootstrapPath $Root $item.Name)
         if ($expected.ContainsKey($item.Name) -or $item.Value -notmatch '^[a-f0-9]{64}$') { throw '下载文件清单重复或摘要无效。' }
         $expected[$item.Name] = $true
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $item.Value) { throw "下载文件校验失败：$($item.Name)" }
     }
-    foreach ($item in Get-ChildItem -LiteralPath $Root -Recurse -Force) {
+    foreach ($item in Get-ChildItem -LiteralPath (Get-BootstrapNativePath $Root) -Recurse -Force) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '下载载荷不接受目录或文件链接。' }
         if (-not $item.PSIsContainer) {
-            $name = $item.FullName.Substring([IO.Path]::GetFullPath($Root).TrimEnd('\').Length + 1).Replace('\', '/')
+            $name = $item.FullName.Substring((Get-BootstrapNativePath $Root).TrimEnd('\').Length + 1).Replace('\', '/')
             if ($name -notin @('desktop-build.json', 'setup-build.json') -and -not $expected.ContainsKey($name)) { throw "下载载荷混入清单外文件：$name" }
         }
     }
@@ -76,13 +83,14 @@ function Invoke-BootstrapProcess([string]$Exe, [string[]]$Arguments) {
 }
 
 function Complete-BootstrapFiles([string]$Root, [switch]$Rollback) {
-    $backup = Join-Path $Root '.online-rollback'
+    $Root = Get-BootstrapNativePath $Root
+    $backup = [IO.Path]::Combine($Root, '.online-rollback')
     if (-not (Test-Path -LiteralPath $backup)) { return }
-    $state = [IO.File]::ReadAllText((Join-Path $backup 'state.json')) | ConvertFrom-Json
+    $state = [IO.File]::ReadAllText(([IO.Path]::Combine($backup, 'state.json'))) | ConvertFrom-Json
     if (@($state.original | Where-Object { $_ -notin $script:payloadNames }).Count) { throw '在线恢复清单无效，已保留备份。' }
     if ($Rollback) {
         foreach ($name in $script:payloadNames) {
-            $saved = Join-Path $backup $name; $target = Join-Path $Root $name
+            $saved = [IO.Path]::Combine($backup, $name); $target = [IO.Path]::Combine($Root, $name)
             if (Test-Path -LiteralPath $saved) {
                 if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
                 Move-Item -LiteralPath $saved -Destination $target
@@ -93,16 +101,17 @@ function Complete-BootstrapFiles([string]$Root, [switch]$Rollback) {
 }
 
 function Install-BootstrapFiles([string]$Source, [string]$Destination) {
-    $backup = Join-Path $Destination '.online-rollback'
+    $Source = Get-BootstrapNativePath $Source; $Destination = Get-BootstrapNativePath $Destination
+    $backup = [IO.Path]::Combine($Destination, '.online-rollback')
     if (Test-Path -LiteralPath $backup) { throw "上次安装备份尚未处理，请保留并核对：$backup" }
     New-Item -ItemType Directory -Force $backup | Out-Null
-    $original = @($script:payloadNames | Where-Object { Test-Path -LiteralPath (Join-Path $Destination $_) })
-    [IO.File]::WriteAllText((Join-Path $backup 'state.json'), (@{ original = $original } | ConvertTo-Json))
+    $original = @($script:payloadNames | Where-Object { Test-Path -LiteralPath ([IO.Path]::Combine($Destination, $_)) })
+    [IO.File]::WriteAllText(([IO.Path]::Combine($backup, 'state.json')), (@{ original = $original } | ConvertTo-Json))
     try {
         foreach ($name in $script:payloadNames) {
-            $target = Join-Path $Destination $name
-            if ($name -in $original) { Move-Item -LiteralPath $target -Destination (Join-Path $backup $name) }
-            Move-Item -LiteralPath (Join-Path $Source $name) -Destination $target
+            $target = [IO.Path]::Combine($Destination, $name)
+            if ($name -in $original) { Move-Item -LiteralPath $target -Destination ([IO.Path]::Combine($backup, $name)) }
+            Copy-Item -LiteralPath ([IO.Path]::Combine($Source, $name)) -Destination $target -Recurse
         }
     } catch {
         $failure = $_
@@ -113,44 +122,47 @@ function Install-BootstrapFiles([string]$Source, [string]$Destination) {
 }
 
 function Remove-BootstrapFiles([string]$Root) {
-    $marker = Join-Path $Root '.online-desktop.json'
+    $Root = Get-BootstrapNativePath $Root
+    $marker = [IO.Path]::Combine($Root, '.online-desktop.json')
     if (-not (Test-Path -LiteralPath $marker)) { return }
     $data = [IO.File]::ReadAllText($marker) | ConvertFrom-Json
     if ($data.packageName -ne 'agent-bridge-desktop-win32-x64' -or $data.version -notmatch '^\d+\.\d+\.\d+$') { throw '在线安装来源无效，未删除程序文件。' }
     foreach ($name in $script:payloadNames) {
-        $target = Join-Path $Root $name
+        $target = [IO.Path]::Combine($Root, $name)
         if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     }
 }
 
 function Install-OnlineDesktop([string]$Root, [string]$Version) {
-    $stage = Join-Path $Root ('.online-download-' + [Guid]::NewGuid().ToString('N'))
+    $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('ab-online-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)))
     New-Item -ItemType Directory -Force $stage | Out-Null
     try {
         Write-BootstrapStatus '正在查询并下载官方 Node.js 运行环境。'
-        $sums = Join-Path $stage 'SHASUMS256.txt'
+        $sums = [IO.Path]::Combine($stage, 'SHASUMS256.txt')
         Invoke-BootstrapDownload 'https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt' $sums
         $match = [regex]::Match([IO.File]::ReadAllText($sums), '(?m)^([a-f0-9]{64})\s+(node-v[0-9.]+-win-x64.zip)\r?$')
         if (-not $match.Success) { throw '官方 Node.js 校验清单缺少 Windows x64 归档。' }
-        $archive = Join-Path $stage $match.Groups[2].Value
+        $archive = [IO.Path]::Combine($stage, $match.Groups[2].Value)
         Invoke-BootstrapDownload ('https://nodejs.org/dist/latest-v22.x/' + $match.Groups[2].Value) $archive
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $match.Groups[1].Value) { throw '官方 Node.js 归档校验失败。' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::ExtractToDirectory($archive, (Join-Path $stage 'node-runtime'))
-        $runtime = Join-Path (Join-Path $stage 'node-runtime') ($match.Groups[2].Value -replace '\.zip$', '')
-        $node = Join-Path $runtime 'node.exe'; $npm = Join-Path $runtime 'node_modules\npm\bin\npm-cli.js'
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, ([IO.Path]::Combine($stage, 'node-runtime')))
+        $runtime = Join-Path ([IO.Path]::Combine($stage, 'node-runtime')) ($match.Groups[2].Value -replace '\.zip$', '')
+        $node = [IO.Path]::Combine($runtime, 'node.exe'); $npm = [IO.Path]::Combine($runtime, 'node_modules\npm\bin\npm-cli.js')
         Write-BootstrapStatus '正在从 npm 下载最新 Agent Bridge 桌面和首次安装配套；完成后继续原安装向导。'
-        $download = Join-Path $stage 'npm'
+        $download = [IO.Path]::Combine($stage, 'npm')
         New-Item -ItemType Directory $download | Out-Null
-        [IO.File]::WriteAllText((Join-Path $download 'package.json'), '{"name":"agent-bridge-online-download","version":"1.0.0","private":true}')
+        [IO.File]::WriteAllText(([IO.Path]::Combine($download, 'package.json')), '{"name":"agent-bridge-online-download","version":"1.0.0","private":true}')
         Invoke-BootstrapProcess $node @($npm, 'install', '--prefix', $download, 'agent-bridge-desktop-win32-x64@latest', '--registry=https://registry.npmjs.org', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--prefer-online', '--engine-strict')
-        $package = Join-Path $download 'node_modules\agent-bridge-desktop-win32-x64'
-        $metadata = [IO.File]::ReadAllText((Join-Path $package 'package.json')) | ConvertFrom-Json
+        $package = [IO.Path]::Combine($download, 'node_modules\agent-bridge-desktop-win32-x64')
+        $metadata = [IO.File]::ReadAllText(([IO.Path]::Combine($package, 'package.json'))) | ConvertFrom-Json
         if ($metadata.name -ne 'agent-bridge-desktop-win32-x64' -or $metadata.version -notmatch '^\d+\.\d+\.\d+$') { throw '下载的桌面包名称或版本无效。' }
-        $desktop = Join-Path $package 'payload'; $setup = Join-Path $package 'setup'
-        if (-not (Test-Path -LiteralPath (Join-Path $setup 'setup-build.json'))) { throw 'npm 最新桌面包尚未提供在线安装配套，请等待完整桌面包发布后重试；未使用旧内嵌文件。' }
-        $desktopManifest = [IO.File]::ReadAllText((Join-Path $desktop 'desktop-build.json')) | ConvertFrom-Json
-        $setupManifest = [IO.File]::ReadAllText((Join-Path $setup 'setup-build.json')) | ConvertFrom-Json
+        $desktop = [IO.Path]::Combine($package, 'payload'); $setup = [IO.Path]::Combine($stage, 'setup')
+        $setupArchive = [IO.Path]::Combine($package, 'setup.zip')
+        if (Test-Path -LiteralPath $setupArchive) { [IO.Compression.ZipFile]::ExtractToDirectory($setupArchive, $setup) }
+        if (-not (Test-Path -LiteralPath ([IO.Path]::Combine($setup, 'setup-build.json')))) { throw 'npm 最新桌面包尚未提供在线安装配套，请等待完整桌面包发布后重试；未使用旧内嵌文件。' }
+        $desktopManifest = [IO.File]::ReadAllText(([IO.Path]::Combine($desktop, 'desktop-build.json'))) | ConvertFrom-Json
+        $setupManifest = [IO.File]::ReadAllText(([IO.Path]::Combine($setup, 'setup-build.json'))) | ConvertFrom-Json
         foreach ($manifest in @($desktopManifest, $setupManifest)) {
             if ($manifest.protocolVersion -ne 1 -or $manifest.version -ne $metadata.version -or $manifest.rid -ne 'win-x64' -or $manifest.sourceCommit -notmatch '^[a-f0-9]{40}$') { throw '桌面与安装配套清单版本无效。' }
         }
@@ -164,20 +176,21 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
         foreach ($name in @('node/entry.js', 'node/desktop.js', 'node/desktop-acp.js', 'node_modules/ws/package.json', 'node_modules/qrcode/package.json', 'mobile/server/bin.mjs', 'mobile/runtime/node.exe', 'mobile/provenance.json', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1')) {
             if (-not $setupManifest.files.PSObject.Properties[$name]) { throw "在线安装配套缺少必需文件：$name" }
         }
-        $prepared = Join-Path $stage 'prepared'; New-Item -ItemType Directory $prepared | Out-Null
-        foreach ($name in @('node', 'node_modules', 'mobile', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1')) { Copy-Item -LiteralPath (Join-Path $setup $name) -Destination (Join-Path $prepared $name) -Recurse }
-        Move-Item -LiteralPath $runtime -Destination (Join-Path $prepared 'runtime')
-        Move-Item -LiteralPath $desktop -Destination (Join-Path $prepared 'desktop')
-        $source = [IO.File]::ReadAllText((Join-Path $prepared 'install-source.json')) | ConvertFrom-Json
+        $prepared = [IO.Path]::Combine($stage, 'prepared'); New-Item -ItemType Directory $prepared | Out-Null
+        foreach ($name in @('node', 'node_modules', 'mobile', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1')) { Copy-Item -LiteralPath (Get-BootstrapNativePath ([IO.Path]::Combine($setup, $name))) -Destination (Get-BootstrapNativePath ([IO.Path]::Combine($prepared, $name))) -Recurse }
+        Move-Item -LiteralPath $runtime -Destination ([IO.Path]::Combine($prepared, 'runtime'))
+        Move-Item -LiteralPath $desktop -Destination ([IO.Path]::Combine($prepared, 'desktop'))
+        $source = [IO.File]::ReadAllText(([IO.Path]::Combine($prepared, 'install-source.json'))) | ConvertFrom-Json
         $source | Add-Member -NotePropertyName packaging -NotePropertyValue 'msi-online' -Force
         $source | Add-Member -NotePropertyName installerVersion -NotePropertyValue $Version -Force
         $source | Add-Member -NotePropertyName onlineDesktop -NotePropertyValue $true -Force
-        [IO.File]::WriteAllText((Join-Path $prepared 'install-source.json'), ($source | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
-        [IO.File]::WriteAllText((Join-Path $prepared '.online-desktop.json'), (@{ packageName = $metadata.name; version = $metadata.version } | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText(([IO.Path]::Combine($prepared, 'install-source.json')), ($source | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText(([IO.Path]::Combine($prepared, '.online-desktop.json')), (@{ packageName = $metadata.name; version = $metadata.version } | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
         Install-BootstrapFiles $prepared $Root
         if (-not $Transactional) { Complete-BootstrapFiles $Root }
         Write-BootstrapStatus ('桌面 {0} 下载并校验完成，即将继续原安装向导。' -f $metadata.version)
-    } finally { Remove-Item -LiteralPath $stage -Recurse -Force }
+    } catch { Write-BootstrapStatus $_.Exception.ToString(); throw }
+    finally { try { Remove-Item -LiteralPath (Get-BootstrapNativePath $stage) -Recurse -Force } catch { Write-BootstrapStatus ('下载暂存目录未清理，请保留日志后处理：' + $stage) } }
 }
 
 $script:payloadNames = @('runtime', 'node', 'node_modules', 'mobile', 'desktop', 'windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1', '.online-desktop.json')
@@ -190,7 +203,7 @@ try {
     $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
     $logDirectory = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun'
     New-Item -ItemType Directory -Force $logDirectory | Out-Null
-    $script:log = Join-Path $logDirectory 'maintenance.log'
+    $script:log = [IO.Path]::Combine($logDirectory, 'maintenance.log')
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     if ($Operation -eq 'cleanup') { Remove-BootstrapFiles $InstallRoot; exit 0 }
     if ($Operation -eq 'rollback') { Complete-BootstrapFiles $InstallRoot -Rollback; exit 0 }

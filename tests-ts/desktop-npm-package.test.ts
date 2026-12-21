@@ -65,3 +65,25 @@ test("MSI 成功初始化后以托盘模式启动，卸载清理独立更新目�
   assert.match(wxs, /Id="RemoveDesktopUpdates"[^>]*--remove-desktop-updates/);
   assert.match(wxs, /Action="RemoveDesktopUpdates" Before="CleanupBridge"/);
 });
+
+test("首次安装配套归档保留 npm 会过滤的依赖文件", async () => {
+  const { archiveDesktopSetup } = await (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop-npm.mjs")).href);
+  const root = await mkdtemp(join(tmpdir(), "desktop-setup-archive-"));
+  try {
+    const setup = join(root, "setup"); await mkdir(setup);
+    await writeFile(join(setup, ".npmignore"), "依赖原文件");
+    await writeFile(join(setup, "setup-build.json"), "{}");
+    await archiveDesktopSetup(root);
+    assert.ok((await readFile(join(root, "setup.zip"))).length > 0);
+    await assert.rejects(readFile(join(setup, ".npmignore")), { code: "ENOENT" });
+    const { execFile } = await import("node:child_process"), { promisify } = await import("node:util");
+    if (process.platform === "win32") {
+      const code = "Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead($env:BRIDGE_SETUP_ARCHIVE); try { $r=[IO.StreamReader]::new($z.GetEntry('.npmignore').Open()); try { [Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($r.ReadToEnd()) } finally { $r.Dispose() } } finally { $z.Dispose() }";
+      const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(code, "utf16le").toString("base64")], { env: { ...process.env, BRIDGE_SETUP_ARCHIVE: join(root, "setup.zip") } });
+      assert.equal(stdout.replace(/^\uFEFF/, ""), "依赖原文件");
+    } else {
+      const { stdout } = await promisify(execFile)("7z", ["x", "-so", join(root, "setup.zip"), ".npmignore"]);
+      assert.equal(stdout, "依赖原文件");
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

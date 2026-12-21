@@ -15,6 +15,16 @@ try {
     try { Test-BootstrapFiles $payload ([pscustomobject]@{ 'entry.js' = $hash }) } catch { $rejected = $true }
     Assert-Online $rejected '必须拒绝文件摘要不一致。'
 
+    $deepName = ((@('目录1234567890') * 20) -join '/') + '/entry.js'
+    $deepFile = Get-BootstrapNativePath (Get-BootstrapPath $payload $deepName)
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($deepFile)) | Out-Null
+    [IO.File]::WriteAllText($deepFile, '深层目录')
+    [IO.File]::WriteAllText((Join-Path $payload 'entry.js'), '维护文件')
+    $deepFiles = [pscustomobject]@{ 'entry.js' = $hash }
+    $deepFiles | Add-Member -NotePropertyName $deepName -NotePropertyValue ((Get-FileHash -LiteralPath $deepFile).Hash.ToLowerInvariant())
+    Test-BootstrapFiles $payload $deepFiles
+    Remove-Item -LiteralPath (Get-BootstrapNativePath $payload) -Recurse -Force
+
     $source = Join-Path $root 'source'; $destination = Join-Path $root '自选 程序目录'
     New-Item -ItemType Directory $source, $destination | Out-Null
     foreach ($name in @('runtime', 'node', 'node_modules', 'mobile', 'desktop')) {
