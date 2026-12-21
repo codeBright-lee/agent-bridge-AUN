@@ -189,19 +189,19 @@ export class DesktopInspection {
           const turn = read.messages.find((item: any) => item.role === "user" && item.id === agent.batchId && item.text === agent.question);
           observed ||= !!turn;
           const currentReplies = read.messages.filter((item: any) => item.role === "assistant" && typeof item.text === "string"
-            && item.id === agent.batchId + ":" + createHash("sha256").update(item.text).digest("hex").slice(0, 12) && Number.isFinite(item.timestamp) && item.timestamp <= deadline);
+            && typeof item.id === "string" && item.id.startsWith(agent.batchId + ":") && Number.isFinite(item.timestamp) && item.timestamp <= deadline);
           let newReply = false;
           for (const reply of currentReplies) if (!replies.has(reply.id)) {
             replies.set(reply.id, { text: reply.text, timestamp: reply.timestamp }); newReply = true;
           }
           if (newReply) {
             lastReplyAt = Date.now(); agent.replies = [...replies.values()].map(reply => reply.text);
-            agent.reply = [...replies.values()].at(-1)!.text; await persist(agent);
+            agent.reply = turn?.streaming ? agent.replies.join("") : agent.replies.at(-1)!; await persist(agent);
           }
           if (turn?.status === "failed") { agent.status = "error"; agent.error = String(turn.error ?? "消息处理失败。").slice(0, 4096); return; }
           const latest = [...replies.values()].at(-1);
           if (latest && turn && turn.status === "completed" && (turn.collecting === false || Date.now() - lastReplyAt >= this.quietMs)) {
-            agent.reply = latest.text; agent.status = latest.text === agent.expected ? "passed" : "wrong"; delete agent.error; return;
+            agent.status = agent.reply === agent.expected ? "passed" : "wrong"; delete agent.error; return;
           }
           if (!turn || turn.status === "unknown" || read.error) { uncertain = true; agent.error = String(read.error ?? turn?.error ?? "原发送结果未知，不会重发。").slice(0, 4096); }
         } catch (error) {
@@ -212,7 +212,7 @@ export class DesktopInspection {
         if (Date.now() < deadline) await delay(Math.min(this.pollMs, deadline - Date.now()));
       }
       if (agent.replies?.length && observed) {
-        agent.reply = agent.replies.at(-1)!; agent.status = agent.reply === agent.expected ? "passed" : "wrong"; delete agent.error; return;
+        agent.status = agent.reply === agent.expected ? "passed" : "wrong"; delete agent.error; return;
       }
       agent.status = uncertain ? "unknown" : "timeout";
       agent.error ??= uncertain ? "发送或查询证据不足，无法判定目标结果；不会重发。" : "180 秒观察窗口内没有收到本批次的认证回复。";
