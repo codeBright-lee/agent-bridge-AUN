@@ -38,7 +38,7 @@ interface Request {
   proofId?: string; qrProof?: { version: 1; token: string };
   reciprocal?: { invite: Invite; result?: InviteResult };
 }
-interface Outbox { id: string; from: string; to: string; binding: FriendBinding; payload: Record<string, unknown>; sent: boolean; initiated?: true; result?: InviteResult; }
+interface Outbox { id: string; from: string; to: string; binding: FriendBinding; payload: Record<string, unknown>; sent: boolean; initiated?: true; result?: InviteResult; localGrant?: "pending" | "applied"; }
 interface State { schemaVersion: 1; inbox: Receipt[]; requests: Request[]; outbox: Outbox[]; }
 export interface FriendAgentView extends Partial<FriendAccessSnapshot> {
   aid: string; pluginId: string; label?: string; ownerAid?: string; canApprove: boolean; error?: string;
@@ -110,6 +110,7 @@ function validRequest(value: unknown): boolean {
 }
 function validOutbox(value: unknown): boolean {
   if (!object(value) || !validId(value.id) || !validBinding(value.binding) || !object(value.payload) || typeof value.sent !== "boolean") return false;
+  if (value.localGrant !== undefined && (!["pending", "applied"].includes(value.localGrant) || !value.initiated || value.result?.status !== "accepted")) return false;
   const payload = value.payload, binding = value.binding;
   if (payload.type === "friend.invite.v1") {
     try { const invite = parseInvite(payload); return (value.initiated === undefined || value.initiated === true)
@@ -254,9 +255,13 @@ export class AunFriends {
       try { await this.applyDecision(request.id); }
       catch (error) { this.port.log("好友决定等待恢复", { id: request.id, code: error instanceof FriendError ? error.code : "FRIEND_UNAVAILABLE" }); }
     }
-    for (const request of this.state.requests.filter(item => item.state === "pending" && this.acceptedOutgoing(item))) {
+    for (const item of this.state.outbox) {
       if (this.closed) return;
-      await this.autoApprove(request.id);
+      if (!item.initiated || item.result?.status !== "accepted" || item.localGrant === "applied") continue;
+      // 旧账本仅补办仍待处理的双向邀请，避免恢复已撤销的历史授权。
+      if (!item.localGrant && !this.state.requests.some(row => this.matchesReverse(item, row))) continue;
+      try { await this.grantOutgoing(item); }
+      catch (error) { this.port.log("主动好友邀请的本机授权等待恢复", { id: item.id, code: error instanceof FriendError ? error.code : "FRIEND_UNAVAILABLE" }); }
     }
     for (const item of this.state.outbox.filter(item => !item.sent)) {
       if (this.closed) return;
@@ -285,7 +290,6 @@ export class AunFriends {
   }
   private async project(id: string): Promise<void> {
     const receipt = this.state.inbox.find(item => item.id === id); if (!receipt || receipt.state !== "pending") return;
-    let autoApproveId: string | undefined;
     if (receipt.payload.type === "friend.invite.result.v1") { await this.projectResult(receipt); return; }
     let invite: Invite, target: string, proofId: string | undefined, qrProof: { version: 1; token: string } | undefined;
     try {
@@ -336,14 +340,11 @@ export class AunFriends {
         ...(proofId ? { proof_id: proofId, qr_proof: qrProof } : {}) };
       if (target !== binding.ownerAid && receipt.payload.type !== "friend.request.v1" && !next.outbox.some(row => row.id === `request-${eventKey}`)) next.outbox.push({ id: `request-${eventKey}`, from: target, to: binding.ownerAid, binding, payload: event, sent: false });
     } else if (binding.canApprove) this.result(next, request, request.state === "expired" ? "expired" : "accepted", Date.now());
-    if (request.state === "pending" && this.acceptedOutgoing(request)) autoApproveId = request.id;
     await this.save(next);
     });
-    await this.autoApprove(autoApproveId);
   }
   private async projectResult(receipt: Receipt): Promise<void> {
     let result: InviteResult, request: Request | undefined, outgoing: Outbox | undefined;
-    let autoApproveId: string | undefined;
     try {
       result = parseResult(receipt.payload);
       outgoing = this.state.outbox.find(row => row.initiated && row.from === receipt.aid && row.to === result.target_aid && row.payload.invite_id === result.invite_id);
@@ -367,36 +368,41 @@ export class AunFriends {
       const next = structuredClone(this.state), saved = outgoing ? next.outbox.find(row => row.id === outgoing!.id)! : next.requests.find(row => row.id === request!.id)!.reciprocal!, item = next.inbox.find(row => row.id === receipt.id)!;
       if (saved.result && digest(saved.result) !== digest(result)) {
         item.state = "quarantined"; item.error = "相同好友申请收到冲突结果";
-      } else { saved.result = result; item.state = "processed"; }
+      } else {
+        if (outgoing && !saved.result && result.status === "accepted") next.outbox.find(row => row.id === outgoing!.id)!.localGrant = "pending";
+        saved.result = result; item.state = "processed";
+      }
       await this.save(next);
     });
-    if (outgoing && result.status === "accepted") {
-      const reverse = this.state.requests.find(row => row.state === "pending" && row.binding.aid === receipt.aid && row.peer === result.target_aid && this.acceptedOutgoing(row));
-      autoApproveId = reverse?.id;
-    }
-    await this.autoApprove(autoApproveId);
   }
 
-  private acceptedOutgoing(request: Pick<Request, "binding" | "peer">): Outbox | undefined {
-    return this.state.outbox.find(row => row.initiated && sameBinding(row.binding, request.binding) && row.from === request.binding.aid && row.to === request.peer
-      && row.payload.type === "friend.invite.v1" && row.result?.status === "accepted");
+  private matchesReverse(item: Outbox, row: Request): boolean {
+    return row.state === "pending" && row.peer === item.to && sameBinding(row.binding, item.binding)
+      && !row.proofId && !row.invite.qr_proof && row.createdAt >= Number(item.payload.created_at_ms) - 60_000 && row.expiresAt > Date.now();
   }
 
-  private async autoApprove(id: string | undefined): Promise<void> {
-    if (!id) return;
-    const request = this.state.requests.find(row => row.id === id);
-    if (!request || request.state !== "pending") return;
-    try {
-      const authorize = async () => {
-        const outgoing = this.acceptedOutgoing(request), result = outgoing?.result;
-        if (!outgoing || !result || !await this.port.verifyResult(request.peer, request.binding.aid, result.responder_aid, result.relation_version)) {
-          throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "原主动邀请的接受结果已无法核验");
-        }
-        await this.current(outgoing.binding, true);
-      };
-      await this.decide(request.binding.aid, id, "approve", undefined, authorize);
+  private async grantOutgoing(item: Outbox): Promise<void> {
+    const { binding, to: peer, result } = item;
+    if (!result || !await this.port.verifyResult(peer, binding.aid, result.responder_aid, result.relation_version)) {
+      throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "原主动邀请的接受结果已无法核验");
     }
-    catch (error) { this.port.log("已接受的好友反向申请等待本机 Owner 恢复", { id, code: error instanceof FriendError ? error.code : "FRIEND_UNAVAILABLE" }); }
+    // 主动发起即表示本机同意，仅同步本机准入，不代替外部 Owner 签发决定。
+    const guard = async () => { await this.current(binding); };
+    await guard();
+    await this.port.menu.approveFriend(binding.aid, peer, binding.ownerAid, binding.association, guard);
+    await this.port.grantManagement?.(binding, peer, guard);
+    const current = await this.current(binding);
+    await this.serial(async () => {
+      const next = structuredClone(this.state);
+      next.outbox.find(row => row.id === item.id)!.localGrant = "applied";
+      for (const row of next.requests.filter(row => this.matchesReverse(item, row))) {
+        row.state = "approved"; row.revision = randomUUID();
+        if (current.canApprove) this.result(next, row, "accepted", Date.now());
+        next.outbox = next.outbox.filter(event => event.sent || event.payload.type !== "friend.request.v1"
+          || (event.payload.invite as Invite).invite_id !== row.invite.invite_id || !sameBinding(event.binding, binding) || event.payload.applicant_aid !== peer);
+      }
+      await this.save(next);
+    });
   }
   private reverseInvite(next: State, request: Request): void {
     if (request.action !== "approve" || request.state !== "approved"
@@ -406,7 +412,7 @@ export class AunFriends {
     const now = Math.max(Date.now(), request.decidedAt!);
     const invite: Invite = { type: "friend.invite.v1", schema_version: 1, invite_id: `friend-invite-${randomUUID()}`,
       applicant_aid: request.binding.aid, target_aid: request.peer, created_at_ms: now, expires_at_ms: now + lifetime,
-      introduction: "已同意你的好友申请。为便于双向通信，现申请添加你为好友，请由你的 Owner 确认。" };
+      introduction: "已同意你的好友申请，现申请添加你为好友以便双向通信。" };
     request.reciprocal = { invite };
     next.outbox.push({ id: `reciprocal-${request.id}`, from: request.binding.aid, to: request.peer, binding: request.binding, payload: { ...invite }, sent: false });
   }

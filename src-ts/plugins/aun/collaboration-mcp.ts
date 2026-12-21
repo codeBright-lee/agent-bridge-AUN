@@ -38,7 +38,7 @@ export const COLLABORATION_TOOLS: readonly CollaborationToolDefinition[] = [
   tool("call", "以本会话身份调用已发现的精确能力；多个设备时须明确选择。", ["providerAid", "abilityPath", "discoveryId", "params"], ["deviceId", "definitionId", "timeoutSeconds"]),
   tool("result", "查询本会话原请求的真实结果，不重新提交业务。", ["requestId"], ["waitSeconds"]),
   tool("friends", "查询当前会话 Agent 的好友白名单、申请和出站邀请。"),
-  tool("friend_invite", "以当前会话 Agent 加密邀请一个 AUN AID；单独发出不写白名单，对方接受后，本机具备 Owner 审批能力时自动批准匹配的反向申请。", ["peerAid"], ["introduction"]),
+  tool("friend_invite", "以当前会话 Agent 加密邀请一个 AUN AID；单独发出不写白名单，对方接受后，核验回执后自动加入本机白名单，无需再次审批。", ["peerAid"], ["introduction"]),
   tool("friend_status", "查询当前会话 Agent 发出的好友邀请状态。", ["inviteId"]),
   tool("friend_approve", "由当前会话 Agent 的真实本机 Owner 批准入站好友申请。", ["requestId"]),
   tool("friend_reject", "由当前会话 Agent 的真实本机 Owner 拒绝入站好友申请。", ["requestId"]),

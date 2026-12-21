@@ -24,7 +24,7 @@ async function fixture() {
   const invite = (id = "invite-1", applicant = peer) => { const now = Date.now(); return { type: "friend.invite.v1", schema_version: 1, invite_id: id, applicant_aid: applicant, target_aid: aid,
     created_at_ms: now, expires_at_ms: now + 3 * 86400000, introduction: "希望添加你为好友" }; };
   const capture = async (payload: any, raw: Record<string, unknown> = {}) => friends.capture(aid, { from: payload.applicant_aid ?? peer, to: aid, message_id: `message-${payload.invite_id ?? "other"}`, encrypted: true, payload, ...raw });
-  return { root, menu, sent, invite, capture, get friends() { return friends; },
+  return { root, menu, port, sent, invite, capture, get friends() { return friends; },
     setBinding(value: Partial<FriendBinding>) { binding = { ...binding, ...value }; }, setSendFailure(value: boolean) { sendsFail = value; }, setPersistent(value: boolean) { persistent = value; },
     setSendHook(value?: () => Promise<void>) { sendHook = value; }, setBindingHook(value?: () => Promise<void>) { bindingHook = value; },
     async restart() { await friends.close(); friends = new AunFriends(root, port); await friends.load(); },
@@ -68,6 +68,10 @@ test("零好友且 Owner 不在本机时仍可主动邀请，可靠投递与对�
       responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "outgoing-approved", decided_at_ms: Date.now() };
     await f.capture(result, { from: result.responder_aid }); await f.friends.flush(); await f.restart();
     assert.equal((await (f.friends as any).status(aid, invite.inviteId)).state, "accepted");
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, [peer], "接受回执本身即可完成本机授权");
+    await f.capture(f.invite("external-owner-reverse")); await f.friends.flush();
+    assert.equal((await f.friends.list()).agents[0].requests[0].state, "approved");
+    assert.equal(f.sent.length, 1, "不再转交审批，也不冒用外部 Owner 发回执");
     await assert.rejects((f.friends as any).status(second, invite.inviteId), { code: "FRIEND_NOT_FOUND" });
     assert.deepEqual((await f.friends.list()).agents[1].allowedAids, []);
   } finally { await f.close(); }
@@ -94,6 +98,7 @@ test("对方接受主动邀请后，匹配的反向邀请自动批准并写入�
 test("反向邀请早于接受回执到达时，接受回执到达后自动完成批准", async () => {
   const f = await fixture();
   try {
+    f.setBinding({ canApprove: false });
     const original = await (f.friends as any).invite(aid, peer);
     await f.friends.flush();
     const reverse = f.invite("reverse-before-result", peer);
@@ -104,6 +109,28 @@ test("反向邀请早于接受回执到达时，接受回执到达后自动完�
     await f.capture(result, { from: result.responder_aid }); await f.friends.flush();
     assert.equal((await f.friends.list()).agents[0].requests.find(item => item.peer === peer)?.state, "approved");
     assert.deepEqual((await f.friends.list()).agents[0].allowedAids, [peer]);
+  } finally { await f.close(); }
+});
+
+test("管理白名单未确认时重启补写，完成后重复回执不会重新授权", async () => {
+  const f = await fixture();
+  try {
+    let confirmed = false, writes = 0;
+    f.port.grantManagement = async (binding, target, guard) => {
+      await guard(); assert.equal(binding.aid, aid); assert.equal(target, peer);
+      if (!confirmed) throw new Error("管理配置暂不可用");
+      writes++;
+    };
+    const original = await f.friends.invite(aid, peer);
+    await f.friends.flush();
+    const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: original.inviteId, applicant_aid: aid, target_aid: peer,
+      responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "retry-grant", decided_at_ms: Date.now() };
+    await f.capture(result, { from: result.responder_aid }); await f.friends.flush();
+    assert.equal(writes, 0);
+    await f.restart(); confirmed = true; await f.friends.flush();
+    assert.equal(writes, 1);
+    await f.capture(result, { from: result.responder_aid, message_id: "duplicate-result" }); await f.friends.flush();
+    assert.equal(writes, 1);
   } finally { await f.close(); }
 });
 

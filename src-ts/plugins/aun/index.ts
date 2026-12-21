@@ -1324,7 +1324,7 @@ export class AunPlugin implements Plugin {
         const snapshot = await readAunOwnership(store, connection.client, target);
         if (!this.acceptingMessages || this.store !== store || this.clients.get(viaAid) !== connection) return false;
         if (snapshot.type === "human") return responder === target && relationVersion === undefined && snapshot.ownership.status === "not_applicable";
-        return snapshot.ownership.status === "consensus" && snapshot.ownership.owner_aid === responder && snapshot.ownership.relation_version === relationVersion;
+        return snapshot.ownership.status === "consensus" && snapshot.ownership.lock === "locked" && snapshot.ownership.owner_aid === responder && snapshot.ownership.relation_version === relationVersion;
       },
       send: (from, to, payload, params, guard) => {
         const sending: Record<string, unknown> = { ...params, to, payload };
