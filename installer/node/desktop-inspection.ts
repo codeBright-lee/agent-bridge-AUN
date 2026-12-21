@@ -137,8 +137,8 @@ export class DesktopInspection {
     if (this.options.launch) return this.options.launch(id);
     await launchDesktopProcess(this.context, {
       id, directory: this.directory(id), executable: this.context.node,
-      args: [join(this.context.install, "node", "desktop-inspection.js"), "--run", id], cwd: this.context.install,
-      env: { USERPROFILE: this.context.home, LOCALAPPDATA: this.context.local, TMPDIR: this.context.temp, AGENT_BRIDGE_STATE_DIR: this.context.state },
+      args: [__filename, "--run", id], cwd: this.context.install,
+      env: { USERPROFILE: this.context.home, LOCALAPPDATA: this.context.local, TMPDIR: this.context.temp, AGENT_BRIDGE_STATE_DIR: this.context.state, AGENT_BRIDGE_INSTALL_ROOT: this.context.install },
       logPath: join(this.directory(id), "worker-stderr.log"),
     });
   }

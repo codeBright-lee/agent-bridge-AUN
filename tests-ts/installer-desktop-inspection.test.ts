@@ -206,6 +206,17 @@ test("巡检后台 worker 校验本机健康地址，状态显示限制输出且
   assert.equal(JSON.parse(await readFile(reportFile, "utf8")).agents[0].reply, report.agents[0].reply);
 }));
 
+test("桌面更新后的巡检启动当前模块并保留原安装目录", async () => fixture(async (_service, api, context, _options, _ids, Type) => {
+  const processModule = require("../installer/node/desktop-process"), launch = processModule.launchDesktopProcess;
+  let spec: any;
+  processModule.launchDesktopProcess = async (_context: any, input: any) => { spec = input; };
+  try {
+    await new Type(new DesktopChat(api, context), context).run("inspection-run", {});
+    assert.equal(spec.args[0], require.resolve("../installer/node/desktop-inspection"));
+    assert.equal(spec.env.AGENT_BRIDGE_INSTALL_ROOT, context.install);
+  } finally { processModule.launchDesktopProcess = launch; }
+}));
+
 test("默认巡检启动独立子进程，调用结束后仍完成健康检查、发送和收集", async () => fixture(async (_service, api, initialContext, _options, _ids, Type) => {
   const server = createServer(async (request, response) => {
     try {
@@ -223,7 +234,7 @@ test("默认巡检启动独立子进程，调用结束后仍完成健康检查�
     const context = { ...initialContext, node: process.execPath };
     await mkdir(context.state, { recursive: true }); await mkdir(join(context.install, "node"), { recursive: true });
     await writeFile(join(context.state, "daemon-address.json"), JSON.stringify({ host: "127.0.0.1", port: address.port }));
-    await writeFile(join(context.install, "node/desktop-inspection.js"), `require(${JSON.stringify(require.resolve("../installer/node/desktop-inspection"))}).desktopInspectionMain(${JSON.stringify(context)}).catch(error=>{console.error(error);process.exitCode=1;});`);
+    await writeFile(join(context.install, "node/desktop-inspection.js"), 'throw new Error("旧安装目录的巡检模块不应被加载");');
     const launched = await new Type(new DesktopChat(api, context), context).run("inspection-run", {});
     assert.equal(launched.running, true);
     const reader = new Type(new DesktopChat(api, context), context), deadline = Date.now() + 10_000;
@@ -247,18 +258,22 @@ const chat={run:async(operation,input)=>{if(operation==='chat-list')return {agen
 setTimeout(()=>{console.error('巡检工作进程明确故障');process.exit(23);},200);
 new DesktopInspection(chat,${JSON.stringify(context)}).work(process.argv[3]).catch(error=>{console.error(error);process.exitCode=1;});`;
   await writeFile(join(context.install, "node/desktop-inspection.js"), worker);
-  await service.run("inspection-configure", { enabled: true, time: "10:00" });
-  const started = await service.run("inspection-run", {}), deadline = Date.now() + 5000;
-  let status;
-  do { await delay(30); status = await service.run("inspection-status", {}); } while (status.running && Date.now() < deadline);
-  assert.equal(status.running, false); assert.equal(status.report.runId, started.report.runId);
-  assert.equal(status.report.agents[0].status, "unknown"); assert.match(status.report.error, /23/);
-  const directory = join(service.root, "runs", started.report.runId);
-  assert.equal(JSON.parse(await readFile(join(directory, "desktop-process-" + started.report.runId, "exit.json"), "utf8")).code, 23);
-  assert.match(await readFile(join(directory, "worker-stderr.log"), "utf8"), /明确故障/);
-  const previous = JSON.stringify(status.report);
-  assert.equal(JSON.stringify((await service.run("inspection-tick", {})).report), previous);
-  assert.equal(api.sent.length, 0);
+  const processModule = require("../installer/node/desktop-process"), launch = processModule.launchDesktopProcess;
+  processModule.launchDesktopProcess = (ctx: any, spec: any) => launch(ctx, { ...spec, args: [join(context.install, "node/desktop-inspection.js"), ...spec.args.slice(1)] });
+  try {
+    await service.run("inspection-configure", { enabled: true, time: "10:00" });
+    const started = await service.run("inspection-run", {}), deadline = Date.now() + 5000;
+    let status;
+    do { await delay(30); status = await service.run("inspection-status", {}); } while (status.running && Date.now() < deadline);
+    assert.equal(status.running, false); assert.equal(status.report.runId, started.report.runId);
+    assert.equal(status.report.agents[0].status, "unknown"); assert.match(status.report.error, /23/);
+    const directory = join(service.root, "runs", started.report.runId);
+    assert.equal(JSON.parse(await readFile(join(directory, "desktop-process-" + started.report.runId, "exit.json"), "utf8")).code, 23);
+    assert.match(await readFile(join(directory, "worker-stderr.log"), "utf8"), /明确故障/);
+    const previous = JSON.stringify(status.report);
+    assert.equal(JSON.stringify((await service.run("inspection-tick", {})).report), previous);
+    assert.equal(api.sent.length, 0);
+  } finally { processModule.launchDesktopProcess = launch; }
 }));
 
 test("启动器返回后的诊断存储故障不释放活跃批次锁或允许重复巡检", async () => fixture(async (_service, api, context, _options, _ids, Type) => {
