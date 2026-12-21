@@ -716,22 +716,27 @@ export class AunPlugin implements Plugin {
         let status = "已创建";
         let directorySync: OwnerDirectorySyncResult;
         try {
-          if (!connectionError && !existed) {
+          if (!connectionError && (!existed || aid === owner)) {
             const verified = await readAunOwnership(this.store!, this.clients.get(aid)!.client, aid);
             if (verified.type !== "agent" || verified.declaredOwner !== owner) throw new AunFsError("OWNERSHIP_CONFLICT", "新身份 Owner 声明与创建申请不一致，未发送请求");
             if (verified.ownership.status !== "consensus") {
-              let task: AunOwnershipTask | undefined;
-              try {
-                task = ownerApproval
-                  ? await ownerApproval.submit()
-                  : await this.clients.get(aid)?.client.bindOwneraid?.(owner);
-              } catch (error) {
-                const code = typeof (error as { code?: unknown } | null)?.code === "string" ? `；错误码：${(error as { code: string }).code}` : "";
-                throw new AunFsError("OWNERSHIP_REQUEST_UNCONFIRMED", `Owner 请求发送结果未确认：${safeError(error)}${code}`);
+              if (aid === owner) {
+                // 自身 Owner 由本地身份签署；失败后允许重试，不能包装成外部审批请求。
+                await ownerApproval?.submit();
+              } else {
+                let task: AunOwnershipTask | undefined;
+                try {
+                  task = ownerApproval
+                    ? await ownerApproval.submit()
+                    : await this.clients.get(aid)?.client.bindOwneraid?.(owner);
+                } catch (error) {
+                  const code = typeof (error as { code?: unknown } | null)?.code === "string" ? `；错误码：${(error as { code: string }).code}` : "";
+                  throw new AunFsError("OWNERSHIP_REQUEST_UNCONFIRMED", `Owner 请求发送结果未确认：${safeError(error)}${code}`);
+                }
+                operationId = ownerTaskOperation(task, "Owner 请求");
+                this.context?.logger.info("Owner 请求已提交", { aid, ownerAid: owner, operationId, status: task?.status });
+                if (ownerApproval) await ownerApproval.approve();
               }
-              operationId = ownerTaskOperation(task, "Owner 请求");
-              this.context?.logger.info("Owner 请求已提交", { aid, ownerAid: owner, operationId, status: task?.status });
-              if (ownerApproval) await ownerApproval.approve();
             }
           }
           await this.syncOwnerDirectory(aid, owner);

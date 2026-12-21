@@ -115,6 +115,7 @@ async function fixture(status: string, verified = true, options: {
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
   await activate(options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {});
   return { calls, logs, registerOptions, plugin, requests,
+    setLocalBindError(value: boolean) { options.localBindError = value; },
     async restart() { const config = JSON.parse(await readFile(join(root, "config.json"), "utf8")); await plugin.deactivate("stop"); routes.clear(); await activate(config); },
     setStatus(value: string) { currentStatus = value; },
     async ownership(authenticated = true) {
@@ -268,6 +269,23 @@ for (const scenario of [
     assert.match(result.directorySync?.error ?? "", scenario.expected);
     assert.equal(f.calls.includes("self-bind"), scenario.bound);
     assert.ok(!f.calls.includes("write"));
+  } finally { await f.close(); }
+});
+
+test("自身 Owner 首次签署失败后重试本地确认，不发送外部 Owner 请求", async () => {
+  const f = await fixture("single_sided", true, { selfOwner: true, localBindError: true });
+  try {
+    const first = await f.httpCreate();
+    assert.match(first.body.directorySync.error, /自身 Owner 绑定提交失败/);
+    assert.doesNotMatch(first.body.directorySync.error, /Owner 请求发送结果未确认/);
+    assert.equal(f.calls.filter(call => call === "self-bind").length, 1);
+
+    f.setLocalBindError(false);
+    const retry = await f.httpCreate();
+    assert.equal(retry.body.directorySync.status, "synced");
+    assert.equal(f.calls.filter(call => call === "self-bind").length, 2);
+    assert.equal(f.calls.filter(call => call === "owner-bind").length, 0);
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
   } finally { await f.close(); }
 });
 
