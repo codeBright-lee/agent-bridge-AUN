@@ -107,6 +107,21 @@ test("反向邀请早于接受回执到达时，接受回执到达后自动完�
   } finally { await f.close(); }
 });
 
+test("主动邀请的接受记录不能用于新归属下的反向审批", async () => {
+  const f = await fixture();
+  try {
+    const original = await f.friends.invite(aid, peer);
+    await f.friends.flush();
+    const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: original.inviteId, applicant_aid: aid, target_aid: peer,
+      responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "old-owner-accepted", decided_at_ms: Date.now() };
+    await f.capture(result, { from: result.responder_aid }); await f.friends.flush();
+    f.setBinding({ ownerAid: "new-owner.agentid.cn", relationVersion: 3 });
+    await f.capture(f.invite("new-owner-reverse")); await f.friends.flush();
+    assert.equal((await f.friends.list()).agents[0].requests[0].state, "pending");
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, []);
+  } finally { await f.close(); }
+});
+
 test("主动邀请在归属变化和到期后停止投递，非持久回执保持排队", async () => {
   const f = await fixture(), actualNow = Date.now;
   try {

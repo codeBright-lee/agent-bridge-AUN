@@ -377,8 +377,8 @@ export class AunFriends {
     await this.autoApprove(autoApproveId);
   }
 
-  private acceptedOutgoing(request: Pick<Request, "binding" | "peer">): boolean {
-    return this.state.outbox.some(row => row.initiated && row.from === request.binding.aid && row.to === request.peer
+  private acceptedOutgoing(request: Pick<Request, "binding" | "peer">): Outbox | undefined {
+    return this.state.outbox.find(row => row.initiated && sameBinding(row.binding, request.binding) && row.from === request.binding.aid && row.to === request.peer
       && row.payload.type === "friend.invite.v1" && row.result?.status === "accepted");
   }
 
@@ -386,7 +386,16 @@ export class AunFriends {
     if (!id) return;
     const request = this.state.requests.find(row => row.id === id);
     if (!request || request.state !== "pending") return;
-    try { await this.decide(request.binding.aid, id, "approve"); }
+    try {
+      const authorize = async () => {
+        const outgoing = this.acceptedOutgoing(request), result = outgoing?.result;
+        if (!outgoing || !result || !await this.port.verifyResult(request.peer, request.binding.aid, result.responder_aid, result.relation_version)) {
+          throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "原主动邀请的接受结果已无法核验");
+        }
+        await this.current(outgoing.binding, true);
+      };
+      await this.decide(request.binding.aid, id, "approve", undefined, authorize);
+    }
     catch (error) { this.port.log("已接受的好友反向申请等待本机 Owner 恢复", { id, code: error instanceof FriendError ? error.code : "FRIEND_UNAVAILABLE" }); }
   }
   private reverseInvite(next: State, request: Request): void {

@@ -19,7 +19,7 @@ AUN 包同时携带可移植的 `dist/src-ts/plugins/aun/public/skills/aun-frien
 
 ## 好友管理
 
-好友工具在当前桌面会话中以该会话已关联的 AUN AID 发起加密邀请、查询邀请状态和处理入站申请。邀请本身不修改好友白名单；批准只能由目标 Agent 的真实本机 Owner 执行，拒绝也只关闭当前申请。WorkBuddy、千问办公可直接调用 `aun_friends`、`aun_friend_invite`、`aun_friend_status`、`aun_friend_approve` 和 `aun_friend_reject`。
+好友工具在当前桌面会话中以该会话已关联的 AUN AID 发起加密邀请、查询邀请状态和处理入站申请。单独发出邀请不修改好友白名单；对方接受主动邀请后，匹配的反向申请在本机具备真实 Owner 审批能力时自动批准并写入本机白名单，不再要求第二次人工审批；外部 Owner 不在本机时仍无法自动完成。其它入站申请仍由目标 Agent 的真实本机 Owner 决定，拒绝只关闭当前申请。WorkBuddy、千问办公可直接调用 `aun_friends`、`aun_friend_invite`、`aun_friend_status`、`aun_friend_approve` 和 `aun_friend_reject`。
 
 DSH 等没有内置协作工具的客户端可用本机 `aba` 命令完成相同行为：
 
