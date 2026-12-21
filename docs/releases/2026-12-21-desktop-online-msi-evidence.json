@@ -70,7 +70,7 @@
       "WindowsHost"
     ]
   },
-  "status": "已发布、已复核 registry、已在 .246 真机验证正式包自动升级，并交付 MSI 至 .193 桌面",
+  "status": "已发布并核验 npm；.246 原始在线安装与托盘自动升级通过；.193 桌面仅保留新 MSI；源码和附注标签已推送",
   "limits": [
     "独立产品 MSI 事务测试替换下载与业务动作，仅验证原脚本文件切换和 MSI 回滚顺序。",
     "候选完整下载安装及交互会话托盘启动另行通过，不代表真人已点击完成整个初始化业务流程。",
@@ -111,5 +111,11 @@
     "source": "06ce678b2eaacfdcd77bf10013878fd5fb84f5d6",
     "scope": "原版托盘自动检查、正式 registry 下载、校验、助手切换、启动确认"
   },
-  "tag": "待创建并推送至实际构建提交 06ce678b2eaacfdcd77bf10013878fd5fb84f5d6"
+  "tag": {
+    "name": "agent-bridge-desktop-win32-x64@1.0.155",
+    "target": "06ce678b2eaacfdcd77bf10013878fd5fb84f5d6",
+    "annotatedTagObject": "8bd0c1ab3a553b503e3119ce8953dfc47db543d1",
+    "pushed": true
+  },
+  "remoteMainAtSourceCommit": true
 }

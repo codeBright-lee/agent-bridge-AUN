@@ -28,6 +28,6 @@ MSI 1.0.155 只包含 `online-bootstrap.ps1` 和无控制台宿主 `WindowsHost`
 
 MSI 已复制至 `.193` 实际桌面 `C:\Users\molian\Desktop\agent-bridge-desktop-1.0.155.msi`，复制后核验 SHA-256，再删除同工程旧 1.0.154。桌面复核只剩这个 MSI；其它软件文件未删除。
 
-本记录提交在 06ce 之后的主线。附注标签须指向实际构建源码 `06ce678b2eaacfdcd77bf10013878fd5fb84f5d6`，不会将新标签指到未参与构建的提交。完整人工点击 MSI 初始化业务流程未执行；隔离 MSI 验证用于事务回滚与文件选择，用户交互通过原界面回归和原向导入口检查。安装需联网访问 Node 官方、npm 和 AUN 服务。
+本记录提交在 06ce 之后的主线。附注标签 `agent-bridge-desktop-win32-x64@1.0.155` 已创建并推送，指向实际构建源码 `06ce678b2eaacfdcd77bf10013878fd5fb84f5d6`；该源码提交已同步至远端 main。完整人工点击 MSI 初始化业务流程未执行；隔离 MSI 验证用于事务回滚与文件选择，用户交互通过原界面回归和原向导入口检查。安装需联网访问 Node 官方、npm 和 AUN 服务。
 
 机器可读证据见 [验收证据](2026-12-21-desktop-online-msi-evidence.json)。
