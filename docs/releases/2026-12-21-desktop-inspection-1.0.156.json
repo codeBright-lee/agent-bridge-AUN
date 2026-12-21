@@ -1,0 +1,126 @@
+{
+  "package": "agent-bridge-desktop-win32-x64",
+  "previousVersion": "1.0.155",
+  "version": "1.0.156",
+  "sourceCommit": "68d6e75edb7bc7598e1532b4402fdbd6807fd324",
+  "replyFixCommit": "3bab76096e0ed5e2222e050b8b7f7155b7d85c38",
+  "sha256": "dcf4217e09d9ff972a6ef81e171f3b9ce745b55872c62712605978e03327cf40",
+  "packageMetadata": {
+    "name": "agent-bridge-desktop-win32-x64",
+    "version": "1.0.156",
+    "size": 102466944,
+    "integrity": "sha512-xM9YAnoCD0AC+Q7at2er3YWgHk8tTTMqzWIfpKq+gMlsa7F+k+0XjO7X0QkYboPh3PyUEYiGLnYOM06jxO5okg==",
+    "shasum": "446b28f414aaaf1b959082ed59f3021a4f1d2f65",
+    "entryCount": 241
+  },
+  "host246": {
+    "apply": {
+      "ok": true,
+      "version": "1.0.156",
+      "pid": 15688,
+      "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.156\\agent-bridge-desktop.exe",
+      "source": "68d6e75edb7bc7598e1532b4402fdbd6807fd324"
+    },
+    "inspection": {
+      "runId": "99d722b5-1389-46c9-bff0-8a2cda66887c",
+      "startedAt": 1797852473944,
+      "agents": [
+        {
+          "aid": "dshfor246.agentid.cn",
+          "label": "DSH",
+          "batchId": "43b2b6f2-8d7e-4d71-81df-513f2f03e96a",
+          "status": "passed",
+          "expected": "ACC-cdfe0c88131c9000 151",
+          "question": "一次性聊天巡检：请计算 78+73，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-cdfe0c88131c9000。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1797852481392-2b3c-a5de",
+          "reply": "ACC-cdfe0c88131c9000 151"
+        },
+        {
+          "aid": "workbuddy246.agentid.cn",
+          "label": "WorkBuddy",
+          "batchId": "2bf74144-8530-4bc7-8589-ef6ae9ebe7fe",
+          "status": "passed",
+          "expected": "ACC-69a77ea216f02365 50",
+          "question": "一次性聊天巡检：请计算 29+21，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-69a77ea216f02365。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1797852481610-d184-96b3",
+          "reply": "ACC-69a77ea216f02365 50"
+        },
+        {
+          "aid": "doubao246.agentid.cn",
+          "label": "豆包",
+          "batchId": "3735d49c-7b46-438d-926e-1d94264b7753",
+          "status": "passed",
+          "expected": "ACC-386e122c745b58c7 120",
+          "question": "一次性聊天巡检：请计算 84+36，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-386e122c745b58c7。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1797852482078-06a7-29b6",
+          "reply": "ACC-386e122c745b58c7 120"
+        }
+      ],
+      "aids": [
+        "dshfor246.agentid.cn",
+        "workbuddy246.agentid.cn",
+        "doubao246.agentid.cn"
+      ],
+      "finishedAt": 1797852508066
+    }
+  },
+  "validation": {
+    "targeted": 27,
+    "npmTest": {
+      "tests": 3844,
+      "pass": 3801,
+      "fail": 0,
+      "skipped": 43
+    },
+    "desktopCli": 26,
+    "desktopUi": 157,
+    "updateRecovery": true,
+    "isolatedInstallVerified": true
+  },
+  "publication": {
+    "status": "accepted-pending-registry",
+    "response": "Your package is being processed and may take a few minutes to become available.",
+    "registryChecks": [
+      {
+        "path": "/agent-bridge-desktop-win32-x64/1.0.156",
+        "status": 404,
+        "present": false,
+        "time": "2026-12-21T11:41:22.799Z",
+        "requestId": null,
+        "error": "version not found: 1.0.156"
+      },
+      {
+        "path": "/agent-bridge-desktop-win32-x64",
+        "status": 200,
+        "latest": "1.0.155",
+        "present": false,
+        "time": "2026-12-21T11:41:24.345Z",
+        "requestId": null
+      }
+    ],
+    "formalReleaseTagCreated": false,
+    "registryInstallVerified": false,
+    "decision": "发布请求已受理；公开与带认证的 registry 查询均未见 1.0.156，停止正式部署，不重复发布。"
+  },
+  "host193": {
+    "status": "staged-not-activated",
+    "preActivation": {
+      "ok": true,
+      "stagedVersion": "1.0.156",
+      "sourceCommit": "68d6e75edb7bc7598e1532b4402fdbd6807fd324",
+      "files": 237,
+      "archiveSha256": "dcf4217e09d9ff972a6ef81e171f3b9ce745b55872c62712605978e03327cf40",
+      "fallbackVersion": "1.0.155",
+      "fallbackDirectory": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop",
+      "running": [
+        {
+          "ProcessId": 26232,
+          "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop\\agent-bridge-desktop.exe"
+        }
+      ]
+    },
+    "inspectionVerified": false,
+    "dailyInspectionConfigurationChanged": false,
+    "decision": "仍运行 1.0.155；保留已核验 1.0.156 暂存目录和旧桌面，待 registry 复核通过后使用原更新助手切换。"
+  }
+}
