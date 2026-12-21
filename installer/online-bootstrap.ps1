@@ -46,19 +46,83 @@ function Test-BootstrapFiles([string]$Root, $Files) {
     }
 }
 
+function Format-BootstrapSize([double]$Bytes) {
+    if ($Bytes -ge 1GB) { return ('{0:F1} GB' -f ($Bytes / 1GB)) }
+    if ($Bytes -ge 1MB) { return ('{0:F1} MB' -f ($Bytes / 1MB)) }
+    if ($Bytes -ge 1KB) { return ('{0:F1} KB' -f ($Bytes / 1KB)) }
+    return ('{0:F0} B' -f $Bytes)
+}
+
+function Get-BootstrapProgressText([string]$Name, [long]$Received, [long]$Total, [double]$Speed) {
+    $size = if ($Total -ge 0) { Format-BootstrapSize $Total } else { '总大小未知' }
+    return ('{0} | 已下载 {1} / {2} | 速度 {3}/s' -f $Name, (Format-BootstrapSize $Received), $size, (Format-BootstrapSize $Speed))
+}
+
+function Write-BootstrapProgress([string]$Name, [long]$Received, [long]$Total, [double]$Speed) {
+    $message = Get-BootstrapProgressText $Name $Received $Total $Speed
+    if ($script:transferStatus) { $script:transferStatus.Text = $message; [Windows.Forms.Application]::DoEvents() }
+    Write-BootstrapStatus $message
+}
+
+function Test-BootstrapArchive([string]$Archive, [string]$Integrity) {
+    if ($Integrity -cnotmatch '^sha512-[A-Za-z0-9+/]{86}==$') { throw 'npm 桌面归档缺少有效 SHA-512 完整性摘要。' }
+    $inputFile = [IO.File]::OpenRead($Archive); $hash = [Security.Cryptography.SHA512]::Create()
+    try {
+        if (('sha512-' + [Convert]::ToBase64String($hash.ComputeHash($inputFile))) -cne $Integrity) { throw 'npm 桌面归档完整性校验失败，未安装。' }
+    } finally { $inputFile.Dispose(); $hash.Dispose() }
+}
+
 function Invoke-BootstrapDownload([string]$Url, [string]$Destination) {
     $uri = [Uri]$Url
-    if ($uri.Scheme -ne 'https' -or $uri.Host -ne 'nodejs.org' -or -not $uri.IsDefaultPort -or $uri.UserInfo) { throw 'Node.js 下载来源无效。' }
-    $client = [Net.WebClient]::new()
+    if ($uri.Scheme -ne 'https' -or $uri.Host -notin @('nodejs.org', 'registry.npmjs.org') -or -not $uri.IsDefaultPort -or $uri.UserInfo) { throw '在线下载来源无效。' }
+    $name = [IO.Path]::GetFileName($uri.AbsolutePath)
+    if ($name -eq 'latest') { $name = 'agent-bridge-desktop-win32-x64 最新版本信息' }
+    $request = [Net.HttpWebRequest]::Create($uri); $request.AllowAutoRedirect = $false
+    $response = $null; $inputStream = $null; $output = $null; $complete = $false
     try {
         $deadline = [DateTime]::UtcNow.AddMinutes(15)
-        $task = $client.DownloadFileTaskAsync($uri, $Destination)
+        Write-BootstrapProgress $name 0 -1 0
+        $task = $request.GetResponseAsync()
         while (-not $task.IsCompleted) {
-            if ([DateTime]::UtcNow -gt $deadline) { $client.CancelAsync(); throw '下载 Node.js 超时，请检查网络后重试。' }
-            if ($script:details) { [Windows.Forms.Application]::DoEvents() }; Start-Sleep -Milliseconds 100
+            if ([DateTime]::UtcNow -gt $deadline) { throw '在线下载超时，请检查网络后重试。' }
+            if ($script:details) { [Windows.Forms.Application]::DoEvents() }; Start-Sleep -Milliseconds 50
         }
-        $task.GetAwaiter().GetResult()
-    } finally { $client.Dispose() }
+        $response = $task.GetAwaiter().GetResult()
+        if ([int]$response.StatusCode -ne 200) { throw "在线下载失败，HTTP $([int]$response.StatusCode)。" }
+        $total = $response.ContentLength
+        if ($total -gt 256MB) { throw '在线下载文件超过大小限制。' }
+        $inputStream = $response.GetResponseStream(); $output = [IO.File]::Create($Destination)
+        $buffer = New-Object byte[] 65536; $received = 0L; $previousBytes = 0L; $previousTime = 0.0
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Write-BootstrapProgress $name 0 $total 0
+        $task = $inputStream.ReadAsync($buffer, 0, $buffer.Length)
+        while ($true) {
+            if ([DateTime]::UtcNow -gt $deadline) { throw '在线下载超时，请检查网络后重试。' }
+            $seconds = $clock.Elapsed.TotalSeconds
+            if ($seconds - $previousTime -ge 1) {
+                Write-BootstrapProgress $name $received $total (($received - $previousBytes) / ($seconds - $previousTime))
+                $previousBytes = $received; $previousTime = $seconds
+            }
+            if ($task.IsCompleted) {
+                $count = $task.GetAwaiter().GetResult()
+                if ($count -eq 0) { break }
+                $received += $count
+                if ($received -gt 256MB) { throw '在线下载文件超过大小限制。' }
+                $output.Write($buffer, 0, $count)
+                $task = $inputStream.ReadAsync($buffer, 0, $buffer.Length)
+            } else {
+                if ($script:details) { [Windows.Forms.Application]::DoEvents() }; [void]$task.Wait(20)
+            }
+        }
+        if ($total -ge 0 -and $received -ne $total) { throw '下载字节数与服务器声明大小不一致。' }
+        Write-BootstrapProgress $name $received $total ($received / [Math]::Max($clock.Elapsed.TotalSeconds, 0.001))
+        Write-BootstrapStatus ('下载完成：{0}，共 {1}。' -f $name, (Format-BootstrapSize $received))
+        $complete = $true
+    } finally {
+        $request.Abort()
+        if ($inputStream) { $inputStream.Dispose() }; if ($output) { $output.Dispose() }; if ($response) { $response.Dispose() }
+        if (-not $complete -and (Test-Path -LiteralPath $Destination)) { Remove-Item -LiteralPath $Destination -Force }
+    }
 }
 
 function Invoke-BootstrapProcess([string]$Exe, [string[]]$Arguments) {
@@ -156,10 +220,22 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
         $download = [IO.Path]::Combine($stage, 'npm')
         New-Item -ItemType Directory $download | Out-Null
         [IO.File]::WriteAllText(([IO.Path]::Combine($download, 'package.json')), '{"name":"agent-bridge-online-download","version":"1.0.0","private":true}')
-        Invoke-BootstrapProcess $node @($npm, 'install', '--prefix', $download, 'agent-bridge-desktop-win32-x64@latest', '--registry=https://registry.npmjs.org', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--prefer-online', '--engine-strict')
+        $releaseFile = [IO.Path]::Combine($stage, 'latest.json')
+        Write-BootstrapStatus '正在查询 agent-bridge-desktop-win32-x64@latest。'
+        Invoke-BootstrapDownload 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/latest' $releaseFile
+        $release = [IO.File]::ReadAllText($releaseFile) | ConvertFrom-Json
+        if ($release.name -ne 'agent-bridge-desktop-win32-x64' -or $release.version -notmatch '^\d+\.\d+\.\d+$') { throw 'npm 最新桌面元数据名称或版本无效。' }
+        $expectedUrl = 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/-/agent-bridge-desktop-win32-x64-' + $release.version + '.tgz'
+        if ($release.dist.tarball -cne $expectedUrl) { throw 'npm 桌面归档下载地址无效。' }
+        $archive = [IO.Path]::Combine($stage, 'desktop.tgz')
+        Invoke-BootstrapDownload $release.dist.tarball $archive
+        Write-BootstrapStatus '正在校验 npm 桌面归档完整性。'
+        Test-BootstrapArchive $archive $release.dist.integrity
+        Write-BootstrapStatus ('桌面 {0} 下载校验完成，正在本地解包安装。' -f $release.version)
+        Invoke-BootstrapProcess $node @($npm, 'install', '--prefix', $download, $archive, '--registry=https://registry.npmjs.org', '--offline', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--engine-strict')
         $package = [IO.Path]::Combine($download, 'node_modules\agent-bridge-desktop-win32-x64')
         $metadata = [IO.File]::ReadAllText(([IO.Path]::Combine($package, 'package.json'))) | ConvertFrom-Json
-        if ($metadata.name -ne 'agent-bridge-desktop-win32-x64' -or $metadata.version -notmatch '^\d+\.\d+\.\d+$') { throw '下载的桌面包名称或版本无效。' }
+        if ($metadata.name -ne 'agent-bridge-desktop-win32-x64' -or $metadata.version -cne $release.version) { throw '下载的桌面包名称或版本无效。' }
         $desktop = [IO.Path]::Combine($package, 'payload'); $setup = [IO.Path]::Combine($stage, 'setup')
         $setupArchive = [IO.Path]::Combine($package, 'setup.zip')
         if (Test-Path -LiteralPath $setupArchive) { [IO.Compression.ZipFile]::ExtractToDirectory($setupArchive, $setup) }
@@ -200,7 +276,7 @@ $script:payloadNames = @('runtime', 'node', 'node_modules', 'mobile', 'desktop',
 
 # 点源加载供隔离测试复用函数，不执行下载或修改安装。
 if ($MyInvocation.InvocationName -eq '.') { return }
-$script:details = $null; $form = $null
+$script:details = $null; $script:transferStatus = $null; $form = $null
 try {
     if (-not $InstallRoot -or -not [IO.Path]::IsPathRooted($InstallRoot)) { throw '必须提供完整程序安装目录。' }
     $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
@@ -216,7 +292,9 @@ try {
         $form = [Windows.Forms.Form]::new(); $form.Text = 'Agent Bridge 桌面 — 下载组件'; $form.Width = 690; $form.Height = 410
         $form.StartPosition = 'CenterScreen'; $form.ControlBox = $false
         $script:details = [Windows.Forms.RichTextBox]::new(); $script:details.Dock = 'Fill'; $script:details.ReadOnly = $true
-        $form.Controls.Add($script:details); $form.Show(); [Windows.Forms.Application]::DoEvents()
+        $script:transferStatus = [Windows.Forms.Label]::new(); $script:transferStatus.Dock = 'Top'; $script:transferStatus.Height = 64
+        $script:transferStatus.Padding = [Windows.Forms.Padding]::new(8); $script:transferStatus.UseMnemonic = $false
+        $form.Controls.Add($script:details); $form.Controls.Add($script:transferStatus); $form.Show(); [Windows.Forms.Application]::DoEvents()
     }
     Install-OnlineDesktop $InstallRoot $InstallerVersion
 } catch {

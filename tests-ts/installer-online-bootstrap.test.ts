@@ -54,3 +54,15 @@ test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校
   assert.match(source, /CreateNoWindow = \$true/);
   assert.doesNotMatch(source, /agent-bridge-desktop-win32-x64@\d/);
 });
+
+test("桌面归档实时下载后必须先校验再离线交给 npm", async () => {
+  const source = await readFile("installer/online-bootstrap.ps1", "utf8");
+  assert.match(source, /Get-BootstrapProgressText/);
+  assert.match(source, /下载速度|速度/);
+  assert.match(source, /ContentLength/);
+  assert.match(source, /\/agent-bridge-desktop-win32-x64\/latest/);
+  assert.match(source, /AllowAutoRedirect = \$false/);
+  assert.match(source, /Test-BootstrapArchive \$archive \$release.dist.integrity/);
+  assert.match(source, /'--offline'/);
+  assert.ok(source.indexOf("Test-BootstrapArchive $archive $release.dist.integrity") < source.indexOf("Invoke-BootstrapProcess $node @($npm"));
+});

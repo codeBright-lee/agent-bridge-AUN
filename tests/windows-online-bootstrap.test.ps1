@@ -6,6 +6,29 @@ New-Item -ItemType Directory $root | Out-Null
 $script:log = Join-Path $root 'test.log'; $script:details = $null
 function Assert-Online($Value, [string]$Message) { if (-not $Value) { throw $Message } }
 try {
+    $progress = Get-BootstrapProgressText 'node-v22-win-x64.zip' 1048576 4194304 524288
+    Assert-Online ($progress.Contains('node-v22-win-x64.zip') -and $progress.Contains('1.0 MB') -and $progress.Contains('4.0 MB') -and $progress.Contains('512.0 KB/s')) '下载进度必须显示文件、已下载、总大小和速度。'
+    $unknown = Get-BootstrapProgressText 'desktop.tgz' 512 -1 0
+    Assert-Online ($unknown.Contains('总大小未知') -and $unknown.Contains('512 B') -and $unknown.Contains('0 B/s')) '未知总大小和下载停顿必须如实显示。'
+    $archive = Join-Path $root 'desktop.tgz'
+    [IO.File]::WriteAllText($archive, '正常下载归档')
+    $sha = [Security.Cryptography.SHA512]::Create()
+    try { $integrity = 'sha512-' + [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($archive))) } finally { $sha.Dispose() }
+    Test-BootstrapArchive $archive $integrity
+    [IO.File]::WriteAllText($archive, '意外损坏的下载')
+    $rejected = $false
+    try { Test-BootstrapArchive $archive $integrity } catch { $rejected = $true }
+    Assert-Online $rejected '下载归档校验失败必须阻止安装。'
+    Write-Output '下载文件名、大小、速度和归档完整性验证通过'
+
+    Add-Type -AssemblyName System.Windows.Forms
+    $script:transferStatus = [Windows.Forms.Label]::new()
+    try {
+        Write-BootstrapProgress 'desktop.tgz' 1048576 2097152 524288
+        Assert-Online ($script:transferStatus.Text.Contains('desktop.tgz') -and $script:transferStatus.Text.Contains('512.0 KB/s')) '固定状态栏必须更新实时下载进度。'
+        Assert-Online ([IO.File]::ReadAllText($script:log).Contains('已下载 1.0 MB / 2.0 MB')) '下载进度必须保留在可复制历史记录中。'
+    } finally { $script:transferStatus.Dispose(); $script:transferStatus = $null }
+
     $payload = Join-Path $root 'payload'; New-Item -ItemType Directory $payload | Out-Null
     [IO.File]::WriteAllText((Join-Path $payload 'entry.js'), '维护文件')
     $hash = (Get-FileHash -LiteralPath (Join-Path $payload 'entry.js') -Algorithm SHA256).Hash.ToLowerInvariant()
