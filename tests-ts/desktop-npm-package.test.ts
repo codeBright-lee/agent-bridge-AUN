@@ -6,6 +6,26 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { createHash } from "node:crypto";
 
+test("桌面首次安装配套独立分发，不重复打包桌面和 Node 运行时", async () => {
+  const { writeDesktopSetup } = await (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop-npm.mjs")).href);
+  const root = await mkdtemp(join(tmpdir(), "desktop-setup-"));
+  try {
+    const portable = join(root, "portable"), output = join(root, "package");
+    const contents: Record<string, string> = { "node/entry.js": "维护入口", "mobile/server/bin.mjs": "共享服务", "windows-host.exe": "辅助程序", "install-source.json": "{}", "desktop/agent-bridge-desktop.exe": "桌面", "runtime/node.exe": "Node" };
+    const files: Record<string, string> = {};
+    for (const [name, value] of Object.entries(contents)) { await mkdir(join(portable, name, ".."), { recursive: true }); await writeFile(join(portable, name), value); files[name] = createHash("sha256").update(value).digest("hex"); }
+    await writeDesktopSetup(process.cwd(), portable, output, { files, sourceCommit: "a".repeat(40), rid: "win-x64" }, "1.0.155");
+    const manifest = JSON.parse(await readFile(join(output, "setup/setup-build.json"), "utf8"));
+    assert.equal(manifest.version, "1.0.155");
+    assert.deepEqual(Object.keys(manifest.files).sort(), ["install-source.json", "mobile/server/bin.mjs", "node/entry.js", "uninstall.ps1", "windows-host.exe"]);
+    assert.equal(await readFile(join(output, "setup/node/entry.js"), "utf8"), "维护入口");
+    await assert.rejects(readFile(join(output, "setup/runtime/node.exe")), { code: "ENOENT" });
+    await assert.rejects(readFile(join(output, "setup/desktop/agent-bridge-desktop.exe")), { code: "ENOENT" });
+    await writeFile(join(portable, "node/entry.js"), "未校验的新文件");
+    await assert.rejects(writeDesktopSetup(process.cwd(), portable, join(root, "damaged"), { files, sourceCommit: "a".repeat(40), rid: "win-x64" }, "1.0.155"), /校验/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("桌面 npm 包只分发完整桌面文件，并验证源码与版本", async () => {
   const { buildDesktopNpm } = await (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop-npm.mjs")).href);
   const root = await mkdtemp(join(tmpdir(), "desktop-npm-"));

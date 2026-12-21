@@ -40,7 +40,11 @@ test("Windows 安装器独立安装默认插件、桌面按需发现并提供 pe
   assert.match(wxs, /On="uninstall"/);
   assert.match(wxs, /LaunchWizard/);
   assert.match(wxs, /runtime\\node\.exe/);
-  assert.doesNotMatch(wxs, /powershell\.exe|wscript\.exe|\.ps1|\.vbs/);
+  assert.doesNotMatch(wxs, /wscript\.exe|\.vbs/);
+  for (const action of wxs.matchAll(/<CustomAction[^>]*powershell\.exe[^>]*\/>/g)) {
+    assert.match(action[0], /BinaryRef="WindowsHost"[^>]*run-hidden/);
+    assert.match(action[0], /online-bootstrap\.ps1/);
+  }
   assert.match(wxs, /<CustomAction Id="CleanupBridge"[^>]*Execute="deferred"[^>]*Return="check"/);
   assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/);
   assert.match(wxs, /<ComponentGroupRef Id="NodePayload"/);
@@ -135,15 +139,15 @@ test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async (
   assert.match(wxs, /<Custom Action="LaunchConfiguration" After="LaunchWizard" Condition="BRIDGE_ACTION=&quot;modify&quot; AND NOT REMOVE"/);
 });
 
-test("MSI 仅内嵌运行时与在线工具并提供可选关联清理", async () => {
+test("MSI 仅提供在线下载引导并保留可选关联清理", async () => {
   const build = await readFile("scripts/build-installer.mjs", "utf8");
   const maintenance = await readFile("installer/node/entry.ts", "utf8");
   const uninstall = await readFile("installer/node/windows.ts", "utf8");
   assert.match(build, /sourceCommit: options\["source-commit"\]/);
-  assert.match(build, /packaging: "msi-online"/);
+  assert.match(build, /packaging: "msi-bootstrap"/);
   assert.doesNotMatch(build, /options\.package|--ignore-scripts/);
   assert.match(build, /Bridge安装维护\.msi/);
-  assert.match(build, /install-source\.json/);
+  assert.match(build, /online-bootstrap\.ps1/);
   assert.match(maintenance, /argv.includes\("--remove-bindings=1"\)/);
   assert.match(uninstall, /async uninstall\(removeData: boolean, removeBindings: boolean\)/);
   assert.match(uninstall, /api\/plugins\/aun\/unbind/);

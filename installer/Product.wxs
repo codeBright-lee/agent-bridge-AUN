@@ -10,6 +10,12 @@
     <MediaTemplate EmbedCab="yes" />
     <!-- 直接从 MSI 提取无控制台宿主，修复和卸载不依赖待替换的辅助程序。 -->
     <Binary Id="WindowsHost" SourceFile="$(var.NativeHelperPath)" />
+    <?ifdef OnlineDesktop?>
+    <CustomAction Id="DownloadDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -InstallerVersion &quot;[ProductVersion]&quot; -UiLevel [UILevel] -Transactional" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="RollbackOnlineDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -Operation rollback" Execute="rollback" Impersonate="yes" Return="check" />
+    <CustomAction Id="CommitOnlineDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -Operation commit" Execute="commit" Impersonate="yes" Return="check" />
+    <CustomAction Id="CleanupOnlineDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -Operation cleanup -InstallRoot &quot;[INSTALLFOLDER].&quot;" Execute="deferred" Impersonate="yes" Return="check" />
+    <?endif?>
     <!-- 静默安装使用 1 创建、0 跳过；交互安装可分别取消两个选项。 -->
     <Property Id="BRIDGE_CREATE_STARTMENU" Value="1" Secure="yes" />
     <Property Id="BRIDGE_CREATE_DESKTOP" Value="1" Secure="yes" />
@@ -90,6 +96,9 @@
     <CustomAction Id="OpenBridgeLogs" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]explorer.exe&quot; &quot;[LocalAppDataFolder]agent-bridge-aun&quot;" Return="ignore" />
     <CustomAction Id="OpenMsiLog" Directory="SystemFolder" ExeCommand="&quot;[System64Folder]notepad.exe&quot; &quot;[MsiLogFileLocation]&quot;" Return="ignore" />
     <UI>
+      <?ifdef OnlineDesktop?>
+      <ProgressText Action="DownloadDesktop" Message="正在联网下载最新桌面和配套文件，完成后继续原安装向导。" />
+      <?endif?>
       <ProgressText Action="ReleaseMobileFiles" Message="正在停止手机共享，保留手机授权与共享设置。" />
       <ProgressText Action="ReleaseBridgeFiles" Message="正在停止旧后台并释放安装文件。" />
       <ProgressText Action="PreserveBridgePayload" Message="正在备份旧后台，保留配置与身份。" />
@@ -278,7 +287,15 @@
       <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
       <Custom Action="PrepareCleanupBridge" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <?ifdef OnlineDesktop?>
+      <Custom Action="RollbackOnlineDesktop" After="InstallFiles" Condition="NOT REMOVE" />
+      <Custom Action="DownloadDesktop" After="RollbackOnlineDesktop" Condition="NOT REMOVE" />
+      <Custom Action="CommitOnlineDesktop" After="RetireLegacyExe" Condition="NOT REMOVE" />
+      <Custom Action="RetireLegacyExe" After="DownloadDesktop" Condition="NOT REMOVE" />
+      <Custom Action="CleanupOnlineDesktop" After="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <?else?>
       <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
+      <?endif?>
       <?ifdef DesktopEnabled?>
       <Custom Action="InitializeSilent" After="InstallFinalize" Condition="UILevel&lt;5 AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="LaunchDesktopTraySilent" After="InitializeSilent" Condition="UILevel&lt;5 AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />

@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const load = () => (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-installer.mjs")).href);
+
+test("Windows 在线下载校验、切换失败恢复和卸载保留真实执行", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-online-bootstrap.test.ps1"]);
+  assert.match(stdout, /切换失败恢复和卸载保留验证通过/);
+});
+
+test("桌面在线 MSI 载荷只有下载引导，不包含桌面或任何运行配套", async () => {
+  const { prepareBootstrapPayload, payloadFragment } = await load();
+  const root = await mkdtemp(join(tmpdir(), "online-bootstrap-"));
+  try {
+    await mkdir(join(root, "installer"));
+    await writeFile(join(root, "installer/online-bootstrap.ps1"), "# 在线下载测试");
+    const output = join(root, "payload");
+    await prepareBootstrapPayload(root, output);
+    assert.deepEqual(await readdir(output), ["online-bootstrap.ps1"]);
+    assert.equal(await readFile(join(output, "online-bootstrap.ps1"), "utf8"), "# 在线下载测试");
+    const { fragment, files } = await payloadFragment(output);
+    assert.equal(files, 1);
+    assert.doesNotMatch(fragment, /node\.exe|desktop\.exe|mobile|node_modules|entry\.js/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("在线桌面下载在原向导前完成，原目录和关联入口保持不变", async () => {
+  const source = await readFile("installer/Product.wxs", "utf8");
+  assert.match(source, /CustomAction Id="DownloadDesktop"[^>]*online-bootstrap\.ps1[^>]*Return="check"/);
+  assert.match(source, /Custom Action="DownloadDesktop" After="RollbackOnlineDesktop"/);
+  assert.match(source, /CustomAction Id="RollbackOnlineDesktop"[^>]*Execute="rollback"/);
+  assert.match(source, /CustomAction Id="CommitOnlineDesktop"[^>]*Execute="commit"/);
+  assert.match(source, /Custom Action="CleanupOnlineDesktop" After="CleanupBridge"/);
+  assert.match(source, /<CustomAction Id="LaunchWizard"[^>]*desktop\\agent-bridge-desktop\.exe[^>]*--install/);
+  assert.match(source, /<Custom Action="LaunchWizard" After="ExecuteAction"/);
+  assert.match(source, /Type="PathEdit"[^>]*Property="INSTALLFOLDER"/);
+  assert.match(source, /Target="\[INSTALLFOLDER\]desktop\\agent-bridge-desktop\.exe"/);
+});
+
+test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校验", async () => {
+  const source = await readFile("installer/online-bootstrap.ps1", "utf8");
+  assert.match(source, /agent-bridge-desktop-win32-x64@latest/);
+  assert.match(source, /--registry=https:\/\/registry\.npmjs\.org/);
+  assert.match(source, /--ignore-scripts/);
+  assert.match(source, /setup-build\.json/);
+  assert.match(source, /desktop-build\.json/);
+  assert.match(source, /SHA256/);
+  assert.match(source, /CreateNoWindow = \$true/);
+  assert.doesNotMatch(source, /agent-bridge-desktop-win32-x64@\d/);
+});

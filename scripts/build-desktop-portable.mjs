@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = value => createHash("sha256").update(value).digest("hex");
 const required = ["desktop/agent-bridge-desktop.exe", "desktop/desktop-build.json", "node/entry.js", "node/desktop.js", "runtime/node.exe", "windows-host.exe", "windows-host.exe.json", "install-source.json"];
-const sourcePaths = ["installer/node", "installer/WindowsHost.cpp", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs", "scripts/build-desktop-portable.mjs", "scripts/build-desktop-mobile.mjs", "scripts/desktop-mobile.lock.json", "tsconfig.json", "tsconfig.installer.json", "package.json", "package-lock.json"];
+const sourcePaths = ["installer/node", "installer/WindowsHost.cpp", "installer/uninstall.ps1", "desktop/AgentBridge.Desktop", "scripts/build-desktop.mjs", "scripts/build-desktop-npm.mjs", "scripts/build-desktop-portable.mjs", "scripts/build-desktop-mobile.mjs", "scripts/desktop-mobile.lock.json", "tsconfig.json", "tsconfig.installer.json", "package.json", "package-lock.json"];
 
 function safePath(directory, name) {
   if (typeof name !== "string" || !name || isAbsolute(name) || name.includes("\\") || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("便携清单存在无效路径。");

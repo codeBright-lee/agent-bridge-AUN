@@ -1,32 +1,53 @@
 // 将同一源码提交构建的完整 Windows 桌面目录封装为独立 npm 发布包。
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { createHash } from "node:crypto";
+import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyDesktopPayload } from "./build-desktop.mjs";
+import { verifyDesktopPortable } from "./build-desktop-portable.mjs";
 
-export async function buildDesktopNpm(project, desktop, output, sourceCommit) {
+export async function writeDesktopSetup(project, portable, output, portableManifest, version) {
+  const files = {};
+  for (const [name, digest] of Object.entries(portableManifest.files)) {
+    if (name.startsWith("desktop/") || name.startsWith("runtime/")) continue;
+    const data = await readFile(join(portable, name));
+    if (createHash("sha256").update(data).digest("hex") !== digest) throw new Error("首次安装配套复制前校验失败：" + name);
+    const target = join(output, "setup", name);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, data);
+    files[name] = digest;
+  }
+  await cp(join(project, "installer", "uninstall.ps1"), join(output, "setup", "uninstall.ps1"));
+  files["uninstall.ps1"] = createHash("sha256").update(await readFile(join(output, "setup", "uninstall.ps1"))).digest("hex");
+  await writeFile(join(output, "setup", "setup-build.json"), JSON.stringify({ protocolVersion: 1, version, rid: portableManifest.rid, sourceCommit: portableManifest.sourceCommit, files }, null, 2));
+}
+
+export async function buildDesktopNpm(project, desktop, output, sourceCommit, portable) {
   const manifest = await verifyDesktopPayload(project, desktop, sourceCommit);
+  const portableManifest = portable ? await verifyDesktopPortable(project, portable, sourceCommit) : undefined;
+  if (portableManifest && !portableManifest.mobile) throw new Error("首次在线安装必须提供完整手机共享配套。");
   await mkdir(output, { recursive: true });
   if ((await readdir(output)).length) throw new Error("桌面 npm 输出必须是空目录。");
   await cp(desktop, join(output, "payload"), { recursive: true });
   await verifyDesktopPayload(project, join(output, "payload"), sourceCommit);
+  if (portableManifest) await writeDesktopSetup(project, portable, output, portableManifest, manifest.version);
   const metadata = {
     name: "agent-bridge-desktop-win32-x64", version: manifest.version,
     description: "Agent Bridge Windows x64 桌面程序、自包含运行时及配套维护命令。",
-    os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", "README.md"],
+    os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", ...(portableManifest ? ["setup/"] : []), "README.md"],
     publishConfig: { access: "public", registry: "https://registry.npmjs.org" },
     repository: { type: "git", url: "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
     gitHead: sourceCommit,
-    agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", sourceCommit }
+    agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", sourceCommit, ...(portableManifest ? { onlineSetup: "setup/setup-build.json" } : {}) }
   };
   await writeFile(join(output, "package.json"), JSON.stringify(metadata, null, 2) + "\n");
-  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包包含完整 EXE、应用 DLL、Avalonia、.NET 运行时和同版本维护命令。由 Agent Bridge 桌面更新器下载、校验和切换，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。维护命令沿用首次安装的 Node、依赖、身份与后台目录；更新目录随桌面版本切换，保留 MSI 配套文件供回退。\n\n首次安装请使用本工程 Windows 安装包；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
+  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包的 payload/ 包含完整 EXE、应用 DLL、Avalonia、.NET 运行时和同版本维护命令；setup/ 提供在线首次安装所需的维护模块、手机共享、生产依赖和辅助程序。由在线 MSI 或桌面更新器下载、校验，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。Node.js 由在线安装器从官方网站获取。\n\n日常桌面更新仍只切换 payload/，沿用首次安装的 Node、共享配套、身份与后台目录。首次安装请使用本工程在线 Windows 安装包，安装时下载最新桌面后继续原安装向导；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
   return metadata;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [desktop, output] = process.argv.slice(2);
-  if (!desktop || !output) throw new Error("用法：node scripts/build-desktop-npm.mjs <完整桌面目录> <空输出目录>");
+  const [desktop, output, portable] = process.argv.slice(2);
+  if (!desktop || !output || !portable) throw new Error("用法：node scripts/build-desktop-npm.mjs <完整桌面目录> <空输出目录> <完整便携配套目录>");
   const manifest = JSON.parse(await readFile(join(desktop, "desktop-build.json"), "utf8"));
-  console.log(JSON.stringify(await buildDesktopNpm(process.cwd(), resolve(desktop), resolve(output), manifest.sourceCommit)));
+  console.log(JSON.stringify(await buildDesktopNpm(process.cwd(), resolve(desktop), resolve(output), manifest.sourceCommit, resolve(portable))));
 }

@@ -1,8 +1,10 @@
 # Windows MSI 安装与维护
 
-当前 MSI 使用 `node/` 下的 TypeScript 实现安装、关联与卸载。构建时编译为 JavaScript，只内嵌 Node.js 22.16.0、npm 和安装维护工具；后台与插件在安装时从 npm 下载，不再随 MSI 固定一份后台。客户机不需要预装 Node.js、npm 或 TypeScript。支持 Windows 10/11 x64，需要系统浏览器显示本机安装向导，并能联网访问 npm 与 AUN 服务。
+当前 MSI 只包含在线下载引导脚本和无控制台宿主，不内嵌桌面 EXE、Node.js、后台、插件、手机共享或维护模块。安装时用 Windows 自带 PowerShell 下载并校验官方 Node.js 22 系列最新运行时，再通过 npm 下载 `agent-bridge-desktop-win32-x64@latest`。桌面包的 `payload/` 提供桌面界面，`setup/` 提供首次安装配套。全部就绪后继续原来的 Avalonia 安装向导；目录选择、快捷方式、扫描 Agent、创建 AID 与勾选关联的交互保持不变。
 
-`WindowsHost.cpp` 只封装 Node.js 未直接提供的 Windows 用户 SID、进程核验、注册表、系统打开和 UAC 接口。辅助程序静态链接，不需要额外安装 .NET 或 C++ 运行库。`uninstall.ps1` 随 MSI 和安装技能提供独立卸载入口；MSI 的维护动作使用 Node.js。其它旧 PowerShell 安装文件供既有安装器兼容和回归参考。
+客户机不需要预装 Node.js、npm 或 TypeScript；支持 Windows 10/11 x64，需要系统 Windows PowerShell 及联网访问 nodejs.org、npm 与 AUN 服务。下载过程显示可复制的进度日志，不弹终端窗口。MSI 版本只表示下载引导版本，实际桌面、后台与插件以安装时的正式 npm 版本为准。下载失败停止安装，不使用内嵌旧包替代。
+
+`WindowsHost.cpp` 只封装 Node.js 未直接提供的 Windows 用户 SID、进程核验、注册表、系统打开和 UAC 接口。辅助程序静态链接，不需要额外安装 .NET 或 C++ 运行库。`uninstall.ps1` 随下载的桌面配套和安装技能提供独立卸载入口；MSI 的维护动作使用 Node.js。其它旧 PowerShell 安装文件供既有安装器兼容和回归参考。
 
 ## 独立安装与卸载脚本
 
@@ -26,7 +28,9 @@ Windows 构建机安装 Node.js、项目开发依赖和 WiX 6 或 7，并设置�
 node scripts/build-installer.mjs --source-commit <40位安装器源码提交> --installer-version <独立MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
 ```
 
-可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包，保留官方 npm。构建器核验辅助程序源码及二进制哈希，并将工具版本、源码提交、运行环境哈希及 `packaging: "msi-online"` 写入 `install-source.json`。后台下载及包名核验成功后切换 `app`，控制 API 健康后独立安装并启动 AUN、ABWeb、manager；默认插件失败回滚后台载荷，不替换 MSI 拥有的运行时和工具。同名安装包已存在时停止，不覆盖已交付版本。
+构建不再接收 `--node-archive`、`--desktop` 或 `--desktop-portable` 内嵌载荷。构建器核验下载宿主源码及二进制哈希，只将引导脚本写入文件表。安装阶段从 Node.js 官方校验清单解析版本并校验 SHA-256；npm 校验桌面归档完整性，随后逐文件核对桌面与配套清单。下载与验证在暂存目录完成后才切换程序文件，切换失败恢复原文件，后续 MSI 事务失败也恢复切换前的配套，安装提交后才清理备份；数据目录、身份和授权不参与切换。同名安装包已存在时停止，不覆盖已交付版本。
+
+桌面 npm 发布前仍构建完整便携配套，再执行 `node scripts/build-desktop-npm.mjs <桌面目录> <空输出目录> <完整便携目录>`。发布包包含原有 `payload/` 和新的 `setup/`，配套目录不重复包含桌面或 Node 运行时。两部分必须来自同一源码提交，包含完整手机共享组件；缺少 `setup/` 的历史桌面包不能用于此新版在线 MSI 的首次安装。在线程序文件由安装器登记并在原卸载流程完成后清理。
 
 ### WorkBuddy 在线安装 Skill（推荐）
 
