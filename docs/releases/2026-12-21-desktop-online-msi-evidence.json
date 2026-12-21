@@ -1,0 +1,79 @@
+{
+  "完整测试": {
+    "log": "/tmp/agent-bridge-online-full-test-final.log",
+    "sha256": "211aa780b7b1e667d5713c9f79656f959f56773f472b988653ee17af1a842ec9"
+  },
+  "安装器专项": {
+    "log": "/tmp/agent-bridge-online-archive-tests2.log",
+    "sha256": "70b60dbaa430f04bad2f64f3552ef23d249be673de31982a4086051b35c78879"
+  },
+  "桌面更新专项": {
+    "log": "/tmp/agent-bridge-online-dotnet-tests.log",
+    "sha256": "70e8e45a0749c3b04f3982f4d3cf768b66d807116025d46f628ef2a7f29d8adc"
+  },
+  "桌面界面回归": {
+    "log": "/tmp/agent-bridge-online-ui-test.log",
+    "sha256": "a7aa61a822590902e37bd5d2741b5cdf98935509da447b467daa8b957642eaee"
+  },
+  "旧版更新器兼容": {
+    "log": "/tmp/agent-bridge-online-old-updater.log",
+    "sha256": "a6cd43e719dae7ca88db2a1ccbcc7afca00ffdbb44a7f9130f90c673a12a2251"
+  },
+  "msi事务": [
+    {
+      "step": "install",
+      "code": 0,
+      "log": "C:\\Users\\molian\\Downloads\\ab-online-msi-test\\install.log",
+      "sha256": "d437e9df7c02592c3d7a77f6c90c2ad5618d264eb4a821329c5a03b2e3c83f09"
+    },
+    {
+      "step": "repair-fail",
+      "code": 1603,
+      "log": "C:\\Users\\molian\\Downloads\\ab-online-msi-test\\repair-fail.log",
+      "sha256": "ab4c188ce76aba8c89bd10dc1aa88744d38dd9bbc7f93d356ef59ecf3909f2c5"
+    },
+    {
+      "step": "repair",
+      "code": 0,
+      "log": "C:\\Users\\molian\\Downloads\\ab-online-msi-test\\repair.log",
+      "sha256": "1b46ea47bf99a8569535a1f2d9fe7e330f4d894b1f6340361566fec5ec49e892"
+    },
+    {
+      "step": "upgrade",
+      "code": 0,
+      "log": "C:\\Users\\molian\\Downloads\\ab-online-msi-test\\upgrade.log",
+      "sha256": "5df6c43ffbf73ef66bdbc30fd925fa2d8c65130de227d58864556f914614e5ee"
+    },
+    {
+      "step": "uninstall",
+      "code": 0,
+      "log": "C:\\Users\\molian\\Downloads\\ab-online-msi-test\\uninstall.log",
+      "sha256": "b9c7b39d27a21dad6990e79c50df64e58fc7c49dd1b2ef53f90cf6f1ebaa8624"
+    },
+    {
+      "bootstrap": "C:\\Users\\molian\\Downloads\\online-bootstrap.ps1",
+      "sha256": "bb49ba000a97cf1fec3a2724cc05528b12e08c8a85b283a6a563721ffa056d82"
+    }
+  ],
+  "package": "agent-bridge-desktop-win32-x64",
+  "previousVersion": "1.0.154",
+  "version": "1.0.155",
+  "sourceCommit": "06ce678b2eaacfdcd77bf10013878fd5fb84f5d6",
+  "packageSha256": "bfae3cfae62c57cf988d8646b80145887fcc866974bba3d51effde4e5fde4708",
+  "packageIntegrity": "sha512-axTzSN+q+yedMux3xHDX4SBYdiF/asOdjYJNZ89kGGPGgTkMXeOmKWr3u5LV5Dk5kJ8kg3TQP3dqThmhMPkmJA==",
+  "msi": {
+    "version": "1.0.155",
+    "bytes": 1040384,
+    "sha256": "c0f353bd6d0aa15c1514b148f4e68d7e25bba1f95911b78df26b67f36c9423ab",
+    "fileCount": 1,
+    "binaryNames": [
+      "WindowsHost"
+    ]
+  },
+  "status": "npm 返回 HTTP 202，等待公开与 registry 完整性复核；尚未交付",
+  "limits": [
+    "独立产品 MSI 事务测试替换下载与业务动作，仅验证原脚本文件切换和 MSI 回滚顺序。",
+    "候选完整下载安装及交互会话托盘启动另行通过，不代表真人已点击完成整个初始化业务流程。",
+    "完整 npm test 有 43 项平台或环境限制跳过；在线下载 PowerShell 验证已在 .246 单独执行。"
+  ]
+}
