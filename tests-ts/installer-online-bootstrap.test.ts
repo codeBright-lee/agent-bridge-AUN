@@ -32,7 +32,7 @@ test("桌面在线 MSI 载荷只有下载引导，不包含桌面或任何运行
 
 test("在线桌面下载在原向导前完成，原目录和关联入口保持不变", async () => {
   const source = await readFile("installer/Product.wxs", "utf8");
-  assert.match(source, /CustomAction Id="DownloadDesktop"[^>]*online-bootstrap\.ps1[^>]*Return="check"/);
+  assert.match(source, /CustomAction Id="DownloadDesktop"[^>]*DllEntry="RunWithProgress"[^>]*Return="check"/);
   assert.match(source, /Custom Action="DownloadDesktop" After="RollbackOnlineDesktop"/);
   assert.match(source, /CustomAction Id="RollbackOnlineDesktop"[^>]*Execute="rollback"/);
   assert.match(source, /CustomAction Id="CommitOnlineDesktop"[^>]*Execute="commit"/);
@@ -41,6 +41,18 @@ test("在线桌面下载在原向导前完成，原目录和关联入口保持�
   assert.match(source, /<Custom Action="LaunchWizard" After="ExecuteAction"/);
   assert.match(source, /Type="PathEdit"[^>]*Property="INSTALLFOLDER"/);
   assert.match(source, /Target="\[INSTALLFOLDER\]desktop\\agent-bridge-desktop\.exe"/);
+});
+
+test("MSI 等待窗口接收实时下载详情，不依赖另一个下载窗口", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  const dialog = wxs.match(/<Dialog Id="ProgressDlg"[\s\S]*?<\/Dialog>/)?.[0] ?? "";
+  assert.match(dialog, /Subscribe Event="ActionData" Attribute="Text"/);
+  assert.match(wxs, /ProgressText Action="DownloadDesktop"[^>]*Template="\[1\]"/);
+  assert.match(wxs, /Property="DownloadDesktop"[^>]*-MsiProgress/);
+  const bootstrap = await readFile("installer/online-bootstrap.ps1", "utf8");
+  assert.match(bootstrap, /\[switch\]\$MsiProgress/);
+  assert.match(bootstrap, /\[Console\]::Out\.WriteLine/);
+  assert.match(bootstrap, /\$UiLevel -ge 5 -and -not \$MsiProgress/);
 });
 
 test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校验", async () => {

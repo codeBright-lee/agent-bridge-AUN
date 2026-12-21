@@ -2,7 +2,7 @@
 
 当前 MSI 只包含在线下载引导脚本和无控制台宿主，不内嵌桌面 EXE、Node.js、后台、插件、手机共享或维护模块。安装时用 Windows 自带 PowerShell 下载并校验官方 Node.js 22 系列最新运行时，再通过 npm 下载 `agent-bridge-desktop-win32-x64@latest`。桌面包的 `payload/` 提供桌面界面，`setup.zip` 提供首次安装配套。全部就绪后继续原来的 Avalonia 安装向导；目录选择、快捷方式、扫描 Agent、创建 AID 与勾选关联的交互保持不变。
 
-客户机不需要预装 Node.js、npm 或 TypeScript；支持 Windows 10/11 x64，需要系统 Windows PowerShell 及联网访问 nodejs.org、npm 与 AUN 服务。下载过程在初始化之前显示当前文件名、总大小、已下载大小和速度，约每秒更新，并保留可复制的历史日志；服务器未返回长度时显示“总大小未知”，不弹终端窗口。MSI 版本只表示下载引导版本，实际桌面、后台与插件以安装时的正式 npm 版本为准。下载失败停止安装，不使用内嵌旧包替代。
+客户机不需要预装 Node.js、npm 或 TypeScript；支持 Windows 10/11 x64，需要系统 Windows PowerShell 及联网访问 nodejs.org、npm 与 AUN 服务。下载过程在初始化之前，直接在 MSI“正在执行操作”窗口的进度条下显示当前文件名、总大小、已下载大小和速度，约每秒更新；历史记录写入维护日志，独立运行下载脚本时仍提供可复制日志窗口。服务器未返回长度时显示“总大小未知”，不弹终端窗口。MSI 版本只表示下载引导版本，实际桌面、后台与插件以安装时的正式 npm 版本为准。下载失败停止安装，不使用内嵌旧包替代。
 
 `WindowsHost.cpp` 只封装 Node.js 未直接提供的 Windows 用户 SID、进程核验、注册表、系统打开和 UAC 接口。辅助程序静态链接，不需要额外安装 .NET 或 C++ 运行库。`uninstall.ps1` 随下载的桌面配套和安装技能提供独立卸载入口；MSI 的维护动作使用 Node.js。其它旧 PowerShell 安装文件供既有安装器兼容和回归参考。
 
@@ -20,15 +20,18 @@ Linux 开发机准备 MinGW-w64 后，在会话 `TMPDIR` 编译辅助程序：
 
 ```sh
 node scripts/build-installer-native.mjs "$TMPDIR/windows-host.exe"
+node scripts/build-msi-progress.mjs "$TMPDIR/msi-progress.dll"
 ```
 
-Windows 构建机安装 Node.js、项目开发依赖和 WiX 6 或 7，并设置本次构建的 `TMPDIR`。将辅助程序及其 `.json` 校验清单复制到构建机，再运行：
+Windows 构建机安装 Node.js、项目开发依赖和 WiX 6 或 7，并设置本次构建的 `TMPDIR`。将辅助程序、MSI 进度 DLL 及各自 `.json` 校验清单放在同一目录并复制到构建机，再运行：
 
 ```text
 node scripts/build-installer.mjs --source-commit <40位安装器源码提交> --installer-version <独立MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
 ```
 
 构建不再接收 `--node-archive`、`--desktop` 或 `--desktop-portable` 内嵌载荷。构建器核验下载宿主源码及二进制哈希，只将引导脚本写入文件表。安装阶段从 Node.js 官方校验清单解析版本并校验 SHA-256；下载器先解析 npm latest 元数据，实时下载桌面归档并核验 registry 的 SHA-512 完整性摘要，再交给 npm 离线安装，随后逐文件核对桌面与配套清单。下载与验证在暂存目录完成后才切换程序文件，切换失败恢复原文件，后续 MSI 事务失败也恢复切换前的配套，安装提交后才清理备份；数据目录、身份和授权不参与切换。同名安装包已存在时停止，不覆盖已交付版本。
+
+Windows 上运行 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/windows-msi-progress.test.ps1 -Msi <新版.msi>`，通过只打开安装会话、不执行安装来验证 MSI 下载状态转发、中文、子进程失败与取消。下载器回归使用 `tests/windows-online-bootstrap.test.ps1`。
 
 桌面 npm 发布前仍构建完整便携配套，再执行 `node scripts/build-desktop-npm.mjs <桌面目录> <空输出目录> <完整便携目录>`。发布包包含原有 `payload/` 和新的 `setup.zip`，配套归档不重复包含桌面或 Node 运行时。两部分必须来自同一源码提交，包含完整手机共享组件；缺少 `setup.zip` 的历史桌面包不能用于此新版在线 MSI 的首次安装。在线程序文件由安装器登记并在原卸载流程完成后清理。
 

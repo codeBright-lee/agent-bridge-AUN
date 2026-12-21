@@ -42,7 +42,8 @@ test("Windows 安装器独立安装默认插件、桌面按需发现并提供 pe
   assert.match(wxs, /runtime\\node\.exe/);
   assert.doesNotMatch(wxs, /wscript\.exe|\.vbs/);
   for (const action of wxs.matchAll(/<CustomAction[^>]*powershell\.exe[^>]*\/>/g)) {
-    assert.match(action[0], /BinaryRef="WindowsHost"[^>]*run-hidden/);
+    if (action[0].includes('Property="DownloadDesktop"')) assert.match(wxs, /Id="DownloadDesktop"[^>]*DllEntry="RunWithProgress"/);
+    else assert.match(action[0], /BinaryRef="WindowsHost"[^>]*run-hidden/);
     assert.match(action[0], /online-bootstrap\.ps1/);
   }
   assert.match(wxs, /<CustomAction Id="CleanupBridge"[^>]*Execute="deferred"[^>]*Return="check"/);

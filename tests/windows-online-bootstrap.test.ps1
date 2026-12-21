@@ -28,6 +28,13 @@ try {
         Assert-Online ($script:transferStatus.Text.Contains('desktop.tgz') -and $script:transferStatus.Text.Contains('512.0 KB/s')) '固定状态栏必须更新实时下载进度。'
         Assert-Online ([IO.File]::ReadAllText($script:log).Contains('已下载 1.0 MB / 2.0 MB')) '下载进度必须保留在可复制历史记录中。'
     } finally { $script:transferStatus.Dispose(); $script:transferStatus = $null }
+    $MsiProgress = $true
+    $originalOutput = [Console]::Out; $captured = [IO.StringWriter]::new()
+    try {
+        [Console]::SetOut($captured)
+        Write-BootstrapProgress '桌面.tgz' 1048576 2097152 524288
+        Assert-Online ($captured.ToString().Contains('桌面.tgz | 已下载 1.0 MB / 2.0 MB | 速度 512.0 KB/s')) 'MSI 必须收到可实时转发的下载进度。'
+    } finally { [Console]::SetOut($originalOutput); $captured.Dispose(); $MsiProgress = $false }
 
     $payload = Join-Path $root 'payload'; New-Item -ItemType Directory $payload | Out-Null
     [IO.File]::WriteAllText((Join-Path $payload 'entry.js'), '维护文件')

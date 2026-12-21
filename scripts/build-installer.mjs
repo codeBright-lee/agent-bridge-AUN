@@ -62,11 +62,15 @@ async function main() {
     if (marker.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp")))
       || marker.binarySha256 !== digest(await readFile(resolve(options["native-helper"])))) throw new Error("下载引导宿主的源码或文件校验失败。");
     const staging = join(work, "payload");
+    const msiProgress = join(dirname(resolve(options["native-helper"])), "msi-progress.dll");
+    const progressMarker = JSON.parse(await readFile(msiProgress + ".json", "utf8"));
+    if (progressMarker.sourceSha256 !== digest(await readFile(join(root, "installer", "MsiProgress.cpp")))
+      || progressMarker.binarySha256 !== digest(await readFile(msiProgress))) throw new Error("MSI 下载进度宿主的源码或文件校验失败。");
     await prepareBootstrapPayload(root, staging);
     const { fragment, files } = await payloadFragment(staging);
     const fragmentPath = join(work, "NodePayload.wxs"); await writeFile(fragmentPath, fragment);
     await mkdir(dirname(destination), { recursive: true });
-    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${resolve(options["native-helper"])}`, "-d", "DesktopEnabled=1", "-d", "OnlineDesktop=1", "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
+    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${resolve(options["native-helper"])}`, "-d", `MsiProgressPath=${msiProgress}`, "-d", "DesktopEnabled=1", "-d", "OnlineDesktop=1", "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
     console.log(JSON.stringify({ file: destination, msiSha256: digest(await readFile(destination)), files, packaging: "msi-bootstrap", installerVersion: version, sourceCommit: options["source-commit"] }, null, 2));
   } finally { await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
 }

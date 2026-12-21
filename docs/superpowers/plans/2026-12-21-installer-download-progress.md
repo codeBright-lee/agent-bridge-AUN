@@ -7,3 +7,4 @@
 3. 先解析固定 npm latest 元数据，再下载其固定 registry 归档，SRI 通过后用原 npm 离线安装。保持原文件清单、MSI 事务与原初始化入口。下载窗口顶部显示当前进度，RichTextBox 保留历史。
 4. 运行 `node --test dist/tests-ts/installer-online-bootstrap.test.js dist/tests-ts/installer-assets.test.js`、完整 `npm test` 和 `git diff --check`，更新安装说明并提交。
 5. 提交后在 `.246` 先运行 Windows 专项，再以隔离目录真实在线下载安装与检查 UI 进度；通过后构建独立 MSI 1.0.156，在 `.193` 桌面校验交付并清理旧 MSI。桌面 npm 版本不变，继续下载 latest。
+6. 按用户截图补充 MSI 自身等待窗口：下载器实时输出 UTF-8 状态，原生 MSI DLL 使用当前安装会话转发 `ActionData`。先验证窗口订阅缺失的回归失败，再验证转发、中文、子进程失败与取消；`.246` 使用同一进度对话框和真实下载的隔离 MSI 验证后，交付 1.0.157 并清理旧版。

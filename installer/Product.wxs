@@ -11,7 +11,9 @@
     <!-- 直接从 MSI 提取无控制台宿主，修复和卸载不依赖待替换的辅助程序。 -->
     <Binary Id="WindowsHost" SourceFile="$(var.NativeHelperPath)" />
     <?ifdef OnlineDesktop?>
-    <CustomAction Id="DownloadDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -InstallerVersion &quot;[ProductVersion]&quot; -UiLevel [UILevel] -Transactional" Execute="deferred" Impersonate="yes" Return="check" />
+    <Binary Id="MsiProgress" SourceFile="$(var.MsiProgressPath)" />
+    <CustomAction Id="PrepareDownloadDesktop" Property="DownloadDesktop" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -InstallerVersion &quot;[ProductVersion]&quot; -UiLevel [UILevel] -MsiProgress -Transactional" />
+    <CustomAction Id="DownloadDesktop" BinaryRef="MsiProgress" DllEntry="RunWithProgress" Execute="deferred" Impersonate="yes" Return="check" />
     <CustomAction Id="RollbackOnlineDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -Operation rollback" Execute="rollback" Impersonate="yes" Return="check" />
     <CustomAction Id="CommitOnlineDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -Operation commit" Execute="commit" Impersonate="yes" Return="check" />
     <CustomAction Id="CleanupOnlineDesktop" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -Operation cleanup -InstallRoot &quot;[INSTALLFOLDER].&quot;" Execute="deferred" Impersonate="yes" Return="check" />
@@ -97,7 +99,7 @@
     <CustomAction Id="OpenMsiLog" Directory="SystemFolder" ExeCommand="&quot;[System64Folder]notepad.exe&quot; &quot;[MsiLogFileLocation]&quot;" Return="ignore" />
     <UI>
       <?ifdef OnlineDesktop?>
-      <ProgressText Action="DownloadDesktop" Message="正在联网下载最新桌面和配套文件，完成后继续原安装向导。" />
+      <ProgressText Action="DownloadDesktop" Message="正在联网下载最新桌面和配套文件，完成后继续原安装向导。" Template="[1]" />
       <?endif?>
       <ProgressText Action="ReleaseMobileFiles" Message="正在停止手机共享，保留手机授权与共享设置。" />
       <ProgressText Action="ReleaseBridgeFiles" Message="正在停止旧后台并释放安装文件。" />
@@ -197,13 +199,16 @@
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
       </Dialog>
-      <Dialog Id="ProgressDlg" Width="390" Height="170" Title="Bridge" Modeless="yes">
+      <Dialog Id="ProgressDlg" Width="390" Height="200" Title="Bridge" Modeless="yes">
         <Control Id="Info" Type="Text" X="20" Y="25" Width="350" Height="28" TabSkip="no" Text="正在执行操作，请稍候。" />
         <Control Id="ActionText" Type="Text" X="20" Y="55" Width="350" Height="24">
           <Subscribe Event="ActionText" Attribute="Text" />
         </Control>
         <Control Id="Progress" Type="ProgressBar" X="20" Y="85" Width="350" Height="18" ProgressBlocks="yes">
           <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="ActionData" Type="Text" X="20" Y="115" Width="350" Height="65" TabSkip="no">
+          <Subscribe Event="ActionData" Attribute="Text" />
         </Control>
       </Dialog>
       <Dialog Id="MsiRMFilesInUse" Width="390" Height="240" Title="Bridge 文件正在使用" KeepModeless="yes">
@@ -288,6 +293,7 @@
       <Custom Action="PrepareCleanupBridge" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <?ifdef OnlineDesktop?>
+      <Custom Action="PrepareDownloadDesktop" Before="RollbackOnlineDesktop" Condition="NOT REMOVE" />
       <Custom Action="RollbackOnlineDesktop" After="InstallFiles" Condition="NOT REMOVE" />
       <Custom Action="DownloadDesktop" After="RollbackOnlineDesktop" Condition="NOT REMOVE" />
       <Custom Action="CommitOnlineDesktop" After="RetireLegacyExe" Condition="NOT REMOVE" />

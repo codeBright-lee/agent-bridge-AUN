@@ -3,6 +3,7 @@
     [string]$InstallRoot,
     [string]$InstallerVersion,
     [int]$UiLevel = 2,
+    [switch]$MsiProgress,
     [switch]$Transactional
 )
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 function Write-BootstrapStatus([string]$Message) {
     $line = '{0} [在线下载] {1}' -f [DateTime]::UtcNow.ToString('o'), $Message
     [IO.File]::AppendAllText($script:log, $line + "`r`n", [Text.UTF8Encoding]::new($false))
+    if ($MsiProgress) { [Console]::Out.WriteLine($Message.Replace("`r", ' ').Replace("`n", ' ')); [Console]::Out.Flush() }
     if ($script:details) { $script:details.AppendText($Message + "`r`n"); $script:details.ScrollToCaret(); [Windows.Forms.Application]::DoEvents() }
 }
 
@@ -287,7 +289,7 @@ try {
     if ($Operation -eq 'cleanup') { Remove-BootstrapFiles $InstallRoot; exit 0 }
     if ($Operation -eq 'rollback') { Complete-BootstrapFiles $InstallRoot -Rollback; exit 0 }
     if ($Operation -eq 'commit') { Complete-BootstrapFiles $InstallRoot; exit 0 }
-    if ($UiLevel -ge 5) {
+    if ($UiLevel -ge 5 -and -not $MsiProgress) {
         Add-Type -AssemblyName System.Windows.Forms
         $form = [Windows.Forms.Form]::new(); $form.Text = 'Agent Bridge 桌面 — 下载组件'; $form.Width = 690; $form.Height = 410
         $form.StartPosition = 'CenterScreen'; $form.ControlBox = $false
