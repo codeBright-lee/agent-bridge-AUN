@@ -111,7 +111,10 @@ function Install-BootstrapFiles([string]$Source, [string]$Destination) {
         foreach ($name in $script:payloadNames) {
             $target = [IO.Path]::Combine($Destination, $name)
             if ($name -in $original) { Move-Item -LiteralPath $target -Destination ([IO.Path]::Combine($backup, $name)) }
-            Copy-Item -LiteralPath ([IO.Path]::Combine($Source, $name)) -Destination $target -Recurse
+            $inputFile = [IO.Path]::Combine($Source, $name)
+            if (-not (Test-Path -LiteralPath $inputFile)) { throw "在线安装配套缺失：$name" }
+            Copy-Item -LiteralPath $inputFile -Destination $target -Recurse
+            if (-not (Test-Path -LiteralPath $target)) { throw "在线安装配套未复制：$name" }
         }
     } catch {
         $failure = $_
