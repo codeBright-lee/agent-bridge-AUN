@@ -3536,7 +3536,7 @@ export class AunPlugin implements Plugin {
     finally { if (this.threadOwnerReads.get(client) === read) this.threadOwnerReads.delete(client); }
   }
 
-  /** 返回 AUN AID 当前经新鲜签名和 Ownership 共识确认的 Owner。 */
+  /** 返回经签名、Ownership 共识和归属锁确认的直属 Owner。 */
   readonly resolveAunOwner = async (aid: string, viaAid?: string): Promise<string> => {
     if (!aidPattern.test(aid) || !this.acceptingMessages || !this.store) return "";
     const selectedAid = viaAid ?? this.clients.keys().next().value;
@@ -3546,7 +3546,7 @@ export class AunPlugin implements Plugin {
     try {
       const snapshot = await readAunOwnership(store, connection.client, aid);
       if (!this.acceptingMessages || this.store !== store || this.context !== context || this.clients.get(selectedAid!) !== connection) return "";
-      return snapshot.ownership.status === "consensus" ? snapshot.ownership.owner_aid ?? "" : "";
+      return snapshot.ownership.status === "consensus" && snapshot.ownership.lock === "locked" ? snapshot.ownership.owner_aid ?? "" : "";
     } catch { return ""; }
   };
 

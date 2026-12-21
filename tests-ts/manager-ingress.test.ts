@@ -161,6 +161,26 @@ test("同 Owner 的其他 Agent 无需额外名单，归属变更后立即拒绝
   assert.equal(global.managerHostCalls, 1);
 });
 
+test("管理员允许白名单 Bridge 的直属 Agent，并逐次校验 Owner 与名单", async t => {
+  const { manager, global, config, send } = await managerHostFixture(t);
+  const peerId = "workbuddy.agentid.cn";
+  const bridge = "bridge-friend.agentid.cn";
+  await manager.saveConfig("manager", { ...config, allowedPeers: [bridge, "external.agentid.cn"] });
+  global.managerHostOwners[peerId] = bridge;
+  assert.equal(JSON.parse((await send({ peerId }))[0])[0].id, "hermes");
+  assert.equal(global.managerHostCalls, 1);
+
+  global.managerHostOwners["bridge-other.agentid.cn"] = bridge;
+  for (const owner of ["bridge-other.agentid.cn", "external.agentid.cn", ""]) {
+    global.managerHostOwners[peerId] = owner;
+    assert.match((await send({ peerId }))[0], /无权/);
+  }
+  global.managerHostOwners[peerId] = bridge;
+  await manager.saveConfig("manager", { ...config, allowedPeers: [] });
+  assert.match((await send({ peerId }))[0], /无权/);
+  assert.equal(global.managerHostCalls, 1);
+});
+
 test("管理员缺省 AID 时只读校验 AUN 唯一管理绑定，显式 AID 不扩大范围", async t => {
   const { root, manager, global, config, send } = await managerHostFixture(t);
   const { aid, ...withoutAid } = config;

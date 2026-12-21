@@ -1067,14 +1067,14 @@ export class PluginManager {
       if (typeof aid !== "string" || !aid || recipientId !== aid) throw new AgentError("请通过当前配置的 AUN 管理身份访问。");
       const peers = config.allowedPeers ?? [];
       if (!Array.isArray(peers) || !peers.every(peer => typeof peer === "string" && AID_PATTERN.test(peer))) throw new AgentError("manager 的 allowedPeers 配置无效");
-      if (!peers.includes(peerId) && !await this.sameAunOwner(peerId, aid)) throw new AgentError("当前 AUN 身份无权使用管理能力");
+      if (!peers.includes(peerId) && !await this.allowedManagerOwner(peerId, aid, peers)) throw new AgentError("当前 AUN 身份无权使用管理能力");
       return config;
     }
     const peers = config.allowedPeers;
     if (!Array.isArray(peers) || (peers.length > 0 && !peers.includes("*") && !peers.includes(peerId))) throw new AgentError("当前 AUN 身份无权使用管理能力");
     return config;
   }
-  private async sameAunOwner(peerId: string, managerAid: string): Promise<boolean> {
+  private async allowedManagerOwner(peerId: string, managerAid: string, peers: readonly string[]): Promise<boolean> {
     if (!AID_PATTERN.test(peerId) || !AID_PATTERN.test(managerAid)) return false;
     const aun = this.plugins.get("aun");
     const instance = aun?.instance;
@@ -1085,8 +1085,9 @@ export class PluginManager {
         resolveOwner.call(instance, peerId, managerAid),
         resolveOwner.call(instance, managerAid, managerAid),
       ]);
-      return this.plugins.get("aun")?.instance === instance && aun.record.status === "ready"
-        && AID_PATTERN.test(managerOwner) && (peerId === managerOwner || AID_PATTERN.test(peerOwner) && peerOwner === managerOwner);
+      if (this.plugins.get("aun")?.instance !== instance || aun.record.status !== "ready") return false;
+      return (peerOwner.startsWith("bridge-") && peers.includes(peerOwner))
+        || (AID_PATTERN.test(managerOwner) && (peerId === managerOwner || peerOwner === managerOwner));
     } catch { return false; }
   }
   private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput" | "signal"> & { recipientId?: string }): RequestManagement {

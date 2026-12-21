@@ -43,7 +43,7 @@ async function fixture() {
         load(aid: string) { return { ok: true, data: { aid } }; }
         async resolve(aid: string) { return { ok: true, data: {
           agent_md: { aid, verification: { status: "verified" }, content: `---\naid: ${aid}\ntype: agent\nowner: ${ownerAid}\nownership:\n  statement:\n    owner_aid: ${ownerAid}\n    sub_aid: ${aid}\n---\n` },
-          ownership: { status: "consensus", sub_aid: aid, owner_aid: ownerAid, cached: false },
+          ownership: { status: "consensus", sub_aid: aid, owner_aid: ownerAid, cached: false, lock: "locked" },
         } }; }
         close() {}
       },

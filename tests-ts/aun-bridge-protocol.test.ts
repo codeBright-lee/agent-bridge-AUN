@@ -45,7 +45,7 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
         state.resolveHook?.();
         const currentOwner = aid === bridge || aid === manual ? state.owner : state.peerOwner;
         return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${aid}\n---\n`, verification: { status: "verified" } },
-          ownership: { status: "consensus", sub_aid: aid, owner_aid: currentOwner, cached: false } } };
+          ownership: { status: "consensus", sub_aid: aid, owner_aid: currentOwner, cached: false, lock: "locked" } } };
       }
       close() {}
     },

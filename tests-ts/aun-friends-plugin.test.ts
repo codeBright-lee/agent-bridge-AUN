@@ -100,6 +100,15 @@ async function fixture(options: { desktopPlugin?: string; externalOwner?: boolea
   };
 }
 
+test("直属 Owner 查询仅采用锁定的共识", async () => {
+  const f = await fixture();
+  try {
+    assert.equal(await f.plugin.resolveAunOwner(manager, manager), f.state.managerOwner);
+    f.state.managerLock = "unlocked";
+    assert.equal(await f.plugin.resolveAunOwner(manager, manager), "");
+  } finally { await f.close(); }
+});
+
 test("friends 管理鉴权与固定接口接线，控制收件不进模型且只写目标白名单", async () => {
   const f = await fixture();
   try {
