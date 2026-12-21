@@ -89,7 +89,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
       load(aid: string) { return { ok: true, data: { aid } }; }
       async resolve(aid: string) { const resolvedOwner = aid === providerAid ? currentOwner : peerOwner; return { ok: true, data: {
         agent_md: { aid, verification: { status: "verified" }, content: `---\naid: ${aid}\ntype: agent\nowner: ${resolvedOwner}\nownership:\n  statement:\n    owner_aid: ${resolvedOwner}\n    sub_aid: ${aid}\n---\n` },
-        ownership: { status: "consensus", sub_aid: aid, owner_aid: resolvedOwner, cached: false },
+        ownership: { status: "consensus", sub_aid: aid, owner_aid: resolvedOwner, cached: false, lock: "locked" },
       } }; }
       close() {}
     },
