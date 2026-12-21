@@ -78,49 +78,138 @@
     "isolatedInstallVerified": true
   },
   "publication": {
-    "status": "accepted-pending-registry",
-    "response": "Your package is being processed and may take a few minutes to become available.",
-    "registryChecks": [
-      {
-        "path": "/agent-bridge-desktop-win32-x64/1.0.156",
-        "status": 404,
-        "present": false,
-        "time": "2026-12-21T11:41:22.799Z",
-        "requestId": null,
-        "error": "version not found: 1.0.156"
-      },
-      {
-        "path": "/agent-bridge-desktop-win32-x64",
-        "status": 200,
-        "latest": "1.0.155",
-        "present": false,
-        "time": "2026-12-21T11:41:24.345Z",
-        "requestId": null
-      }
-    ],
-    "formalReleaseTagCreated": false,
-    "registryInstallVerified": false,
-    "decision": "发布请求已受理；公开与带认证的 registry 查询均未见 1.0.156，停止正式部署，不重复发布。"
-  },
-  "host193": {
-    "status": "staged-not-activated",
-    "preActivation": {
-      "ok": true,
-      "stagedVersion": "1.0.156",
+    "status": "published-verified",
+    "registryVersion": "1.0.156",
+    "registryIntegrity": "sha512-xM9YAnoCD0AC+Q7at2er3YWgHk8tTTMqzWIfpKq+gMlsa7F+k+0XjO7X0QkYboPh3PyUEYiGLnYOM06jxO5okg==",
+    "tarball": "https://registry.npmjs.org/agent-bridge-desktop-win32-x64/-/agent-bridge-desktop-win32-x64-1.0.156.tgz",
+    "registryTarballSha256": "dcf4217e09d9ff972a6ef81e171f3b9ce745b55872c62712605978e03327cf40",
+    "downloadedBytes": 102466944,
+    "isolatedRegistryInstall": {
+      "version": "1.0.156",
       "sourceCommit": "68d6e75edb7bc7598e1532b4402fdbd6807fd324",
       "files": 237,
-      "archiveSha256": "dcf4217e09d9ff972a6ef81e171f3b9ce745b55872c62712605978e03327cf40",
-      "fallbackVersion": "1.0.155",
-      "fallbackDirectory": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop",
-      "running": [
-        {
-          "ProcessId": 26232,
-          "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop\\agent-bridge-desktop.exe"
-        }
-      ]
+      "load": true,
+      "setupMatchesFrozen": true
     },
-    "inspectionVerified": false,
+    "tag": "agent-bridge-desktop-win32-x64@1.0.156",
+    "tagSourceCommit": "68d6e75edb7bc7598e1532b4402fdbd6807fd324",
+    "initialProcessing": {
+      "status": "accepted-pending-registry",
+      "response": "Your package is being processed and may take a few minutes to become available.",
+      "registryChecks": [
+        {
+          "path": "/agent-bridge-desktop-win32-x64/1.0.156",
+          "status": 404,
+          "present": false,
+          "time": "2026-12-21T11:41:22.799Z",
+          "requestId": null,
+          "error": "version not found: 1.0.156"
+        },
+        {
+          "path": "/agent-bridge-desktop-win32-x64",
+          "status": 200,
+          "latest": "1.0.155",
+          "present": false,
+          "time": "2026-12-21T11:41:24.345Z",
+          "requestId": null
+        }
+      ],
+      "formalReleaseTagCreated": false,
+      "registryInstallVerified": false,
+      "decision": "发布请求已受理；公开与带认证的 registry 查询均未见 1.0.156，停止正式部署，不重复发布。"
+    }
+  },
+  "host193": {
+    "status": "upgraded-verified",
+    "apply": {
+      "ok": true,
+      "version": "1.0.156",
+      "pid": 14672,
+      "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.156\\agent-bridge-desktop.exe",
+      "source": "68d6e75edb7bc7598e1532b4402fdbd6807fd324"
+    },
+    "inspection": {
+      "runId": "a17656f0-2300-4844-83c5-d1780af6c08c",
+      "startedAt": 1797853634175,
+      "agents": [
+        {
+          "aid": "doubao-b1svb4.agentid.cn",
+          "label": "豆包",
+          "batchId": "673b249d-a54f-4347-83c5-44a1834270aa",
+          "status": "passed",
+          "expected": "ACC-d1c6b405a129d4ee 145",
+          "question": "一次性聊天巡检：请计算 73+72，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-d1c6b405a129d4ee。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1797853635353-cd90-6488",
+          "reply": "ACC-d1c6b405a129d4ee 145"
+        },
+        {
+          "aid": "workbuddy-nau61m.agentid.cn",
+          "label": "WorkBuddy",
+          "batchId": "7f576cfa-60f1-4919-9166-6aea05a6be3b",
+          "status": "passed",
+          "expected": "ACC-fcb8d1288da11cef 151",
+          "question": "一次性聊天巡检：请计算 85+66，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-fcb8d1288da11cef。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1797853635236-f85e-3b1e",
+          "reply": "ACC-fcb8d1288da11cef 151"
+        },
+        {
+          "aid": "dsh-yr733l.agentid.cn",
+          "label": "DSH",
+          "batchId": "82d1fb0a-784f-48ea-be2e-7d3fa065673c",
+          "status": "passed",
+          "expected": "ACC-84d3bc63c3f0d90c 56",
+          "question": "一次性聊天巡检：请计算 32+24，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-84d3bc63c3f0d90c。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1797853635781-bb16-c75f",
+          "reply": "ACC-84d3bc63c3f0d90c 56"
+        }
+      ],
+      "aids": [
+        "doubao-b1svb4.agentid.cn",
+        "workbuddy-nau61m.agentid.cn",
+        "dsh-yr733l.agentid.cn"
+      ],
+      "finishedAt": 1797853696408
+    },
+    "exit": {
+      "code": 0,
+      "finishedAt": 1797853696662
+    },
+    "workerEvidence": {
+      "workerFromCurrentDesktop": true,
+      "exitCode": 0
+    },
+    "health": {
+      "health": {
+        "status": "ok",
+        "plugins": 6
+      },
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.102",
+          "status": "ready"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.59",
+          "status": "ready"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.52",
+          "status": "ready"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.54",
+          "status": "ready"
+        }
+      ],
+      "remainingValidationTasks": 0
+    },
+    "elapsedMs": 62233,
     "dailyInspectionConfigurationChanged": false,
-    "decision": "仍运行 1.0.155；保留已核验 1.0.156 暂存目录和旧桌面，待 registry 复核通过后使用原更新助手切换。"
+    "verificationEntry": "maintenance/entry.js desktop inspection-run",
+    "manualButtonClickVerified": false
   }
 }
