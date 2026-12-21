@@ -4,7 +4,7 @@
 
 ## 实现范围
 
-复用 T3 Code 定时任务和工程已有巡检、发布预检及插件升级入口。新增 `skills/agent-bridge-daily-loop/SKILL.md`，在本机技能发现目录链接同一份源码；定时任务每次直接读取该文件和 `AGENTS.md`。不另建 daemon、调度器、模型调用脚本或 worktree。
+复用 T3 Code 定时任务和工程已有巡检、发布预检及插件升级入口。新增 `skills/agent-bridge-daily-loop/SKILL.md` 和只负责原子领取、收尾的 `scripts/run-state.mjs`，在本机技能发现目录链接同一份源码；定时任务每次直接读取技能文件和 `AGENTS.md`。不另建 daemon、调度器、模型调用脚本或 worktree。
 
 `.246` 已启用的桌面巡检时间为 10:00。闭环优先使用当前安装和状态目录对应的 `inspection-status` 及原始 `report.json`，保留原有目标选择；旧 EvolCore 发包、收集脚本仅在确认为当前调度来源时使用，不能用过期日志推断当天结果，也不新增第二套发包。
 
