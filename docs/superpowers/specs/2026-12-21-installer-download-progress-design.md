@@ -14,6 +14,8 @@ MSI 在启动原 Avalonia 安装向导前联网下载 Node.js 和桌面首次安
 
 用户截图补充要求：MSI 的 `ProgressDlg` 也必须显示下载信息。原 EXE 自定义操作不能调用当前安装会话的消息接口，改为独立的原生 DLL 自定义操作，隐藏启动相同 PowerShell 下载器，将 UTF-8 状态行通过 `INSTALLMESSAGE_ACTIONDATA` 转发到进度条下的文本控件。下载器使用 `-MsiProgress` 时不再创建另一个下载窗口；安装事务、来源校验和后续向导不变。DLL 静态链接，只用于 MSI，不加入桌面运行配套；异常和取消时通过 Windows Job 清理本次子进程。
 
+进度条使用当前文件实际已下载字节与总字节的比例，下载器输出单独的比例状态，DLL 通过 `INSTALLMESSAGE_PROGRESS` 驱动原绿色进度条；文字同步显示百分比。切换文件重置比例，未知总大小不虚构百分比，内部比例状态不显示到用户文案或维护日志中。
+
 ## 验证
 
 为 PowerShell 下载进度格式和 tarball SRI 校验增加最小回归验证，先观察测试在实现前按预期失败，再实现。运行 Windows 下载器专项测试、完整 `npm test`、`git diff --check`。在 `.246` 使用隔离安装目录通过真实在线脚本验证 Node 与 npm 归档下载、实时状态日志、SRI 和桌面入口；不替换其正式安装。

@@ -53,6 +53,10 @@ test("MSI 等待窗口接收实时下载详情，不依赖另一个下载窗口"
   assert.match(bootstrap, /\[switch\]\$MsiProgress/);
   assert.match(bootstrap, /\[Console\]::Out\.WriteLine/);
   assert.match(bootstrap, /\$UiLevel -ge 5 -and -not \$MsiProgress/);
+  assert.match(bootstrap, /BRIDGE_DOWNLOAD_PROGRESS:/);
+  const native = await readFile("installer/MsiProgress.cpp", "utf8");
+  assert.match(native, /INSTALLMESSAGE_PROGRESS/);
+  assert.match(native, /ticks - previous/);
 });
 
 test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校验", async () => {

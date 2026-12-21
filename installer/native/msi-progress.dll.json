@@ -1,5 +1,5 @@
 {
-  "sourceSha256": "9b55372cac87b3f1270acb72cc2e9a7f7b286f34f5eb1ff85eed6e9710094a71",
-  "binarySha256": "ded01d07ce80ae25866e3690b00e905cb059264feb40f426cae4b1dc82a25051",
-  "compiler": "/tmp/ab-msi-progress-toolchain/root/usr/bin/x86_64-w64-mingw32-g++-posix"
+  "sourceSha256": "599db08f2c43aa626ee3d4ebfca43195fc1966af12d3a14854c890c9fc4f9f2e",
+  "binarySha256": "c06d847fbeeca53239a1fb65c9881b7c61865e1239c9500d63a8e7d119716b8f",
+  "compiler": "/tmp/ab-msi-progress-compiler/usr/bin/x86_64-w64-mingw32-g++-posix"
 }

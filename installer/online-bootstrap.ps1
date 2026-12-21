@@ -57,10 +57,12 @@ function Format-BootstrapSize([double]$Bytes) {
 
 function Get-BootstrapProgressText([string]$Name, [long]$Received, [long]$Total, [double]$Speed) {
     $size = if ($Total -ge 0) { Format-BootstrapSize $Total } else { '总大小未知' }
-    return ('{0} | 已下载 {1} / {2} | 速度 {3}/s' -f $Name, (Format-BootstrapSize $Received), $size, (Format-BootstrapSize $Speed))
+    $percentage = if ($Total -gt 0) { ' | {0:F0}%' -f [Math]::Min(100, [Math]::Floor(100.0 * $Received / $Total)) } else { '' }
+    return ('{0} | 已下载 {1} / {2} | 速度 {3}/s{4}' -f $Name, (Format-BootstrapSize $Received), $size, (Format-BootstrapSize $Speed), $percentage)
 }
 
 function Write-BootstrapProgress([string]$Name, [long]$Received, [long]$Total, [double]$Speed) {
+    if ($MsiProgress -and $Total -gt 0) { [Console]::Out.WriteLine('BRIDGE_DOWNLOAD_PROGRESS:' + [Math]::Min(1000, [Math]::Floor(1000.0 * $Received / $Total))) }
     $message = Get-BootstrapProgressText $Name $Received $Total $Speed
     if ($script:transferStatus) { $script:transferStatus.Text = $message; [Windows.Forms.Application]::DoEvents() }
     Write-BootstrapStatus $message

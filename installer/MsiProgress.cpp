@@ -11,7 +11,27 @@ struct Handle {
     ~Handle() { if (value) CloseHandle(value); }
 };
 
-static int status(MSIHANDLE session, const std::string& line) {
+static int progress(MSIHANDLE session, int operation, int ticks) {
+    MSIHANDLE record = MsiCreateRecord(4);
+    MsiRecordSetInteger(record, 1, operation); MsiRecordSetInteger(record, 2, ticks);
+    MsiRecordSetInteger(record, 3, 0); MsiRecordSetInteger(record, 4, 0);
+    int result = MsiProcessMessage(session, INSTALLMESSAGE_PROGRESS, record);
+    MsiCloseHandle(record); return result;
+}
+
+static int status(MSIHANDLE session, const std::string& line, int& previous) {
+    const std::string prefix = "BRIDGE_DOWNLOAD_PROGRESS:";
+    if (line.compare(0, prefix.size(), prefix) == 0) {
+        auto value = line.substr(prefix.size()); int ticks = 0;
+        if (value.empty() || value.size() > 4) return 0;
+        for (char c : value) { if (c < '0' || c > '9') return 0; ticks = ticks * 10 + c - '0'; }
+        if (ticks > 1000) return 0;
+        if (previous < 0 || ticks < previous || ticks == 0) {
+            if (progress(session, 0, 1000) == IDCANCEL || progress(session, 1, 0) == IDCANCEL) return IDCANCEL;
+            previous = 0;
+        }
+        int result = progress(session, 2, ticks - previous); previous = ticks; return result;
+    }
     int size = MultiByteToWideChar(CP_UTF8, 0, line.data(), (int)line.size(), nullptr, 0);
     std::wstring text(size, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, line.data(), (int)line.size(), text.data(), size);
@@ -52,6 +72,7 @@ extern "C" __declspec(dllexport) UINT __stdcall RunWithProgress(MSIHANDLE sessio
     }
     CloseHandle(writer.value); writer.value = nullptr;
     std::string line;
+    int previous = -1;
     bool cancelled = false, failed = false;
     for (;;) {
         DWORD available = 0;
@@ -67,13 +88,13 @@ extern "C" __declspec(dllexport) UINT __stdcall RunWithProgress(MSIHANDLE sessio
         if (!ReadFile(reader.value, bytes, sizeof(bytes), &received, nullptr)) { failed = true; break; }
         for (DWORD i = 0; i < received; i++) {
             if (bytes[i] == '\n') {
-                if (!line.empty() && status(session, line) == IDCANCEL) { cancelled = true; break; }
+                if (!line.empty() && status(session, line, previous) == IDCANCEL) { cancelled = true; break; }
                 line.clear();
             } else if (bytes[i] != '\r' && line.size() < 65536) line += bytes[i];
         }
         if (cancelled) break;
     }
-    if (!cancelled && !line.empty()) cancelled = status(session, line) == IDCANCEL;
+    if (!cancelled && !line.empty()) cancelled = status(session, line, previous) == IDCANCEL;
     if (cancelled || failed) TerminateJobObject(job.value, ERROR_INSTALL_FAILURE);
     WaitForSingleObject(process.value, INFINITE);
     DWORD code = 1; GetExitCodeProcess(process.value, &code);

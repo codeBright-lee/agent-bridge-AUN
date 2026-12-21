@@ -7,7 +7,7 @@ $script:log = Join-Path $root 'test.log'; $script:details = $null
 function Assert-Online($Value, [string]$Message) { if (-not $Value) { throw $Message } }
 try {
     $progress = Get-BootstrapProgressText 'node-v22-win-x64.zip' 1048576 4194304 524288
-    Assert-Online ($progress.Contains('node-v22-win-x64.zip') -and $progress.Contains('1.0 MB') -and $progress.Contains('4.0 MB') -and $progress.Contains('512.0 KB/s')) '下载进度必须显示文件、已下载、总大小和速度。'
+    Assert-Online ($progress.Contains('node-v22-win-x64.zip') -and $progress.Contains('1.0 MB') -and $progress.Contains('4.0 MB') -and $progress.Contains('512.0 KB/s') -and $progress.Contains('25%')) '下载进度必须显示文件、已下载、总大小、速度和百分比。'
     $unknown = Get-BootstrapProgressText 'desktop.tgz' 512 -1 0
     Assert-Online ($unknown.Contains('总大小未知') -and $unknown.Contains('512 B') -and $unknown.Contains('0 B/s')) '未知总大小和下载停顿必须如实显示。'
     $archive = Join-Path $root 'desktop.tgz'
@@ -34,6 +34,7 @@ try {
         [Console]::SetOut($captured)
         Write-BootstrapProgress '桌面.tgz' 1048576 2097152 524288
         Assert-Online ($captured.ToString().Contains('桌面.tgz | 已下载 1.0 MB / 2.0 MB | 速度 512.0 KB/s')) 'MSI 必须收到可实时转发的下载进度。'
+        Assert-Online ($captured.ToString().Contains('BRIDGE_DOWNLOAD_PROGRESS:500')) 'MSI 进度条必须收到当前文件的实际比例。'
     } finally { [Console]::SetOut($originalOutput); $captured.Dispose(); $MsiProgress = $false }
 
     $payload = Join-Path $root 'payload'; New-Item -ItemType Directory $payload | Out-Null
