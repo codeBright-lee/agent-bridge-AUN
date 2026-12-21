@@ -12,8 +12,8 @@ interface InspectionAgent {
   aid: string; label: string; question: string; expected: string; status: InspectionState;
   reply?: string; replies?: string[]; error?: string; threadId?: string; batchId?: string;
 }
-interface InspectionReport { runId: string; startedAt: number; finishedAt?: number; agents: InspectionAgent[]; error?: string; }
-interface InspectionConfig { enabled: boolean; time: string; }
+interface InspectionReport { aids?: string[]; runId: string; startedAt: number; finishedAt?: number; agents: InspectionAgent[]; error?: string; }
+interface InspectionConfig { aids?: string[]; enabled: boolean; time: string; }
 interface InspectionOptions { launch?: (id: string) => Promise<void>; now?: () => number; pollMs?: number; quietMs?: number; timeoutMs?: number; }
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
@@ -21,9 +21,10 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 class InspectionDeadline extends Error { constructor() { super("巡检观察窗口已截止，未重发请求。"); } }
 
 export function validateInspectionInput(operation: string, input: unknown): Record<string, any> {
-  const allowed: Record<string, string[]> = { "inspection-status": [], "inspection-configure": ["enabled", "time"], "inspection-run": [], "inspection-tick": [] };
+  const allowed: Record<string, string[]> = { "inspection-status": [], "inspection-configure": ["enabled", "time", "aids"], "inspection-run": ["aids"], "inspection-tick": [] };
   if (!allowed[operation] || !object(input) || Object.keys(input).some(key => !allowed[operation].includes(key))) throw new Error("巡检操作包含不支持的参数。");
   if (operation === "inspection-configure" && (typeof input.enabled !== "boolean" || typeof input.time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error("巡检配置参数需为启用开关及 HH:mm 时间。");
+  if (input.aids !== undefined && (!Array.isArray(input.aids) || !input.aids.length || input.aids.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid) || aid.length > 254) || new Set(input.aids).size !== input.aids.length)) throw new Error("请选择至少一个有效且不重复的巡检目标。");
   return input;
 }
 
@@ -130,8 +131,9 @@ export class DesktopInspection {
       await this.chat.run("chat-list", {}); return true;
     } catch { return false; }
   }
+  private launchAids?: string[];
   private async launch(id: string): Promise<void> {
-    await this.save({ runId: id, startedAt: this.now(), agents: [] });
+    await this.save({ runId: id, startedAt: this.now(), agents: [], aids: this.launchAids });
     if (this.options.launch) return this.options.launch(id);
     await launchDesktopProcess(this.context, {
       id, directory: this.directory(id), executable: this.context.node,
@@ -157,6 +159,7 @@ export class DesktopInspection {
       }
       // 先占当日名额；启动失败或进程中断也不能自动补发同一天。
       await saveJson(dailyFile, { claimedAt: this.now() });
+      this.launchAids = input.aids ?? status.aids;
       const task = await this.tasks.start("onboard", {});
       await saveJson(dailyFile, { claimedAt: this.now(), runId: task.id });
       return this.status();
@@ -229,8 +232,9 @@ export class DesktopInspection {
       try {
         const listed = await within(this.chat.run("chat-list", {}), deadline);
         if (!Array.isArray(listed?.agents)) throw new Error("巡检无法读取当前绑定 Agent。");
+        if (report.aids !== undefined) validateInspectionInput("inspection-run", { aids: report.aids });
         const seen = new Set<string>();
-        report.agents = listed.agents.filter((item: any) => item?.id !== "manager" && item?.aid !== listed.bridgeAid).map((item: any) => {
+        report.agents = listed.agents.filter((item: any) => item?.id !== "manager" && item?.aid !== listed.bridgeAid && (report.aids ? report.aids.includes(item?.aid) : item?.id !== "personal-assistant")).map((item: any) => {
           if (!object(item) || typeof item.aid !== "string" || !aidPattern.test(item.aid) || item.aid.length > 254 || seen.has(item.aid)) throw new Error("巡检 Agent 目录无效或目标重复。");
           seen.add(item.aid);
           const left = randomInt(10, 100), right = randomInt(10, 100), code = "ACC-" + randomBytes(8).toString("hex"), expected = `${code} ${left + right}`;

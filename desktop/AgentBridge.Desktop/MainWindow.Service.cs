@@ -67,7 +67,7 @@ public partial class MainWindow
             networkAvailable = false; networkRunning = false; networkEnabled = false; ClearNetworkQr();
             NetworkStatus.Text = "读取共享状态失败：" + error.Message;
         }
-        try { ApplyInspectionStatus(await client.RunAsync("inspection-status")); }
+        try { ApplyInspectionStatus(await client.RunAsync("inspection-status")); await LoadInspectionAgentsAsync(); }
         catch (Exception error) { InspectionStatus.Text = "读取巡检状态失败：" + error.Message; }
         servicesLoaded = true;
         UpdateServiceActions();
@@ -94,7 +94,7 @@ public partial class MainWindow
         InspectionEnabled.IsEnabled = available && inspectionLoaded;
         InspectionTime.IsReadOnly = !available;
         InspectionSaveButton.IsEnabled = available && inspectionLoaded;
-        InspectionRunButton.IsEnabled = available && inspectionLoaded && !inspectionRunning;
+        InspectionRunButton.IsEnabled = available && inspectionLoaded && !inspectionRunning && InspectionChoices.Any(box => box.IsChecked == true);
         InspectionRefreshButton.IsEnabled = available;
     }
 
@@ -190,8 +190,33 @@ public partial class MainWindow
 
     private async void NetworkRefreshClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () => ApplyNetworkStatus(await client.RunAsync("network-status")));
 
+    private HashSet<string>? savedInspectionAids;
+    private IEnumerable<CheckBox> InspectionChoices => InspectionAgents.Children.OfType<CheckBox>();
+    private JsonArray SelectedInspectionAids() => new JsonArray(InspectionChoices.Where(box => box.IsChecked == true)
+        .Select(box => (JsonNode?)JsonValue.Create((string)box.Tag!)).ToArray());
+
+    private async Task LoadInspectionAgentsAsync()
+    {
+        var listing = await client.RunAsync("chat-list");
+        var previous = InspectionChoices.ToDictionary(box => (string)box.Tag!, box => box.IsChecked == true);
+        InspectionAgents.Children.Clear();
+        foreach (var agent in (listing["agents"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (Text(agent, "aid") is not { Length: > 0 } aid || aid == Text(listing, "bridgeAid") || Text(agent, "id") == "manager") continue;
+            var selected = previous.TryGetValue(aid, out var value) ? value : (savedInspectionAids?.Contains(aid) ?? Text(agent, "id") != "personal-assistant");
+            var box = new CheckBox { Tag = aid, Content = (Text(agent, "label") ?? aid) + " · " + aid, IsChecked = selected, Margin = new Thickness(0, 0, 16, 4) };
+            box.Click += (_, _) => UpdateServiceActions();
+            InspectionAgents.Children.Add(box);
+        }
+        UpdateServiceActions();
+    }
+
+    private void SelectInspectionAgents(object? sender, RoutedEventArgs e) { foreach (var box in InspectionChoices) box.IsChecked = true; UpdateServiceActions(); }
+    private void ClearInspectionAgents(object? sender, RoutedEventArgs e) { foreach (var box in InspectionChoices) box.IsChecked = false; UpdateServiceActions(); }
+
     private void ApplyInspectionStatus(JsonObject data, bool saved = false)
     {
+        savedInspectionAids = (data["aids"] as JsonArray)?.OfType<JsonValue>().Select(aid => aid.GetValue<string>()).ToHashSet();
         inspectionRunning = Flag(data, "running");
         if (!inspectionLoaded || saved || !inspectionSettingsDirty)
         {
@@ -239,7 +264,7 @@ public partial class MainWindow
         { Feedback.Text = "巡检时间请填写 24 小时制 HH:mm，例如 10:00。"; return; }
         await RunServiceActionAsync(async () =>
         {
-            ApplyInspectionStatus(await client.RunAsync("inspection-configure", new JsonObject { ["enabled"] = InspectionEnabled.IsChecked == true, ["time"] = time }), saved: true);
+            ApplyInspectionStatus(await client.RunAsync("inspection-configure", new JsonObject { ["enabled"] = InspectionEnabled.IsChecked == true, ["time"] = time, ["aids"] = SelectedInspectionAids() }), saved: true);
             Feedback.Text = "每日巡检设置已保存。";
         });
     }
@@ -270,7 +295,7 @@ public partial class MainWindow
     private async void InspectionRefreshClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () => ApplyInspectionStatus(await client.RunAsync("inspection-status")));
     private async void InspectionRunClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () =>
     {
-        ApplyInspectionStatus(await client.RunAsync("inspection-run"));
+        ApplyInspectionStatus(await client.RunAsync("inspection-run", new JsonObject { ["aids"] = SelectedInspectionAids() }));
         Feedback.Text = "已启动后台巡检，回复结果稍后更新。";
     });
 }

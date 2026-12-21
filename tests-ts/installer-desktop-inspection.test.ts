@@ -279,3 +279,17 @@ test("启动器返回后的诊断存储故障不释放活跃批次锁或允许�
     await Promise.all(workers);
   }
 }));
+
+test("巡检只发送给勾选的当前身份，立即选择独立于每日名单", async () => fixture(async (service, api, _context, _options, ids) => {
+  api.bindings["pa.agentid.cn"] = "personal-assistant";
+  await service.run("inspection-configure", { enabled: true, time: "10:00", aids: ["doubao.agentid.cn"] });
+  await service.run("inspection-tick", {}); await service.work(ids[0]);
+  await service.run("inspection-run", { aids: ["dsh.agentid.cn"] }); await service.work(ids[1]);
+  assert.deepEqual(api.sent.map(r => r.peerAid), ["doubao.agentid.cn", "dsh.agentid.cn"]);
+  assert.deepEqual((await service.run("inspection-status", {})).aids, ["doubao.agentid.cn"]);
+  await assert.rejects(service.run("inspection-run", { aids: [] }), /选择/);
+  await service.run("inspection-run", { aids: ["dsh.agentid.cn"] });
+  delete api.bindings["dsh.agentid.cn"];
+  await service.work(ids[2]);
+  assert.equal(api.sent.length, 2);
+}));

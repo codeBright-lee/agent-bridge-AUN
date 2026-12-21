@@ -88,8 +88,13 @@
           <TextBlock Text="关闭共享会断开手机连接；桌面后台继续运行。" Opacity="0.65" TextWrapping="Wrap" />
           <Border Height="1" Background="#20000000" Margin="0,8" />
           <TextBlock Text="每日聊天巡检" FontSize="20" FontWeight="SemiBold" />
-          <TextBlock Text="向每个已绑定 Agent 分别发送一道简单题，核对回复并保存巡检记录；巡检在后台独立执行。" Opacity="0.7" TextWrapping="Wrap" />
+          <TextBlock Text="只向勾选的 Agent 发题。保存设置后每日巡检也使用这份名单。" Opacity="0.7" TextWrapping="Wrap" />
           <TextBlock Text="每日定时巡检需要托盘桌面保持运行；退出桌面会暂停定时调度，已启动的后台巡检仍会继续。" Opacity="0.7" TextWrapping="Wrap" />
+          <WrapPanel>
+            <Button Content="全选" Click="SelectInspectionAgents" Margin="0,0,10,4" />
+            <Button Content="取消全选" Click="ClearInspectionAgents" Margin="0,0,10,4" />
+          </WrapPanel>
+          <WrapPanel x:Name="InspectionAgents" />
           <WrapPanel>
             <CheckBox x:Name="InspectionEnabled" Content="启用每日巡检" Click="InspectionEnabledClicked" Margin="0,0,18,8" />
             <TextBlock Text="每天（本机时间）" VerticalAlignment="Center" Margin="0,0,8,8" />
