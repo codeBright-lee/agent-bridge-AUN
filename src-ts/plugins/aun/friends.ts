@@ -254,6 +254,10 @@ export class AunFriends {
       try { await this.applyDecision(request.id); }
       catch (error) { this.port.log("好友决定等待恢复", { id: request.id, code: error instanceof FriendError ? error.code : "FRIEND_UNAVAILABLE" }); }
     }
+    for (const request of this.state.requests.filter(item => item.state === "pending" && this.acceptedOutgoing(item))) {
+      if (this.closed) return;
+      await this.autoApprove(request.id);
+    }
     for (const item of this.state.outbox.filter(item => !item.sent)) {
       if (this.closed) return;
       try {
@@ -281,6 +285,7 @@ export class AunFriends {
   }
   private async project(id: string): Promise<void> {
     const receipt = this.state.inbox.find(item => item.id === id); if (!receipt || receipt.state !== "pending") return;
+    let autoApproveId: string | undefined;
     if (receipt.payload.type === "friend.invite.result.v1") { await this.projectResult(receipt); return; }
     let invite: Invite, target: string, proofId: string | undefined, qrProof: { version: 1; token: string } | undefined;
     try {
@@ -331,11 +336,14 @@ export class AunFriends {
         ...(proofId ? { proof_id: proofId, qr_proof: qrProof } : {}) };
       if (target !== binding.ownerAid && receipt.payload.type !== "friend.request.v1" && !next.outbox.some(row => row.id === `request-${eventKey}`)) next.outbox.push({ id: `request-${eventKey}`, from: target, to: binding.ownerAid, binding, payload: event, sent: false });
     } else if (binding.canApprove) this.result(next, request, request.state === "expired" ? "expired" : "accepted", Date.now());
+    if (request.state === "pending" && this.acceptedOutgoing(request)) autoApproveId = request.id;
     await this.save(next);
     });
+    await this.autoApprove(autoApproveId);
   }
   private async projectResult(receipt: Receipt): Promise<void> {
     let result: InviteResult, request: Request | undefined, outgoing: Outbox | undefined;
+    let autoApproveId: string | undefined;
     try {
       result = parseResult(receipt.payload);
       outgoing = this.state.outbox.find(row => row.initiated && row.from === receipt.aid && row.to === result.target_aid && row.payload.invite_id === result.invite_id);
@@ -362,6 +370,24 @@ export class AunFriends {
       } else { saved.result = result; item.state = "processed"; }
       await this.save(next);
     });
+    if (outgoing && result.status === "accepted") {
+      const reverse = this.state.requests.find(row => row.state === "pending" && row.binding.aid === receipt.aid && row.peer === result.target_aid && this.acceptedOutgoing(row));
+      autoApproveId = reverse?.id;
+    }
+    await this.autoApprove(autoApproveId);
+  }
+
+  private acceptedOutgoing(request: Pick<Request, "binding" | "peer">): boolean {
+    return this.state.outbox.some(row => row.initiated && row.from === request.binding.aid && row.to === request.peer
+      && row.payload.type === "friend.invite.v1" && row.result?.status === "accepted");
+  }
+
+  private async autoApprove(id: string | undefined): Promise<void> {
+    if (!id) return;
+    const request = this.state.requests.find(row => row.id === id);
+    if (!request || request.state !== "pending") return;
+    try { await this.decide(request.binding.aid, id, "approve"); }
+    catch (error) { this.port.log("已接受的好友反向申请等待本机 Owner 恢复", { id, code: error instanceof FriendError ? error.code : "FRIEND_UNAVAILABLE" }); }
   }
   private reverseInvite(next: State, request: Request): void {
     if (request.action !== "approve" || request.state !== "approved"

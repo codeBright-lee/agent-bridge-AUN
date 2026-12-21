@@ -73,6 +73,40 @@ test("零好友且 Owner 不在本机时仍可主动邀请，可靠投递与对�
   } finally { await f.close(); }
 });
 
+test("对方接受主动邀请后，匹配的反向邀请自动批准并写入本机白名单", async () => {
+  const f = await fixture();
+  try {
+    const original = await (f.friends as any).invite(aid, peer);
+    await f.friends.flush();
+    const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: original.inviteId, applicant_aid: aid, target_aid: peer,
+      responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "remote-accepted", decided_at_ms: Date.now() };
+    await f.capture(result, { from: result.responder_aid }); await f.friends.flush();
+    const reverse = f.invite("reverse-invite", peer);
+    await f.capture(reverse, { from: peer }); await f.friends.flush();
+    const list = await f.friends.list(), request = list.agents[0].requests.find(item => item.peer === peer && item.id !== original.inviteId);
+    assert.equal(request?.state, "approved");
+    assert.deepEqual(list.agents[0].allowedAids, [peer]);
+    const accepted = f.sent.find(item => item.payload.type === "friend.invite.result.v1" && item.payload.invite_id === reverse.invite_id);
+    assert.equal(accepted?.payload.status, "accepted");
+  } finally { await f.close(); }
+});
+
+test("反向邀请早于接受回执到达时，接受回执到达后自动完成批准", async () => {
+  const f = await fixture();
+  try {
+    const original = await (f.friends as any).invite(aid, peer);
+    await f.friends.flush();
+    const reverse = f.invite("reverse-before-result", peer);
+    await f.capture(reverse, { from: peer }); await f.friends.flush();
+    assert.equal((await f.friends.list()).agents[0].requests.find(item => item.peer === peer)?.state, "pending");
+    const result = { type: "friend.invite.result.v1", schema_version: 1, invite_id: original.inviteId, applicant_aid: aid, target_aid: peer,
+      responder_aid: "other.agentid.cn", relation_version: 4, status: "accepted", decision_id: "remote-accepted-late", decided_at_ms: Date.now() };
+    await f.capture(result, { from: result.responder_aid }); await f.friends.flush();
+    assert.equal((await f.friends.list()).agents[0].requests.find(item => item.peer === peer)?.state, "approved");
+    assert.deepEqual((await f.friends.list()).agents[0].allowedAids, [peer]);
+  } finally { await f.close(); }
+});
+
 test("主动邀请在归属变化和到期后停止投递，非持久回执保持排队", async () => {
   const f = await fixture(), actualNow = Date.now;
   try {
