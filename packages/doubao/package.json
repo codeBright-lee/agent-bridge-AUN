@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-doubao",
-  "version": "1.0.62-test.20261222.2",
+  "version": "1.0.62",
   "description": "agent-bridge 的豆包插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
@@ -25,7 +25,7 @@
     "plugin": "./plugin.json",
     "type": "agent",
     "requires": {
-      "agent-bridge-aun": ">=1.0.116-test.20261222.2"
+      "agent-bridge-aun": ">=1.0.116"
     }
   },
   "publishConfig": {
