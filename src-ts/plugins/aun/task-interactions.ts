@@ -2,7 +2,7 @@ import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
-import { isInteraction, isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
+import { isInteraction, isInteractionResponse, matchesInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 
 export interface AunTaskInteractionScope {
   selfAid: string;
@@ -67,9 +67,7 @@ export class AunTaskInteractions {
         if (receipt) throw new Error("AUN 交互已消费或响应内容不一致");
         throw new Error("AUN 交互未知、过期或没有待确认任务");
       }
-      if (!same(pending.scope, scope) || response.requestId !== pending.scope.requestId || response.interactionId !== pending.snapshot.interactionId
-        || response.revision !== pending.snapshot.revision || response.sessionId !== pending.snapshot.sessionId
-        || !pending.snapshot.options.some(option => option.optionId === response.optionId)) throw new Error("AUN 交互响应与原任务快照不一致");
+      if (!same(pending.scope, scope) || response.requestId !== pending.scope.requestId || !matchesInteractionResponse(pending.snapshot, response)) throw new Error("AUN 交互响应与原任务快照、选项或输入不一致");
       const consumed: Receipt = { scope: structuredClone(scope), snapshot: structuredClone(pending.snapshot), response: structuredClone(response), consumedAt: this.now() };
       const next = new Map(this.receipts); next.set(response.interactionId, consumed);
       await this.persist(next);
@@ -104,9 +102,7 @@ export class AunTaskInteractions {
       for (const item of value.receipts) {
         if (!object(item) || !object(item.scope) || !validScope(item.scope as unknown as AunTaskInteractionScope) || !isInteraction(item.snapshot)
           || !isInteractionResponse(item.response) || !Number.isSafeInteger(item.consumedAt)
-          || item.response.interactionId !== item.snapshot.interactionId || item.response.requestId !== item.scope.requestId
-          || item.response.revision !== item.snapshot.revision || item.response.sessionId !== item.snapshot.sessionId
-          || !item.snapshot.options.some(option => option.optionId === (item.response as AgentInteractionResponse).optionId)
+          || item.response.requestId !== item.scope.requestId || !matchesInteractionResponse(item.snapshot, item.response as AgentInteractionResponse)
           || this.receipts.has(item.response.interactionId)) throw new Error("AUN 交互账本记录无效");
         this.receipts.set(item.response.interactionId, item as unknown as Receipt);
       }

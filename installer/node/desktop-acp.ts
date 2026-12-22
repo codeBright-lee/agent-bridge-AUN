@@ -1,4 +1,4 @@
-import { isInteraction, isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "./agent-interaction";
+import { isInteraction, isInteractionResponse, matchesInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "./agent-interaction";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -333,13 +333,39 @@ export class DesktopAcp {
                 await this.saveSession(session);
                 throw new AcpError("已取消确认；原任务仍待处理，未点击桌面选项。", -32001);
               }
-              if (!object(result.content) || Object.keys(result.content).length !== 1 || !interaction.options.some(option => option.optionId === result.content.option)) throw new AcpError("确认返回了未知选项，未点击桌面选项。");
+              if (!object(result.content) || Object.keys(result.content).length !== 1 || typeof result.content.option !== "string") throw new AcpError("确认返回了未知选项，未点击桌面选项。");
+              const option = interaction.options.find(item => item.optionId === result.content.option);
+              if (!option) throw new AcpError("确认返回了未知选项，未点击桌面选项。");
+              let input: string | undefined;
+              if (option.input) {
+                clearTimeout(timer);
+                let answer: unknown;
+                try {
+                  answer = await waiting(serverRequest("elicitation/create", { sessionId, mode: "form", message: "请输入你的补充内容。",
+                    requestedSchema: { type: "object", properties: { input: { type: "string", title: "请输入", minLength: 1, maxLength: 6000 } }, required: ["input"] } }, signal), signal);
+                } finally { if (!signal.aborted) timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs); }
+                signal.throwIfAborted();
+                if (!object(answer) || answer.action !== "accept") {
+                  pending.interactions[interaction.interactionId].dismissed = true;
+                  await this.saveSession(session);
+                  throw new AcpError("已取消输入；原任务仍待处理，未提交自定义回答。", -32001);
+                }
+                if (!object(answer.content) || Object.keys(answer.content).length !== 1 || typeof answer.content.input !== "string"
+                  || !answer.content.input.trim() || answer.content.input.length > 6000 || answer.content.input.includes("\0")) throw new AcpError("自定义回答为空或超出长度限制，未提交原任务。");
+                input = answer.content.input;
+                const afterInput = await this.readWithRecovery(session, target, signal);
+                const current = afterInput.messages.find((item: any) => item.id === batchId && item.role === "user");
+                if (!current || current.requestId !== turn.requestId || !isInteraction(current.interaction)
+                  || JSON.stringify(current.interaction) !== JSON.stringify(interaction)) throw new AcpError("输入期间问题已经变化或过期，未提交原任务。");
+              }
               const response: AgentInteractionResponse = { requestId: turn.requestId, interactionId: interaction.interactionId, revision: interaction.revision,
-                sessionId: interaction.sessionId, optionId: result.content.option, responseId: randomUUID() };
+                sessionId: interaction.sessionId, optionId: option.optionId, responseId: randomUUID(), ...(input === undefined ? {} : { input }) };
+              if (!matchesInteractionResponse(interaction, response)) throw new AcpError("确认内容与原任务选项不一致，未提交回答。");
               pending.interactions[interaction.interactionId].response = response;
               await this.saveSession(session);
             }
             const response = pending.interactions[interaction.interactionId].response;
+            if (response && !matchesInteractionResponse(interaction, response)) throw new AcpError("保存的回答与当前问题不一致，未恢复投递。");
             const responseKey = response && `${interaction.interactionId}\0${response.responseId}`;
             if (response && responseKey && !attemptedInteractionResponses.has(responseKey)) {
               // 每个 prompt 对同一凭证最多恢复一次；重启后会用已保存的 responseId 再试。

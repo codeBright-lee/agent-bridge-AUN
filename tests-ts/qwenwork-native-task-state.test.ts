@@ -28,6 +28,113 @@ test("千问 CDP 求值超时丢弃旧连接，下一次请求不会复用失效
   await assert.rejects(client.cdp("Runtime.evaluate", { expression: "true" }), /CDP 尚未连接/);
 });
 
+test("千问问题卡可用唯一隐藏原生编辑器核验任务，普通隐藏编辑器仍拒绝", async () => {
+  const page = nativeTaskPage();
+  const hiddenEditor = { ...page.editor, getClientRects: () => [] };
+  let questions: unknown[] = [{ getClientRects: () => [1], closest: () => null }];
+  page.document.querySelectorAll = (selector: string) => selector.includes("session-question") ? questions : selector.includes("contenteditable") ? [hiddenEditor] : [];
+  const state = await page.client.readTaskState();
+  assert.equal(state.chatId, "native-chat");
+  assert.equal(state.subChatId, "native-sub");
+  questions = [];
+  await assert.rejects(page.client.readTaskState(), /可见编辑器不唯一/);
+  questions = [{ getClientRects: () => [1], closest: () => null }, { getClientRects: () => [1], closest: () => null }];
+  await assert.rejects(page.client.readTaskState(), /可见编辑器不唯一/);
+});
+
+function questionPage() {
+  const page = nativeTaskPage(), queryAll = page.document.querySelectorAll;
+  let active = true, submitted = 0, selected = -1, value = "";
+  const question = { question: "文档里红色部分你想怎么处理？", options: [{ label: "保留批注", description: "红色显示" }, { label: "只保留正文", description: "黑色显示" }], allowCustomInput: true };
+  const source = { requestId: "native-question-one", questions: [question] };
+  const native = { memoizedProps: { question }, return: { memoizedProps: { item: source }, return: { memoizedProps: { parentChatId: "native-chat", subChatId: "native-sub" }, return: null } } };
+  const submit = { innerText: "提交", get disabled() { return selected < 0 && !value.trim(); }, getAttribute: () => null, click() { submitted++; active = false; page.setReplyParts(["提问前正文\n后续完成"]); } };
+  const buttons = question.options.map((option, index) => ({ __reactFiberQuestion: native, disabled: false,
+    querySelector: (selector: string) => ({ innerText: selector.includes("option-label") ? option.label : option.description }),
+    getAttribute: (name: string) => name === "aria-pressed" ? String(selected === index) : null,
+    click() { selected = index; submit.click(); },
+  }));
+  class CustomInput {
+    __reactFiberQuestion = native;
+    get value() { return value; }
+    set value(text: string) { value = text; }
+    getAttribute() { return "其他（请填写）"; }
+    focus() {}
+    dispatchEvent() { selected = -1; }
+  }
+  const custom = new CustomInput();
+  const card = { isConnected: true, getClientRects: () => active ? [1] : [], closest: (selector: string) => selector.includes("dock-panel") ? { querySelector: () => ({ innerText: "红色批注处理" }) } : null,
+    querySelector: (selector: string) => selector.includes("question-title") ? { innerText: question.question } : selector.includes("question-custom") ? custom : null,
+    querySelectorAll: (selector: string) => selector.includes("question-option") ? buttons : selector.includes("question-actions") ? [submit] : [],
+  };
+  page.document.querySelectorAll = (selector: string): any => selector === '[data-slot="session-question"]' ? [card] : queryAll(selector);
+  page.editor.getClientRects = () => active ? [] : [1];
+  Object.assign(page.context, { requestAnimationFrame: (work: () => void) => work(), Event: class {} });
+  const originalTrpc = page.client.trpc;
+  page.client.trpc = async (path: string, type: string, input: any) => path === "agent.getAllStreamingStates"
+    ? { result: { data: { json: [{ parentChatId: "native-chat", subChatId: "native-sub", isStreaming: true }] } } }
+    : originalTrpc(path, type, input);
+  page.client.restoreVisible = async () => {};
+  page.send.click(); page.setReplyParts(["提问前正文"]);
+  return { ...page, question, native, custom, buttons, submit, get submitted() { return submitted; }, get selected() { return selected; } };
+}
+
+test("千问从原问题卡及其会话上下文读取选择和自由输入，不依赖流式接口字段", async () => {
+  const page = questionPage();
+  const session = await page.client.readTaskState();
+  page.client.trpc = async () => { throw new Error("本用例不允许查询流式状态"); };
+  const interaction = await page.client.readPendingInteraction(session);
+  assert.ok(interaction, "原生问题卡没有回传");
+  assert.equal(interaction.options.at(-1).input, true);
+  assert.equal(page.submitted, 0);
+});
+
+for (const input of [false, true]) test(`千问问题${input ? "自由输入" : "选择"}只提交原卡片一次并续跑同一任务`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = questionPage(), signal = new AbortController().signal;
+  const session = await page.client.readTaskState();
+  const messages: string[] = [];
+  const first = page.client.waitForReply(session, new Set(), 30_000, signal, undefined, async (text: string) => { messages.push(text); }, "task-bound");
+  await new Promise<void>(resolve => setImmediate(resolve)); t.mock.timers.tick(2000);
+  const result = await first;
+  assert.equal(result.text, "提问前正文");
+  assert.equal(result.sessionId, "native-chat");
+  assert.equal(result.interaction.prompt, "红色批注处理\n文档里红色部分你想怎么处理？");
+  assert.deepEqual(result.interaction.options.map((option: any) => option.label), ["保留批注\n红色显示", "只保留正文\n黑色显示", "让用户可以输入"]);
+  assert.equal(page.submitted, 0);
+  assert.equal(page.client.pendingInteractionSessionId(), "native-chat");
+  const option = result.interaction.options[input ? 2 : 1];
+  const response = { requestId: "original-task", responseId: "answer-one", ...result.interaction, optionId: option.optionId, ...(input ? { input: "只把订正字标红" } : {}) };
+  delete response.prompt; delete response.options;
+  const resumed = page.client.respondInteraction(response, "native-chat", async (text: string) => { messages.push(text); }, signal);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 6; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.equal((await resumed).text, "\n后续完成");
+  assert.equal(page.submitted, 1);
+  assert.equal(page.selected, input ? -1 : 1);
+  assert.equal(page.custom.value, input ? "只把订正字标红" : "");
+  assert.deepEqual(messages, ["提问前正文", "\n后续完成"]);
+  await assert.rejects(page.client.respondInteraction(response, "native-chat"), /不存在|已处理/);
+  assert.equal(page.submitted, 1);
+});
+
+test("千问问题等待期间原生会话或问题来源变化后不提交回答", async () => {
+  for (const change of ["session", "question", "scope", "draft"] as const) {
+    const page = questionPage();
+    const session = await page.client.readTaskState();
+    const interaction = await page.client.readPendingInteraction(session);
+    const response = { requestId: "original", responseId: "answer", interactionId: interaction.interactionId, revision: interaction.revision,
+      sessionId: interaction.sessionId, optionId: interaction.options[0].optionId };
+    if (change === "session") page.update("other-chat", "other-sub");
+    else if (change === "question") page.native.return.memoizedProps.item = { requestId: "native-question-two", questions: [page.question] };
+    else if (change === "scope") page.native.return.return.memoizedProps.subChatId = "other-sub";
+    else page.custom.value = "用户正在编辑的回答";
+    await assert.rejects(page.client.respondInteraction(response, "native-chat"), /变化|过期|身份|内容|编辑/);
+    assert.equal(page.submitted, 0);
+    assert.equal(page.selected, -1);
+  }
+});
+
 function nativeTaskPage(modernEditor = false, appearance = "hero") {
   const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;

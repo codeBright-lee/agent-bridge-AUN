@@ -1,4 +1,4 @@
-import { interactionSchema } from "../agent-interaction";
+import { interactionSchema, isInteraction } from "../agent-interaction";
 import { randomUUID } from "node:crypto";
 import { abortable, type AgentRequest, type AgentResponse } from "../agent";
 import type { PluginAbility } from "../plugin";
@@ -34,7 +34,7 @@ export function createTaskAbility(handle: (request: AgentRequest) => Promise<Age
       summary: "在独立新会话中执行自然语言任务，返回文字和目标 Agent 实际生成的图片、视频、文档等附件的 AUN FS 引用；可能使用工具、读写文件及访问网络，须逐次确认。附件上传失败则调用失败。",
       contract_revision: acceptsInteractions ? "4" : acceptsImages ? "3" : "2",
       params_schema: { type: "object", required: ["task"], properties: { task: { type: "string", minLength: 1, maxLength: 20_000, pattern: "\\S" }, ...(acceptsImages ? { attachments: imageSchema } : {}), ...(acceptsInteractions ? { interactionMode: { enum: ["task-bound"] } } : {}) }, additionalProperties: false },
-      result_schema: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 1, maxLength: 60_000 }, ...(acceptsInteractions ? { interaction: interactionSchema } : {}), attachments: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", required: ["owner_aid", "object_key", "filename", "content_type", "size_bytes", "sha256"], properties: { owner_aid: { type: "string", minLength: 1 }, object_key: { type: "string", minLength: 1 }, filename: { type: "string", minLength: 1 }, content_type: { type: "string", minLength: 1 }, size_bytes: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, additionalProperties: false } } }, additionalProperties: false },
+      result_schema: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: acceptsInteractions ? 0 : 1, maxLength: 60_000 }, ...(acceptsInteractions ? { interaction: interactionSchema } : {}), attachments: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", required: ["owner_aid", "object_key", "filename", "content_type", "size_bytes", "sha256"], properties: { owner_aid: { type: "string", minLength: 1 }, object_key: { type: "string", minLength: 1 }, filename: { type: "string", minLength: 1 }, content_type: { type: "string", minLength: 1 }, size_bytes: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, additionalProperties: false } } }, additionalProperties: false },
       effects: ["state.read", "state.write", "data.egress", "data.local_write", "credential.access", "code.execute", "system.interact"],
       auth_required: true, require_confirm: true, idempotency: "keyed",
       allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600,
@@ -50,7 +50,8 @@ export function createTaskAbility(handle: (request: AgentRequest) => Promise<Age
       const items = response.attachments?.length ? response.attachments : asAttachments(response.images);
       validateAttachments(items);
       let text = response.text?.trim() ? (onMessage ? response.text : response.text.trim()) : "";
-      if (!text && !items.length) throw new Error("任务未返回文字或附件，不能确认执行结果");
+      if (acceptsInteractions && response.interaction !== undefined && !isInteraction(response.interaction)) throw new Error("任务待确认交互结构无效");
+      if (!text && !items.length && !(acceptsInteractions && response.interaction)) throw new Error("任务未返回文字或附件，也没有可用的待确认交互，不能确认执行结果");
       if (text.length > 60_000) throw new Error("任务返回文字超过 60,000 字符，未截断或宣称交付完成");
       if (!items.length) return { text, ...(acceptsInteractions && response.interaction ? { interaction: response.interaction } : {}) };
       if (!uploadAttachments) throw new Error("宿主未提供认证附件上传入口，附件未交付");

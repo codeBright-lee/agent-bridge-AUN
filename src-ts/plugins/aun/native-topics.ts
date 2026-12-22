@@ -140,7 +140,7 @@ export class AunNativeTopics {
       this.selection(selected, String(selected.sessionId));
       await onSelected?.(String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ["workbuddy", "qwenwork"].includes(ctx.agentPlugin) ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
@@ -205,7 +205,7 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
       this.selection(selected, sessionId);
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ["workbuddy", "qwenwork"].includes(ctx.agentPlugin) ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.completeInteractions(ctx, this.taskResult(result, sessionId), signal, guard, onMessage);
     });
@@ -500,9 +500,8 @@ export class AunNativeTopics {
 
   private taskResult(value: unknown, sessionId: string): NativeTaskResult {
     if (!record(value) || !exactKeys(value, ["sessionId", "text", "attachments", "interaction"]) || value.sessionId !== sessionId
-      || typeof value.text !== "string" || value.text.length < 1 || value.text.length > 60_000
+      || typeof value.text !== "string" || value.text.length > 60_000
       || value.attachments !== undefined && (!Array.isArray(value.attachments) || value.attachments.length < 1 || value.attachments.length > 8)) throw new Error("桌面 Agent 任务结果结构、话题身份或大小无效");
-    if (!value.text.trim() && !value.attachments?.length) throw new Error("桌面 Agent 任务未返回文字或附件");
     const attachments = value.attachments?.map(item => {
       if (!record(item) || !exactKeys(item, ["owner_aid", "object_key", "filename", "content_type", "size_bytes", "sha256"])) throw new Error("桌面 Agent 附件引用结构无效");
       for (const field of ["owner_aid", "object_key", "filename", "content_type", "sha256"]) if (typeof item[field] !== "string" || !item[field]) throw new Error("桌面 Agent 附件引用字段无效");
@@ -511,6 +510,7 @@ export class AunNativeTopics {
       return item;
     });
     if (value.interaction !== undefined && (!isInteraction(value.interaction) || value.interaction.sessionId !== sessionId)) throw new Error("桌面 Agent 待确认快照无效");
+    if (!value.text.trim() && !value.attachments?.length && !value.interaction) throw new Error("桌面 Agent 任务未返回文字或附件，也没有可用的待确认交互");
     return { sessionId, text: value.text, ...(attachments ? { attachments } : {}), ...(value.interaction ? { interaction: value.interaction as AgentInteraction } : {}) };
   }
 }

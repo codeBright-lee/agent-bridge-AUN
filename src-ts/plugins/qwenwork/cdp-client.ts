@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { recoverCdpDraft } from "../cdp-draft";
 import type { AgentAttachment, AgentRequest, AgentResponse, AunExecutionContext } from "../../agent";
 import { AgentOperationError } from "../../agent";
+import { matchesInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
@@ -35,13 +36,17 @@ export function visibleEditorExpressionFor(selector: string): string {
 
 const visibleEditorExpression = visibleEditorExpressionFor(inputSelector);
 
-// 新版千问的 URL 和输入框外观都不代表任务身份，只读取唯一可见编辑器的原生上下文。
-export function taskStateExpressionFor(input: string, stop: string, composer: string): string {
+// 新版千问的 URL 不代表任务身份；提问时普通编辑器会隐藏，但仍须核验唯一原生上下文。
+export function taskStateExpressionFor(input: string, stop: string, composer: string, allowHiddenQuestionEditor = false): string {
   return `(() => {
   const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]');
-  const editors = [...document.querySelectorAll(${JSON.stringify(input)})].filter(visible);
-  if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
-  const editor = editors[0];
+  const allEditors = [...document.querySelectorAll(${JSON.stringify(input)})];
+  const editors = allEditors.filter(visible);
+  let editor;
+  if (editors.length === 1) editor = editors[0];
+  else if (editors.length === 0 && ${allowHiddenQuestionEditor ? "true" : "false"} && allEditors.length === 1
+    && [...document.querySelectorAll('[data-slot="session-question"]')].filter(visible).length === 1) editor = allEditors[0];
+  else throw new Error('千问可见编辑器不唯一，不能确认任务身份');
   const registry = globalThis.__agentBridgeQwenEditors ??= { editors: new WeakMap(), sequence: 0 };
   if (!registry.editors.has(editor)) registry.editors.set(editor, ++registry.sequence);
   const chats = new Set(), subs = new Set();
@@ -66,7 +71,7 @@ export function taskStateExpressionFor(input: string, stop: string, composer: st
   if (homepage && newTask && !messages && editor.closest(${JSON.stringify(composer)})) { chats.clear(); subs.clear(); }
   return { url: location.href, editor: registry.editors.get(editor), chatId: [...chats][0] ?? null, subChatId: [...subs][0] ?? null,
     messages, input: editor.innerText,
-    generating: Boolean(document.querySelector(${JSON.stringify(stop)})) };
+    generating: Boolean(document.querySelector(${JSON.stringify(stop)})) || [...document.querySelectorAll('[data-slot="session-question"]')].some(visible) };
 })()`;
 }
 
@@ -163,6 +168,8 @@ type LocalIdentityScope = { identityKey: string; identityVersion: number; activa
 type QwenIdentityMode = "shared" | "isolated";
 type TaskState = { url: string; editor: number; chatId: string | null; subChatId: string | null; messages: number; input: string; generating: boolean };
 type CollaborationReservation = { execution: AunExecutionContext; submitted: boolean; nativeSessionId?: string };
+type QwenQuestionData = { header: string; title: string; options: Array<{ label: string; description: string }>; customPlaceholder?: string };
+type QwenPendingInteraction = { token: string; beforeIds: Set<string>; previous?: { id: string; text: string }; snapshot: AgentInteraction; data: QwenQuestionData; options: Array<{ optionId: string; label: string; nativeLabel: string }>; responding?: true };
 
 export interface QwenCdpClientOptions {
   port?: number;
@@ -179,7 +186,9 @@ export interface QwenClient {
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
-  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext): Promise<AgentResponse>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext, interactionMode?: "task-bound"): Promise<AgentResponse>;
+  pendingInteractionSessionId?(): string | undefined;
+  respondInteraction?(response: AgentInteractionResponse, sessionId: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, timeoutMs?: number): Promise<AgentResponse>;
   configureCollaboration?(host: DesktopCollaborationPort): Promise<void>;
   stopCollaboration?(): Promise<void>;
   send(text: string): Promise<unknown>;
@@ -224,6 +233,7 @@ export class QwenCdpClient implements QwenClient {
   private collaborationHost?: DesktopCollaborationPort;
   private readonly collaborationReservations = new Set<CollaborationReservation>();
   private readonly collaborationVerifiedSessions = new Set<string>();
+  private pendingInteraction?: QwenPendingInteraction;
   private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
@@ -463,7 +473,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private get layoutTaskStateExpression(): string {
-    return taskStateExpressionFor(this.layoutInputSelector, this.layoutStopSelector, this.layoutComposerSelector);
+    return taskStateExpressionFor(this.layoutInputSelector, this.layoutStopSelector, this.layoutComposerSelector, true);
   }
 
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
@@ -824,7 +834,7 @@ export class QwenCdpClient implements QwenClient {
     return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
   }
 
-  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext): Promise<AgentResponse> {
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext, interactionMode?: "task-bound"): Promise<AgentResponse> {
     let stage = "准备千问办公桌面任务";
     let code = "QWEN_TASK_FAILED";
     let collaborationReservation: CollaborationReservation | undefined;
@@ -985,8 +995,20 @@ export class QwenCdpClient implements QwenClient {
         if (collaborationReservation) collaborationReservation.nativeSessionId = session.subChatId ?? undefined;
         await this.prepareCollaborationSession(session, aunExecution, collaborationReservation);
       }
-      stage = "等待千问办公回复（任务已提交，桌面未被停止）";
-      code = "QWEN_REPLY_FAILED";
+      return await this.waitForReply(session, beforeIds, timeoutMs, signal, expectedReply, onMessage, interactionMode);
+    } catch (error) {
+      if (collaborationReservation && !collaborationReservation.submitted) this.collaborationReservations.delete(collaborationReservation);
+      if (error instanceof AgentOperationError) throw error;
+      throw new AgentOperationError(code, stage, error);
+    }
+  }
+
+  private async waitForReply(session: TaskState, beforeIds: ReadonlySet<string>, timeoutMs: number, signal?: AbortSignal,
+    expectedReply?: string, onMessage?: AgentRequest["onMessage"], interactionMode?: "task-bound", previous?: { id: string; text: string }): Promise<AgentResponse> {
+    let stage = "等待千问办公回复（任务已提交，桌面未被停止）";
+    let code = "QWEN_REPLY_FAILED";
+    const sessionUrl = session.url;
+    try {
       let previousReply = "";
       let stablePolls = 0;
       let seenGenerating = false;
@@ -1010,7 +1032,10 @@ export class QwenCdpClient implements QwenClient {
         })()`) as string;
         const messages = JSON.parse(messagesJson || "[]") as AssistantMessage[];
         const fresh = freshAssistantMessages(beforeIds, messages);
-        const reply = fresh.at(-1)?.text.trim() ?? "";
+        const latest = fresh.at(-1);
+        const fullReply = latest?.text.trim() ?? "";
+        if (previous && latest?.id === previous.id && !fullReply.startsWith(previous.text)) throw new Error("千问续跑正文与已回传前缀不一致，未重复回传");
+        const reply = previous && latest?.id === previous.id ? fullReply.slice(previous.text.length) : fullReply;
         if (reply && reply !== previousReply) deadline = Date.now() + timeoutMs;
         stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
         previousReply = reply;
@@ -1026,10 +1051,18 @@ export class QwenCdpClient implements QwenClient {
             catch (error) { forwardFailure = error; }
           }
         }
+        if (interactionMode === "task-bound" && !forwardFailure && !signal?.aborted) {
+          const interaction = await this.readPendingInteraction(session);
+          if (interaction) {
+            this.pendingInteraction!.beforeIds = new Set(beforeIds);
+            this.pendingInteraction!.previous = latest?.id ? { id: latest.id, text: fullReply } : undefined;
+            return { text: reply, sessionId: session.chatId!, interaction };
+          }
+        }
         if (signal?.aborted && !reply && stoppedPolls >= 2 && messages.some(message => message.id && !beforeIds.has(message.id))) {
           const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl, sessionGuard);
           await verifySession();
-          if (attachments.length) return { text: "", sessionId: session.chatId, attachments };
+          if (attachments.length) return { text: "", sessionId: session.chatId ?? undefined, attachments };
           code = "QWEN_REQUEST_CANCELLED";
           throw new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件");
         }
@@ -1046,10 +1079,126 @@ export class QwenCdpClient implements QwenClient {
       const permission = await this.permissionStatus(sessionUrl, session.chatId);
       throw new Error(permission ?? `QWEN_REPLY_TIMEOUT：千问办公 UI 超时未返回回复（已等待 ${Math.round(timeoutMs / 1000)} 秒）；桌面任务未被停止`);
     } catch (error) {
-      if (collaborationReservation && !collaborationReservation.submitted) this.collaborationReservations.delete(collaborationReservation);
       if (error instanceof AgentOperationError) throw error;
       throw new AgentOperationError(code, stage, error);
     }
+  }
+
+  pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.snapshot.sessionId; }
+
+  private questionExpression(session: TaskState): string {
+    return `(() => {
+      if (!${this.taskGuard(session)}) throw new Error('千问问题卡所属任务已变化');
+      const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]');
+      const cards = [...document.querySelectorAll('[data-slot="session-question"]')].filter(visible);
+      if (cards.length > 1) throw new Error('千问可见问题卡不唯一，不能确认原任务交互');
+      if (!cards.length) return null;
+      const card = cards[0];
+      const buttons = [...card.querySelectorAll('button[data-slot="session-question-option"]')];
+      const custom = card.querySelector('input[data-slot="session-question-custom"]');
+      const node = buttons[0] ?? custom;
+      const key = node && Object.keys(node).find(key => key.startsWith('__reactFiber'));
+      let fiber = key ? node[key] : null, question, source;
+      const chats = new Set(), subs = new Set();
+      for (let depth = 0; fiber && depth < 256; depth++, fiber = fiber.return) {
+        const props = fiber.memoizedProps ?? {};
+        for (const name of ['chatId', 'parentChatId']) if (props[name]) chats.add(props[name]);
+        if (props.subChatId) subs.add(props.subChatId);
+        if (!source && props.item && typeof props.item === 'object') source = props.item;
+        if (props.question && !question) {
+          try { question = typeof props.question === 'string' ? JSON.parse(props.question) : props.question; }
+          catch { throw new Error('千问原生问题结构无效'); }
+        }
+      }
+      if (fiber || !source || !question || question.multiSelect === true || typeof source.requestId !== 'string' || !source.requestId
+        || !Array.isArray(source.questions) || !source.questions.includes(question)) throw new Error('千问问题卡原生题型及来源尚未确认，未提交回答');
+      if (chats.size !== 1 || !chats.has(${JSON.stringify(session.chatId)}) || subs.size !== 1 || !subs.has(${JSON.stringify(session.subChatId)})) throw new Error('千问问题卡会话身份已变化，未提交回答');
+      const data = { header: card.closest('[data-slot="session-interaction-dock-panel"]')?.querySelector('[data-slot="session-interaction-dock-header"]')?.innerText?.trim() ?? '',
+        title: card.querySelector('[data-slot="session-question-title"]')?.innerText?.trim() ?? '',
+        options: buttons.map(button => ({ label: button.querySelector('[data-slot="session-question-option-label"]')?.innerText?.trim() ?? '',
+          description: button.querySelector('[data-slot="session-question-option-description"]')?.innerText?.trim() ?? '' })),
+        ...(custom ? { customPlaceholder: custom.getAttribute('placeholder') ?? '' } : {}) };
+      if (question.question !== data.title || !Array.isArray(question.options) || question.options.length !== data.options.length
+        || question.options.some((option, index) => option.label !== data.options[index].label || (option.description ?? '') !== data.options[index].description)
+        || Boolean(custom) !== (question.allowCustomInput !== false)) throw new Error('千问可见问题内容与原生问题不一致，未提交回答');
+      const registry = globalThis.__agentBridgeQwenQuestions ??= { sources: new WeakMap(), sequence: 0 };
+      if (!registry.sources.has(source)) registry.sources.set(source, ++registry.sequence);
+      return { card, data, buttons, custom, token: JSON.stringify([registry.sources.get(source), source.requestId]) };
+    })()`;
+  }
+
+  private async readPendingInteraction(session: TaskState): Promise<AgentInteraction | undefined> {
+    if (!session.chatId || !session.subChatId) return;
+    const raw = await this.evaluate(`(() => {
+      const value = ${this.questionExpression(session)};
+      if (!value) return null;
+      return JSON.stringify({ data: value.data, token: value.token });
+    })()`) as string | null;
+    if (!raw) return;
+    const { data, token } = JSON.parse(raw) as { data: QwenQuestionData; token: string };
+    const prompt = [data.header, data.title].filter(Boolean).join("\n");
+    if (!prompt || prompt.length > 6000 || !Array.isArray(data.options) || data.options.length > 31
+      || data.options.some(option => !option.label || [option.label, option.description].filter(Boolean).join("\n").length > 1000)
+      || !data.options.length && data.customPlaceholder === undefined) throw new Error("千问原任务问题内容无效或超出限制，未提交回答");
+    const revision = createHash("sha256").update(JSON.stringify([session.chatId, session.subChatId, token, data])).digest("hex");
+    if (this.pendingInteraction?.snapshot.sessionId === session.chatId && this.pendingInteraction.snapshot.revision === revision) return this.pendingInteraction.responding ? undefined : this.pendingInteraction.snapshot;
+    const options = data.options.map((option, index) => ({ optionId: `${revision}:${index}`, label: [option.label, option.description].filter(Boolean).join("\n"), nativeLabel: option.label }));
+    const inputOptionId = data.customPlaceholder === undefined ? undefined : `${revision}:input`;
+    const snapshot: AgentInteraction = { interactionId: randomUUID(), revision, sessionId: session.chatId, prompt,
+      options: [...options.map(({ optionId, label }) => ({ optionId, label })),
+        ...(inputOptionId ? [{ optionId: inputOptionId, label: "让用户可以输入", input: true as const }] : [])] };
+    this.pendingInteraction = { beforeIds: new Set(), token, snapshot, data, options };
+    return snapshot;
+  }
+
+  async respondInteraction(response: AgentInteractionResponse, sessionId: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, timeoutMs = 240_000): Promise<AgentResponse> {
+    const pending = this.pendingInteraction;
+    if (!pending || pending.responding || !matchesInteractionResponse(pending.snapshot, response) || response.sessionId !== sessionId) throw new Error("千问待确认问题不存在、已处理或会话及版本不一致");
+    signal?.throwIfAborted();
+    const task = await this.readTaskState();
+    if (task.chatId !== sessionId) throw new Error("千问桌面会话变化，未提交原问题回答");
+    const latest = await this.readPendingInteraction(task);
+    if (!latest || latest.interactionId !== pending.snapshot.interactionId || latest.revision !== pending.snapshot.revision) throw new Error("千问问题已变化或过期，未提交原问题回答");
+    const option = pending.snapshot.options.find(item => item.optionId === response.optionId)!;
+    const nativeOption = pending.options.find(item => item.optionId === response.optionId);
+    const custom = option.input === true;
+    if (custom ? !response.input?.trim() : response.input !== undefined) throw new Error("千问问题回答与选项类型不一致，未提交");
+    const guard = this.taskGuard(task);
+    // 先消耗响应资格；点击结果未知时保留占用，禁止重试或让其他任务抢占。
+    pending.responding = true;
+    const submitted = await this.evaluate(`(() => {
+      const value = ${this.questionExpression(task)};
+      if (!value) return false;
+      const { card, data } = value;
+      if (value.token !== ${JSON.stringify(pending.token)}
+        || JSON.stringify(data) !== ${JSON.stringify(JSON.stringify(pending.data))}) return false;
+      if (value.custom?.value || value.buttons.some(button => button.getAttribute('aria-pressed') === 'true')) throw new Error('千问问题已有人工编辑内容，未覆盖原回答');
+      if (${custom}) {
+        const input = card.querySelector('input[data-slot="session-question-custom"]');
+        if (!input || input.value !== '') return false;
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set;
+        if (!setter) return false;
+        input.focus(); setter.call(input, ${JSON.stringify(response.input)}); input.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        const button = [...card.querySelectorAll('button[data-slot="session-question-option"]')].find(item => item.querySelector('[data-slot="session-question-option-label"]')?.innerText?.trim() === ${JSON.stringify(nativeOption?.nativeLabel)});
+        if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
+        // 已核实千问单选会自动提交；这里只触发一次原生选项，不再点击提交按钮。
+        button.click(); return true;
+      }
+      return new Promise((resolve, reject) => requestAnimationFrame(() => { try {
+        if (!card.isConnected || !${guard}) return resolve(false);
+        const current = ${this.questionExpression(task)};
+        if (!current || current.token !== value.token || JSON.stringify(current.data) !== JSON.stringify(data)) return resolve(false);
+        if (${custom}) { const input = card.querySelector('input[data-slot="session-question-custom"]'); if (!input || input.value !== ${JSON.stringify(response.input)}) return resolve(false); }
+        const submit = [...card.querySelectorAll('[data-slot="session-question-actions"] button')].find(button => button.innerText?.trim() === '提交');
+        if (!submit || submit.disabled || submit.getAttribute('aria-disabled') === 'true') return resolve(false);
+        submit.click(); resolve(true);
+      } catch (error) { reject(error); } }));
+    })()`) as boolean;
+    if (submitted !== true) throw new Error("千问原问题选项或提交按钮已变化，未重复点击");
+    const result = await this.waitForReply(task, pending.beforeIds, timeoutMs, signal, undefined, onMessage, "task-bound", pending.previous);
+    if (!result.interaction) this.pendingInteraction = undefined;
+    return result;
   }
 
   private async permissionStatus(sessionUrl: string, verifiedSessionId?: string | null): Promise<string | undefined> {
