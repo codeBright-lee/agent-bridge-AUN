@@ -310,6 +310,7 @@ function Remove-BootstrapFiles([string]$Root) {
 }
 
 function Install-OnlineDesktop([string]$Root, [string]$Version) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('ab-online-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)))
     New-Item -ItemType Directory -Force $stage | Out-Null
     try {
@@ -323,7 +324,6 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
             $archive = [IO.Path]::Combine($stage, $match.Groups[2].Value)
             Invoke-BootstrapDownload ('https://nodejs.org/dist/latest-v22.x/' + $match.Groups[2].Value) $archive
             if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $match.Groups[1].Value) { throw '官方 Node.js 归档校验失败。' }
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
             $nodeExtract = [IO.Path]::Combine($stage, 'node-runtime'); [IO.Compression.ZipFile]::ExtractToDirectory($archive, $nodeExtract)
             $nodeRoot = Join-Path $nodeExtract ($match.Groups[2].Value -replace '\.zip$', '')
             $nodeInfo = @{ Node = [IO.Path]::Combine($nodeRoot, 'node.exe'); Npm = [IO.Path]::Combine($nodeRoot, 'node_modules\npm\bin\npm-cli.js'); Source = 'download' }

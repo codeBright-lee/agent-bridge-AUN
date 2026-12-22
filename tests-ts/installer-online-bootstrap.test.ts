@@ -98,6 +98,15 @@ test("MSI 复用 Node.js 22.16+ 与 .NET 10，并将 .NET 作为不随卸载删�
   assert.match(await readFile("desktop/AgentBridge.Desktop/DesktopUpdateRuntime.cs", "utf8"), /start\.Environment\["DOTNET_ROOT_X64"\]/);
 });
 
+test("即使复用现有 Node.js 和 .NET，安装桌面包前也先加载 ZIP 支持", async () => {
+  const bootstrap = await readFile("installer/online-bootstrap.ps1", "utf8");
+  const install = bootstrap.match(/function Install-OnlineDesktop[\s\S]*?\n}\n/)?.[0] ?? "";
+  const loadZip = install.indexOf("Add-Type -AssemblyName System.IO.Compression.FileSystem");
+  const findNode = install.indexOf("$nodeInfo = Find-CompatibleNode $Root");
+  const extractSetup = install.indexOf("[IO.Compression.ZipFile]::ExtractToDirectory($setupArchive, $setup)");
+  assert.ok(loadZip >= 0 && loadZip < findNode && findNode < extractSetup, "加载 ZIP 组件不能依赖 Node.js 或 .NET Runtime 的下载分支");
+});
+
 test("桌面归档实时下载后必须先校验再离线交给 npm", async () => {
   const source = await readFile("installer/online-bootstrap.ps1", "utf8");
   assert.match(source, /Get-BootstrapProgressText/);
