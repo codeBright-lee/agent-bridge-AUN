@@ -1,6 +1,6 @@
 {
   "id": "doubao",
-  "version": "1.0.63",
+  "version": "1.0.64",
   "type": "agent",
   "displayName": "豆包",
   "entry": "dist/src-ts/plugins/doubao/index.js",

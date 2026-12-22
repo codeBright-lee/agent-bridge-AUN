@@ -353,20 +353,22 @@ test("豆包相对产物路径基于符号链接工作区的真实路径解析",
   assert.deepEqual(attachment.data, data);
 });
 
-test("豆包本轮产物被系统拒绝读取时在原会话请求只读权限", { timeout: 8_000 }, async t => {
+for (const taskBound of [false, true]) test(`豆包本轮产物被系统拒绝读取时在原会话请求只读权限${taskBound ? "并回传原生授权" : ""}`, { timeout: 8_000 }, async t => {
   const workspace = await mkdtemp(join(tmpdir(), "mab-doubao-permission-workspace-"));
   const outside = await mkdtemp(join(tmpdir(), "mab-doubao-permission-output-"));
   const filePath = join(outside, "result.docx");
   await writeFile(filePath, "generated document");
   t.after(async () => { await rm(workspace, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); });
 
+  const interaction = { interactionId: "download.sandbox_auth", revision: "permission-one", sessionId: "conversation-123",
+    prompt: "豆包申请只读访问该文件所在目录，请授权后继续。", options: [{ optionId: "allow", label: "允许一次" }, { optionId: "reject", label: "拒绝" }] };
   const submissions: string[] = [];
   const readablePath = join(workspace, "readable.txt");
   const secondDeniedPath = join(outside, "second.docx");
   await writeFile(readablePath, "readable attachment");
   const results = [
     { ok: true, reply: "文件已生成", conversationId: "conversation-123", artifacts: [{ kind: "image", url: imageUrl }, { kind: "file", filename: "result.docx", path: filePath, workspace }, { kind: "file", filename: "readable.txt", path: readablePath, workspace }, { kind: "file", filename: "second.docx", path: secondDeniedPath, workspace }] },
-    { ok: true, reply: "豆包申请只读访问该文件所在目录，请授权后继续。", conversationId: "conversation-123", artifacts: [{ kind: "file", filename: "result.docx", path: filePath, workspace }] },
+    { ok: true, reply: interaction.prompt, conversationId: "conversation-123", ...(taskBound ? { waitingForInput: true, interactionId: interaction.interactionId, interaction } : {}), artifacts: [{ kind: "file", filename: "result.docx", path: filePath, workspace }] },
   ];
   const client = new DoubaoCdpClient({ timeoutMs: 5_000, fetchImpl: async () => new Response(png, { headers: { "content-type": "image/png" } }) }) as any;
   const realpath = fsPromises.realpath;
@@ -383,7 +385,12 @@ test("豆包本轮产物被系统拒绝读取时在原会话请求只读权限",
   };
 
   try {
-    const response = await client.complete("生成 Word 文件");
+    const response = await client.complete("生成 Word 文件", undefined, undefined, undefined, undefined, undefined, taskBound ? { mode: "task-bound" } : undefined);
+    if (taskBound) {
+      assert.deepEqual(response.interaction, interaction, "权限申请不能丢失原任务的授权卡片");
+      assert.equal(client.pendingInteractionSessionId(), "conversation-123");
+      assert.ok(submissions[1].includes("task-bound"));
+    }
     assert.equal(response.text, "文件已生成\n\n豆包申请只读访问该文件所在目录，请授权后继续。");
     assert.equal(response.sessionId, "conversation-123");
     assert.equal(response.attachments?.length, 2, "权限申请不能丢掉同轮已读取或拒读后仍可读取的附件");

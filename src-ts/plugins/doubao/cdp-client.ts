@@ -830,10 +830,12 @@ export class DoubaoCdpClient implements DoubaoClient {
       const images = output.filter(item => item.kind === "image").map(({ kind: _kind, ...image }) => image);
       let reply = cleanDoubaoReply(parsed.reply ?? "", text);
       let backendId = parsed.conversationId || target;
+      let permissionInteraction: AgentResponse["interaction"];
       if (permissionErrors.length) {
         if (permissionRequestAttempted || this.options.mode === "chat" || !backendId) throw permissionErrors[0];
         this.conversationId = backendId;
-        const permissionReply = await this.runComplete(artifactPermissionRequest(permissionErrors.map(error => error.artifactPath)), signal, undefined, backendId, true);
+        const permissionReply = await this.runComplete(artifactPermissionRequest(permissionErrors.map(error => error.artifactPath)), signal, undefined, backendId, true, undefined, undefined, interaction?.mode ? { mode: interaction.mode } : undefined);
+        permissionInteraction = permissionReply.interaction;
         reply = [reply, permissionReply.text].filter(Boolean).join("\n\n");
         backendId = permissionReply.sessionId || backendId;
       }
@@ -842,7 +844,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         this.conversationId = backendId;
         await forward(reply);
         if (forwardFailure) throw forwardFailure;
-        return { text: reply || "附件已生成。", sessionId: backendId, ...(output.length ? { attachments: output } : {}), ...(images.length ? { images } : {}) };
+        return { text: reply || "附件已生成。", sessionId: backendId, ...(permissionInteraction ? { interaction: permissionInteraction } : {}), ...(output.length ? { attachments: output } : {}), ...(images.length ? { images } : {}) };
       }
       if (signal?.aborted && parsed.pending !== true && !parsed.expectVideo) throw new Error("豆包请求已取消，已确认本轮页面请求结束，未返回正文或附件");
     }
