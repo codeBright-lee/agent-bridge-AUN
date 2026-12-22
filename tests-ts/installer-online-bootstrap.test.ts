@@ -71,7 +71,7 @@ test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校
   assert.doesNotMatch(source, /agent-bridge-desktop-win32-x64@\d/);
 });
 
-test("MSI 复用 Node.js 22.16+ 与 .NET 10，并把桌面运行时独立下载", async () => {
+test("MSI 复用 Node.js 22.16+ 与 .NET 10，并将 .NET 作为不随卸载删除的独立依赖", async () => {
   const bootstrap = await readFile("installer/online-bootstrap.ps1", "utf8");
   assert.match(bootstrap, /Find-CompatibleNode/);
   assert.match(bootstrap, /22\.16\.0/);
@@ -83,6 +83,9 @@ test("MSI 复用 Node.js 22.16+ 与 .NET 10，并把桌面运行时独立下载"
   assert.match(bootstrap, /dotnet-runtime-win-x64\.zip/);
   assert.match(bootstrap, /dotnet-root\.txt/);
   assert.match(bootstrap, /\$script:payloadNames = .*'dotnet-root\.txt'/);
+  assert.match(bootstrap, /dotnet-runtime/);
+  const payloadNames = bootstrap.match(/\$script:payloadNames = @\(([^)]*)\)/)?.[1] ?? "";
+  assert.doesNotMatch(payloadNames, /dotnet-runtime/);
   assert.doesNotMatch(bootstrap, /\.dotnet-environment\.json|SetEnvironmentVariable/);
   assert.match(bootstrap, /if \(\$nodeInfo\.Source -eq 'download'\)/);
 
@@ -90,7 +93,7 @@ test("MSI 复用 Node.js 22.16+ 与 .NET 10，并把桌面运行时独立下载"
   assert.match(build, /--self-contained", "false"/);
   assert.doesNotMatch(build, /--self-contained", "true"/);
   const project = await readFile("desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", "utf8");
-  assert.match(project, /<AppHostRelativeDotNet>\.\.\/runtime\/dotnet<\/AppHostRelativeDotNet>/);
+  assert.match(project, /<AppHostRelativeDotNet>\.\.\/dotnet-runtime<\/AppHostRelativeDotNet>/);
   assert.match(project, /<AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global<\/AppHostDotNetSearch>/);
   assert.match(await readFile("desktop/AgentBridge.Desktop/DesktopUpdateRuntime.cs", "utf8"), /start\.Environment\["DOTNET_ROOT_X64"\]/);
 });

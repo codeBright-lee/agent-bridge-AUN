@@ -220,6 +220,7 @@ function Find-InstalledDotnet10([string]$InstallRoot) {
     foreach ($folder in @((Join-Path $env:ProgramFiles 'dotnet'), (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'), (Join-Path $env:USERPROFILE '.dotnet'))) {
         if ($folder) { $candidates += [IO.Path]::Combine($folder, 'dotnet.exe') }
     }
+    $candidates += [IO.Path]::Combine($InstallRoot, 'dotnet-runtime', 'dotnet.exe')
     $marker = [IO.Path]::Combine($InstallRoot, 'dotnet-root.txt')
     if (Test-Path -LiteralPath $marker -PathType Leaf) {
         $previousRoot = [IO.File]::ReadAllText($marker).Trim()
@@ -389,12 +390,16 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
         New-Item -ItemType Directory -Force ([IO.Path]::Combine($preparedRuntime, 'node_modules')) | Out-Null
         Copy-Item -LiteralPath $npmRoot -Destination ([IO.Path]::Combine($preparedRuntime, 'node_modules', 'npm')) -Recurse
         if ($dotnetLocal) {
-            $localDotnet = [IO.Path]::Combine($preparedRuntime, 'dotnet'); New-Item -ItemType Directory -Force $localDotnet | Out-Null
+            $localDotnet = [IO.Path]::Combine([IO.Path]::GetFullPath($Root), 'dotnet-runtime')
             $dotnetSource = if ($dotnetDownload) { $dotnetDownload } else { $dotnetRoot }
-            foreach ($name in @('dotnet.exe', 'host')) { Copy-Item -LiteralPath ([IO.Path]::Combine($dotnetSource, $name)) -Destination $localDotnet -Recurse }
-            $shared = [IO.Path]::Combine($localDotnet, 'shared', 'Microsoft.NETCore.App'); New-Item -ItemType Directory -Force $shared | Out-Null
-            Get-ChildItem -LiteralPath ([IO.Path]::Combine($dotnetSource, 'shared', 'Microsoft.NETCore.App')) -Directory | Where-Object { $_.Name -match '^10\.\d+\.\d+$' } | Copy-Item -Destination $shared -Recurse
-            $dotnetRoot = [IO.Path]::Combine([IO.Path]::GetFullPath($Root), 'runtime', 'dotnet')
+            if ([IO.Path]::GetFullPath($dotnetSource) -ne [IO.Path]::GetFullPath($localDotnet)) {
+                New-Item -ItemType Directory -Force $localDotnet | Out-Null
+                Copy-Item -LiteralPath ([IO.Path]::Combine($dotnetSource, 'dotnet.exe')) -Destination $localDotnet -Force
+                Copy-Item -LiteralPath ([IO.Path]::Combine($dotnetSource, 'host')) -Destination $localDotnet -Recurse -Force
+                $shared = [IO.Path]::Combine($localDotnet, 'shared', 'Microsoft.NETCore.App'); New-Item -ItemType Directory -Force $shared | Out-Null
+                Get-ChildItem -LiteralPath ([IO.Path]::Combine($dotnetSource, 'shared', 'Microsoft.NETCore.App')) -Directory | Where-Object { $_.Name -match '^10\.\d+\.\d+$' } | Copy-Item -Destination $shared -Recurse -Force
+            }
+            $dotnetRoot = $localDotnet
         }
         if ($dotnetRoot) { [IO.File]::WriteAllText(([IO.Path]::Combine($prepared, 'dotnet-root.txt')), $dotnetRoot, [Text.UTF8Encoding]::new($false)) }
         Move-Item -LiteralPath $desktop -Destination ([IO.Path]::Combine($prepared, 'desktop'))

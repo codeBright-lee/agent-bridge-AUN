@@ -26,6 +26,7 @@ try {
     Assert-Online (-not (Get-DotnetRootFromRuntimeList @("Microsoft.NETCore.App 10.0.0-preview.1 [$dotnetRoot\shared\Microsoft.NETCore.App]"))) '预览运行时不能代替正式 .NET 10。'
     $dotnetMetadata = [pscustomobject]@{ releases = @([pscustomobject]@{ runtime = [pscustomobject]@{ version = '10.0.1'; files = @([pscustomobject]@{ rid = 'win-x64'; name = 'dotnet-runtime-win-x64.zip'; hash = ('a' * 128); url = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.1/dotnet-runtime-10.0.1-win-x64.zip' }) } }) }
     Assert-Online ((Get-DotnetRuntimeFile $dotnetMetadata).name -eq 'dotnet-runtime-win-x64.zip') '应从官方 .NET 发布清单选择 Runtime ZIP，而不是 SDK 或 apphost。'
+    Assert-Online ('dotnet-runtime' -notin $script:payloadNames) '.NET 运行时作为独立依赖，不应随在线桌面载荷切换或删除。'
 
     $progress = Get-BootstrapProgressText 'node-v22-win-x64.zip' 1048576 4194304 524288
     Assert-Online ($progress.Contains('node-v22-win-x64.zip') -and $progress.Contains('1.0 MB') -and $progress.Contains('4.0 MB') -and $progress.Contains('512.0 KB/s') -and $progress.Contains('25%')) '下载进度必须显示文件、已下载、总大小、速度和百分比。'
@@ -93,7 +94,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $source "$name\file"), '新文件')
     }
     foreach ($name in @('windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1')) { [IO.File]::WriteAllText((Join-Path $source $name), '配套文件') }
-    [IO.File]::WriteAllText((Join-Path $source 'dotnet-root.txt'), (Join-Path $root 'runtime\dotnet'))
+    [IO.File]::WriteAllText((Join-Path $source 'dotnet-root.txt'), (Join-Path $root 'dotnet-runtime'))
     [IO.File]::WriteAllText((Join-Path $source '.online-desktop.json'), '{"packageName":"agent-bridge-desktop-win32-x64","version":"1.0.155"}')
     Install-BootstrapFiles $source $destination
     Assert-Online ([IO.File]::ReadAllText((Join-Path $destination 'desktop\file')) -eq '新文件') '未部署新桌面。'
@@ -102,7 +103,7 @@ try {
     $candidate = Join-Path $root 'candidate'
     Copy-Item -LiteralPath $destination -Destination $candidate -Recurse
     foreach ($name in @('windows-host.exe', 'windows-host.exe.json', 'install-source.json', 'uninstall.ps1')) { [IO.File]::WriteAllText((Join-Path $candidate $name), '配套文件') }
-    [IO.File]::WriteAllText((Join-Path $candidate 'dotnet-root.txt'), (Join-Path $root 'runtime\dotnet'))
+    [IO.File]::WriteAllText((Join-Path $candidate 'dotnet-root.txt'), (Join-Path $root 'dotnet-runtime'))
     [IO.File]::WriteAllText((Join-Path $candidate '.online-desktop.json'), '{"packageName":"agent-bridge-desktop-win32-x64","version":"1.0.155"}')
     Install-BootstrapFiles $candidate $destination
     Complete-BootstrapFiles $destination
@@ -114,9 +115,15 @@ try {
     Complete-BootstrapFiles $destination -Rollback
     Assert-Online (Test-Path (Join-Path $destination 'dotnet-root.txt')) '回滚历史桌面后应恢复原运行时记录。'
     Assert-Online (-not (Test-Path (Join-Path $destination '.online-rollback'))) 'MSI 提交后应清理备份。'
+    $dependency = Join-Path $destination 'dotnet-runtime'
+    New-Item -ItemType Directory -Force $dependency | Out-Null
+    [IO.File]::WriteAllText((Join-Path $dependency 'dotnet.exe'), '独立 .NET 10 依赖')
+    [IO.File]::WriteAllText((Join-Path $destination 'runtime\node.exe'), '本工程 Node.js')
     [IO.File]::WriteAllText((Join-Path $destination '用户保留文件.txt'), '保留')
     Remove-BootstrapFiles $destination
     Assert-Online (-not (Test-Path (Join-Path $destination 'desktop'))) '未清理在线下载的桌面。'
+    Assert-Online (Test-Path (Join-Path $dependency 'dotnet.exe')) '卸载必须保留独立下载的 .NET 运行时依赖。'
+    Assert-Online (-not (Test-Path (Join-Path $destination 'runtime'))) '卸载仍应删除本工程 Node.js 运行环境。'
     Assert-Online (Test-Path (Join-Path $destination '用户保留文件.txt')) '卸载不得删除不属于在线载荷的文件。'
     Write-Output '在线安装配套校验、自选目录、切换失败恢复和卸载保留验证通过'
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }

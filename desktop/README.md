@@ -41,7 +41,7 @@ node scripts/build-desktop-npm.mjs <桌面发布目录> <空npm包目录> <完�
 node scripts/build-installer.mjs --source-commit <当前完整提交> --installer-version <新MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
 ```
 
-MSI 需要 Windows、WiX 和既有辅助程序。桌面 npm 包需要先构建包含维护依赖和手机共享服务端的完整便携配套，再生成 `setup.zip`。MSI 只携带下载引导，不接受 `--desktop`、`--desktop-portable` 或 Node 归档等内嵌载荷；安装时下载最新桌面包及所需运行时。开始菜单与安装配置入口打开桌面；安装和升级可分别选择创建开始菜单、桌面快捷方式，默认均勾选，静默安装以 `BRIDGE_CREATE_STARTMENU=0|1`、`BRIDGE_CREATE_DESKTOP=0|1` 控制。MSI 保留修复与卸载，升级清理本工程旧“管理器”入口。二进制为 `agent-bridge-desktop.exe`，桌面使用依赖框架的发布方式，不携带 .NET Runtime。在线 MSI 复用已有的 x64 .NET 10，缺少时下载官方 Runtime（不下载 SDK），私有运行时放在程序目录 `runtime/dotnet/`，原桌面快捷方式和登录启动保持不变。桌面更新只为自身子进程设置运行时路径，不修改用户全局 .NET 环境。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
+MSI 需要 Windows、WiX 和既有辅助程序。桌面 npm 包需要先构建包含维护依赖和手机共享服务端的完整便携配套，再生成 `setup.zip`。MSI 只携带下载引导，不接受 `--desktop`、`--desktop-portable` 或 Node 归档等内嵌载荷；安装时下载最新桌面包及所需运行时。开始菜单与安装配置入口打开桌面；安装和升级可分别选择创建开始菜单、桌面快捷方式，默认均勾选，静默安装以 `BRIDGE_CREATE_STARTMENU=0|1`、`BRIDGE_CREATE_DESKTOP=0|1` 控制。MSI 保留修复与卸载，升级清理本工程旧“管理器”入口。二进制为 `agent-bridge-desktop.exe`，桌面使用依赖框架的发布方式，不携带 .NET Runtime。在线 MSI 复用已有的 x64 .NET 10，缺少时下载官方 Runtime（不下载 SDK），私有依赖放在程序目录 `dotnet-runtime/`，不进入 MSI 或桌面 npm 包，卸载时保留该依赖；Node.js 仍位于 `runtime/` 并随本工程一起维护。原桌面快捷方式和登录启动保持不变。桌面更新只为自身子进程设置运行时路径，不修改用户全局 .NET 环境。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
 
 `--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的桌面请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
 
