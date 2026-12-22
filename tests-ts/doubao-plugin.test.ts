@@ -988,6 +988,32 @@ test("豆包只读预检拒绝布局时不备份清空草稿", async () => {
   assert.equal(clears, 0);
 });
 
+test("豆包聊天布局失配时先恢复预览再语义采集并校验当前控件", async () => {
+  const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+  const stale = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "1.0.0", controls: { input: { attributes: { "data-testid": "old-input" } } } } as const;
+  const calls: string[] = [];
+  let applied: any;
+  const client: any = {
+    desktopIdentity: async () => identity,
+    probeLayout: async (profile: any, operation: string) => {
+      calls.push(profile.controls.input.attributes["data-testid"]);
+      return { ok: profile.controls.input.attributes["data-testid"] === "current-input" && operation === "chat", reason: "test", controls: {} };
+    },
+    restoreArtifactPreview: async () => { calls.push("恢复预览"); return true; },
+    captureLayout: async (_signal: unknown, operation: string) => { calls.push(`语义采集:${operation}`); return { input: { attributes: { "data-testid": "current-input" } } }; },
+    setLayoutProfile: (profile: unknown) => { applied = profile; },
+  };
+  const plugin: any = new DoubaoPlugin(client);
+  plugin.client = client;
+  plugin.layouts = { enabled: async () => true, resolve: async () => ({ status: "ready", candidates: [{ profile: stale, sha256: "old-hash" }], newVersion: false }), report: async () => { throw new Error("不应报告布局失败"); } };
+  const selected = await plugin.prepareLayout("chat");
+  assert.deepEqual(calls, ["old-input", "恢复预览", "old-input", "语义采集:chat", "current-input"]);
+  assert.equal(applied.controls.input.attributes["data-testid"], "current-input");
+  assert.equal(selected.identity, identity);
+  assert.equal(selected.recorded, false, "临时语义布局不得登记成持久化候选");
+  assert.match(selected.hash, /^[a-f0-9]{64}$/);
+});
+
 function draftPage(dataDir: string, issue = "") {
   let text = "残留引用和未发送内容", clicks = 0, clears = 0, submissions = 0;
   const original = { type: "doc", content: [{ type: "paragraph", content: [{ type: "mention", attrs: { id: "引用-id", label: "引用" } }, { type: "text", text }] }] };

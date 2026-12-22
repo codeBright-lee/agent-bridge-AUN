@@ -44,6 +44,93 @@ test("豆包布局只读检查保留页面、草稿、运行任务及原生模�
   }
 });
 
+test("豆包语义恢复只收起当前会话唯一的全屏预览并等输入区恢复", async () => {
+  const client = new DoubaoCdpClient() as any;
+  client.connected = () => true;
+  let clicks = 0;
+  let evaluations = 0;
+  const restoreButton = { getClientRects: () => [1], closest: () => null, getAttribute: (name: string) => name === "aria-label" ? "恢复为侧栏" : null, click: () => { clicks++; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, {
+    location: { pathname: "/chat/123" },
+    window: { "@flow-web/desktop:stable": [], __mab_doubao_request_id: undefined },
+    document: { querySelector: () => null, querySelectorAll: (selector: string) => selector.includes("right-panel-fullpage-toggle") ? [restoreButton]
+      : selector.includes("chat_input_input") ? (++evaluations > 1 ? [{ getClientRects: () => [1], closest: () => null }] : []) : [] },
+    getComputedStyle: () => ({ visibility: "visible" }),
+  });
+  assert.equal(await client.restoreArtifactPreview(), true);
+  assert.equal(clicks, 1);
+  assert.equal(evaluations, 2);
+});
+
+test("豆包有原生任务运行时不切换全屏预览", async () => {
+  const client = new DoubaoCdpClient() as any;
+  client.connected = () => true;
+  let clicks = 0;
+  const button = { getClientRects: () => [1], closest: () => null, getAttribute: () => "恢复为侧栏", click: () => { clicks++; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, {
+    location: { pathname: "/chat/123" }, window: { "@flow-web/desktop:stable": [], __mab_doubao_request_id: "request-1", __mab_doubao_result: null },
+    document: { querySelectorAll: () => [button], querySelector: () => null }, getComputedStyle: () => ({ visibility: "visible" }),
+  });
+  assert.equal(await client.restoreArtifactPreview(), false);
+  assert.equal(clicks, 0);
+});
+
+for (const issue of ["重复按钮", "非聊天页面", "隐藏按钮", "禁用按钮", "正在生成", "原生模块缺失"] as const) {
+  test(`豆包全屏预览恢复拒绝不确定页面：${issue}`, async () => {
+    const client = new DoubaoCdpClient() as any;
+    client.connected = () => true;
+    let clicks = 0;
+    const button = { getClientRects: () => issue === "隐藏按钮" ? [] : [1], closest: () => issue === "禁用按钮" ? {} : null,
+      getAttribute: () => "恢复为侧栏", click: () => { clicks++; } };
+    client.evaluate = async (expression: string) => runInNewContext(expression, {
+      location: { pathname: issue === "非聊天页面" ? "/settings" : "/chat/123" },
+      window: issue === "原生模块缺失" ? {} : { "@flow-web/desktop:stable": [] },
+      document: { querySelectorAll: () => issue === "重复按钮" ? [button, button] : [button], querySelector: () => issue === "正在生成" ? {} : null },
+      getComputedStyle: () => ({ visibility: "visible" }),
+    });
+    assert.equal(await client.restoreArtifactPreview(), false);
+    assert.equal(clicks, 0);
+  });
+}
+
+test("豆包语义布局采集可只验证聊天输入区，不要求新会话按钮", async () => {
+  const client = new DoubaoCdpClient() as any;
+  client.connected = () => true;
+  const input = { innerText: "草稿", getClientRects: () => [1], closest: () => null };
+  client.evaluate = async (expression: string) => runInNewContext(expression, {
+    navigator: { userAgent: "Windows NT SamanthaDoubao/2.40.20" },
+    window: { "chunk_@flow-web/desktop": [] }, location: { pathname: "/chat/123" },
+    getComputedStyle: () => ({ visibility: "visible" }),
+    document: { querySelectorAll: (selector: string) => selector.includes("chat_input_input") ? [input] : [] },
+  });
+  assert.equal(await client.captureLayout(undefined, "chat"), undefined);
+  const controls = await client.captureLayout(undefined, "chat", true);
+  assert.deepEqual(Object.keys(controls ?? {}), ["input"]);
+});
+
+test("豆包固定标记变化后从输入区层次和按钮语义采集新布局", async () => {
+  const client = new DoubaoCdpClient() as any;
+  client.connected = () => true;
+  const node = (tagName: string, attributes: Record<string, string>, children: unknown[] = []) => ({
+    tagName, innerText: "", getAttribute: (name: string) => attributes[name] ?? null,
+    getClientRects: () => [1], closest: () => null, querySelectorAll: () => children,
+  });
+  const input = node("DIV", { "data-testid": "composer_message_input_v3" }, [{}]);
+  const button = node("BUTTON", { "aria-label": "新工作任务" });
+  const matches = (selector: string) => selector === '[data-testid],[role="textbox"]' ? [input]
+    : selector === 'button,[role="button"]' ? [button]
+    : selector.includes("composer_message_input_v3") ? [input]
+    : selector.includes('新工作任务') || selector.includes('65b0 ') ? [button] : [];
+  client.evaluate = async (expression: string) => runInNewContext(expression, {
+    navigator: { userAgent: "Windows NT SamanthaDoubao/2.42.0" }, window: { "chunk_@flow-web/desktop": [] },
+    location: { pathname: "/chat/123" }, getComputedStyle: () => ({ visibility: "visible" }),
+    document: { querySelectorAll: matches },
+  });
+  const controls = await client.captureLayout();
+  assert.equal(controls.input.attributes["data-testid"], "composer_message_input_v3");
+  assert.equal(controls["new-session"].attributes["aria-label"], "新工作任务");
+});
+
 for (const entry of ["create_conversation_button", "create_office_task_button", "custom-new"]) {
   test(`豆包新建会话兼容入口 ${entry}，不发送占位任务`, async () => {
     const client = new DoubaoCdpClient({ timeoutMs: 100 }) as any;

@@ -1,5 +1,5 @@
 import { AgentTaskAbilities } from "../agent-task-abilities";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { abortable, AgentOperationError, errorDetails, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
@@ -9,7 +9,7 @@ import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
 import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
-import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/profile";
+import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
@@ -23,7 +23,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.61-test.20261218.1",
+  version: "1.0.61-test.20261222.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -61,7 +61,7 @@ export class DoubaoPlugin {
       return this.enqueue(() => this.client!.probeLayout!(profile, operation, signal));
     },
   };
-  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal, allowDraft = false): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal, allowDraft = false): Promise<{ identity: LayoutIdentity; hash: string; recorded: boolean } | undefined> {
     signal?.throwIfAborted();
     const client = this.client;
     if (!this.layouts || !client?.desktopIdentity) return;
@@ -70,12 +70,27 @@ export class DoubaoPlugin {
     if (!identity) throw new Error("无法确认豆包运行版本，未提交任务");
     const result = await this.layouts.resolve(identity, signal);
     if (result.status === "disabled") { client.setLayoutProfile?.(undefined); return; }
-    for (const candidate of result.candidates) {
-      if ((await client.probeLayout?.(candidate.profile, operation, signal, allowDraft))?.ok) {
-        client.setLayoutProfile?.(candidate.profile);
-        if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
-        return { identity, hash: candidate.sha256 };
+    const select = async () => {
+      for (const candidate of result.candidates) {
+        if ((await client.probeLayout?.(candidate.profile, operation, signal, allowDraft))?.ok) return { profile: candidate.profile, hash: candidate.sha256, recorded: true };
       }
+    };
+    let selected = await select();
+    if (!selected) {
+      if (await client.restoreArtifactPreview?.(signal)) selected = await select();
+      if (!selected && client.captureLayout && client.probeLayout) {
+        const controls = await client.captureLayout(signal, operation, allowDraft);
+        if (controls) {
+          const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity,
+            revision: (result.candidates[0]?.profile.revision ?? 0) + 1, min_plugin_version: this.manifest.version, controls };
+          if ((await client.probeLayout(profile, operation, signal, allowDraft)).ok) selected = { profile, hash: createHash("sha256").update(JSON.stringify(profile)).digest("hex"), recorded: false };
+        }
+      }
+    }
+    if (selected) {
+      client.setLayoutProfile?.(selected.profile);
+      if (result.newVersion && selected.recorded) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [selected.hash], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
+      return { identity, hash: selected.hash, recorded: selected.recorded };
     }
     client.setLayoutProfile?.(undefined);
     await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
@@ -89,7 +104,7 @@ export class DoubaoPlugin {
     }
     const selected = await this.prepareLayout("new-session", signal);
     await this.client!.createSession!(name, signal);
-    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
+    if (selected?.recorded) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
   }
   private readonly taskAbilities = new AgentTaskAbilities({
     scope: () => "persisted",
@@ -381,7 +396,7 @@ export class DoubaoPlugin {
       // 仅恢复既有沙盒错误，不在结果未知时更换候选或重复提交。
       response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage);
     }
-    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
+    if (selected?.recorded) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
     return response;
   }
 

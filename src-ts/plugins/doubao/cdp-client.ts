@@ -14,8 +14,9 @@ import type { LayoutControl, LayoutIdentity, LayoutOperation, LayoutProbe, Layou
 export interface DoubaoClient {
   recoverDraft?(signal?: AbortSignal): Promise<void>;
   desktopIdentity?(): Promise<LayoutIdentity | undefined>;
-  captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
+  captureLayout?(signal?: AbortSignal, operation?: LayoutOperation, allowDraft?: boolean): Promise<LayoutProfile["controls"] | undefined>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft?: boolean): Promise<LayoutProbe>;
+  restoreArtifactPreview?(signal?: AbortSignal): Promise<boolean>;
   setLayoutProfile?(profile?: LayoutProfile): void;
 }
 
@@ -342,16 +343,78 @@ export class DoubaoCdpClient implements DoubaoClient {
     const ok = state.valid && state.idle && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
     return { ok, reason: ok ? "豆包控件及原生页面通过只读检查" : "豆包页面、原生模块、草稿或控件唯一性未通过检查", controls };
   }
-  async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
+  async restoreArtifactPreview(signal?: AbortSignal): Promise<boolean> {
+    const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
+    requestSignal.throwIfAborted();
+    if (!this.connected()) return false;
+    const restored = await this.evaluate(`(() => {
+      if (!/^\\/chat\\/\\d+\\/?$/.test(location.pathname)
+        || !Array.isArray(window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'])
+        || window.__mab_doubao_request_id && window.__mab_doubao_result == null
+        || document.querySelector('button[aria-label="停止生成"],[data-testid="stop_button"]')) return false;
+      const buttons = [...document.querySelectorAll('[data-testid="right-panel-fullpage-toggle"]')]
+        .filter(node => ['恢复为侧栏', 'Restore to sidebar'].includes(node.getAttribute('aria-label'))
+          && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+          && !node.closest('[hidden],[aria-hidden="true"],[inert],[disabled],[aria-disabled="true"]'));
+      if (buttons.length !== 1) return false;
+      const pathname = location.pathname;
+      buttons[0].click();
+      return pathname;
+    })()`);
+    if (typeof restored !== "string") return false;
+    const deadline = Date.now() + Math.min(this.options.timeoutMs, 3_000);
+    while (Date.now() < deadline) {
+      requestSignal.throwIfAborted();
+      const ready = await this.evaluate(`(() => {
+        if (location.pathname !== ${JSON.stringify(restored)}) return false;
+        const inputs = [...document.querySelectorAll('[data-testid="chat_input_input"]')]
+          .filter(node => node.getClientRects().length > 0 && !node.closest('[hidden],[aria-hidden="true"],[inert]'));
+        return inputs.length === 1;
+      })()`);
+      if (ready === true) return true;
+      await sleep(100, requestSignal);
+    }
+    return false;
+  }
+  async captureLayout(signal?: AbortSignal, operation: LayoutOperation = "new-session", allowDraft = false): Promise<LayoutProfile["controls"] | undefined> {
     const identity = await this.desktopIdentity();
     if (!identity) return;
-    for (const testId of newSessionTestIds) {
+    const testIds = operation === "new-session" ? newSessionTestIds : [undefined];
+    for (const testId of testIds) {
       const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
         input: { attributes: { "data-testid": "chat_input_input" } },
-        "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } },
+        ...(testId ? { "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } } } : {}),
       } };
-      if ((await this.probeLayout(profile, "new-session", signal)).ok) return profile.controls;
+      if ((await this.probeLayout(profile, operation, signal, allowDraft)).ok) return profile.controls;
     }
+    signal?.throwIfAborted();
+    const controls = await this.evaluate(`(() => {
+      const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+        && !node.closest('[hidden],[aria-hidden="true"],[inert],[disabled],[aria-disabled="true"]');
+      const inputs = [...document.querySelectorAll('[data-testid],[role="textbox"]')].filter(node => {
+        const label = node.getAttribute('aria-label') || '';
+        const testId = node.getAttribute('data-testid') || '';
+        return visible(node) && /(?:chat|message|composer).*input|input.*(?:chat|message|composer)|消息输入|聊天输入|输入消息|输入问题/i.test(testId + ' ' + label)
+          && node.querySelectorAll('[contenteditable="true"]').length === 1;
+      });
+      if (inputs.length !== 1) return;
+      const input = inputs[0], testId = input.getAttribute('data-testid');
+      const controls = { input: { tag: input.tagName.toLowerCase(), attributes: testId ? { 'data-testid': testId }
+        : { role: 'textbox', 'aria-label': input.getAttribute('aria-label') } } };
+      if (${JSON.stringify(operation)} === 'new-session') {
+        const buttons = [...document.querySelectorAll('button,[role="button"]')].filter(node => visible(node)
+          && /^(新工作任务|新对话|新建对话|New (?:task|chat|conversation))$/i.test(node.getAttribute('aria-label') || ''));
+        if (buttons.length !== 1) return;
+        const button = buttons[0];
+        controls['new-session'] = { tag: button.tagName.toLowerCase(), attributes: { 'aria-label': button.getAttribute('aria-label') } };
+      }
+      return controls;
+    })()`) as LayoutProfile["controls"] | undefined;
+    signal?.throwIfAborted();
+    if (!controls) return;
+    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity,
+      revision: 1, min_plugin_version: "0.0.0", controls };
+    if ((await this.probeLayout(profile, operation, signal, allowDraft)).ok) return controls;
   }
   private socket?: WebSocket;
   private connecting?: Promise<void>;
