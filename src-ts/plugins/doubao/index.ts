@@ -1,12 +1,14 @@
 import { AgentTaskAbilities } from "../agent-task-abilities";
+import { createTaskAbility } from "../agent-task-ability";
+import { interactionResponseSchema, isInteractionResponse, type AgentInteraction } from "../../agent-interaction";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { abortable, AgentOperationError, errorDetails, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
-import { DoubaoCdpClient, isRecoverableCdpError, type DoubaoClient } from "./cdp-client";
+import { DoubaoCdpClient, isRecoverableCdpError, type DoubaoClient, type DoubaoTaskInteraction } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
-import { resolveRuntimePort, type ModelProviderRequest, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
+import { resolveRuntimePort, type ModelProviderRequest, type PluginAbility, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
 import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
@@ -24,7 +26,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.62",
+  version: "1.0.63",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -49,7 +51,7 @@ export class DoubaoPlugin {
     },
     inspect: async signal => {
       if (!this.client?.connected()) return { state: "disconnected" };
-      if (this.pending || this.pendingAbilityTask) return { state: "busy" };
+      if (this.pending || this.pendingAbilityTask || this.client.pendingInteractionSessionId?.()) return { state: "busy" };
       return this.enqueue(async () => {
         signal?.throwIfAborted();
         const identity = await this.client?.desktopIdentity?.(); this.runningLayoutIdentity = identity;
@@ -188,15 +190,36 @@ export class DoubaoPlugin {
         await this.createLayoutSession(undefined, context.signal);
       }
       context.signal.throwIfAborted();
-      const response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken, request.onMessage);
+      const response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken, request.onMessage, request.interactionMode ? { mode: request.interactionMode } : undefined);
       if (!response.sessionId || !/^\d+$/.test(response.sessionId) || nativeId && response.sessionId !== nativeId) throw new Error("豆包任务返回的原生会话身份不一致，未交付其他会话结果");
+      if (response.interaction && request.interactionMode === "task-bound") this.interactionOwners.set(response.sessionId, { providerAid: context.providerAid, callerAid: context.callerAid, interaction: response.interaction });
       if (pending) this.pendingAbilityTask = undefined;
       return { ...response, sessionId: response.sessionId };
     },
-  }, ["image", "video", "document"]);
-  readonly abilities = [...createDoubaoAbilities(() => this.health()), ...this.taskAbilities.abilities.map(ability => ability.definition.path === "agent/task/switch" ? {
+  }, ["image", "video", "document"], false, true);
+  readonly abilities: PluginAbility[] = [...createDoubaoAbilities(() => this.health()), ...this.taskAbilities.abilities.map(ability => ability.definition.path === "agent/task/switch" ? {
     ...ability, definition: { ...ability.definition, name: "选择历史任务", summary: "验证并选择精确原生历史任务供本 Provider 与 Peer 后续 run 定向续聊，不改变桌面当前显示，不发送消息。" },
-  } : ability)];
+  } : ability), {
+    definition: { path: "agent/session/interaction/respond", name: "回答原任务待授权操作", summary: "只提交已展示且仍有效的原生任务选项，验证认证调用者和原会话；不新建任务，不重复授权。", contract_revision: "1",
+      params_schema: interactionResponseSchema, result_schema: this.taskAbilities.abilities[0]!.definition.result_schema,
+      effects: ["state.read", "state.write", "system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+    handler: async (value, context) => {
+      if (!isInteractionResponse(value)) throw new Error("豆包授权响应参数无效");
+      return this.enqueue(async () => {
+        context.signal.throwIfAborted();
+        const owner = this.interactionOwners.get(value.sessionId), client = this.client;
+        if (!owner || owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid) throw new Error("豆包授权已失效或不属于原任务的认证调用者");
+        const interaction = owner.interaction;
+        if (interaction.interactionId !== value.interactionId || interaction.revision !== value.revision || !interaction.options.some(option => option.optionId === value.optionId)) throw new Error("豆包授权选项或版本已失效，未确认");
+        if (!client?.respondInteraction || client.pendingInteractionSessionId?.() !== value.sessionId) throw new Error("豆包原任务待授权状态已失效，未发送消息");
+        this.interactionOwners.delete(value.sessionId);
+        const response = await client.respondInteraction(value, context.onMessage, context.signal);
+        if (response.sessionId !== value.sessionId) throw new Error("豆包授权后原生会话身份不一致，未交付其他会话结果");
+        if (response.interaction) this.interactionOwners.set(value.sessionId, { ...owner, interaction: response.interaction });
+        return { ...await createTaskAbility(async () => response, false, true).handler({ task: "原任务确认" }, context) as object, sessionId: value.sessionId };
+      });
+    },
+  }];
   get modelProvider() {
     if (!this.client?.complete || !this.client.createSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
@@ -213,6 +236,7 @@ export class DoubaoPlugin {
   private dataDir?: string;
   private skillDirs: string[] = [];
   private pendingAbilityTask?: { sessionId: string; token: string };
+  private readonly interactionOwners = new Map<string, { providerAid: string; callerAid?: string; interaction: AgentInteraction }>();
   constructor(private readonly injectedClient?: DoubaoClient) {}
 
   private disposer?: () => void;
@@ -230,6 +254,7 @@ export class DoubaoPlugin {
     this.layouts = context.desktopLayouts;
     this.runningLayoutIdentity = undefined;
     this.taskAbilities.reset();
+    this.interactionOwners.clear();
     this.pendingAbilityTask = undefined;
     this.sandboxRecoveryConfig = context.config;
     this.startupSignal = context.signal;
@@ -326,6 +351,7 @@ export class DoubaoPlugin {
     if (_reason !== "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     await this.queue;
     this.taskAbilities.reset();
+    this.interactionOwners.clear();
     this.pendingAbilityTask = undefined;
     this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close();
     if (_reason === "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
@@ -379,6 +405,7 @@ export class DoubaoPlugin {
   }
 
   private async checkPendingAbilityTask(): Promise<void> {
+    if (this.client?.pendingInteractionSessionId?.()) throw new Error("豆包原任务正在等待结构化授权，普通正文不能代替确认");
     if (!this.pendingAbilityTask) return;
     if (await this.client?.blankTaskToken?.() === this.pendingAbilityTask.token) throw new Error("豆包空白任务已绑定另一请求，请先执行该任务或在桌面取消空白状态");
     this.pendingAbilityTask = undefined;
@@ -408,7 +435,7 @@ export class DoubaoPlugin {
     return this.sandboxRecovery;
   }
 
-  private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+  private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse> {
     signal?.throwIfAborted();
     const operation = attachments?.length ? "attachment" : "chat";
     if (!expectedBlankToken && client.recoverDraft) {
@@ -417,12 +444,12 @@ export class DoubaoPlugin {
     }
     const selected = await this.prepareLayout(operation, signal);
     let response: AgentResponse;
-    try { response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage); }
+    try { response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage, interaction); }
     catch (error) {
       if (this.injectedClient || this.sandboxRecoveryConfig?.mode === "chat" || !/450172|NativeSandboxError|sandbox is unavailable/i.test(errorDetails(error))) throw error;
       await this.recoverSandboxRuntime();
       // 仅恢复既有沙盒错误，不在结果未知时更换候选或重复提交。
-      response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage);
+      response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage, interaction);
     }
     if (selected?.recorded) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
     return response;

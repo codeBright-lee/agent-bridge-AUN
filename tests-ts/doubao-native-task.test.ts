@@ -99,9 +99,128 @@ test("豆包本地电脑生成图片持续输出时可跨过三分钟等待并�
   assert.equal(page.sent.length, 1, "持续等待不能重新提交生成任务");
 });
 
-function start(page: ReturnType<typeof nativePage>, conversationId: string, text = "请执行命令") {
-  runInNewContext(buildLocalComputerInjection(requestBody(text, conversationId, "bot", ["feishu"], [], "local-computer")), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+function start(page: ReturnType<typeof nativePage>, conversationId: string, text = "请执行命令", interaction?: unknown) {
+  const body = JSON.parse(requestBody(text, conversationId, "bot", ["feishu"], [], "local-computer"));
+  if (interaction) body.bridge_interaction = interaction;
+  runInNewContext(buildLocalComputerInjection(JSON.stringify(body)), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
 }
+
+test("豆包授权以结构化选项回传，拒绝正文、过期凭证和重复确认且只恢复原任务", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "quick-ask", conversation_id: "123", content_blocks_v2: [{ block_id: "virtual-desktop", content: { quick_reply_block: {
+      scene: 6, status: 0, decision_context: { title: "创建豆包虚拟桌面", content: "需要你的授权" },
+      items: [{ text: "允许本次", action_type: 1010 }, { text: "拒绝", action_type: 1011 }],
+    } } }] };
+    yield { message_id: "done", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "原任务已继续" } } }] };
+  } });
+  start(page, "123", "原任务", { mode: "task-bound" });
+  await new Promise(setImmediate);
+  const interaction = JSON.parse(page.window.__mab_doubao_result).interaction;
+  assert.ok(interaction, "不能把授权只作为普通文字回传");
+  assert.equal(interaction.sessionId, "123");
+  assert.match(interaction.prompt, /创建豆包虚拟桌面.*\n.*需要你的授权/);
+  assert.deepEqual(interaction.options.map((option: any) => option.label), ["允许本次", "拒绝"]);
+  assert.equal(page.interactions.length, 0);
+  start(page, "123", "1");
+  await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /结构化/);
+  const response = { requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
+    sessionId: interaction.sessionId, optionId: interaction.options[0].optionId, responseId: "choice-one" };
+  for (const changed of [{ revision: "stale" }, { sessionId: "456" }, { optionId: "unknown" }]) {
+    start(page, "123", "原任务确认", { mode: "task-bound", response: { ...response, ...changed } });
+    await new Promise(setImmediate);
+    assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /失效|不一致|不存在/);
+    assert.equal(page.interactions.length, 0);
+  }
+  start(page, "123", "原任务确认", { mode: "task-bound", response });
+  await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "原任务已继续");
+  assert.equal(page.interactions.length, 1);
+  start(page, "123", "原任务确认", { mode: "task-bound", response });
+  await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /失效|不存在|已处理/);
+  assert.equal(page.interactions.length, 1);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+});
+
+test("豆包客户端保持授权等待并校验凭证，确认后的正文继续流回原会话", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "ask", conversation_id: "123", content_blocks_v2: [{ content: { interaction_ask_block: {
+      clarify_id: "authorize", status: 1, questions: [{ question_id: "where", title: "允许创建虚拟桌面吗？", options: [{ option_id: "allow", label: "允许本次" }] }],
+    } } }] };
+    yield { message_id: "done", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "继续后的正文" } } }] };
+  } });
+  const client: any = new DoubaoCdpClient();
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const first = client.complete("原任务", undefined, undefined, "123", undefined, undefined, { mode: "task-bound" });
+  await new Promise(setImmediate); t.mock.timers.tick(1000);
+  const result = await first;
+  assert.ok(result.interaction);
+  assert.equal(client.pendingInteractionSessionId(), "123");
+  await assert.rejects(client.complete("1", undefined, undefined, "123"), /结构化/);
+  const response = { requestId: "original", ...Object.fromEntries(["interactionId", "revision", "sessionId"].map(key => [key, result.interaction[key]])), optionId: result.interaction.options[0].optionId, responseId: "choice-one" };
+  await assert.rejects(client.respondInteraction({ ...response, revision: "stale" }), /失效|不一致/);
+  await assert.rejects(client.respondInteraction({ ...response, optionId: "unknown" }), /选项/);
+  const chunks: string[] = [];
+  const continued = client.respondInteraction(response, async (text: string) => { chunks.push(text); });
+  await new Promise(setImmediate); t.mock.timers.tick(1000);
+  assert.equal((await continued).text, "继续后的正文");
+  assert.equal(chunks.join(""), "继续后的正文");
+  assert.equal(client.pendingInteractionSessionId(), undefined);
+  await assert.rejects(client.respondInteraction(response), /失效|不存在|已处理/);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.interactions.length, 1);
+});
+
+test("豆包多题授权逐项生成新快照，旧答案不能越过下一题", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "ask", conversation_id: "123", content_blocks_v2: [{ content: { interaction_ask_block: {
+      clarify_id: "two-questions", status: 1, questions: ["first", "second"].map(id => ({ question_id: id, title: id, options: [{ option_id: id, label: "允许本次" }] })),
+    } } }] };
+    yield { message_id: "done", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "两题已回答" } } }] };
+  } });
+  start(page, "123", "原任务", { mode: "task-bound" });
+  await new Promise(setImmediate);
+  const first = JSON.parse(page.window.__mab_doubao_result).interaction;
+  const response = (snapshot: any) => ({ requestId: "original", interactionId: snapshot.interactionId, revision: snapshot.revision, sessionId: "123", optionId: snapshot.options[0].optionId, responseId: snapshot.interactionId });
+  start(page, "123", "确认", { mode: "task-bound", response: response(first) });
+  await new Promise(setImmediate);
+  const second = JSON.parse(page.window.__mab_doubao_result).interaction;
+  assert.notEqual(second.revision, first.revision);
+  assert.equal(second.prompt, "second");
+  assert.equal(page.interactions.length, 0, "全部问题回答前不提交原生授权");
+  start(page, "123", "确认", { mode: "task-bound", response: response(first) });
+  await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /失效/);
+  start(page, "123", "确认", { mode: "task-bound", response: response(second) });
+  await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "两题已回答");
+  assert.equal(page.interactions.length, 1);
+  assert.equal(page.sent.length, 1);
+});
+
+test("豆包无法映射的授权拒绝伪装完成并保留原桌面任务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "ask", conversation_id: "123", content_blocks_v2: [{ content: { interaction_ask_block: {
+      clarify_id: "unmapped", status: 1, questions: [{ question_id: "text", title: "请输入路径", type: 3, options: [] }],
+    } } }] };
+  } });
+  const client = new DoubaoCdpClient() as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const running = client.complete("原任务", undefined, undefined, "123", undefined, undefined, { mode: "task-bound" });
+  const rejected = assert.rejects(running, /原生授权无法安全映射/);
+  await new Promise(setImmediate); t.mock.timers.tick(1000);
+  await rejected;
+  assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+  assert.ok(page.window.__mab_doubao_question);
+  assert.equal(page.interactions.length, 0);
+  assert.equal(page.sent.length, 1);
+});
 
 test("豆包订阅在问题后立即结束也不能覆盖待答选项，回答后继续读取原任务", async () => {
   const page = nativePage({ messages: async function* () {

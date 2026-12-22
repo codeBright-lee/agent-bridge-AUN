@@ -525,3 +525,23 @@ test("结构化交互继续原调用且保持桌面 FIFO，普通后续任务等
   assert.deepEqual(f.calls.map(call => call.path), ["agent/task/switch", "agent/task/run", "agent/session/interaction/respond", "agent/task/switch", "agent/task/run"]);
   assert.equal((f.calls[1].params as any).interactionMode, "task-bound");
 });
+
+test("豆包声明交互回复能力时，AUN 将授权选择绑定回原任务", async () => {
+  const interaction = { interactionId: "doubao-ask-one", revision: "revision-one", sessionId: "native-one", prompt: "创建豆包虚拟桌面需要授权，是否继续？", options: [
+    { optionId: "allow", label: "允许本次" }, { optionId: "reject", label: "拒绝" },
+  ] };
+  const f = fixture({ available: [...paths, "agent/session/interaction/respond"], handle: async (path, raw) => {
+    const params = raw as any;
+    if (path === "agent/task/switch") return { sessionId: params.sessionId, title: "原话题" };
+    if (path === "agent/session/interaction/respond") return { sessionId: "native-one", text: "授权后原任务已继续" };
+    return { sessionId: "native-one", text: "等待授权", interaction };
+  } });
+  const result = await f.topics.run({ ...context, agentPlugin: "doubao", onInteraction: async value => {
+    assert.deepEqual(value.interaction, interaction);
+    return { requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
+      sessionId: interaction.sessionId, optionId: "allow", responseId: "response-one" };
+  } }, "native-one", "生成文档", new AbortController().signal);
+  assert.equal(result.text, "授权后原任务已继续");
+  assert.equal((f.calls[1].params as any).interactionMode, "task-bound");
+  assert.deepEqual(f.calls.map(call => call.path), ["agent/task/switch", "agent/task/run", "agent/session/interaction/respond"]);
+});

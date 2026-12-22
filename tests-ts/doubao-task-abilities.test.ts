@@ -63,13 +63,44 @@ test("豆包原生能力首轮和原会话续聊均透传流式差量回调", as
 test("豆包 recent/read 读取原生历史且不切换或发送", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`), "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate"]);
+    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`), "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate", "agent/session/interaction/respond"]);
     assert.equal((await f.call("recent", { limit: 1 })).sessions[0].id, "101");
     const body = await f.call("read", { sessionId: "101" });
     assert.equal(body.turns[0].text, "真实正文");
     assert.equal(body.scope, "persisted");
     assert.deepEqual(f.sent, []);
     assert.deepEqual(f.changes, []);
+  } finally { await f.close(); }
+});
+
+test("豆包授权响应校验认证调用者，沿用原会话并交付后续附件", async () => {
+  const f = await fixture();
+  const interaction = { interactionId: "ask-one", revision: "version-one", sessionId: "201", prompt: "创建豆包虚拟桌面", options: [{ optionId: "allow", label: "允许本次" }] };
+  let continued = 0, waiting = false;
+  try {
+    f.client.complete = async (...args: any[]) => {
+      assert.deepEqual(args[6], { mode: "task-bound" });
+      return { text: "等待授权", sessionId: "201", interaction };
+    };
+    Object.assign(f.client, { pendingInteractionSessionId: () => waiting ? "201" : undefined, respondInteraction: async () => {
+      continued++;
+      return { text: "文档已生成", sessionId: "201", attachments: [{ kind: "file", filename: "result.docx", contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data: new Uint8Array([1, 2]) }] };
+    } });
+    await f.call("new");
+    assert.deepEqual((await f.call("run", { task: "生成文档", interactionMode: "task-bound" })).interaction, interaction);
+    waiting = true;
+    const ability = f.plugin.abilities.find(item => item.definition.path === "agent/session/interaction/respond")!;
+    assert.ok(ability);
+    const response = { requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision, sessionId: interaction.sessionId, optionId: "allow", responseId: "answer-one" };
+    const context: PluginAbilityInvocation = { providerAid: "doubao.agentid.cn", callerAid: "peer.agentid.cn", path: ability.definition.path, signal: new AbortController().signal,
+      uploadAttachments: async items => items.map(item => ({ owner_aid: "doubao.agentid.cn", object_key: "document-one", filename: item.filename, content_type: item.contentType, size_bytes: item.data.length, sha256: "a".repeat(64) })) };
+    for (const changes of [{ callerAid: "other.agentid.cn" }, { providerAid: "other.agentid.cn" }]) await assert.rejects(ability.handler(response, { ...context, ...changes }), /调用者/);
+    assert.equal(continued, 0);
+    const result = await ability.handler(response, context) as any;
+    assert.equal(result.sessionId, "201");
+    assert.equal(result.attachments[0].filename, "result.docx");
+    await assert.rejects(ability.handler(response, context), /失效|调用者/);
+    assert.equal(continued, 1);
   } finally { await f.close(); }
 });
 

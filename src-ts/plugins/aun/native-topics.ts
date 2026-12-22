@@ -140,7 +140,7 @@ export class AunNativeTopics {
       this.selection(selected, String(selected.sessionId));
       await onSelected?.(String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && abilities.has("agent/session/interaction/respond") ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
@@ -205,7 +205,7 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
       this.selection(selected, sessionId);
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && ctx.agentPlugin === "workbuddy" ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: input.text, ...encodeAttachments(input.attachments), ...(ctx.onInteraction && abilities.has("agent/session/interaction/respond") ? { interactionMode: "task-bound" } : {}) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.completeInteractions(ctx, this.taskResult(result, sessionId), signal, guard, onMessage);
     });
