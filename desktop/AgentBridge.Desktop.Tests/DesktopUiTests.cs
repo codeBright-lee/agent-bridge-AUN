@@ -54,6 +54,7 @@ internal static class DesktopUiTests
         {
             passed += await InstallerSelectionUiTests.VerifyAsync(node);
             passed += await DesktopTableUiTests.VerifyAsync(node);
+            passed += await DesktopCallsUiTests.VerifyAsync(node);
             var installEntry = Path.Combine(root, "安装测试.cjs");
             await File.WriteAllTextAsync(installEntry, """
 const fs=require('node:fs');

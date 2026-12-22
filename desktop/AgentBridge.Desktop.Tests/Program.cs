@@ -3,6 +3,12 @@ using System.Text.Json.Nodes;
 
 if (args.Contains("--updates")) { await DesktopUpdateTests.RunAsync(); return; }
 
+if (args.Contains("--calls-ui"))
+{
+    DesktopCallsUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"));
+    return;
+}
+
 if (args.Contains("--ui"))
 {
     DesktopUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"));

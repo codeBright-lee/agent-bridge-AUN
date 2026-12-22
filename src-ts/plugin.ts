@@ -80,6 +80,8 @@ export interface PluginAbilityDefinition {
 }
 export interface PluginAbilityInvocation {
   providerAid: string; callerAid?: string; path: string; signal: AbortSignal;
+  /** 本机执行结果记账，不进入远端 Ability 契约。 */
+  onResult?: (response: AgentResponse) => void;
   readonly aunExecution?: AunExecutionContext;
   /** 仅在当前调用内回传正文；delta 表示最终结果中已经发送的前缀。 */
   onMessage?: AgentRequest["onMessage"];
@@ -128,6 +130,11 @@ export interface PluginContext {
   readonly listAunBindings?: () => Promise<Array<{ aid: string; pluginId: string }>>;
   /** 只发送加密私聊并查询宿主本地请求账本，不暴露 SDK client。 */
   readonly aunPeerMessaging?: AunPeerMessagingPort;
+  /** 仅 AUN 将已认证的本机出站账本同步给桌面通话记录。 */
+  readonly recordPeerCall?: (record: import("./plugins/aun/peer-messaging").AunPeerMessageRecord, pluginId?: string) => Promise<void>;
+  /** AUN 把同一入站请求的原生会话操作和最终投递合并为一次通话。 */
+  readonly trackCall?: <T>(input: import("./call-history").CallInput, work: () => Promise<T>) => Promise<T>;
+  readonly recordCallResult?: (result: { status?: "completed" | "failed" | "unknown"; text?: string; error?: string }) => void;
   /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
   readonly modelInputGuard?: boolean;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;

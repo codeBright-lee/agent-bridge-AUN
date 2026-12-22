@@ -80,12 +80,12 @@ export class AunPeerMessagingStore {
   private writes: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
   private static readonly maxMessageBytes = 128 * 1024;
-  private constructor(private readonly file: string, private readonly now: () => number, private readonly maxBytes: number) {}
+  private constructor(private readonly file: string, private readonly now: () => number, private readonly maxBytes: number, private readonly onRecord?: (record: AunPeerMessageRecord) => Promise<void>) {}
 
-  static async open(file: string, options: { now?: () => number; maxBytes?: number } = {}): Promise<AunPeerMessagingStore> {
+  static async open(file: string, options: { now?: () => number; maxBytes?: number; onRecord?: (record: AunPeerMessageRecord) => Promise<void> } = {}): Promise<AunPeerMessagingStore> {
     const maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > 32 * 1024 * 1024) throw new Error("AUN 消息账本预算无效");
-    const store = new AunPeerMessagingStore(file, options.now ?? Date.now, maxBytes);
+    const store = new AunPeerMessagingStore(file, options.now ?? Date.now, maxBytes, options.onRecord);
     let text: string;
     try {
       if ((await stat(file)).size > maxBytes) throw new Error("AUN 消息账本超过总字节预算，已停止发送");
@@ -127,7 +127,9 @@ export class AunPeerMessagingStore {
       const handle = await open(temporary, "wx", 0o600);
       try { await handle.writeFile(data); await handle.sync(); }
       finally { await handle.close(); }
+      const changed = [...next.values()].filter(entry => this.entries.get(key(entry.selfAid, entry.requestId)) !== entry);
       await rename(temporary, this.file); this.entries = next;
+      for (const entry of changed) await this.onRecord?.(structuredClone(entry));
       for (const notify of this.listeners) notify();
     } finally { await rm(temporary, { force: true }); }
   }

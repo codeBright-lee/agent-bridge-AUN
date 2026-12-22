@@ -114,6 +114,28 @@
           <Button x:Name="CancelButton" Content="请求取消当前任务" Click="CancelClicked" HorizontalAlignment="Left" IsEnabled="False" />
         </StackPanel></ScrollViewer>
       </TabItem>
+      <TabItem x:Name="CallsPage" Header="通话记录">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="4,20">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="6"><TextBlock Text="通话记录" FontSize="23" FontWeight="SemiBold" /><TextBlock Text="仅记录经过本机的调用；来源与目标按本机已知身份显示。积分仅显示结构化结果，未提供时显示“—”。" Opacity="0.7" TextWrapping="Wrap" /></StackPanel>
+            <Button Grid.Column="1" x:Name="CallsRefreshButton" Content="刷新记录" Click="CallsRefreshClicked" Margin="14,0,0,0" VerticalAlignment="Top" />
+          </Grid>
+          <TextBlock Grid.Row="1" x:Name="CallsStatus" Text="首次进入时读取通话记录。" Margin="0,14" TextWrapping="Wrap" />
+          <Border Grid.Row="2" BorderBrush="#30000000" BorderThickness="1" CornerRadius="8">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"><StackPanel>
+              <Grid x:Name="CallsTableHeader" ColumnDefinitions="160,210,210,230,230,85,90,80,90" ColumnSpacing="8" Margin="8,0" Background="#10000000" Height="42">
+                <TextBlock Text="时间" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="来源" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="目标" VerticalAlignment="Center" /><TextBlock Grid.Column="3" Text="请求" VerticalAlignment="Center" /><TextBlock Grid.Column="4" Text="回复" VerticalAlignment="Center" /><TextBlock Grid.Column="5" Text="状态" VerticalAlignment="Center" /><TextBlock Grid.Column="6" Text="耗时" VerticalAlignment="Center" /><TextBlock Grid.Column="7" Text="积分" VerticalAlignment="Center" /><TextBlock Grid.Column="8" Text="操作" VerticalAlignment="Center" />
+              </Grid>
+              <StackPanel x:Name="CallRows"><TextBlock Text="尚未读取通话记录。" Margin="12" /></StackPanel>
+            </StackPanel></ScrollViewer>
+          </Border>
+          <WrapPanel Grid.Row="3" Margin="0,14,0,0">
+            <Button x:Name="CallsPreviousButton" Content="上一页" Click="CallsPreviousClicked" IsEnabled="False" Margin="0,0,10,4" />
+            <TextBlock x:Name="CallsPageText" Text="第 1 页" VerticalAlignment="Center" Margin="0,0,10,4" />
+            <Button x:Name="CallsNextButton" Content="下一页" Click="CallsNextClicked" IsEnabled="False" Margin="0,0,0,4" />
+          </WrapPanel>
+        </Grid>
+      </TabItem>
     </TabControl>
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,18,0,0">
       <TextBlock x:Name="Feedback" Text="关闭窗口后收起到托盘，后台继续运行。" TextWrapping="Wrap" VerticalAlignment="Center" />

@@ -57,6 +57,22 @@ export interface AgentImage {
   filename: string;
 }
 
+export interface AgentUsageItem {
+  credits: number;
+  originalCredits?: number;
+  messageId: string;
+}
+
+export interface AgentUsage {
+  credits: number;
+  originalCredits?: number;
+  source: "workbuddy";
+  conversationId?: string;
+  messageId?: string;
+  /** 多条已完成消息的实际用量，按原生消息 ID 去重。 */
+  items?: AgentUsageItem[];
+}
+
 export interface AgentResponse {
   aunMessage?: { state: "waiting" | "delivered"; error?: string; nativeRequestId?: string };
   interaction?: import("./agent-interaction").AgentInteraction;
@@ -64,6 +80,7 @@ export interface AgentResponse {
   sessionId?: string;
   attachments?: AgentAttachment[];
   images?: AgentImage[];
+  usage?: AgentUsage;
 }
 
 export interface SessionControlRequest {

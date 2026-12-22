@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         InitializeAgents();
         InitializeServices();
         InitializeFriends();
+        InitializeCalls();
         InitializeDesktopUpdates();
         Opened += async (_, _) =>
         {

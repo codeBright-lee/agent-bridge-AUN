@@ -226,6 +226,14 @@ export class ControlServer {
         }, 1500).unref();
         return this.json(res, 202, { ok: true, message: "后台正在检查更新，有更高版本时升级并重启" });
       }
+      if (parts[0] === "api" && parts[1] === "calls") {
+        if (!isLoopback(req.socket.remoteAddress) && !authorized) return this.json(res, 401, { error: "通话记录仅允许本机或已认证调用方查询" });
+        if (method === "GET" && parts.length === 2) return this.json(res, 200, await this.options.manager.calls.page(Number(url.searchParams.get("page") ?? 1)));
+        if (method === "GET" && parts.length === 3) {
+          const call = await this.options.manager.calls.get(decodeURIComponent(parts[2]));
+          return this.json(res, call ? 200 : 404, call ? { call } : { error: "通话记录不存在" });
+        }
+      }
       if (method === "GET" && url.pathname === "/api/messages") return this.json(res, 200, { messages: this.options.manager.recentMessages() });
       if (method === "GET" && url.pathname === "/api/sessions") {
         if (!url.searchParams.has("page") && !url.searchParams.has("pageSize")) return this.json(res, 200, { sessions: await this.options.manager.sessions.list() });

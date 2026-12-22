@@ -15,7 +15,7 @@ import { DesktopFriends, validateFriendsInput } from "./desktop-friends";
 export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; identityPrepared?: boolean; autoBindEligible?: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; connectionStatus?: "ready" | "unavailable" | "unknown"; connectionError?: string; testPassed?: boolean; error?: string; }
 export interface DesktopInput extends SetupOptions { pluginId?: string; pluginIds?: string[]; noAutostart?: boolean; autoDiscover?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
 const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千问", doubao: "豆包", dsh: "DeepSeek Harness", chatgpt: "ChatGPT（Codex）", zcode: "ZCode", hermes: "Hermes", "dsh-chrome": "DSH Chrome", "feishu-desktop": "飞书桌面" };
-const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test"];
+const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test", "calls-list", "calls-read"];
 const reconnectableAgentIds = ["qwenwork", "doubao", "workbuddy", "dsh", "chatgpt", "zcode"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 export function validateDesktopInput(operation: string, value: unknown): Record<string, any> {
@@ -24,6 +24,13 @@ export function validateDesktopInput(operation: string, value: unknown): Record<
   if (operation.startsWith("inspection-")) return validateInspectionInput(operation, value);
   if (operation.startsWith("friends-")) return validateFriendsInput(operation, value);
   if (operation === "owner-repair") return validateOwnerInput(value);
+  if (operation === "calls-list" || operation === "calls-read") {
+    const field = operation === "calls-list" ? "page" : "id";
+    if (!object(value) || Object.keys(value).some(key => key !== field)
+      || operation === "calls-list" && value.page !== undefined && (!Number.isSafeInteger(value.page) || value.page < 1)
+      || operation === "calls-read" && (typeof value.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id))) throw new Error("通话记录查询参数无效。");
+    return value;
+  }
   if (operation === "agent-unbind") {
     if (!object(value) || Object.keys(value).some(key => !["pluginId", "aids"].includes(key))
       || typeof value.pluginId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.pluginId) || value.pluginId === "manager"
@@ -211,6 +218,10 @@ export class DesktopMaintenance {
   }
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateDesktopInput(operation, raw);
+    if (operation === "calls-list" || operation === "calls-read") {
+      const api = await this.api(); if (!api) throw new Error("后台未运行，请先启动后台再查看通话记录。");
+      return api.request(operation === "calls-list" ? `/api/calls?page=${input.page ?? 1}` : `/api/calls/${encodeURIComponent(input.id)}`);
+    }
     if (operation.startsWith("friends-")) {
       const api = await this.api(); if (!api) throw new Error("后台未运行，请先启动后台再查看好友与申请。");
       return new DesktopFriends(api).run(operation, input);

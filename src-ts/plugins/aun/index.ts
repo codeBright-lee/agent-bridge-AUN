@@ -1156,7 +1156,10 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN Ability 操作账本不可读，已停用 Ability 发布与执行；普通聊天仍可用", { code: "operation_store_corrupt", error: safeError(error) });
     }
     this.taskInteractions = new AunTaskInteractions(context.dataDir);
-    try { this.peerMessages = await AunPeerMessagingStore.open(join(context.dataDir, "peer-requests.json")); }
+    try { this.peerMessages = await AunPeerMessagingStore.open(join(context.dataDir, "peer-requests.json"), { onRecord: async record => {
+      try { await context.recordPeerCall?.(record, this.bindings[record.selfAid]); }
+      catch (error) { context.logger.error("通话记录同步失败，原始对端请求账本仍保留", { error: safeError(errorDetails(error)) }); }
+    } }); }
     catch (error) {
       this.peerMessages = undefined;
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
@@ -3844,6 +3847,13 @@ export class AunPlugin implements Plugin {
   }
 
   private async processNativeThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+    const run = () => this.processRecordedNativeThreadMessage(raw, message, aid, agentPlugin, inboundId, topic);
+    return this.context?.trackCall ? this.context.trackCall({ direction: "inbound", channel: "aun", pluginId: agentPlugin,
+      agentAid: aid, peerAid: message.peerId, requestId: message.requestId || message.messageId || inboundId, threadId: message.threadId,
+      sessionId: topic.agentSessionId, request: message.text }, run) : run();
+  }
+
+  private async processRecordedNativeThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
     if (agentPlugin === "cc-tunnel" && topic.agentPlugin === "cc-tunnel" && /^\/cc(?:\s|$)/i.test(message.text.trim())) {
       await this.processCcTunnelMessage(message, aid, inboundId, topic);
       return;
@@ -3923,6 +3933,7 @@ export class AunPlugin implements Plugin {
       }
       failed = true;
       failureCause = error;
+      context?.recordCallResult?.({ status: "failed", error: safeError(errorDetails(error)) });
       this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
       const text = failureText = taskFailureText(stage, error, "原生话题执行失败");
       try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard, "failed"); }
@@ -4865,6 +4876,12 @@ export class AunPlugin implements Plugin {
   }
 
   private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, signal?: AbortSignal, cancelPending?: () => boolean, topic?: ThreadRecord): Promise<void> {
+    const run = () => this.processRecordedMessage(message, aid, agentPlugin, inboundId, signal, cancelPending, topic);
+    return this.context?.trackCall ? this.context.trackCall({ direction: "inbound", channel: "aun", pluginId: agentPlugin,
+      agentAid: aid, peerAid: message.peerId, requestId: message.requestId || message.messageId || inboundId, threadId: message.threadId, request: message.text }, run) : run();
+  }
+
+  private async processRecordedMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, signal?: AbortSignal, cancelPending?: () => boolean, topic?: ThreadRecord): Promise<void> {
     if (signal?.aborted) return;
     let deliveryFailed = false;
     let failureText: string | undefined;
@@ -5057,6 +5074,7 @@ export class AunPlugin implements Plugin {
     }
     catch (error) {
       failureCause = error;
+      this.context?.recordCallResult?.({ status: "failed", error: safeError(errorDetails(error)) });
       if (!currentBinding()) return;
       if (signal?.aborted) { failed = true; failureText = taskFailureText("取消 Agent 任务", error, "请求已停止"); return; }
       failed = true;
