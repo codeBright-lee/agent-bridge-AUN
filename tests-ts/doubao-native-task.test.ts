@@ -804,3 +804,27 @@ test("豆包正文与提示词同前缀时不提前回传回声，最终只清�
     assert.equal(messages.join(""), expected);
   }
 });
+
+for (const [choice, actionType] of [["允许一次", 1010], ["拒绝", 1011]] as const) test(`豆包终端下载原生授权将${choice}作为结构化回答恢复原任务`, async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "download-ask", conversation_id: "123", content_blocks_v2: [{ block_id: "terminal.sandbox_auth", content: { quick_reply_block: {
+      scene: 6, status: 0, decision_context: { title: "终端请求下载 MP4 到本地", content: "是否允许此操作？" },
+      items: [{ text: "允许一次", action_type: 1010, schema_payload: '{"tool_call_id":"download-mp4"}' }, { text: "拒绝", action_type: 1011, schema_payload: '{"tool_call_id":"download-mp4"}' }],
+    } } }] };
+    yield { message_id: "done", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "原任务已处理授权回答" } } }] };
+  } });
+  page.modules.actions.actions.find((action: any) => action.type === actionType).execute = async (context: any) => { page.interactions.push(context); return { completed: true }; };
+  start(page, "123", "下载验收", { mode: "task-bound" }); await new Promise(setImmediate);
+  const interaction = JSON.parse(page.window.__mab_doubao_result).interaction;
+  assert.match(interaction.prompt, /终端请求下载 MP4 到本地/);
+  assert.deepEqual(interaction.options.map((option: any) => option.label), ["允许一次", "拒绝"]);
+  assert.equal(page.interactions.length, 0);
+  const response = { requestId: "download", interactionId: interaction.interactionId, revision: interaction.revision,
+    sessionId: interaction.sessionId, optionId: interaction.options.find((option: any) => option.label === choice).optionId, responseId: "download-choice" };
+  start(page, "123", "授权回答", { mode: "task-bound", response }); await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "原任务已处理授权回答");
+  assert.equal(page.interactions.length, 1); assert.equal(page.interactions[0].schemaPayload.parsed.tool_call_id, "download-mp4");
+  start(page, "123", "授权回答", { mode: "task-bound", response }); await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /失效|不存在|已处理/);
+  assert.equal(page.interactions.length, 1); assert.equal(page.sent.length, 1);
+});

@@ -58,7 +58,7 @@ async function fixture(t: TestContext, run: (f: {
     for (const [dir, version] of [[join(root, "plugins", id), "1.0.0"], [join(stateDir, "downloads", (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`), "1.0.1", "node_modules", (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`)), "1.0.1"]]) {
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, "package.json"), JSON.stringify({ name: (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`), version, agentBridge: { id, plugin: "./plugin.json" } }));
-      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, version, entry: "index.js", apiVersion: "1", capabilities: type === "channel" ? ["channel"] : id === "personal-assistant" ? ["chat", "management"] : ["chat", "model-provider"] }));
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, version, entry: "index.js", apiVersion: "1", capabilities: type === "channel" ? ["channel"] : id === "personal-assistant" ? ["chat", "management"] : ["chat", "model-provider", ...(id === "doubao" ? ["desktop-layouts"] : [])] }));
       await writeFile(join(dir, "index.js"), `
 const state=globalThis[${JSON.stringify(key)}];
 module.exports=class {
@@ -592,3 +592,76 @@ for (const fails of [false, true]) {
     });
   });
 }
+
+for (const finish of ["正常完成", "超时暂缓"] as const) test(`豆包授权及 AUN 回包${finish}前保留旧桌面布局上下文`, async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    await add("doubao"); await add("aun", "channel");
+    const provider = "doubao-test.agentid.cn", caller = "devproj.agentid.cn";
+    await manager.saveConfig("aun", { bindings: { [provider]: "doubao" } });
+    const tracker = new AunPlugin();
+    (tracker as any).bindings = { [provider]: "doubao" };
+    manager.get("aun")!.instance!.waitForPendingMessages = tracker.waitForPendingMessages.bind(tracker);
+    const layouts = state.contexts.doubao.desktopLayouts;
+    assert.ok(layouts);
+    const interaction = { interactionId: "terminal.sandbox_auth", revision: "download-one", sessionId: "video-session",
+      prompt: "允许下载 MP4 到本地吗？", options: [{ optionId: "allow", label: "允许一次" }, { optionId: "reject", label: "拒绝" }] };
+    const choice = deferred(), delivered = deferred();
+    let waiting = false, answered = 0, finalAnswer = "";
+    const definition = { name: "原任务", summary: "验证授权和升级等待", params_schema: { type: "object" }, result_schema: { type: "object" },
+      effects: ["system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 86400 };
+    (manager.get("doubao")!.instance as any).abilities = [
+      { definition: { ...definition, path: "agent/task/switch" }, handler: async () => ({ sessionId: "video-session", title: "独立授权验收" }) },
+      { definition: { ...definition, path: "agent/task/run" }, handler: async (params: any) => {
+        assert.equal(params.interactionMode, "task-bound"); state.nativeStarted = true;
+        await gate.promise;
+        await layouts.enabled();
+        return { sessionId: "video-session", text: "等待下载授权", interaction };
+      } },
+      { definition: { ...definition, path: "agent/session/interaction/respond" }, handler: async (params: any) => {
+        assert.equal(params.optionId, "allow"); answered++;
+        await layouts.enabled();
+        return { sessionId: "video-session", text: "原任务已完成" };
+      } },
+    ];
+    const topics = new AunNativeTopics(state.contexts.aun);
+    const task = (async () => {
+      const result = await topics.run({ agentPlugin: "doubao", providerAid: provider, callerAid: caller, association: "test", onInteraction: async result => {
+        assert.deepEqual(result.interaction, interaction); waiting = true;
+        await choice.promise;
+        return { requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
+          sessionId: interaction.sessionId, optionId: "allow", responseId: "choice-one" };
+      } }, "video-session", "继续独立授权验收", new AbortController().signal);
+      await delivered.promise;
+      await layouts.enabled(); finalAnswer = result.text;
+    })();
+    const key = JSON.stringify([provider, caller, "test-thread"]);
+    (tracker as any).pendingMessages.set(key, task);
+    void task.finally(() => (tracker as any).pendingMessages.delete(key)).catch(() => undefined);
+    try {
+      await until(() => !!state.nativeStarted);
+      const updated = upgrade("doubao");
+      const timeout = finish === "超时暂缓" ? cancelled(updated) : undefined;
+      await until(() => state.waiting); await flush();
+      await assert.doesNotReject(layouts.enabled(), "等待旧任务时不能提前撤销布局");
+      gate.resolve(); await until(() => waiting);
+      assert.equal(answered, 0, "不能自动批准下载");
+      assert.equal(manager.get("doubao")!.record.version, "1.0.0");
+      if (timeout) { t.mock.timers.tick(TWO_HOURS); await timeout; await layouts.enabled(); }
+      choice.resolve(); await until(() => answered === 1); await flush();
+      assert.equal(manager.get("doubao")!.record.version, "1.0.0", "最终回包前不能重载");
+      delivered.resolve(); await task;
+      assert.equal(finalAnswer, "原任务已完成");
+      if (timeout) { await layouts.enabled(); assert.equal(manager.get("doubao")!.record.version, "1.0.0"); }
+      else { await updated; await assert.rejects(layouts.enabled(), /旧桌面布局调用已失效/); }
+    } finally { gate.resolve(); choice.resolve(); delivered.resolve(); await task.catch(() => undefined); }
+  });
+});
+
+test("主动停止豆包仍撤销旧桌面布局上下文", async t => {
+  await fixture(t, async ({ manager, state, add }) => {
+    await add("doubao");
+    const layouts = state.contexts.doubao.desktopLayouts;
+    await layouts.enabled(); await manager.stop("doubao");
+    await assert.rejects(layouts.enabled(), /旧桌面布局调用已失效/);
+  });
+});

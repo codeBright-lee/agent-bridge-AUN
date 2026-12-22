@@ -499,7 +499,7 @@ test("WorkBuddy 等待确认后释放原话题队列，确认沿用原会话", a
   ]);
 });
 
-for (const agentPlugin of ["workbuddy", "qwenwork"]) test(`${agentPlugin} 结构化交互继续原调用且保持桌面 FIFO，普通后续任务等到续传完成`, async () => {
+for (const agentPlugin of ["workbuddy", "qwenwork", "doubao"]) test(`${agentPlugin} 结构化交互继续原调用且保持桌面 FIFO，普通后续任务等到续传完成`, async () => {
   let resolveChoice!: (value: any) => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { entered = resolve; });
   const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", prompt: "确认？", options: [{ optionId: "native-yes", label: "确认" }] };
