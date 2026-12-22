@@ -12,11 +12,36 @@ function sleep(ms: number): Promise<void> { return new Promise((resolve) => setT
 import { isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
-type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
+type WorkbuddyInteraction = { native?: { id: string; category: string; options: Array<{ optionId: string; kind: string }> }; prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
 type PreparationRequest = Pick<AgentRequest, "signal" | "onMessage">;
 type PreparationRecovery = { stage: string; attempts: number; request?: PreparationRequest };
-const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"],[class*="_questionFloating_"] [role="button"]:has([data-opt-key])';
+const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button[class*="_optionItem_"],button[class*="conversation-"][class*="__option"],[class*="_questionFloating_"] [role="button"]:has([data-opt-key])';
 const interactionRootSelector = '[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval,[class*="_questionFloating_"]';
+const interactionSnapshotScript = `(nodes => {
+  if (!nodes.length) return null;
+  const root = nodes[0].closest(${JSON.stringify(interactionRootSelector)}) || nodes[0].parentElement;
+  const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean);
+  const sandbox = root?.matches?.('.pending-sandbox-panel');
+  let native;
+  if (sandbox) {
+    const key = Object.keys(root).find(key => key.startsWith('__reactFiber'));
+    for (let fiber = root[key]; fiber; fiber = fiber.return) {
+      const pending = fiber.memoizedProps?.pending;
+      if (!pending) continue;
+      if (pending.category !== 'sandbox' || typeof pending.id !== 'string' || !pending.id || !Array.isArray(pending.options)
+        || pending.options.length !== nodes.length || pending.options.some(option => typeof option.optionId !== 'string' || typeof option.kind !== 'string')) throw new Error('WorkBuddy 沙箱原生类型或选项无法核验，未按普通正文完成');
+      native = { id: pending.id, category: pending.category, options: pending.options.map(({ optionId, kind }) => ({ optionId, kind })) };
+      break;
+    }
+    if (!native) throw new Error('WorkBuddy 沙箱缺少原生交互标识，未按普通正文完成');
+  }
+  let prompt = sandbox ? root.querySelector('[class*="_header_"]')?.innerText?.trim() || ''
+    : root?.matches?.('[class*="_questionFloating_"]') ? root.querySelector('[class*="_title_"]')?.innerText?.trim() || '' : root?.innerText?.trim() || '';
+  if (!sandbox) for (const option of rawOptions) prompt = prompt.replace(option, '');
+  return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()),
+    messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined,
+    initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '', ...(native ? { native } : {}) };
+})`;
 export const WORKBUDDY_MAX_WAIT_MS = 20 * 60 * 1000;
 class WorkbuddyCdpTransportError extends Error {}
 class WorkbuddyConversationStateUnknownError extends Error {}
@@ -634,7 +659,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     signal?.throwIfAborted();
     if (await this.conversationState(snapshot.sessionId) !== "match") throw new Error("WorkBuddy 桌面会话变化，未确认");
     const current = await this.readInteraction(snapshot.sessionId);
-    if (!current || current.prompt !== pending.prompt || current.messageId !== pending.messageId || JSON.stringify(current.options) !== JSON.stringify(pending.options)) throw new Error("WorkBuddy 待确认选项已变化或过期，未确认");
+    if (!current || current.prompt !== pending.prompt || current.messageId !== pending.messageId || JSON.stringify(current.options) !== JSON.stringify(pending.options) || JSON.stringify(current.native) !== JSON.stringify(pending.native)) throw new Error("WorkBuddy 待确认选项已变化或过期，未确认");
     // 点击前消费凭证；传输故障只读取原任务，不能再次消费积分。
     delete pending.snapshot;
     return this.continueInteraction(String(index + 1), WORKBUDDY_MAX_WAIT_MS, onMessage, signal, snapshot.sessionId, pending);
@@ -653,12 +678,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (!await this.evaluate(`(async () => {
         if (!(${conversationMatches})) return false;
         const options = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})];
-        ${expectedInteraction ? `const root = options[0]?.closest(${JSON.stringify(interactionRootSelector)}) || options[0]?.parentElement;
-        const rawOptions = options.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean);
-        let prompt = root?.matches?.('[class*="_questionFloating_"]') ? root.querySelector('[class*="_title_"]')?.innerText?.trim() || '' : root?.innerText?.trim() || ''; for (const label of rawOptions) prompt = prompt.replace(label, '');
-        const labels = rawOptions.map(label => label.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim());
-        const messageId = options[0]?.closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined;
-        if (messageId !== ${JSON.stringify(expectedInteraction.messageId)} || prompt.replace(/\\n{2,}/g, '\\n').trim() !== ${JSON.stringify(expectedInteraction.prompt)} || JSON.stringify(labels) !== ${JSON.stringify(JSON.stringify(expectedInteraction.options))}) return false;` : ""}
+        ${expectedInteraction ? `const current = ${interactionSnapshotScript}(options);
+        if (!current || current.messageId !== ${JSON.stringify(expectedInteraction.messageId)} || current.prompt !== ${JSON.stringify(expectedInteraction.prompt)} || JSON.stringify(current.options) !== ${JSON.stringify(JSON.stringify(expectedInteraction.options))} || JSON.stringify(current.native) !== ${JSON.stringify(JSON.stringify(expectedInteraction.native))}) return false;` : ""}
         const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false;
         const floating = option.closest('[class*="_questionFloating_"]');
         const submit = floating?.matches?.('[class*="_questionFloating_"]') ? floating.querySelector('button[aria-label="发送"]') : undefined;
@@ -856,10 +877,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           const nativeSessionId = originalConversationId;
           let snapshot: AgentInteraction | undefined;
           if (nativeSessionId && interaction.options.length <= 32) {
-            const revision = createHash("sha256").update(JSON.stringify([nativeSessionId, interaction.messageId, interaction.prompt, interaction.options])).digest("hex");
-            snapshot = { interactionId: randomUUID(), revision, sessionId: nativeSessionId, prompt: interaction.prompt, options: interaction.options.map((label, index) => ({
-              optionId: `${revision}:${index}`, label,
-            })) };
+            const revision = createHash("sha256").update(JSON.stringify([nativeSessionId, interaction.messageId, interaction.prompt, interaction.options, interaction.native])).digest("hex");
+            snapshot = { interactionId: randomUUID(), revision, sessionId: nativeSessionId, prompt: interaction.prompt, options: interaction.options.map((label, index) => {
+              const kind = interaction.native?.options[index]?.kind;
+              return { optionId: `${revision}:${index}`, label, ...(kind === "allow_once" || kind === "reject_once" ? { kind } : {}) };
+            }) };
             this.pendingInteraction.snapshot = snapshot;
           }
           return { text: [reply, formatInteraction(this.pendingInteraction)].filter(Boolean).join("\n\n"), ...(snapshot ? { interaction: snapshot } : {}) };
@@ -891,13 +913,13 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   private async readInteraction(expectedConversationId?: string | null): Promise<WorkbuddyInteraction | undefined> {
     const conversationState = expectedConversationId === undefined ? "'match'" : this.layoutConversationState(expectedConversationId);
-    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify((() => { const nodes = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; if (!nodes.length) return null; const root = nodes[0].closest(${JSON.stringify(interactionRootSelector)}) || nodes[0].parentElement; const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean); let prompt = root?.matches?.('[class*="_questionFloating_"]') ? root.querySelector('[class*="_title_"]')?.innerText?.trim() || '' : root?.innerText?.trim() || ''; for (const option of rawOptions) prompt = prompt.replace(option, ''); return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()), messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined, initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '' }; })()); })()`);
+    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify(${interactionSnapshotScript}([...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})])); })()`);
     if (raw === false) throw conversationChangedError();
     if (raw === '__WORKBUDDY_STATE_UNKNOWN__') throw new WorkbuddyConversationStateUnknownError('WorkBuddy 会话状态暂时未知，等待页面恢复');
     if (!raw || raw === "null" || raw === "undefined") return undefined;
     const value = JSON.parse(String(raw)) as Partial<WorkbuddyInteraction>;
     if (!Array.isArray(value.options) || value.options.length === 0 || value.options.some((option) => typeof option !== "string" || !option.trim())) return undefined;
-    return { prompt: typeof value.prompt === "string" ? value.prompt : "请选择：", options: value.options, ...(typeof value.messageId === "string" ? { messageId: value.messageId } : {}), ...(typeof value.initialText === "string" ? { initialText: value.initialText } : {}) };
+    return { prompt: typeof value.prompt === "string" ? value.prompt : "请选择：", options: value.options, ...(value.native ? { native: value.native } : {}), ...(typeof value.messageId === "string" ? { messageId: value.messageId } : {}), ...(typeof value.initialText === "string" ? { initialText: value.initialText } : {}) };
   }
   private async conversationState(expectedConversationId: string | null): Promise<"match" | "mismatch" | "unknown"> {
     const value = await this.evaluate(this.layoutConversationState(expectedConversationId));

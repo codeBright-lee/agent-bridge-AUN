@@ -164,7 +164,7 @@ for (const overlay of [false, true]) for (const change of ["none", "options", "m
   client.readInteraction = async () => ({ prompt: pending.prompt, options: pending.options, messageId: pending.messageId });
   client.waitForReply = async () => ({ text: "生成完成" });
   let clicks = 0;
-  const message = change === "message" ? overlay ? { getAttribute: () => "new-message" } : undefined : overlay ? undefined : { getAttribute: () => "native-message" };
+  const message = change === "message" ? overlay ? { getAttribute: () => "new-message", querySelector: () => null } : undefined : overlay ? undefined : { getAttribute: () => "native-message", querySelector: () => null };
   const root = { innerText: snapshot.prompt + "\n1. 确认\n2. 拒绝" };
   const options = [change === "options" ? "1. 已变化" : "1. 确认", "2. 拒绝"].map(innerText => ({ innerText, disabled: false,
     getAttribute: () => null, closest: (selector: string) => selector.startsWith(".cr-agent") ? message : root, click: () => { clicks++; } }));
@@ -174,4 +174,71 @@ for (const overlay of [false, true]) for (const change of ["none", "options", "m
   if (change !== "none") { await assert.rejects(client.respondInteraction(response, "logical-task"), /变化|不可用|未确认/); assert.equal(clicks, 0); }
   else { assert.equal((await client.respondInteraction(response, "logical-task")).text, "生成完成"); assert.equal(clicks, 1); }
   await assert.rejects(client.respondInteraction(response, "logical-task"), /处理|待确认|不一致/);
+});
+
+function sandboxFixture() {
+  const native = { id: "sandbox-one", category: "sandbox", options: [
+    { optionId: "allow_once", kind: "allow_once" },
+    { optionId: "allow_always", kind: "allow_always" },
+    { optionId: "reject_once", kind: "reject_once" },
+  ] };
+  let clicks: string[] = [];
+  const header = "访问本地 ComfyUI\n网址：http://192.168.31.239:8188\n当前命令：curl 本地服务";
+  const root = {
+    innerText: header + "\n1\n允许\n2\n本次会话内始终允许同类操作\n3\n拒绝\n开启完全访问",
+    __reactFiberTest: { return: { memoizedProps: { pending: native } } },
+    matches: (selector: string) => selector.includes("pending-sandbox-panel"),
+    querySelector: (selector: string) => selector.includes("_header_") ? { innerText: header } : null,
+  };
+  const node = (innerText: string, disabled = false) => ({ innerText, disabled,
+    getAttribute: () => null, closest: (selector: string) => selector.startsWith(".cr-agent") || selector === '[class*="_questionFloating_"]' ? undefined : root,
+    click: () => { clicks.push(innerText); },
+  });
+  const options = [node("1\n允许"), node("2\n本次会话内始终允许同类操作"), node("3\n拒绝")];
+  const all = [node(""), node("网址：http://192.168.31.239:8188", true), node("当前命令：curl 本地服务", true), ...options, node("开启完全访问")];
+  const client = new WorkbuddyCdpClient() as any;
+  client.conversationState = async () => "match";
+  client.layoutConversationState = () => "'match'";
+  client.layoutConversationMatches = () => "true";
+  client.evaluate = async (expression: string) => expression.includes("element.getAttribute('data-message-id')") ? '[]' : runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector.includes("_optionItem_") ? options : all,
+  } });
+  return { client, native, clicks, root };
+}
+
+test("WorkBuddy 沙箱按原生选项类型识别，网址和完全访问入口不是答案", async () => {
+  const { client } = sandboxFixture();
+  const value = await client.readInteraction("native-task");
+  assert.deepEqual(JSON.parse(JSON.stringify(value.options)), ["允许", "本次会话内始终允许同类操作", "拒绝"]);
+  assert.equal(value.native.category, "sandbox");
+  assert.deepEqual(JSON.parse(JSON.stringify(value.native.options.map((option: any) => option.kind))), ["allow_once", "allow_always", "reject_once"]);
+  assert.ok(value.prompt.includes("当前命令"), "确认题目必须保留操作范围");
+  assert.equal(value.prompt.includes("开启完全访问"), false);
+});
+
+for (const changed of [false, true]) test(`WorkBuddy 沙箱确认${changed ? "原生 ID 变化时不点击" : "拒绝只点击对应原生选项"}`, async () => {
+  const { client, native, clicks } = sandboxFixture();
+  const interaction = await client.readInteraction("native-task");
+  const snapshot = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-task", prompt: interaction.prompt,
+    options: interaction.options.map((label: string, index: number) => ({ optionId: `option-${index}`, label })) };
+  client.pendingInteraction = { ...interaction, sessionId: "logical-task", snapshot, taskBound: true };
+  client.waitForReply = async () => ({ text: "已拒绝" });
+  const response = { requestId: "original-task", interactionId: snapshot.interactionId, revision: snapshot.revision, sessionId: snapshot.sessionId, optionId: "option-2", responseId: "response-one" };
+  if (changed) { native.id = "sandbox-two"; await assert.rejects(client.respondInteraction(response, "logical-task"), /变化|过期/); }
+  else assert.equal((await client.respondInteraction(response, "logical-task")).text, "已拒绝");
+  assert.deepEqual(clicks, changed ? [] : ["3\n拒绝"]);
+});
+
+for (const category of ["sandbox", "unknown"]) test(`WorkBuddy 原生 ${category} 交互不能被已完成正文覆盖`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { client, native } = sandboxFixture();
+  native.category = category;
+  const evaluate = client.evaluate;
+  client.evaluate = (expression: string) => expression.includes("finished:") ? JSON.stringify([{ id: "reply-one", text: "准备调用本地服务", finished: true }]) : evaluate(expression);
+  client.readArtifacts = () => assert.fail("待确认时不能收集产物并宣称完成");
+  const pending = client.waitForReply(new Set(), 5000, undefined, undefined, "logical-task", undefined, undefined, "native-task", undefined, true);
+  const checked = category === "unknown" ? assert.rejects(pending, /原生类型/) : pending;
+  await flush(); t.mock.timers.tick(1000); await flush();
+  const result = await checked;
+  if (category === "sandbox") assert.deepEqual(result.interaction.options.map((option: any) => option.kind), ["allow_once", undefined, "reject_once"]);
 });
