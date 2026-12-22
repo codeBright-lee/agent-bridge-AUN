@@ -185,16 +185,23 @@ export class CodexTunnelPlugin implements Plugin {
           || params.cursor !== undefined && (typeof params.cursor !== "string" || !params.cursor || params.cursor.length > 128)) throw new Error("Codex 目标事件参数无效");
         if (!invocation.callerAid) throw new Error("Codex 目标事件缺少已认证用户授权");
         const client = this.client;
-        if (!client?.connected()) throw new Error("Codex app-server 未连接");
-        const read = await client.request("thread/read", { threadId: params.sessionId, includeTurns: false });
-        if (read.thread?.id !== params.sessionId || !["active", "idle", "notLoaded", "systemError"].includes(read.thread.status?.type)) throw new Error("Codex 后台线程状态未确认");
-        // 历史线程只等用户恢复，不能为了监听事件重新打开所有旧终端。
-        if (read.thread.status.type === "notLoaded") return { sessionId: params.sessionId, cursor: "not-loaded", goalStatus: "unknown", running: false,
-          events: params.cursor && params.cursor !== "not-loaded" ? client.threadEvents(params.sessionId, params.cursor).events : [] };
-        if (!params.cursor || params.cursor === "not-loaded") await client.subscribeThread(params.sessionId);
-        const goalStatus = await client.goalStatus(params.sessionId);
-        const page = { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor === "not-loaded" ? undefined : params.cursor), goalStatus, running: read.thread.status.type === "active" };
-        return page;
+        if (!client?.connected()) throw new CodexAppServerError("CODEX_EVENTS_RESET", "Codex 事件连接已断开，等待通道恢复后重新订阅；可用 /hs 核对遗漏正文");
+        try {
+          const read = await client.request("thread/read", { threadId: params.sessionId, includeTurns: false });
+          if (read.thread?.id !== params.sessionId || !["active", "idle", "notLoaded", "systemError"].includes(read.thread.status?.type)) throw new Error("Codex 后台线程状态未确认");
+          // 历史线程只等用户恢复，不能为了监听事件重新打开所有旧终端。
+          if (read.thread.status.type === "notLoaded") return { sessionId: params.sessionId, cursor: "not-loaded", goalStatus: "unknown", running: false,
+            events: params.cursor && params.cursor !== "not-loaded" ? client.threadEvents(params.sessionId, params.cursor).events : [] };
+          if (!params.cursor || params.cursor === "not-loaded") await client.subscribeThread(params.sessionId);
+          const goalStatus = await client.goalStatus(params.sessionId);
+          if (!client.connected()) throw new CodexAppServerError("CODEX_DISCONNECTED", "Codex 事件读取期间连接已断开");
+          return { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor === "not-loaded" ? undefined : params.cursor), goalStatus, running: read.thread.status.type === "active" };
+        } catch (error) {
+          if (!client.connected() || error instanceof CodexAppServerError && ["CODEX_DISCONNECTED", "CODEX_NOT_CONNECTED", "CODEX_CLOSED"].includes(error.code)) {
+            throw new CodexAppServerError("CODEX_EVENTS_RESET", "Codex 事件连接已变化，等待通道恢复后重新订阅；可用 /hs 核对遗漏正文", { cause: error });
+          }
+          throw error;
+        }
       },
     }, {
       definition: { ...template, path: "agent/session/goal", name: "管理 Codex 原生目标",
@@ -233,7 +240,14 @@ export class CodexTunnelPlugin implements Plugin {
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; this.bindings = []; }
     const terminalPid = context.config.terminalPid;
     if (terminalPid !== undefined && (!Number.isSafeInteger(terminalPid) || Number(terminalPid) <= 0)) throw new Error("Codex CMD 进程 PID 必须是正整数");
-    const options: CodexAppServerOptions = { socketPath: socketPath(context.config), timeoutMs: timeoutConfig(context.config), clientVersion: manifest.version, onThreadActivity: id => this.recordTerminalActivity(id), ...(terminalPid ? { terminalPid: Number(terminalPid) } : {}) };
+    const options: CodexAppServerOptions = { socketPath: socketPath(context.config), timeoutMs: timeoutConfig(context.config), clientVersion: manifest.version,
+      onThreadActivity: id => this.recordTerminalActivity(id),
+      onReconnect: (attempt, error) => {
+        if (this.context !== context) return;
+        this.failure = error ? `Codex 自动重连第 ${attempt}/2 次失败：${error.message}` : undefined;
+        if (error) context.logger.warn("Codex 自动重连失败", { attempt, maxAttempts: 2, error: error.message });
+        else context.logger.info("Codex 自动重连成功，原进程和会话绑定保留", { attempt, maxAttempts: 2 });
+      }, ...(terminalPid ? { terminalPid: Number(terminalPid) } : {}) };
     this.client = new CodexAppServerClient(options);
     try { await this.client.connect(); }
     catch (error) { this.failure = error instanceof Error ? error.message : String(error); context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); this.client.close(); throw error; }

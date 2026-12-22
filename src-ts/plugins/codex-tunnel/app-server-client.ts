@@ -11,7 +11,7 @@ import { codexToolEvent } from "./tool-events";
 const WebSocket = require("ws");
 export type GoalStatus = "none" | "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete" | "unknown";
 export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string; status?: { type: string; activeFlags?: string[] }; goalStatus?: GoalStatus }
-export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number; onThreadActivity?: (threadId: string) => void }
+export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number; onThreadActivity?: (threadId: string) => void; onReconnect?: (attempt: number, error?: Error) => void }
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
 interface Pending { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
@@ -26,6 +26,9 @@ const errorOf = (value: unknown) => value instanceof Error ? value : new Error(S
 export class CodexAppServerClient {
   private socket?: any;
   private opening?: Promise<void>;
+  private ready = false;
+  private reconnecting?: Promise<void>;
+  private readonly lifecycle = new AbortController();
   private readonly pending = new Map<number, Pending>();
   private readonly active = new Map<string, ActiveTurn>();
   private readonly freshThreads = new Set<string>();
@@ -35,32 +38,41 @@ export class CodexAppServerClient {
   private identity?: string;
   readonly timeoutMs: number;
   constructor(private readonly options: CodexAppServerOptions) { this.timeoutMs = options.timeoutMs ?? 300_000; }
-  connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+  connected(): boolean { return this.ready && this.socket?.readyState === WebSocket.OPEN; }
   getIdentity(): string { if (!this.identity) throw new Error("Codex socket 尚未验证"); return this.identity; }
 
   async connect(): Promise<void> {
+    if (this.lifecycle.signal.aborted) throw new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已主动关闭");
+    if (this.opening) return this.opening;
     if (this.connected()) return;
     this.opening ??= this.open().finally(() => { this.opening = undefined; });
     return this.opening;
   }
   private async open(): Promise<void> {
-    let stream: Duplex;
+    this.ready = false;
+    let stream: Duplex, identity: string;
     if (process.platform === "win32") {
       const result = await connectWindowsSocket(this.options.socketPath, this.options.terminalPid);
-      stream = result.stream; this.identity = result.identity;
+      stream = result.stream; identity = result.identity;
     } else {
       const info = await stat(this.options.socketPath);
       if (!info.isSocket() || (process.getuid && info.uid !== process.getuid())) throw new Error("CODEX_SOCKET_UNTRUSTED：Codex socket 不属于当前用户");
       stream = createConnection(this.options.socketPath);
-      this.identity = `${info.dev}:${info.ino}:${info.birthtimeMs}`;
+      identity = `${info.dev}:${info.ino}:${info.birthtimeMs}`;
+    }
+    if (this.lifecycle.signal.aborted || this.identity && this.identity !== identity) {
+      stream.on("error", () => {}); stream.destroy();
+      if (this.lifecycle.signal.aborted) throw new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已主动关闭");
+      throw new CodexAppServerError("CODEX_PROCESS_CHANGED", "原 Codex 进程或 socket 身份已变化，拒绝自动迁移会话");
     }
     const socket = new WebSocket("ws://localhost/", { createConnection: () => stream, handshakeTimeout: 15_000, maxPayload: 16 * 1024 * 1024 });
     this.socket = socket;
-    socket.on("error", (error: Error) => this.fail(error));
-    socket.on("close", () => this.fail(new CodexAppServerError("CODEX_DISCONNECTED", "原 Codex 连接已断开；已投递任务状态未知，不会自动重发")));
+    socket.on("error", (error: Error) => this.disconnected(socket, error));
+    socket.on("close", () => this.disconnected(socket, new CodexAppServerError("CODEX_DISCONNECTED", "原 Codex 连接已断开；已投递任务状态未知，不会自动重发")));
     socket.on("message", (data: Buffer) => {
+      if (socket !== this.socket) return;
       try { this.receive(JSON.parse(data.toString())); }
-      catch (error) { this.fail(errorOf(error)); socket.terminate(); }
+      catch (error) { this.disconnected(socket, errorOf(error)); }
     });
     try {
       await new Promise<void>((resolve, reject) => {
@@ -69,8 +81,33 @@ export class CodexAppServerClient {
         socket.once("open", opened); socket.once("error", failed); socket.once("close", closed);
       });
       await this.request("initialize", { clientInfo: { name: "agent_bridge_codex_tunnel", title: "Codex 进程通道", version: this.options.clientVersion ?? "1.0.0" }, capabilities: { experimentalApi: true } });
-      socket.send(JSON.stringify({ method: "initialized" }));
+      await new Promise<void>((resolve, reject) => socket.send(JSON.stringify({ method: "initialized" }), (error?: Error) => error ? reject(error) : resolve()));
+      if (this.lifecycle.signal.aborted || this.socket !== socket || socket.readyState !== WebSocket.OPEN) throw new CodexAppServerError("CODEX_DISCONNECTED", "Codex 初始化期间连接已关闭");
+      this.identity = identity; this.ready = true;
     } catch (error) { socket.terminate(); throw error; }
+  }
+  private disconnected(socket: any, error: Error): void {
+    if (socket !== this.socket) return;
+    const wasReady = this.ready;
+    this.ready = false; this.fail(error); socket.terminate();
+    if (wasReady && !this.lifecycle.signal.aborted && !this.reconnecting) {
+      this.reconnecting = this.reconnect().finally(() => { this.reconnecting = undefined; });
+    }
+  }
+  private async reconnect(): Promise<void> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try { await delay(attempt * 1000, undefined, { signal: this.lifecycle.signal }); }
+      catch { return; }
+      if (this.connected()) return;
+      try { await this.connect(); }
+      catch (error) {
+        if (this.lifecycle.signal.aborted) return;
+        this.options.onReconnect?.(attempt, errorOf(error));
+        continue;
+      }
+      this.options.onReconnect?.(attempt);
+      return;
+    }
   }
   private receive(message: any): void {
     if (typeof message.id === "number" && !message.method) {
@@ -271,12 +308,13 @@ export class CodexAppServerClient {
     }
   }
   private requestOnce(method: string, params: unknown, timeoutMs: number): Promise<any> {
-    if (!this.connected()) return Promise.reject(new CodexAppServerError("CODEX_NOT_CONNECTED", "Codex socket 未连接"));
+    const socket = this.socket;
+    if (socket?.readyState !== WebSocket.OPEN || !this.ready && method !== "initialize") return Promise.reject(new CodexAppServerError("CODEX_NOT_CONNECTED", "Codex socket 未连接"));
     return new Promise((resolve, reject) => {
       const id = ++this.nextId;
       const timer = setTimeout(() => { this.pending.delete(id); reject(new CodexAppServerError("CODEX_RPC_TIMEOUT", `请求 ${method} 超时；若已投递则状态未知，不会自动重发`)); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.socket.send(JSON.stringify({ id, method, params }), (error?: Error) => { if (error) this.fail(error); });
+      socket.send(JSON.stringify({ id, method, params }), (error?: Error) => { if (error) this.disconnected(socket, error); });
     });
   }
   async loadedThreads(includeGoal = false): Promise<LoadedThread[]> {
@@ -535,7 +573,7 @@ export class CodexAppServerClient {
       if (!["CODEX_RPC_-32600", "CODEX_RPC_-32000"].includes(code)) throw error;
     }
   }
-  close(): void { this.fail(new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已关闭，原 CMD 保留")); this.socket?.terminate(); this.socket = undefined; }
+  close(): void { this.lifecycle.abort(); this.ready = false; this.fail(new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已关闭，原 CMD 保留")); this.socket?.terminate(); this.socket = undefined; }
   private fail(error: Error): void {
     this.freshThreads.clear();
     this.events.clear();
