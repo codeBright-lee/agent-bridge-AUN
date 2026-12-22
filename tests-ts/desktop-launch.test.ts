@@ -309,15 +309,14 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   assert.doesNotMatch(script, /\$isQwen/);
 });
 
-test("后台保留有效 CDP 时只跳过对应进程树，其它 WorkBuddy 主进程仍会清理", async () => {
+test("WorkBuddy 保留有效 CDP 时只清理其它 Remote 实例，其它客户端沿用原规则", async () => {
   let script = "";
   await terminateWindowsDesktop("C:\\Programs\\WorkBuddy\\WorkBuddy.exe", 9229, "win32", async (_file, args) => {
     script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
     return { stdout: "[]" };
   });
   assert.match(script, /\$roots = @\(\$roots \| Where-Object/);
-  assert.match(script, /\$roots = @\(\$roots \| Where-Object \{ \$_.ProcessId -ne \$keepRoot.ProcessId \}\)/);
-  assert.doesNotMatch(script, /-not \$isWorkbuddy -or/);
+  assert.match(script, /-not \$isWorkbuddy -or .*remote-debugging-\(port\|address\)/);
 });
 
 test("千问新版路径检查和清理同时识别同安装目录的旧版本主进程", async () => {
