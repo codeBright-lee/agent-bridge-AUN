@@ -14,6 +14,7 @@ import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
 import { createDoubaoAbilities } from "./ability";
+import { layoutMaintenancePrompt, layoutMaintenanceUnresolved, parseLayoutMaintenanceReply } from "./layout-maintenance";
 
 export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data")): Promise<void> {
   const runtime = join(root, "sandbox_runtime");
@@ -23,7 +24,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.61-test.20261222.1",
+  version: "1.0.62-test.20261222.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -69,9 +70,10 @@ export class DoubaoPlugin {
     const identity = await client.desktopIdentity(); this.runningLayoutIdentity = identity;
     if (!identity) throw new Error("无法确认豆包运行版本，未提交任务");
     const result = await this.layouts.resolve(identity, signal);
-    if (result.status === "disabled") { client.setLayoutProfile?.(undefined); return; }
+    if (result.status === "disabled") client.setLayoutProfile?.(undefined);
+    const candidates = result.status === "disabled" ? [] : result.candidates;
     const select = async () => {
-      for (const candidate of result.candidates) {
+      for (const candidate of candidates) {
         if ((await client.probeLayout?.(candidate.profile, operation, signal, allowDraft))?.ok) return { profile: candidate.profile, hash: candidate.sha256, recorded: true };
       }
     };
@@ -86,6 +88,7 @@ export class DoubaoPlugin {
           if ((await client.probeLayout(profile, operation, signal, allowDraft)).ok) selected = { profile, hash: createHash("sha256").update(JSON.stringify(profile)).digest("hex"), recorded: false };
         }
       }
+      if (!selected) selected = await this.maintainLayout(identity, candidates, signal, allowDraft);
     }
     if (selected) {
       client.setLayoutProfile?.(selected.profile);
@@ -93,8 +96,33 @@ export class DoubaoPlugin {
       return { identity, hash: selected.hash, recorded: selected.recorded };
     }
     client.setLayoutProfile?.(undefined);
-    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
     throw new AgentOperationError(result.guidance === "upgrade-required" ? "DESKTOP_VERSION_UPGRADE_REQUIRED" : result.guidance === "adaptation-pending" ? "DESKTOP_VERSION_ADAPTATION_PENDING" : "LAYOUT_COMPATIBILITY_UNCONFIRMED", "检查豆包布局", new Error(result.guidance === "upgrade-required" ? `请升级豆包桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `豆包布局暂不可用：${result.errorCode ?? "控件或原生页面检查未通过"}`));
+  }
+  private async maintainLayout(identity: LayoutIdentity, candidates: Array<{ profile: LayoutProfile }>, signal?: AbortSignal, allowDraft = false): Promise<{ profile: LayoutProfile; hash: string; recorded: boolean } | undefined> {
+    const client = this.client;
+    if (!this.layouts?.saveLocal || !client?.captureLayoutEvidence || !client.completeChat || !client.probeLayout) return;
+    signal?.throwIfAborted();
+    const evidence = await client.captureLayoutEvidence(signal);
+    if (!evidence) return;
+    const skill = await readSharedSkill([join(__dirname, "skills")], "doubao-desktop-layout-author");
+    const revision = Math.max(0, ...candidates.map(candidate => candidate.profile.revision)) + 1;
+    const prompt = layoutMaintenancePrompt(skill.content, identity, evidence);
+    let response = await client.completeChat(prompt, signal, "");
+    let profile = parseLayoutMaintenanceReply(response.text, identity, revision, this.manifest.version, evidence);
+    if (!profile && !layoutMaintenanceUnresolved(response.text) && response.sessionId) {
+      response = await client.completeChat("上一条回复不是完整有效的布局 JSON。请沿用 Skill 和当前窗口证据，只重答一个完整 JSON 对象；不要重复提示词、解释或执行操作。", signal, response.sessionId);
+      profile = parseLayoutMaintenanceReply(response.text, identity, revision, this.manifest.version, evidence);
+    }
+    if (!profile) return;
+    for (const candidateOperation of ["chat", "new-session", "attachment"] as const) {
+      signal?.throwIfAborted();
+      if (!(await client.probeLayout(profile, candidateOperation, signal, allowDraft)).ok) return;
+    }
+    if (JSON.stringify(await client.desktopIdentity?.()) !== JSON.stringify(identity)) return;
+    const saved = await this.layouts.saveLocal(profile, signal);
+    client.setLayoutProfile?.(saved.profile);
+    return { profile: saved.profile, hash: saved.sha256, recorded: true };
   }
   private async createLayoutSession(name?: string, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();

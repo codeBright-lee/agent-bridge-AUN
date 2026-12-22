@@ -98,7 +98,13 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
   }
   const doubao = JSON.parse(await readFile(join(process.cwd(), "packages", "doubao", "package.json"), "utf8"));
   assert.equal(doubao.dependencies?.yaml, "2.9.1", "豆包独立包需声明共享技能的 YAML 解析依赖");
+  assert.equal(doubao.agentBridge.requires["agent-bridge-aun"], ">=1.0.116-test.20261222.1", "自维护插件需要支持保存候选的后台");
   await access(join(process.cwd(), "packages", "doubao", "dist/src-ts/plugins/personal-assistant/skill-files.js"));
+  for (const root of ["packages", "plugins"]) {
+    const skill = await readFile(join(root, "doubao", "dist/src-ts/plugins/doubao/skills/doubao-desktop-layout-author/SKILL.md"), "utf8");
+    assert.match(skill, /name: doubao-desktop-layout-author/);
+    assert.match(skill, /豆包桌面布局维护/);
+  }
 });
 
 test("默认插件由独立包发布并保留源码构建目录", async () => {
