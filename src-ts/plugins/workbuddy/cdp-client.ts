@@ -590,32 +590,40 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (expectedConversationId === null) {
         // 新任务标识可能晚于发送回执；只延长原次点击的观察，不再次提交。
         const assignmentTimeoutMs = Math.max(1, Math.min(timeoutMs, 120_000));
-        const assignedId = await this.evaluate(`(async () => {
-          if (!(${conversationMatches})) return false;
-          ${nativeInput ? `if (${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)})) !== ${JSON.stringify(text.trim())}) return false;` : ""}
-          const button = document.querySelector(${this.layoutSendLiteral});
-          if (!button || button.disabled) return false;
-          const existingIds = new Set([...document.querySelectorAll('[data-conversation-id]')].map(item => item.getAttribute('data-conversation-id')));
-          button.click();
-          return await new Promise(resolve => {
-            let candidate; let timer; let timeout;
-            const finish = value => { clearInterval(timer); clearTimeout(timeout); document.removeEventListener('click', changed, true); document.removeEventListener('keydown', changed, true); resolve(value); };
-            const changed = () => finish(null);
-            document.addEventListener('click', changed, true);
-            document.addEventListener('keydown', changed, true);
-            const check = () => {
+        const assignmentSlot = `__agentBridgeWorkbuddyAssignment_${randomUUID().replaceAll("-", "")}`;
+        let assignedId: unknown = { unconfirmed: true };
+        try {
+          if (!await this.evaluate(`(() => {
+            if (!(${conversationMatches})) return false;
+            ${nativeInput ? `if (${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)})) !== ${JSON.stringify(text.trim())}) return false;` : ""}
+            const button = document.querySelector(${this.layoutSendLiteral});
+            if (!button || button.disabled) return false;
+            const state = { existingIds: [...document.querySelectorAll('[data-conversation-id]')].map(item => item.getAttribute('data-conversation-id')), candidate: undefined, cancelled: false };
+            globalThis[${JSON.stringify(assignmentSlot)}] = state;
+            button.click();
+            state.changed = () => { state.cancelled = true; };
+            document.addEventListener('click', state.changed, true);
+            document.addEventListener('keydown', state.changed, true);
+            return true;
+          })()`, undefined, false)) throw new Error("WorkBuddy 发送按钮不可用、正文已变化或桌面会话已切换，未发送消息");
+          const deadline = Date.now() + assignmentTimeoutMs;
+          // 后台页面计时器会被节流；由宿主续读原次点击，页面只保留身份及人工切换凭证。
+          while (Date.now() < deadline) {
+            const observed = await this.evaluate(`(() => {
+              const state = globalThis[${JSON.stringify(assignmentSlot)}];
+              if (!state || state.cancelled) return null;
               const id = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id');
-              if (!id) { if (candidate) finish(null); return; }
-              if (existingIds.has(id) || candidate && candidate !== id) { finish(null); return; }
-              candidate = id;
-              if (${this.layoutConversationFunction}(id)) finish(id);
-            };
-            timer = setInterval(check, 50);
-            timeout = setTimeout(() => finish({ unconfirmed: true }), ${assignmentTimeoutMs});
-            check();
-          });
-        })()`, undefined, false, assignmentTimeoutMs + 2000);
-        if (assignedId === false) throw new Error("WorkBuddy 发送按钮不可用、正文已变化或桌面会话已切换，未发送消息");
+              if (!id) return state.candidate ? null : false;
+              if (state.existingIds.includes(id) || state.candidate && state.candidate !== id) return null;
+              state.candidate = id;
+              return ${this.layoutConversationFunction}(id) ? id : false;
+            })()`);
+            if (observed !== false) { assignedId = observed; break; }
+            await sleep(Math.max(1, Math.min(200, deadline - Date.now())));
+          }
+        } finally {
+          await this.evaluate(`(() => { const state = globalThis[${JSON.stringify(assignmentSlot)}]; if (state?.changed) { document.removeEventListener('click', state.changed, true); document.removeEventListener('keydown', state.changed, true); } delete globalThis[${JSON.stringify(assignmentSlot)}]; })()`).catch(() => undefined);
+        }
         if ((assignedId as { unconfirmed?: boolean } | null)?.unconfirmed) throw new AgentOperationError("WORKBUDDY_CONVERSATION_UNCONFIRMED", "确认 WorkBuddy 新任务标识", new Error(`已等待 ${Math.round(assignmentTimeoutMs / 1000)} 秒，侧栏与输入组件未确认同一新任务；任务已提交，未重发`));
         if (typeof assignedId !== "string" || !assignedId) throw conversationChangedError();
         expectedConversationId = assignedId;

@@ -213,7 +213,7 @@ test("WorkBuddy 续接选项点击前再次核对桌面会话", async () => {
   await assert.rejects(client.complete({ task: "1", sessionId: "logical" }, undefined, false, "saved"), /桌面任务|会话|未确认/);
   assert.equal(clicks, 0);
 });
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext, runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
 
 test("WorkBuddy 普通聊天复用原生编辑器输入，不依赖桌面按键焦点", async () => {
@@ -818,13 +818,14 @@ for (const [mode, label] of [["created", "等待侧栏及输入组件同步后�
       if (mode === "navigation") setTimeout(() => { listeners.get("click")?.(); selected = input = "other"; }, 0);
       if (mode === "changed") setTimeout(() => { selected = input = "other"; }, 75);
     } };
-    client.evaluate = async (expression: string) => runInNewContext(expression, { setTimeout, clearTimeout, setInterval, clearInterval, window: { getSelection() {} }, document: {
+    const page = createContext({ setTimeout, clearTimeout, setInterval, clearInterval, window: { getSelection() {} }, document: {
       querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? ["other", ...(selected === "created" ? ["created"] : [])].map(id => ({ className: selected === id ? "_selected_" : "", getAttribute: () => id })) : [],
       querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('button[aria-label="发送"]') ? button : null,
       createRange: () => ({ selectNodeContents() {} }),
       addEventListener: (name: string, callback: () => void) => { listeners.set(name, callback); },
       removeEventListener: (name: string) => { listeners.delete(name); },
     } });
+    client.evaluate = async (expression: string) => runInContext(expression, page);
     client.cdp = async (method: string, params: any) => { if (method === "Input.insertText") editor.innerText = params.text; };
     client.waitForReply = async (...args: unknown[]) => { bound.push(args[7]); return { text: "已完成" }; };
     const response = client.complete({ task: "在线不？", sessionId: "logical", timeoutMs: 600 }, undefined, false, null);
