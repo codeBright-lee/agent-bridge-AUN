@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-22",
+  "scope": "桌面 npm 正式发布、运行时独立下载及在线 MSI 交付；未重新发布后台或 Agent 插件。",
+  "package": {
+    "name": "agent-bridge-desktop-win32-x64",
+    "previousVersion": "1.0.156",
+    "version": "1.0.158",
+    "sourceCommit": "e1c27f886280d344b50ee0d2f4dd58c4f83b487c",
+    "bytes": 64320045,
+    "sha256": "3143b9509531c3643a36c5df61aa006e1af90964e34a5dd34c2748a3353f9984",
+    "integrity": "sha512-BmMqse99UvbctJ55MsRvJNaHB5xYI9soVm7I38UZzDZnqz3frsNuoFOB8/ojKZ47VkR8xagrI9fR2hyNIEaV2g==",
+    "tarball": "https://registry.npmjs.org/agent-bridge-desktop-win32-x64/-/agent-bridge-desktop-win32-x64-1.0.158.tgz",
+    "payloadBytes": 25390373,
+    "setupArchiveBytes": 54860925,
+    "registryCandidateByteIdentical": true,
+    "isolatedInstall": {
+      "package": "agent-bridge-desktop-win32-x64",
+      "version": "1.0.158",
+      "sourceCommit": "e1c27f886280d344b50ee0d2f4dd58c4f83b487c",
+      "payloadFiles": 50,
+      "sourceFiles": 42,
+      "setupFiles": 3115,
+      "allHashesMatched": true,
+      "runtimeSeparate": true
+    }
+  },
+  "verification": {
+    "fullNpmTest": {
+      "tests": 3862,
+      "pass": 3819,
+      "fail": 0,
+      "skipped": 43
+    },
+    "fullNpmTestSourceCommit": "451b3704",
+    "buildPackages": "最终 MSI 源码 ba79d047 冻结副本构建通过",
+    "focusedTests": {
+      "tests": 91,
+      "pass": 90,
+      "fail": 0,
+      "skipped": 1
+    },
+    "windowsBootstrap": "在 .246 运行精确提交的 PowerShell 专项通过：运行时检测、下载进度、配套完整性、自选目录、事务恢复和卸载保留。",
+    "registryOnlineInstall": "在 .246 隔离目录使用正式 npm @latest，下载 1.0.158，复用现有 Node 与 .NET 10，校验部署全部配套通过。",
+    "windowsCliProbeExitCodes": [
+      0,
+      23
+    ],
+    "maintenanceModulesLoaded": [
+      "desktop",
+      "desktop-acp",
+      "desktop-inspection",
+      "desktop-owner",
+      "desktop-network"
+    ],
+    "diffCheck": true
+  },
+  "msi": {
+    "version": "1.0.158",
+    "sourceCommit": "ba79d047cbb2694b35c16444b56c49f4f3bd6797",
+    "wixVersion": "6.0.2",
+    "bytes": 1265664,
+    "sha256": "e237c0f6db93bf1f222f9ab1358e92a2483112fa66d844f627a1b5a547a58fbc",
+    "bootstrapSha256": "2714c9cf0190e3b7e390e9daffb2586f441d9cbad40f51f5aab71f8bbfbfb3ed",
+    "productCode": "{3824B23F-447A-474C-AC35-3CF2CC617ED0}",
+    "upgradeCode": "{28B171A4-6783-4AE7-ABCB-5A88BB740C83}",
+    "administrativeExtractionExitCode": 0,
+    "embeddedPayload": "仅在线下载脚本及 Windows 原生宿主、进度辅助程序，不内嵌桌面、后台、Agent 插件、Node.js 或 .NET。",
+    "delivery": {
+      "host": "192.168.31.246",
+      "path": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.158.msi",
+      "hashVerified": true,
+      "oldProjectMsiRemoved": true,
+      "remainingProjectMsiCount": 1,
+      "installed": false
+    }
+  },
+  "releaseTag": {
+    "name": "agent-bridge-desktop-win32-x64@1.0.158",
+    "sourceCommit": "e1c27f886280d344b50ee0d2f4dd58c4f83b487c"
+  },
+  "limitations": [
+    "最终 MSI 已做管理展开与内嵌脚本摘要复核，未人工点击执行完整安装与 AID 初始化。",
+    ".246 正式托盘仍为 1.0.156；新 1.0.158 的真实运行时与正式 npm 在线安装在隔离目录验证，未强制切换现有桌面。",
+    "完整测试的 43 项既有平台或显式跳过项未作通过计数；最终专项 1 项 Windows 环境用例在 Linux 跳过，Windows 引导脚本专项另在 .246 实际执行。",
+    "安装需要访问 npm，缺少运行时时还需要访问 Node.js 和微软官方服务。"
+  ]
+}
