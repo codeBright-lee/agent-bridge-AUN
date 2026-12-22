@@ -309,6 +309,16 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   assert.doesNotMatch(script, /\$isQwen/);
 });
 
+test("WorkBuddy 保留有效 CDP 时只清理其它 Remote 实例，其它客户端沿用原规则", async () => {
+  let script = "";
+  await terminateWindowsDesktop("C:\\Programs\\WorkBuddy\\WorkBuddy.exe", 9229, "win32", async (_file, args) => {
+    script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
+    return { stdout: "[]" };
+  });
+  assert.match(script, /\$roots = @\(\$roots \| Where-Object/);
+  assert.match(script, /-not \$isWorkbuddy -or .*remote-debugging-\(port\|address\)/);
+});
+
 test("千问新版路径检查和清理同时识别同安装目录的旧版本主进程", async () => {
   let checked = "", cleaned = "";
   assert.equal(await isWindowsExecutableRunning("C:\\Programs\\QwenWorkCN\\2.6.2-26121502\\QwenWorkCN.exe", "win32", async (_file, args) => {
@@ -516,12 +526,14 @@ for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.e
     assert.ok(active);
     assert.deepEqual(await terminateWindowsDesktop(executable, otherPort), []);
     for (const child of children) process.kill(child.pid!, 0);
-    const expected = [children[1].pid!, children[2].pid!, children[6].pid!];
+    const ordinary = [children[2].pid!, children[6].pid!];
+    const preserved = fileName === "WorkBuddyAI.exe" ? ordinary : [];
+    const expected = [children[1].pid!, ...(preserved.length ? [] : ordinary)];
     assert.deepEqual((await terminateWindowsDesktop(executable, active.port)).sort(), expected.sort());
-    for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!]) process.kill(pid, 0);
+    for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!, ...preserved]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable, active.port), []);
     const pids = await terminateWindowsDesktop(executable);
-    assert.deepEqual(pids, [children[0].pid]);
+    assert.deepEqual(pids.sort(), [children[0].pid!, ...preserved].sort());
     for (const pid of [children[3].pid!, children[4].pid!, children[5].pid!]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable), []);
   } finally {
