@@ -79,6 +79,7 @@ test("管理员聊天保留原请求的图片回包并等待正文终态，不�
   completed = true;
   const done = await service.run('chat-read', { peerAid, threadId });
   assert.equal(done.messages.find((m: any) => m.role === 'user').status, 'completed');
+  assert.equal(done.messages.find((m: any) => m.role === 'user').streaming, false);
   assert.equal(done.messages.filter((m: any) => m.role === 'assistant').length, 1);
 }));
 
@@ -218,6 +219,8 @@ test("聊天按认证 chunk_id 保留相同增量正文，轮询和最终回执�
   for (let i = 0; i < 2; i++) {
     const read = await service.run("chat-read", target);
     assert.equal(read.messages.filter((item: any) => item.role === "assistant").map((item: any) => item.text).join(""), "重复段重复段结束");
+    assert.equal(read.messages.find((item: any) => item.role === "user").streaming, false);
+    assert.equal(read.messages.find((item: any) => item.role === "user").streamed, true);
   }
   assert.equal(api.sent.length, 1);
 }));

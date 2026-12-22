@@ -14,7 +14,7 @@ interface Identity { selfAid: string; managerTime?: string; bindings: Record<str
 interface ChatThread { selfAid: string; peerAid: string; threadId: string; name: string; createdAt: number; binding: string; bindingTime?: string; managerTime?: string; }
 interface Turn { batchId: string; selfAid: string; peerAid: string; threadId: string; text: string; createdAt: number; interactionMode?: "task-bound"; }
 interface Outcome { status: string; requestId?: string; record?: any; error?: string; }
-export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; requestId?: string; interaction?: AgentInteraction; }
+export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; streamed?: boolean; requestId?: string; interaction?: AgentInteraction; }
 
 export function validateChatInput(operation: string, input: unknown): Record<string, any> {
   const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId", "batchId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
@@ -107,8 +107,8 @@ export class DesktopChat {
   }
   private outcome(record: any, turn: Turn): Outcome {
     // 明确声明流式的回包等待终态；旧版无状态文字继续采用静默收集规则。
-    const streaming = record.replies?.some((reply: any) => reply.payload?.reply_state === "streaming" || ["image", "video", "file"].includes(reply.payload?.type));
-    return { status: !streaming && record.status !== "failed" && this.replies(record, turn).length ? "completed" : record.status, requestId: record.requestId, record };
+    const streaming = record.status === "pending" && record.replies?.some((reply: any) => reply.payload?.reply_state === "streaming" || ["image", "video", "file"].includes(reply.payload?.type));
+    return { status: record.status === "pending" && !streaming && this.replies(record, turn).length ? "completed" : record.status, requestId: record.requestId, record };
   }
   private async current(thread: ChatThread): Promise<void> {
     const identity = await this.identity();
@@ -177,8 +177,10 @@ export class DesktopChat {
       const interactionReply = outcome.record?.status === "pending" && turn.interactionMode === "task-bound"
         ? [...(outcome.record.replies ?? [])].reverse().find((reply: any) => reply.payload?.type === "text" && reply.payload.thread_id === turn.threadId
           && reply.payload.request_id === outcome.requestId && reply.payload.role === "reply" && reply.payload.reply_state === "streaming" && isInteraction(reply.payload.interaction)) : undefined;
+      const streamed = outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming") === true;
       messages.push({ id: turn.batchId, role: "user", text: turn.text, timestamp: turn.createdAt, status: outcome.status, collecting: outcome.record?.status === "pending" && outcome.status === "completed",
-        streaming: outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming" || ["image", "video", "file"].includes(reply.payload?.type)),
+        streaming: outcome.record?.status === "pending" && outcome.record?.replies?.some((reply: any) => reply.payload?.reply_state === "streaming" || ["image", "video", "file"].includes(reply.payload?.type)),
+        streamed,
         ...(outcome.requestId ? { requestId: outcome.requestId } : {}), ...(interactionReply ? { interaction: interactionReply.payload.interaction } : {}), ...(outcome.error ? { error: outcome.error } : {}) });
       for (const reply of this.replies(outcome.record, turn)) {
         messages.push({ id: turn.batchId + ":" + (typeof reply.payload.chunk_id === "string" && requestPattern.test(reply.payload.chunk_id) ? reply.payload.chunk_id : digest(reply.payload.text).slice(0, 12)), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });

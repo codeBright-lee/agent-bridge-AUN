@@ -16,8 +16,9 @@ class InspectionApi implements Api {
   bindings: Record<string, string> = { "bridge.agentid.cn": "manager", "doubao.agentid.cn": "doubao", "dsh.agentid.cn": "dsh" };
   sent: any[] = [];
   queries = 0;
+  queriesByAid = new Map<string, number>();
   chunkIds = false;
-  replies = new Map<string, "correct" | "wrong" | "unknown" | "pending" | "progress" | "stream">();
+  replies = new Map<string, "correct" | "wrong" | "unknown" | "pending" | "progress" | "stream" | "slow-stream" | "stream-hold">();
   threads = new Map<string, any>();
   records = new Map<string, any>();
   async request<T>(path: string): Promise<T> {
@@ -48,18 +49,23 @@ class InspectionApi implements Api {
     this.queries++;
     assert.equal(argv[1], "query");
     const record = this.records.get(argv[2]); assert.ok(record);
+    const queryNumber = (this.queriesByAid.get(record.peerAid) ?? 0) + 1; this.queriesByAid.set(record.peerAid, queryNumber);
     const expression = record.payload.text.match(/(\d+)\s*\+\s*(\d+)/), code = record.payload.text.match(/ACC-[A-Fa-f0-9]+/)?.[0];
     assert.ok(expression); assert.ok(code);
     const expected = `${code} ${Number(expression[1]) + Number(expression[2])}`;
     const mode = this.replies.get(record.peerAid) ?? "correct";
-    const texts = mode === "stream" ? [expected.slice(0, 3), expected.slice(3)]
-      : mode === "progress" ? this.queries === 1 ? ["还在计算，请稍候。"] : ["还在计算，请稍候。", expected]
+    if (["slow-stream", "stream-hold"].includes(mode)) await delay(12);
+    const texts = mode === "slow-stream" ? Array.from({ length: Math.min(4, queryNumber) }, (_, index) => expected.slice(index === 0 ? 0 : 3 + (index - 1) * 4, index === 3 ? undefined : 3 + index * 4))
+      : mode === "stream-hold" ? queryNumber < 5 ? [expected.slice(0, 3)] : [expected.slice(0, 3), expected.slice(3)]
+      : mode === "stream" ? [expected.slice(0, 3), expected.slice(3)]
+      : mode === "progress" ? queryNumber === 1 ? ["还在计算，请稍候。"] : ["还在计算，请稍候。", expected]
       : mode === "pending" ? [] : [mode === "wrong" ? "算错了：43\n原始错误答案" : expected];
-    return { data: { record: { ...record, ...(mode === "stream" ? { status: "completed" } : {}), replies: mode === "pending" ? [] : [
+    return { data: { record: { ...record, ...((mode === "stream" || mode === "slow-stream" && queryNumber >= 4 || mode === "stream-hold" && queryNumber >= 5) ? { status: "completed" } : {}), replies: mode === "pending" ? [] : [
       { payload: { type: "text", text: "其它话题", thread_id: "thread-" + randomUUID(), request_id: record.requestId }, receivedAt: Date.now() },
       ...texts.map((text, index) => ({ payload: { type: "text", text, thread_id: record.payload.thread_id, request_id: record.requestId,
         ...(this.chunkIds ? { chunk_id: record.requestId + "-reply-" + index } : {}),
-        ...(mode === "stream" ? { reply_state: index === texts.length - 1 ? "completed" : "streaming" } : {}) }, receivedAt: Date.now() })),
+        ...(["stream", "slow-stream"].includes(mode) ? { reply_state: index === texts.length - 1 && (mode === "stream" || queryNumber >= 4) ? "completed" : "streaming" }
+          : mode === "stream-hold" ? { reply_state: index === texts.length - 1 && queryNumber >= 5 ? "completed" : "streaming" } : {}) }, receivedAt: Date.now() })),
     ] } } } as T;
   }
 }
@@ -135,8 +141,8 @@ test("巡检识别聊天读取器返回的 chunk_id 并判定已收到的正确�
   api.chunkIds = true;
   await service.run("inspection-run", {}); await service.work(ids[0]);
   const report = (await service.run("inspection-status", {})).report;
-  assert.equal(report.agents[0].status, "passed");
-  assert.equal(report.agents[0].reply, report.agents[0].expected);
+  assert.equal(report.agents[0].status, "passed", JSON.stringify(report.agents[0]));
+  assert.equal(report.agents[0].reply, report.agents[0].expected, JSON.stringify(report.agents[0]));
 }));
 
 test("巡检将同一认证请求的流式分段拼接为完整答案再判定", async () => fixture(async (service, api, _context, _options, ids) => {
@@ -148,6 +154,27 @@ test("巡检将同一认证请求的流式分段拼接为完整答案再判定",
   const result = JSON.parse(await readFile(join(service.root, "runs", ids[0], digest(agent.aid), "result.json"), "utf8"));
   assert.equal(result.replies.length, 2);
   assert.equal(result.replies.join(""), agent.expected);
+}));
+
+test("巡检按每个 Agent 的新增流式回包独立续期", async () => fixture(async (_service, api, context, options, ids, Type) => {
+  api.chunkIds = true; api.replies.set("doubao.agentid.cn", "slow-stream"); api.replies.set("dsh.agentid.cn", "pending");
+  const service = new Type(new DesktopChat(api, context), context, { ...options, timeoutMs: 30 });
+  await service.run("inspection-run", { aids: ["doubao.agentid.cn", "dsh.agentid.cn"] });
+  const started = Date.now(); await service.work(ids[0]);
+  const report = (await service.run("inspection-status", {})).report;
+  assert.deepEqual(report.agents.map((agent: any) => agent.status), ["passed", "timeout"]);
+  assert.equal(report.agents[0].reply, report.agents[0].expected);
+  assert.ok(Date.now() - started > 30);
+}));
+
+test("巡检在流仍运行但暂时没有新片段时继续等到终态", async () => fixture(async (_service, api, context, options, ids, Type) => {
+  api.chunkIds = true; api.replies.set("doubao.agentid.cn", "stream-hold");
+  const service = new Type(new DesktopChat(api, context), context, { ...options, timeoutMs: 30 });
+  await service.run("inspection-run", { aids: ["doubao.agentid.cn"] }); await service.work(ids[0]);
+  const agent = (await service.run("inspection-status", {})).report.agents[0];
+  assert.equal(api.queries, 5);
+  assert.equal(agent.status, "passed");
+  assert.equal(agent.reply, agent.expected);
 }));
 
 test("未知投递与确定等待超时分别记录，重新领取和当日 tick 均不重发", async () => fixture(async (service, api, _context, _options, ids) => {
