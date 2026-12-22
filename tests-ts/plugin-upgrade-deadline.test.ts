@@ -592,3 +592,37 @@ for (const fails of [false, true]) {
     });
   });
 }
+
+for (const id of ["demo", "aun"]) for (const timeout of [false, true]) test(`${id} 升级${timeout ? "暂缓" : "完成"}前保留桌面布局和 AUN 端口`, async t => {
+  await fixture(t, async ({ manager, state, gate, add, upgrade }) => {
+    if (id === "aun") await add("aun", "channel");
+    let revoked = 0, invalidated = 0;
+    manager.get(id)!.revokeDesktopLayouts = () => { revoked++; };
+    t.mock.method(manager.desktopLayouts, "invalidatePort", () => { invalidated++; });
+    const task = manager.handle("demo", { task: "等待用户确认并回传视频", onMessage: async () => {
+      assert.equal(revoked, 0, "旧任务最终回包前布局仍有效");
+      assert.equal(invalidated, 0, "旧任务最终回包前 AUN 端口仍有效");
+    } });
+    void task.catch(() => undefined);
+    if (id === "aun") manager.get("demo")!.instance!.waitForPendingMessages = async () => { await task; };
+    await until(() => state.signals.length === 1);
+    const updated = upgrade(id);
+    const rejected = timeout ? cancelled(updated, /当前任务继续执行/) : undefined;
+    await until(() => state.waiting);
+    await flush();
+    assert.equal(revoked, 0, "升级等待不能撤销正在使用的布局");
+    assert.equal(invalidated, 0, "升级等待不能撤销正在使用的 AUN 端口");
+    if (timeout) {
+      t.mock.timers.tick(TWO_HOURS); await rejected;
+      assert.equal(revoked, 0, "暂缓升级后旧布局必须继续有效");
+      assert.equal(invalidated, 0);
+    }
+    gate.resolve();
+    assert.equal((await task).text, "旧任务完成");
+    if (!timeout) {
+      await updated;
+      assert.equal(revoked, 1);
+      assert.equal(invalidated, id === "aun" ? 1 : 0);
+    }
+  });
+});

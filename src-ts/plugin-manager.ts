@@ -859,8 +859,6 @@ export class PluginManager {
       }
     }
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
-    loaded.revokeDesktopLayouts?.();
-    if (id === "aun") this.desktopLayouts.invalidatePort();
     const starting = this.starts.get(id);
     if (starting) {
       starting.controller.abort(new AgentError("ABWeb 已停止该插件启动"));
@@ -886,6 +884,8 @@ export class PluginManager {
         } while (loaded.tasks?.size);
       } catch (error) { if (!this.manuallyStopped.has(id)) throw error; }
     }
+    loaded.revokeDesktopLayouts?.();
+    if (id === "aun") this.desktopLayouts.invalidatePort();
     loaded.abilityContext?.abort(new AgentError(`插件已${reason === "reload" ? "重载" : reason === "uninstall" ? "卸载" : "停止"}，Ability 上下文已撤销`));
     if (reason !== "reload" && isDesktopAgent(id)) loaded.cancellation?.abort(new AgentError("插件已停止，当前调用已取消"));
     if (loaded.instance) {
