@@ -3,7 +3,7 @@
 - 源码提交：`41528ae44321432eec62e3236ec742c625636147`
 - npm：`agent-bridge-aun@1.0.116`、`agent-bridge-doubao@1.0.62`
 - 后台完整性：`sha512-MEfR62rQlBpSUsOp9Ro35AMJjRccKfYu3lv0whtMsKvuMrzo396NmvQxmP+s6qFRL/54VjRaxR5Sv9hvBChymg==`
-- 豆包完整性：`sha512-OiW1rz33AWY5ugEg0LLK3SXcpL6msxWgEBotYsKhaFhudayc9Wt6SIaacYDmQEujw6ut1nmsSnU7d/THhE4/w==`
+- 豆包完整性：`sha512-OiW1rz33AWY5ugEg0LLK3SXcpL4msxWgEBotYsKhaFhudayc9Wt6SIaacYDmQEujw6ut1nmsSnU7d/THhE4/w==`
 
 ## 验收
 
