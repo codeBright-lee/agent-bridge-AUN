@@ -454,6 +454,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         .filter(node => !node.closest('[data-testid="send_message"],[data-testid="receive_message"],[data-testid^="conversation-list"]'));
       if (!inputNodes.length || inputNodes.length > 16 || inputNodes.some(node => (node.matches('[contenteditable="true"]') ? [node] : [...node.querySelectorAll('[contenteditable="true"]')]).some(editor => editor.innerText?.trim()))) return;
       const inputs = inputNodes
+        .filter(node => node.matches('[contenteditable="true"]') || !node.innerText?.trim() && !node.querySelectorAll('button,[role="button"]').length)
         .map(node => ({ tag: node.tagName.toLowerCase(), attributes: attributes(node), editable: node.matches('[contenteditable="true"]') || node.querySelectorAll('[contenteditable="true"]').length === 1,
           inert: blockedAction(node), ancestors: ancestors(node) }));
       const actions = [...document.querySelectorAll('button,[role="button"]')]

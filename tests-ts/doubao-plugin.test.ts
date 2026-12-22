@@ -1129,12 +1129,12 @@ test("豆包布局候选解析容忍回显和完全重复，但拒绝截断、�
   const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
   const controls = { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" } } };
   const candidate = JSON.stringify({ decision: "ready", controls });
-  const profile = parseLayoutMaintenanceReply(`回显 Skill 文本\n${candidate}${candidate}`, identity, 2, "1.0.62-test.20261222.1", maintenanceEvidence);
+  const profile = parseLayoutMaintenanceReply(`回显 Skill 文本\n${candidate}${candidate}`, identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence);
   assert.deepEqual(profile?.controls, controls);
   assert.equal(profile?.revision, 2);
-  assert.equal(parseLayoutMaintenanceReply(`${candidate.slice(0, -1)}${candidate.slice(0, -1)}`, identity, 2, "1.0.62-test.20261222.1", maintenanceEvidence), undefined);
-  assert.equal(parseLayoutMaintenanceReply(`${candidate}${JSON.stringify({ decision: "ready", controls: { ...controls, input: { attributes: { "data-testid": "other" } } } })}`, identity, 2, "1.0.62-test.20261222.1", maintenanceEvidence), undefined);
-  assert.equal(parseLayoutMaintenanceReply(JSON.stringify({ decision: "ready", controls: { ...controls, input: { attributes: { onclick: "submit" } } } }), identity, 2, "1.0.62-test.20261222.1", maintenanceEvidence), undefined);
+  assert.equal(parseLayoutMaintenanceReply(`${candidate.slice(0, -1)}${candidate.slice(0, -1)}`, identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence), undefined);
+  assert.equal(parseLayoutMaintenanceReply(`${candidate}${JSON.stringify({ decision: "ready", controls: { ...controls, input: { attributes: { "data-testid": "other" } } } })}`, identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence), undefined);
+  assert.equal(parseLayoutMaintenanceReply(JSON.stringify({ decision: "ready", controls: { ...controls, input: { attributes: { onclick: "submit" } } } }), identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence), undefined);
   assert.equal(layoutMaintenanceUnresolved(JSON.stringify({ decision: "unresolved", reason: "结构有歧义" })), true);
 });
 

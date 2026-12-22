@@ -146,7 +146,7 @@ for (const issue of ["聊天正文祖先", "侧栏新建入口", "禁止拖动�
       getClientRects: () => [1], getAttribute: (key: string) => key === "contenteditable" ? "true" : null,
       matches: (selector: string) => selector === '[contenteditable="true"]', querySelectorAll: () => [], closest: () => null };
     const input: any = { ...editor, innerText: editor.innerText, getAttribute: (key: string) => key === "data-testid" ? "chat_input_input" : null,
-      matches: () => false, querySelectorAll: () => [editor] };
+      matches: () => false, querySelectorAll: (selector: string) => selector === '[contenteditable="true"]' ? [editor] : [] };
     editor.parentElement = input;
     const ancestor = { ...input, innerText: "PRIVATE_CHAT_BODY", getAttribute: (key: string) => key === "data-testid" ? "chat-route-layout" : null };
     const disabled = { parentElement: null, hasAttribute: () => issue === "真正禁用入口", matches: () => issue === "禁止拖动侧栏" };
@@ -170,6 +170,28 @@ for (const issue of ["聊天正文祖先", "侧栏新建入口", "禁止拖动�
     }
   });
 }
+
+test("豆包真实输入外层带按钮文案时只把纯编辑区交给维护 Skill", async () => {
+  const client = new DoubaoCdpClient() as any;
+  const editor: any = { tagName: "DIV", parentElement: null, innerText: "", getClientRects: () => [1], closest: () => null,
+    getAttribute: (key: string) => key === "contenteditable" ? "true" : null,
+    matches: (selector: string) => selector === '[contenteditable="true"]', querySelectorAll: () => [] };
+  const input: any = { ...editor, getAttribute: (key: string) => key === "data-testid" ? "chat_input_input" : null,
+    matches: () => false, querySelectorAll: (selector: string) => selector === '[contenteditable="true"]' ? [editor] : [] };
+  const outer: any = { ...input, innerText: "上传 项目", getAttribute: (key: string) => key === "data-testid" ? "chat_input" : null,
+    querySelectorAll: (selector: string) => selector === '[contenteditable="true"]' ? [editor] : [{}] };
+  input.parentElement = outer; editor.parentElement = input;
+  const action = { ...editor, tagName: "BUTTON", matches: () => false, getAttribute: (key: string) => key === "data-testid" ? "create_conversation_button" : null };
+  client.evaluate = async (expression: string) => runInNewContext(expression, {
+    window: { "@flow-web/desktop:stable": [] }, location: { pathname: "/chat/123" }, navigator: { userAgent: "Windows NT SamanthaDoubao/2.40.20" },
+    getComputedStyle: () => ({ visibility: "visible" }), document: { body: {}, querySelector: () => null,
+      querySelectorAll: (selector: string) => selector === 'button,[role="button"]' ? [action] : [outer, input, editor] },
+  });
+  const evidence = await client.captureLayoutEvidence();
+  assert.ok(evidence);
+  assert.deepEqual(Array.from(evidence.inputs, (node: any) => node.attributes["data-testid"] ?? "editable"), ["chat_input_input", "editable"]);
+  assert.equal(evidence.inputs[0].ancestors[0].attributes["data-testid"], "chat_input", "外层仍作为定位上下文提供");
+});
 
 for (const issue of ["已有桥接请求", "待用户选择", "桌面生成中", "非聊天页面", "原生模块缺失", "存在草稿"] as const) {
   test(`豆包布局维护不打断用户状态：${issue}`, async () => {
