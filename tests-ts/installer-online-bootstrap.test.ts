@@ -71,6 +71,42 @@ test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校
   assert.doesNotMatch(source, /agent-bridge-desktop-win32-x64@\d/);
 });
 
+test("MSI 复用 Node.js 22.16+ 与 .NET 10，并将 .NET 作为不随卸载删除的独立依赖", async () => {
+  const bootstrap = await readFile("installer/online-bootstrap.ps1", "utf8");
+  assert.match(bootstrap, /Find-CompatibleNode/);
+  assert.match(bootstrap, /22\.16\.0/);
+  assert.match(bootstrap, /Find-InstalledDotnet10/);
+  assert.match(bootstrap, /Install-DotnetRuntime/);
+  const dotnetInstall = bootstrap.match(/function Install-DotnetRuntime[\s\S]*?\n}\n/)?.[0] ?? "";
+  assert.match(dotnetInstall, /Add-Type -AssemblyName System\.IO\.Compression\.FileSystem/);
+  assert.match(bootstrap, /Microsoft\.NETCore\.App/);
+  assert.match(bootstrap, /dotnet-runtime-win-x64\.zip/);
+  assert.match(bootstrap, /dotnet-root\.txt/);
+  assert.match(bootstrap, /\$script:payloadNames = .*'dotnet-root\.txt'/);
+  assert.match(bootstrap, /dotnet-runtime/);
+  const payloadNames = bootstrap.match(/\$script:payloadNames = @\(([^)]*)\)/)?.[1] ?? "";
+  assert.doesNotMatch(payloadNames, /dotnet-runtime/);
+  assert.doesNotMatch(bootstrap, /\.dotnet-environment\.json|SetEnvironmentVariable/);
+  assert.match(bootstrap, /if \(\$nodeInfo\.Source -eq 'download'\)/);
+
+  const build = await readFile("scripts/build-desktop.mjs", "utf8");
+  assert.match(build, /--self-contained", "false"/);
+  assert.doesNotMatch(build, /--self-contained", "true"/);
+  const project = await readFile("desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", "utf8");
+  assert.match(project, /<AppHostRelativeDotNet>\.\.\/dotnet-runtime<\/AppHostRelativeDotNet>/);
+  assert.match(project, /<AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global<\/AppHostDotNetSearch>/);
+  assert.match(await readFile("desktop/AgentBridge.Desktop/DesktopUpdateRuntime.cs", "utf8"), /start\.Environment\["DOTNET_ROOT_X64"\]/);
+});
+
+test("即使复用现有 Node.js 和 .NET，安装桌面包前也先加载 ZIP 支持", async () => {
+  const bootstrap = await readFile("installer/online-bootstrap.ps1", "utf8");
+  const install = bootstrap.match(/function Install-OnlineDesktop[\s\S]*?\n}\n/)?.[0] ?? "";
+  const loadZip = install.indexOf("Add-Type -AssemblyName System.IO.Compression.FileSystem");
+  const findNode = install.indexOf("$nodeInfo = Find-CompatibleNode $Root");
+  const extractSetup = install.indexOf("[IO.Compression.ZipFile]::ExtractToDirectory($setupArchive, $setup)");
+  assert.ok(loadZip >= 0 && loadZip < findNode && findNode < extractSetup, "加载 ZIP 组件不能依赖 Node.js 或 .NET Runtime 的下载分支");
+});
+
 test("桌面归档实时下载后必须先校验再离线交给 npm", async () => {
   const source = await readFile("installer/online-bootstrap.ps1", "utf8");
   assert.match(source, /Get-BootstrapProgressText/);

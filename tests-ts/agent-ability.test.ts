@@ -30,7 +30,7 @@ const agents = [
 const taskManagementAbilities: Readonly<Record<string, readonly string[]>> = {
   workbuddy: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/session/interaction/respond"],
   qwenwork: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open", "agent/session/interaction/respond"],
-  doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate"],
+  doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate", "agent/session/interaction/respond"],
   zcode: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
   dsh: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/document/generate"],
   "dsh-chrome": ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run"],
@@ -55,7 +55,7 @@ for (const [id, name, create] of agents) {
     }
     const ability = plugin.abilities.find(item => item.definition.path === "agent/task/run");
     assert.ok(ability, `${name} 缺少任务能力`);
-    assert.equal(ability.definition.contract_revision, ["workbuddy", "zcode", "qwenwork"].includes(id) ? "5" : "3");
+    assert.equal(ability.definition.contract_revision, ["workbuddy", "zcode", "qwenwork", "doubao"].includes(id) ? "5" : "3");
     assert.equal(ability.definition.auth_required, true);
     assert.equal(ability.definition.require_confirm, true);
     assert.ok(ability.definition.effects.includes("code.execute"));

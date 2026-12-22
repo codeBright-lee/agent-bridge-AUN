@@ -6,41 +6,42 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 
 const load = () => (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop.mjs")).href);
-const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 async function fixture() {
   const directory = await mkdtemp(join(process.env.TMPDIR ?? "/tmp", "desktop-package-"));
   const project = join(directory, "project"), payload = join(directory, "payload");
   await mkdir(join(project, "desktop", "AgentBridge.Desktop"), { recursive: true }); await mkdir(payload);
   const source = "desktop/AgentBridge.Desktop/Program.cs";
   await writeFile(join(project, source), "桌面源码");
-  const files = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
-  for (const name of Object.keys(files)) await writeFile(join(payload, name), name);
+  const files = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
+  for (const name of Object.keys(files)) await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name);
+  files["agent-bridge-desktop.runtimeconfig.json"] = hash(await readFile(join(payload, "agent-bridge-desktop.runtimeconfig.json")));
   const csproj = "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", projectText = "<Project><Version>1.0.128</Version></Project>";
   await writeFile(join(project, csproj), projectText);
-  const manifest: any = { version: "1.0.128", protocolVersion: 1, rid: "win-x64", sourceCommit: "a".repeat(40), sourceFiles: { [csproj]: hash(projectText), [source]: hash("桌面源码") }, files };
+  const manifest: any = { version: "1.0.128", protocolVersion: 1, rid: "win-x64", sourceCommit: "a".repeat(40), runtime: { framework: "Microsoft.NETCore.App", minimumVersion: "10.0.0" }, sourceFiles: { [csproj]: hash(projectText), [source]: hash("桌面源码") }, files };
   const save = () => writeFile(join(payload, "desktop-build.json"), JSON.stringify(manifest)); await save();
   return { directory, project, payload, manifest, save, close: () => rm(directory, { recursive: true, force: true }) };
 }
 
-test("桌面载荷校验源码、完整运行时及全部文件哈希", async () => {
+test("桌面载荷校验源码、.NET 10 框架配置及全部文件哈希", async () => {
   const { verifyDesktopPayload } = await load(); const f = await fixture();
   try {
     assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).rid, "win-x64");
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "b".repeat(40)), /源码提交/);
-    await writeFile(join(f.payload, "coreclr.dll"), "被替换的运行时");
+    await writeFile(join(f.payload, "Avalonia.Controls.dll"), "被替换的桌面依赖");
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /校验/);
-    await writeFile(join(f.payload, "coreclr.dll"), "coreclr.dll");
+    await writeFile(join(f.payload, "Avalonia.Controls.dll"), "Avalonia.Controls.dll");
     await writeFile(join(f.project, "desktop/AgentBridge.Desktop/Program.cs"), "尚未重新发布的源码");
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /源码/);
   } finally { await f.close(); }
 });
 
-test("桌面载荷拒绝缺失运行时、清单外文件和越界路径", async () => {
+test("桌面载荷拒绝缺失程序文件、清单外文件和越界路径", async () => {
   const { verifyDesktopPayload } = await load(); const f = await fixture();
   try {
-    delete f.manifest.files["hostfxr.dll"]; await rm(join(f.payload, "hostfxr.dll")); await f.save();
-    await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /自包含/);
-    f.manifest.files["hostfxr.dll"] = hash("hostfxr.dll"); await writeFile(join(f.payload, "hostfxr.dll"), "hostfxr.dll"); await f.save();
+    delete f.manifest.files["Avalonia.Controls.dll"]; await rm(join(f.payload, "Avalonia.Controls.dll")); await f.save();
+    await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /桌面程序文件/);
+    f.manifest.files["Avalonia.Controls.dll"] = hash("Avalonia.Controls.dll"); await writeFile(join(f.payload, "Avalonia.Controls.dll"), "Avalonia.Controls.dll"); await f.save();
     await writeFile(join(f.payload, "unexpected.exe"), "额外文件");
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /清单/);
     await rm(join(f.payload, "unexpected.exe")); f.manifest.files["../outside"] = hash("outside"); await f.save();

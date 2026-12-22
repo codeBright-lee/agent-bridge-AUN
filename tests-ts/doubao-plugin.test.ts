@@ -9,6 +9,12 @@ import fsPromises = require("node:fs/promises");
 import * as doubao from "../src-ts/plugins/doubao/cdp-client";
 import { DoubaoPlugin, clearDoubaoSandboxRuntime } from "../src-ts/plugins/doubao";
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
+import { layoutMaintenanceUnresolved, parseLayoutMaintenanceReply } from "../src-ts/plugins/doubao/layout-maintenance";
+
+const maintenanceEvidence = { page: "/chat/:conversation", inputs: [{ tag: "div", attributes: { "data-testid": "chat_input_input" }, editable: true, inert: false, ancestors: [] }],
+  actions: [{ tag: "button", attributes: { role: "button", "data-testid": "create_conversation_button" }, inert: false,
+    ancestors: [{ tag: "div", attributes: { "data-testid": "chat-route-layout" } }] }] };
+
 import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/doubao/attachments";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 import { recoverDesktop, retainDesktop } from "../src-ts/plugins/desktop-runtime";
@@ -987,6 +993,182 @@ test("豆包只读预检拒绝布局时不备份清空草稿", async () => {
   await assert.rejects(plugin.completeWithSandboxRecovery(client, "新问题"), /布局未通过/);
   assert.equal(clears, 0);
 });
+
+test("豆包聊天布局失配时先恢复预览再语义采集并校验当前控件", async () => {
+  const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+  const stale = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "1.0.0", controls: { input: { attributes: { "data-testid": "old-input" } } } } as const;
+  const calls: string[] = [];
+  let applied: any;
+  const client: any = {
+    desktopIdentity: async () => identity,
+    probeLayout: async (profile: any, operation: string) => {
+      calls.push(profile.controls.input.attributes["data-testid"]);
+      return { ok: profile.controls.input.attributes["data-testid"] === "current-input" && operation === "chat", reason: "test", controls: {} };
+    },
+    restoreArtifactPreview: async () => { calls.push("恢复预览"); return true; },
+    captureLayout: async (_signal: unknown, operation: string) => { calls.push(`语义采集:${operation}`); return { input: { attributes: { "data-testid": "current-input" } } }; },
+    setLayoutProfile: (profile: unknown) => { applied = profile; },
+  };
+  const plugin: any = new DoubaoPlugin(client);
+  plugin.client = client;
+  plugin.layouts = { enabled: async () => true, resolve: async () => ({ status: "ready", candidates: [{ profile: stale, sha256: "old-hash" }], newVersion: false }), report: async () => { throw new Error("不应报告布局失败"); } };
+  const selected = await plugin.prepareLayout("chat");
+  assert.deepEqual(calls, ["old-input", "恢复预览", "old-input", "语义采集:chat", "current-input"]);
+  assert.equal(applied.controls.input.attributes["data-testid"], "current-input");
+  assert.equal(selected.identity, identity);
+  assert.equal(selected.recorded, false, "临时语义布局不得登记成持久化候选");
+  assert.match(selected.hash, /^[a-f0-9]{64}$/);
+});
+
+test("豆包内置候选和语义采集都失败时由豆包自身布局 Skill 生成、探测并保存候选", async () => {
+  const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+  const controls = {
+    input: { attributes: { "data-testid": "chat_input_input" } },
+    "new-session": { attributes: { "data-testid": "create_conversation_button" }, ancestor: { attributes: { "data-testid": "chat-route-layout" } } },
+  };
+  const calls: string[] = [];
+  let saved: any, applied: any, userTasks = 0;
+  const client: any = {
+    desktopIdentity: async () => identity,
+    probeLayout: async (profile: any, operation: string) => {
+      calls.push(`probe:${operation}`);
+      return { ok: profile.controls.input?.attributes["data-testid"] === controls.input.attributes["data-testid"] && (operation !== "new-session" || profile.controls["new-session"]?.attributes["data-testid"] === controls["new-session"].attributes["data-testid"]), reason: "只读布局探测", controls: {} };
+    },
+    restoreArtifactPreview: async () => false,
+    captureLayout: async () => undefined,
+    captureLayoutEvidence: async () => maintenanceEvidence,
+    completeChat: async (prompt: string, _signal: unknown, conversationId?: string) => {
+      calls.push(`agent:${conversationId ?? "new"}`);
+      assert.match(prompt, /豆包桌面布局维护/);
+      assert.match(prompt, /脱敏窗口结构/);
+      const candidate = JSON.stringify({ decision: "ready", controls });
+      return { text: `回显提示词：${prompt}\n${candidate}${candidate}`, sessionId: "maintenance-1" };
+    },
+    complete: async (task: string) => { calls.push("业务任务"); userTasks++; assert.equal(task, "生成图片"); assert.equal(applied, saved); return { text: "图片已生成", sessionId: "user-1" }; },
+    setLayoutProfile: (profile: unknown) => { applied = profile; },
+  };
+  const plugin: any = new DoubaoPlugin(client);
+  plugin.client = client;
+  plugin.layouts = {
+    enabled: async () => true,
+    resolve: async () => ({ status: "disabled", candidates: [], errorCode: "LAYOUT_SYNC_DISABLED" }),
+    saveLocal: async (profile: any) => { saved = profile; return { profile, sha256: "a".repeat(64) }; },
+    report: async () => { throw new Error("成功自恢复不得报告为布局失效"); },
+  };
+
+  const response = await plugin.completeWithSandboxRecovery(client, "生成图片");
+
+  assert.deepEqual(calls, ["agent:", "probe:chat", "probe:new-session", "probe:attachment", "业务任务"]);
+  assert.equal(saved, applied);
+  assert.equal(userTasks, 1, "布局通过并保存后，业务任务只提交一次");
+  assert.equal(response.text, "图片已生成");
+});
+
+test("豆包布局 Skill 的截断输出只修复一次，仍无效时不保存候选", async () => {
+  const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+  let agentCalls = 0, saves = 0;
+  const client: any = {
+    desktopIdentity: async () => identity,
+    probeLayout: async () => ({ ok: false, reason: "未通过", controls: {} }),
+    restoreArtifactPreview: async () => false,
+    captureLayout: async () => undefined,
+    captureLayoutEvidence: async () => ({ path: "/chat/123", inputs: [], actions: [] }),
+    completeChat: async (_prompt: string, _signal: unknown, conversationId?: string) => {
+      agentCalls++;
+      assert.equal(conversationId, agentCalls === 1 ? "" : "maintenance-1");
+      return { text: '{"decision":"ready","controls":{"input":', sessionId: "maintenance-1" };
+    },
+    setLayoutProfile: () => {},
+  };
+  const plugin: any = new DoubaoPlugin(client);
+  plugin.client = client;
+  plugin.layouts = {
+    enabled: async () => true,
+    resolve: async () => ({ status: "disabled", candidates: [], errorCode: "LAYOUT_SYNC_DISABLED" }),
+    saveLocal: async () => { saves++; throw new Error("截断候选不能保存"); },
+    report: async () => {},
+  };
+
+  await assert.rejects(plugin.prepareLayout("chat"), /布局暂不可用/);
+  assert.equal(agentCalls, 2);
+  assert.equal(saves, 0);
+});
+
+test("豆包独立布局维护聊天不改动普通桌面任务模式或默认会话", async () => {
+  const client: any = new DoubaoCdpClient({ mode: "local-computer", conversationId: "user-conversation" });
+  let seen: any;
+  client.runComplete = async (_text: string, _signal: unknown, _attachments: unknown, conversationId: string) => {
+    seen = { mode: client.options.mode, conversationId };
+    client.conversationId = "maintenance-1";
+    return { text: "候选", sessionId: "maintenance-1" };
+  };
+
+  const result = await client.completeChat("只推导布局", undefined, "maintenance-1");
+
+  assert.deepEqual(seen, { mode: "chat", conversationId: "maintenance-1" });
+  assert.equal(result.sessionId, "maintenance-1");
+  assert.equal(client.options.mode, "local-computer");
+  assert.equal(client.conversationId, "user-conversation");
+});
+
+test("豆包维护候选必须匹配证据中的编辑器与新建入口", () => {
+  const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+  const input = { attributes: { "data-testid": "chat_input_input" } };
+  const newSession = { attributes: { "data-testid": "create_office_task_button" } };
+  const evidence = { page: "/chat/:conversation", inputs: [{ tag: "div", ...input, editable: true, inert: false, ancestors: [] }],
+    actions: [{ tag: "button", ...newSession, inert: false, ancestors: [] }, { tag: "button", attributes: { "aria-label": "打开设置" }, inert: false, ancestors: [] }] };
+  const parse = (controls: unknown, source = evidence) => parseLayoutMaintenanceReply(JSON.stringify({ decision: "ready", controls }), identity, 1, "1.0.62", source);
+  assert.ok(parse({ input, "new-session": newSession }));
+  assert.equal(parse({ input: { attributes: { "data-testid": "empty-state" } }, "new-session": newSession }), undefined, "证据外空状态不能当编辑器");
+  assert.equal(parse({ input, "new-session": { attributes: { "aria-label": "打开设置" } } }), undefined, "设置入口不能当新建入口");
+  assert.equal(parse({ input, "new-session": { ...newSession, ancestor: { attributes: { "data-testid": "guessed-parent" } } } }), undefined, "不得猜测祖先");
+  assert.equal(parse({ input, "new-session": newSession }, { ...evidence, inputs: [{ ...evidence.inputs[0], editable: false }] }), undefined, "非编辑节点不可用");
+});
+
+test("豆包布局候选解析容忍回显和完全重复，但拒绝截断、冲突及越权属性", () => {
+  const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+  const controls = { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" } } };
+  const candidate = JSON.stringify({ decision: "ready", controls });
+  const profile = parseLayoutMaintenanceReply(`回显 Skill 文本\n${candidate}${candidate}`, identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence);
+  assert.deepEqual(profile?.controls, controls);
+  assert.equal(profile?.revision, 2);
+  assert.equal(parseLayoutMaintenanceReply(`${candidate.slice(0, -1)}${candidate.slice(0, -1)}`, identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence), undefined);
+  assert.equal(parseLayoutMaintenanceReply(`${candidate}${JSON.stringify({ decision: "ready", controls: { ...controls, input: { attributes: { "data-testid": "other" } } } })}`, identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence), undefined);
+  assert.equal(parseLayoutMaintenanceReply(JSON.stringify({ decision: "ready", controls: { ...controls, input: { attributes: { onclick: "submit" } } } }), identity, 2, "1.0.62-test.20261222.2", maintenanceEvidence), undefined);
+  assert.equal(layoutMaintenanceUnresolved(JSON.stringify({ decision: "unresolved", reason: "结构有歧义" })), true);
+});
+
+for (const issue of ["歧义", "探测失败", "版本变化", "取消", "网络结果未知", "保存失败"] as const) {
+  test(`豆包自主布局维护失败保留原布局且不发送业务任务：${issue}`, async () => {
+    const identity = { pluginId: "doubao", desktopVersion: "2.40.20", platform: "win32", channel: "stable", language: "zh-CN" } as const;
+    const controls = { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { "data-testid": "create_conversation_button" } } };
+    let saves = 0, chatCalls = 0, userCalls = 0, identityReads = 0;
+    const controller = new AbortController();
+    const client: any = {
+      desktopIdentity: async () => ++identityReads > 1 && issue === "版本变化" ? { ...identity, desktopVersion: "2.41.0" } : identity,
+      probeLayout: async () => ({ ok: issue !== "探测失败", reason: "test", controls: {} }),
+      restoreArtifactPreview: async () => false,
+      captureLayout: async () => undefined,
+      captureLayoutEvidence: async () => maintenanceEvidence,
+      completeChat: async () => {
+        chatCalls++;
+        if (issue === "取消") controller.abort(new Error("测试取消"));
+        if (issue === "网络结果未知") throw new Error("原维护请求结果未知，未重发");
+        return { text: JSON.stringify(issue === "歧义" ? { decision: "unresolved", reason: "控件不唯一" } : { decision: "ready", controls }), sessionId: "123" };
+      },
+      complete: async () => { userCalls++; return { text: "不应发送", sessionId: "456" }; },
+      setLayoutProfile: () => {},
+    };
+    const plugin: any = new DoubaoPlugin(client);
+    plugin.client = client;
+    plugin.layouts = { enabled: async () => true, resolve: async () => ({ status: "ready", candidates: [] }), saveLocal: async () => { saves++; throw Error("不能保存"); }, report: async () => {} };
+
+    await assert.rejects(plugin.completeWithSandboxRecovery(client, "业务任务不应发送", controller.signal), /布局暂不可用|测试取消|结果未知|不能保存/);
+    assert.equal(chatCalls, 1);
+    assert.equal(saves, issue === "保存失败" ? 1 : 0);
+    assert.equal(userCalls, 0);
+  });
+}
 
 function draftPage(dataDir: string, issue = "") {
   let text = "残留引用和未发送内容", clicks = 0, clears = 0, submissions = 0;

@@ -12,6 +12,14 @@ internal static class DesktopUpdateRuntime
     public static Process Start(string executable, BridgeLocation location, params string[] args)
     {
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = location.InstallRoot };
+        var runtimeFile = Path.Combine(location.InstallRoot, "dotnet-root.txt");
+        if (File.Exists(runtimeFile))
+        {
+            var runtime = File.ReadAllText(runtimeFile).Trim();
+            if (!Path.IsPathFullyQualified(runtime) || !File.Exists(Path.Combine(runtime, "dotnet.exe"))) throw new IOException("桌面 .NET 运行时路径无效。");
+            start.Environment["DOTNET_ROOT_X64"] = runtime;
+            start.Environment["DOTNET_ROOT"] = runtime;
+        }
         foreach (var argument in new[] { "--install-root", location.InstallRoot }.Concat(args)) start.ArgumentList.Add(argument);
         return Process.Start(start) ?? throw new IOException("无法启动桌面程序。");
     }

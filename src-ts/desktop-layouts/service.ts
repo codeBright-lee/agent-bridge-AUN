@@ -62,6 +62,7 @@ export interface DesktopLayoutsContext {
   /** 有本地采集器即默认启用；远端共享配置不影响本地适配。 */
   enabled?(): Promise<boolean>;
   resolve(identity: LayoutIdentity, signal?: AbortSignal): Promise<DesktopLayoutResolution>;
+  saveLocal?(profile: LayoutProfile, signal?: AbortSignal): Promise<{ profile: LayoutProfile; sha256: string }>;
   report(diagnostic: LayoutDiagnostic, signal?: AbortSignal): Promise<void>;
   applied?(identity: LayoutIdentity, hash: string, operation: LayoutOperation): Promise<void>;
 }
@@ -154,6 +155,7 @@ export class DesktopLayoutService {
   readonly notifications: LayoutNotifications;
   private readonly verificationTargets = new Map<string, { candidateId: string; peerAid: string }>();
   private localCaptureQueue: Promise<unknown> = Promise.resolve();
+  private localSaveQueue: Promise<unknown> = Promise.resolve();
   private readonly maintenance = new Map<string, LayoutDiagnostic>();
 
   constructor(private readonly options: {
@@ -248,6 +250,24 @@ export class DesktopLayoutService {
     return this.collectLocal(pluginId, signal, false);
   }
 
+  private saveLocalProfile(binding: Binding, profile: LayoutProfile, signal: AbortSignal) {
+    const pending = this.localSaveQueue.catch(() => {}).then(async () => {
+      const ensureActive = () => {
+        signal.throwIfAborted();
+        if (this.closed || !binding.active || this.bindings.get(binding.pluginId) !== binding) throw new Error("插件已停止，旧桌面布局保存已失效");
+      };
+      ensureActive();
+      const previous = await binding.local.read(profile.identity, this.options.pluginVersion?.(binding.pluginId));
+      ensureActive();
+      const candidate = await binding.local.save({ ...profile, publisher_aid: LOCAL_LAYOUT_AID, revision: (previous?.profile.revision ?? 0) + 1,
+        min_plugin_version: this.options.pluginVersion?.(binding.pluginId) ?? "0.0.0" }, signal);
+      ensureActive();
+      return candidate;
+    });
+    this.localSaveQueue = pending;
+    return pending;
+  }
+
   private collectLocal(pluginId: string, signal: AbortSignal | undefined, reuse: boolean): Promise<{ source: "local"; path: string; profile: LayoutProfile; sha256: string; probes: Record<string, LayoutProbe>; validation: "read-only" }> {
     const binding = this.bindings.get(pluginId), adapter = binding?.adapter, generation = binding?.generation;
     const pending = this.localCaptureQueue.catch(() => {}).then(async () => {
@@ -280,7 +300,7 @@ export class DesktopLayoutService {
       const current = await adapter.inspect(combined);
       ensureActive();
       if (current.state !== "idle" || JSON.stringify(current.identity) !== JSON.stringify(identity) || JSON.stringify(current.controls) !== JSON.stringify(inspected.controls)) throw new Error("采集期间桌面不再空闲或布局已变化，未保存本机候选");
-      const candidate = await binding.local.save(profile, combined);
+      const candidate = await this.saveLocalProfile(binding, profile, combined);
       ensureActive();
       return { source: "local" as const, path: binding.local.path, profile: candidate.profile, sha256: candidate.sha256, probes, validation: "read-only" as const };
     });
@@ -355,6 +375,13 @@ export class DesktopLayoutService {
     };
     binding.context = {
       enabled: async () => { ensureActive(); const config = await this.loadConfig(); const enabled = Boolean(binding.adapter?.operations.length || config.layoutPublisherAid) || await binding.local.exists(); ensureActive(); return enabled; },
+      saveLocal: async (profile, signal) => {
+        const identity = parseLayoutIdentity(profile?.identity);
+        ensureActive(identity);
+        const combined = AbortSignal.any([binding.generation.signal, ...(signal ? [signal] : [])]);
+        const candidate = await this.saveLocalProfile(binding, profile, combined);
+        return { profile: candidate.profile, sha256: candidate.sha256 };
+      },
       resolve: async (identity, signal) => {
         identity = parseLayoutIdentity(identity);
         ensureActive(identity);

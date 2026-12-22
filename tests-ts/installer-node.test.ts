@@ -739,7 +739,7 @@ test("所有自动桌面身份与共享身份统一使用名称加六位字母�
   }
 });
 
-test("统一新名称规则后仍保留 WorkBuddy 和千问的旧五位 AID 与 Owner", async () => {
+test("升级时保留 WorkBuddy 和千问的旧五位 AID 与 Owner", async () => {
   const f = await fixture(), api = new FakeApi();
   const bindings = { "wb12345.agentid.cn": "workbuddy", "qw54321.agentid.cn": "qwenwork" };
   Object.assign(api.bindings, bindings);

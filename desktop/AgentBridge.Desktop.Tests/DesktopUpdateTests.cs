@@ -18,11 +18,14 @@ internal static class DesktopUpdateTests
             var files = new Dictionary<string, string>();
             foreach (var name in DesktopUpdates.RequiredFiles)
             {
-                var bytes = Encoding.UTF8.GetBytes("测试发布文件：" + name);
+                var bytes = Encoding.UTF8.GetBytes(name == "agent-bridge-desktop.runtimeconfig.json"
+                    ? "{\"runtimeOptions\":{\"framework\":{\"name\":\"Microsoft.NETCore.App\",\"version\":\"10.0.0\"}}}"
+                    : "测试发布文件：" + name);
                 await File.WriteAllBytesAsync(Path.Combine(payload, name), bytes);
                 files[name] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             }
-            var manifest = new { protocolVersion = 1, version = "1.0.145", rid = "win-x64", sourceCommit = new string('a', 40), files };
+            var runtime = new { framework = "Microsoft.NETCore.App", minimumVersion = "10.0.0" };
+            var manifest = new { protocolVersion = 1, version = "1.0.145", rid = "win-x64", sourceCommit = new string('a', 40), runtime, files };
             await File.WriteAllTextAsync(Path.Combine(payload, "desktop-build.json"), JsonSerializer.Serialize(manifest));
             var archive = Path.Combine(root, "desktop.tgz");
             using (var output = File.Create(archive))
@@ -43,7 +46,7 @@ internal static class DesktopUpdateTests
             Check((await DesktopUpdates.VerifyAsync(staged, release.Version)).Version == release.Version, "解包并逐文件校验完成");
             var old = updates.VersionPath("1.0.143"); Directory.CreateDirectory(old);
             foreach (var file in Directory.GetFiles(payload)) File.Copy(file, Path.Combine(old, Path.GetFileName(file)));
-            await File.WriteAllTextAsync(Path.Combine(old, "desktop-build.json"), JsonSerializer.Serialize(new { protocolVersion = 1, version = "1.0.143", rid = "win-x64", sourceCommit = new string('a', 40), files }));
+            await File.WriteAllTextAsync(Path.Combine(old, "desktop-build.json"), JsonSerializer.Serialize(new { protocolVersion = 1, version = "1.0.143", rid = "win-x64", sourceCommit = new string('a', 40), runtime, files }));
             await updates.ActivateAsync(release.Version, async _ =>
             {
                 Check(await updates.CurrentVersionAsync() is null, "新版本就绪前不持久化指针，助手中断仍可启动旧版");

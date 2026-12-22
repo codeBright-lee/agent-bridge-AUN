@@ -34,6 +34,7 @@ import { DesktopProcessManager } from "./desktop-process-manager";
 import { DesktopLayoutService, isDesktopLayoutsCapability } from "./desktop-layouts/service";
 import { LAYOUT_PLUGIN_IDS } from "./desktop-layouts/profile";
 import { buildSourceCommit } from "./build-source";
+import { CallHistory } from "./call-history";
 
 export interface PluginRecord { managed?: boolean; id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; hostConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
@@ -91,10 +92,12 @@ export class PluginManager {
   readonly sessions: ChannelSessions;
   readonly sessionManagement: SessionManagement;
   readonly desktopLayouts: DesktopLayoutService;
+  readonly calls: CallHistory;
   constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) {
     this.root = resolve(options.pluginsDir);
     this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir });
     this.logs = new LogStore(join(options.stateDir, "logs"));
+    this.calls = new CallHistory(join(options.stateDir, "calls.json"), error => this.log("error", "通话记录写入失败", { error: error instanceof Error ? error.message : String(error) }, "通话记录"));
     this.sessions = new ChannelSessions(options.stateDir);
     this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : []));
     this.desktopLayouts = new DesktopLayoutService({ stateDir: options.stateDir, sourceCommit: buildSourceCommit(), pluginVersion: id => this.plugins.get(id)?.record.version, port: () => {
@@ -648,11 +651,16 @@ export class PluginManager {
           if (loaded.instance !== instance || loaded.cancellation !== cancellation || loaded.record.status !== "ready") throw new AgentError("AUN 通道实例已失效，不能签发执行上下文");
           return this.issueAunExecutionContext(targetId, input, instance!);
         } } : {}),
+        ...(id === "aun" ? {
+          recordPeerCall: (record: import("./plugins/aun/peer-messaging").AunPeerMessageRecord, pluginId?: string) => this.calls.recordPeer(record, pluginId),
+          trackCall: <T>(input: import("./call-history").CallInput, work: () => Promise<T>) => this.calls.track(input, work),
+          recordCallResult: (result: Parameters<CallHistory["result"]>[0]) => this.calls.result(result),
+        } : {}),
         callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid,
           invocation?.signal ? this.taskSignal(invocation.signal, this.taskSignal(cancellation.signal, abilityContext.signal)) : this.taskSignal(cancellation.signal, abilityContext.signal),
           invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage, invocation?.aunExecution),
         ingress: {
-          publish: message => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
+          publish: message => this.calls.track({ direction: "inbound", channel: id, pluginId: message.agentPlugin || "qwenwork", peerAid: message.peerId, agentAid: message.recipientId, requestId: message.messageId, threadId: message.threadId, request: message.text }, () => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
             if (loaded.record.status !== "ready") throw new AgentError("通道插件正在停止或尚未就绪，不再接收新任务");
             if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
@@ -795,7 +803,7 @@ export class PluginManager {
             } finally {
               requestCancellation?.finish();
             }
-          })),
+          }))),
         },
         runtime: { controlUrl: this.controlUrl, ports: {
           qwenwork: Number(process.env.AGENT_BRIDGE_QWEN_CDP_PORT ?? process.env.QWEN_CDP_PORT ?? "9228"),
@@ -1583,6 +1591,7 @@ export class PluginManager {
       const aun = this.plugins.get(callerId)!;
       const aunInstance = aun.instance!;
       const targetInstance = target.instance;
+      return await this.calls.track({ direction: "inbound", channel: callerId, pluginId: targetId, agentAid: providerAid, peerAid: callerAid, requestId: aunExecution?.requestId, abilityPath: path, request: typeof (params as { task?: unknown }).task === "string" ? (params as { task: string }).task : JSON.stringify(params) }, async () => {
       const result = await this.runDesktopExecution(targetId, !!aunExecution?.chain, () => this.runPluginTask(target, abilitySignal, async taskSignal => {
         if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
         taskSignal.throwIfAborted();
@@ -1613,11 +1622,12 @@ export class PluginManager {
           await abortable(onMessage(text, options), taskSignal);
           checkActive();
         } : undefined;
-        try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(aunExecution ? { aunExecution } : {}), ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
+        try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, onResult: response => this.calls.observe(response, targetId), ...(aunExecution ? { aunExecution } : {}), ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
         finally { active = false; }
       }));
       if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
       return structuredClone(result);
+      });
     } finally { deadline?.dispose(); if (issued) issued.active = false; }
   }
   async handle(id: string, request: import("./agent").AgentRequest) {
@@ -1638,13 +1648,15 @@ export class PluginManager {
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
     const instance = loaded.instance;
-    return this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, async signal => {
+    const run = () => this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, async signal => {
       await this.prepareDesktopLayout(id, signal);
       return instance.handle({
         ...request, signal,
         ...(request.onMessage ? { onMessage: async (text, options) => { signal.throwIfAborted(); await request.onMessage!(text, options); } } : {}),
       });
     }));
+    if (request.aunMessage) return run();
+    return this.calls.track({ direction: "local", channel: "local", pluginId: id, request: request.task, sessionId: request.sessionId }, run);
   }
   async controlSession(id: string, request: import("./agent").SessionControlRequest, signal?: AbortSignal) {
     const loaded = this.plugins.get(id);

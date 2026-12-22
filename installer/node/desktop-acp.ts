@@ -161,10 +161,13 @@ export class DesktopAcp {
     if (this.active.has(sessionId)) throw new AcpError("该 ACP 会话正在等待回复，不能同时恢复。");
     const session = await this.session(sessionId);
     if (!session.pending) for (const target of this.sessionPeers(session)) await this.read(session, target);
-    await this.reconcile(session, notify, AbortSignal.timeout(this.maxWaitMs));
+    const controller = new AbortController(), timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复或流式状态；原批次保留，不会自动重发。`, -32002);
+    const timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
+    try { await this.reconcile(session, notify, controller.signal, () => timer.refresh()); }
+    finally { clearTimeout(timer); }
     return { models };
   }
-  private async reconcile(session: Session, notify: Notify, signal: AbortSignal): Promise<void> {
+  private async reconcile(session: Session, notify: Notify, signal: AbortSignal, refresh?: () => void): Promise<void> {
     if (session.pending) {
       let settled = true;
       const pending = session.pending, selected = pending.peerAids ?? [this.sessionPeers(session)[0].peerAid];
@@ -178,8 +181,9 @@ export class DesktopAcp {
             turn = read.messages.find((message: any) => message.id === pending.batchId && message.role === "user");
             replies = this.messages(read, pending.batchId);
             const current = replies.map(reply => reply.id).join("\n");
-            if (current !== previous) { previous = current; lastReplyAt = Date.now(); }
+            if (current !== previous) { previous = current; lastReplyAt = Date.now(); refresh?.(); }
             for (const reply of replies) { signal.throwIfAborted(); await this.emitOnce(session, target, reply.id, reply.text, notify); }
+            if (turn?.streaming && turn.status === "pending" && !turn.interaction) refresh?.();
             if (pending.interactionMode === "task-bound" && turn?.interaction) break;
             // 流式原批次等待明确终态；旧版普通文字沿用两秒静默收集规则。
             if (!(turn?.streaming && turn.status === "pending")
@@ -233,14 +237,14 @@ export class DesktopAcp {
     let session: Session | undefined, createdPending = false, submitted = false;
     const waitingPeers = new Set(selection.peerAids);
     const startedAt = Date.now(); let lastProgressAt = startedAt;
-    const timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复；原批次保留，不会自动重发。`, -32002);
+    const timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复或活跃流状态；原批次保留，不会自动重发。`, -32002);
     let timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
     try {
       session = await waiting(this.session(sessionId), signal);
       const targets = this.sessionPeers(session).filter(target => selection.peerAids.includes(target.peerAid));
       if (session.pending && (session.pending.textHash !== digest(text)
         || (session.pending.peerAids ?? [targets[0].peerAid]).slice().sort().join("\n") !== selection.peerAids.slice().sort().join("\n"))) {
-        await this.reconcile(session, notify, signal);
+        await this.reconcile(session, notify, signal, () => timer.refresh());
         signal.throwIfAborted();
         if (session.pending) {
           const canResumeInput = this.peerAids.length === 1 && this.formElicitation && serverRequest && session.pending.interactionMode === "task-bound"
@@ -295,6 +299,7 @@ export class DesktopAcp {
           }
           const turn = read.messages.find((message: any) => message.id === batchId && message.role === "user");
           const replies = this.messages(read, batchId);
+          if (turn?.streaming && turn.status === "pending" && !turn.interaction) { lastProgressAt = Date.now(); timer.refresh(); }
           if (replies.length && !lastReplyAt.has(target.peerAid)) lastReplyAt.set(target.peerAid, Date.now());
           for (const reply of replies) {
             signal.throwIfAborted();

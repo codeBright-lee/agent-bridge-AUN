@@ -98,7 +98,13 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
   }
   const doubao = JSON.parse(await readFile(join(process.cwd(), "packages", "doubao", "package.json"), "utf8"));
   assert.equal(doubao.dependencies?.yaml, "2.9.1", "豆包独立包需声明共享技能的 YAML 解析依赖");
+  assert.equal(doubao.agentBridge.requires["agent-bridge-aun"], ">=1.0.116", "自维护插件需要支持保存候选的后台");
   await access(join(process.cwd(), "packages", "doubao", "dist/src-ts/plugins/personal-assistant/skill-files.js"));
+  for (const root of ["packages", "plugins"]) {
+    const skill = await readFile(join(root, "doubao", "dist/src-ts/plugins/doubao/skills/doubao-desktop-layout-author/SKILL.md"), "utf8");
+    assert.match(skill, /name: doubao-desktop-layout-author/);
+    assert.match(skill, /豆包桌面布局维护/);
+  }
 });
 
 test("默认插件由独立包发布并保留源码构建目录", async () => {
@@ -189,9 +195,9 @@ test("桌面插件的发布产物注册任务管理能力并保留真实会话�
       const manifest = JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")) as { entry: string };
       const plugin = new (load(join(directory, manifest.entry)).default)() as { abilities: PluginAbility[] };
       const outputs: Record<string, string[]> = { doubao: ["image", "video", "document"], workbuddy: ["image", "document"], qwenwork: ["image", "document"], chatgpt: ["image", "document"], zcode: ["image", "document"], dsh: ["document"] };
-      assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", ...(outputs[id] ?? []).map(kind => `agent/${kind}/generate`), ...(id === "qwenwork" ? ["agent/skill/open"] : []), ...(["workbuddy", "qwenwork"].includes(id) ? ["agent/session/interaction/respond"] : [])], `${root}/${id} 必须包含完整任务及实际支持的具体能力`);
+      assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", ...(outputs[id] ?? []).map(kind => `agent/${kind}/generate`), ...(id === "qwenwork" ? ["agent/skill/open"] : []), ...(["workbuddy", "qwenwork", "doubao"].includes(id) ? ["agent/session/interaction/respond"] : [])], `${root}/${id} 必须包含完整任务及实际支持的具体能力`);
       const definition = plugin.abilities.find(ability => ability.definition.path === "agent/task/run")!.definition;
-      assert.equal(definition.contract_revision, ["workbuddy", "zcode", "qwenwork"].includes(id) ? "5" : "3");
+      assert.equal(definition.contract_revision, ["workbuddy", "zcode", "qwenwork", "doubao"].includes(id) ? "5" : "3");
       assert.deepEqual(definition.result_schema.required, ["text", "sessionId"]);
       assertPublicAbilityDefinition(definition, `${root}/${id} 的任务定义`);
     }

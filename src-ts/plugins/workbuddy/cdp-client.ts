@@ -1,4 +1,4 @@
-import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
+import type { AgentAttachment, AgentRequest, AgentResponse, AgentUsage, AgentUsageItem } from "../../agent";
 import { AgentOperationError, errorDetails } from "../../agent";
 import { createHash, randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
@@ -869,7 +869,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         const latestComplete = latest && (latest.finished || Boolean(latest.stopped && (stablePolls.get(latest.id!) ?? 0) >= 2));
         if (latestComplete && completed.length) {
           let attachments: AgentAttachment[];
-          try { attachments = await read(() => this.readArtifacts(new Set(completed.map((item) => item.id!)), originalConversationId)); }
+          let usage: AgentUsage | undefined;
+          try { attachments = await read(() => this.readArtifacts(new Set(completed.map((item) => item.id!)), originalConversationId, value => { usage = value; })); }
           catch (error) {
             if (error instanceof WorkbuddyConversationStateUnknownError) {
               conversationStateUnknown = true;
@@ -878,8 +879,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             if (error instanceof AgentOperationError) throw error;
             throw new AgentOperationError("WORKBUDDY_ARTIFACT_READ_FAILED", "读取 WorkBuddy 已完成任务的产物（尚未上传 AUN FS）", error);
           }
-          if (attachments.length) return { text: reply ?? "", attachments };
-          if (reply || forwarded) return { text: reply };
+          if (attachments.length) return { text: reply ?? "", attachments, ...(usage ? { usage } : {}) };
+          if (reply || forwarded) return { text: reply, ...(usage ? { usage } : {}) };
           if (signal?.aborted && latest.finished) throw new AgentOperationError("WORKBUDDY_REQUEST_CANCELLED", "等待 WorkBuddy 取消后的任务结束", new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件"));
         }
       }
@@ -989,16 +990,35 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (failed) throw new Error('WorkBuddy 临时附件清理失败');
     })()`);
   }
-  private async readArtifacts(messageIds: Set<string>, expectedConversationId?: string | null): Promise<AgentAttachment[]> {
+  private async readArtifacts(messageIds: Set<string>, expectedConversationId?: string | null, onUsage?: (usage: AgentUsage) => void): Promise<AgentAttachment[]> {
     const conversationState = expectedConversationId === undefined ? "'match'" : this.layoutConversationState(expectedConversationId);
     const result = await this.evaluate(`(async () => {
       const state = ${conversationState};
       if (state === 'mismatch') return null;
       if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__';
       const ids = new Set(${JSON.stringify([...messageIds])});
-      const urls = [];
+      const urls = []; const usage = new Map(); let usageComplete = true;
       for (const message of document.querySelectorAll('.cr-agent[data-message-id]')) {
-        if (!ids.has(message.getAttribute('data-message-id'))) continue;
+        const messageId = message.getAttribute('data-message-id');
+        if (!ids.has(messageId)) continue;
+        if (${Boolean(onUsage)} && !usage.has(messageId)) {
+          // shortcut: WorkBuddy 未公开积分接口，footer 或组件改版时需重新核验只读属性。
+          try {
+            const node = message.querySelector('[data-testid="conversation-finished-footer"] .cb-credit-usage-text');
+            const key = node && Object.keys(node).find(key => key.startsWith('__reactFiber'));
+            for (let fiber = node?.[key], depth = 0; fiber && depth++ < 50; fiber = fiber.return) {
+              const type = fiber.type;
+              const name = type?.displayName || type?.name || type?.type?.displayName || type?.type?.name;
+              if (name !== 'CreditUsageText' && name !== 'AssistantFeedbackContent') continue;
+              const credit = fiber.memoizedProps?.credit;
+              if (typeof credit !== 'number' || !Number.isFinite(credit) || credit < 0) continue;
+              const originalCredit = fiber.memoizedProps?.originalCredit;
+              usage.set(messageId, { messageId, credits: credit, ...(typeof originalCredit === 'number' && Number.isFinite(originalCredit) && originalCredit >= 0 ? { originalCredits: originalCredit } : {}) });
+              break;
+            }
+            if (!usage.has(messageId)) usageComplete = false;
+          } catch { /* React 属性不可读时保留未知，不从正文或原价推算。 */ }
+        }
         const panel = message.querySelector('.artifact-slot-panel');
         const fiberKey = panel && Object.keys(panel).find(key => key.startsWith('__reactFiber'));
         let artifactProps; let requestId;
@@ -1043,12 +1063,13 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         } finally { await reader.cancel(); }
         output.push({ filename: decodeURIComponent(url.pathname.split('/').pop() || ''), data: btoa(binary), contentType: response.headers.get('content-type')?.split(';')[0] || 'application/octet-stream' });
       }
-      return output;
+      return ${onUsage ? "{ attachments: output, usage: [...usage.values()], usageComplete }" : "output"};
     })()`);
     if (result === null) throw conversationChangedError();
     if (result === '__WORKBUDDY_STATE_UNKNOWN__') throw new WorkbuddyConversationStateUnknownError('WorkBuddy 会话状态暂时未知，等待页面恢复');
+    const snapshot = result as { attachments: Array<{ filename: string; data: string; contentType: string; fileUrl?: string }>; usage: AgentUsageItem[]; usageComplete?: boolean };
     const attachments: AgentAttachment[] = [];
-    for (const item of result as Array<{ filename: string; data: string; contentType: string; fileUrl?: string }>) {
+    for (const item of onUsage ? snapshot.attachments : result as typeof snapshot.attachments) {
       let data: Uint8Array;
       if (item.fileUrl) {
         const url = new URL(item.fileUrl);
@@ -1079,6 +1100,14 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       const state = await this.conversationState(expectedConversationId);
       if (state === "mismatch") throw conversationChangedError();
       if (state === "unknown") throw new WorkbuddyConversationStateUnknownError("WorkBuddy 会话状态暂时未知，等待页面恢复");
+    }
+    if (onUsage && snapshot.usageComplete === true && snapshot.usage.length === messageIds.size) {
+      const items = Array.from(snapshot.usage, item => ({ messageId: item.messageId, credits: item.credits, ...(item.originalCredits === undefined ? {} : { originalCredits: item.originalCredits }) }));
+      onUsage({ source: "workbuddy", ...(expectedConversationId ? { conversationId: expectedConversationId } : {}),
+        credits: items.reduce((sum, item) => sum + item.credits, 0),
+        ...(items.every(item => item.originalCredits !== undefined) ? { originalCredits: items.reduce((sum, item) => sum + item.originalCredits!, 0) } : {}),
+        ...(items.length === 1 ? { messageId: items[0].messageId } : { items }),
+      });
     }
     return attachments;
   }

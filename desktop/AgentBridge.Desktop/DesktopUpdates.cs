@@ -9,12 +9,13 @@ using System.Text.RegularExpressions;
 namespace AgentBridge.Desktop;
 
 public sealed record DesktopRelease(string Version, Uri Tarball, string Integrity);
-public sealed record DesktopManifest(int ProtocolVersion, string Version, string Rid, string SourceCommit, Dictionary<string, string> Files);
+public sealed record DesktopRuntime(string Framework, string MinimumVersion);
+public sealed record DesktopManifest(int ProtocolVersion, string Version, string Rid, string SourceCommit, Dictionary<string, string> Files, DesktopRuntime? Runtime);
 
 public sealed class DesktopUpdates
 {
     public const string PackageName = "agent-bridge-desktop-win32-x64";
-    public static readonly string[] RequiredFiles = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+    public static readonly string[] RequiredFiles = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
     private static readonly JsonSerializerOptions json = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly HttpClient sharedHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) };
     private readonly HttpClient http;
@@ -200,7 +201,17 @@ public sealed class DesktopUpdates
         var manifest = JsonSerializer.Deserialize<DesktopManifest>(await File.ReadAllTextAsync(Path.Combine(directory, "desktop-build.json")), json) ?? throw new InvalidDataException("桌面清单缺失。");
         ParseVersion(manifest.Version);
         if (manifest.ProtocolVersion != 1 || manifest.Rid != "win-x64" || expectedVersion is not null && manifest.Version != expectedVersion || !Regex.IsMatch(manifest.SourceCommit, "^[a-f0-9]{40}$")) throw new InvalidDataException("桌面清单平台、版本或源码提交无效。");
-        if (manifest.Files is null || RequiredFiles.Any(name => !manifest.Files.ContainsKey(name))) throw new InvalidDataException("桌面运行文件不完整。");
+        if (manifest.Files is null || RequiredFiles.Any(name => !manifest.Files.ContainsKey(name))) throw new InvalidDataException("桌面程序文件不完整。");
+        if (manifest.Runtime?.Framework != "Microsoft.NETCore.App" || manifest.Runtime.MinimumVersion != "10.0.0") throw new InvalidDataException("桌面 .NET 运行时要求无效。");
+        using (var runtime = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory, "agent-bridge-desktop.runtimeconfig.json"))))
+        {
+            var options = runtime.RootElement.GetProperty("runtimeOptions");
+            JsonElement[] frameworks;
+            if (options.TryGetProperty("frameworks", out var list)) frameworks = list.EnumerateArray().ToArray();
+            else if (options.TryGetProperty("framework", out var single)) frameworks = [single];
+            else frameworks = Array.Empty<JsonElement>();
+            if (!frameworks.Any(item => item.TryGetProperty("name", out var name) && name.GetString() == manifest.Runtime.Framework && item.TryGetProperty("version", out var version) && version.GetString() == manifest.Runtime.MinimumVersion)) throw new InvalidDataException("桌面 .NET 运行时配置与清单不一致。");
+        }
         var actual = EnumerateFiles(directory).Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/')).Where(name => name != "desktop-build.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (actual.Count != manifest.Files.Count || !actual.SetEquals(manifest.Files.Keys)) throw new InvalidDataException("桌面文件与清单不一致。");
         foreach (var (name, expected) in manifest.Files)

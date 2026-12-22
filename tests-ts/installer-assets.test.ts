@@ -285,6 +285,11 @@ test("Windows 旧安装迁移白名单同时识别新总包与两个旧包名", 
   }
 });
 
+test("安装器源码不再包含 WorkBuddy 或千问的五位 AID 生成特例", async () => {
+  const automatic = await readFile("installer/node/automatic.ts", "utf8");
+  assert.match(automatic, /\$\{id\}-\$\{randomInt\(36 \*\* 6\)/);
+  assert.doesNotMatch(automatic, /randomInt\(10000, 100000\)|`wb\$\{|`qw\$\{/);
+});
 
 test("Windows 新旧启动任务核验与单次授权迁移", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-startup-tasks.test.ps1"]);

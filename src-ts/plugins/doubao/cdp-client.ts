@@ -5,17 +5,24 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { AgentOperationError, errorDetails } from "../../agent";
 import type { AgentAttachment, AgentImage, AgentRequest, AgentResponse } from "../../agent";
+import { isInteraction, isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
 import { nativeTaskScript } from "./native-task";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import type { LayoutControl, LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
+import type { DoubaoLayoutEvidence } from "./layout-maintenance";
 
 export interface DoubaoClient {
+  pendingInteractionSessionId?(): string | undefined;
+  respondInteraction?(response: AgentInteractionResponse, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse>;
   recoverDraft?(signal?: AbortSignal): Promise<void>;
   desktopIdentity?(): Promise<LayoutIdentity | undefined>;
-  captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
+  captureLayout?(signal?: AbortSignal, operation?: LayoutOperation, allowDraft?: boolean): Promise<LayoutProfile["controls"] | undefined>;
+  captureLayoutEvidence?(signal?: AbortSignal): Promise<DoubaoLayoutEvidence | undefined>;
+  completeChat?(text: string, signal?: AbortSignal, conversationId?: string): Promise<AgentResponse>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft?: boolean): Promise<LayoutProbe>;
+  restoreArtifactPreview?(signal?: AbortSignal): Promise<boolean>;
   setLayoutProfile?(profile?: LayoutProfile): void;
 }
 
@@ -26,7 +33,8 @@ export interface DoubaoHistoryMessage { id?: string; role: "user" | "assistant";
 export interface DoubaoHistoryConversation { id: string; title: string; createdAt?: string; updatedAt?: string; messages: DoubaoHistoryMessage[]; truncated: boolean; }
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse>; createSession?(name?: string, signal?: AbortSignal): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
+export interface DoubaoTaskInteraction { mode?: "task-bound"; response?: AgentInteractionResponse; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse>; createSession?(name?: string, signal?: AbortSignal): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; dataDir?: string; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
 
 export function doubaoStreamErrorMessage(data: string): string {
@@ -283,11 +291,7 @@ export async function downloadDoubaoImage(address: string, fetchImpl: typeof fet
 
 const newSessionTestIds = ["create_office_task_button", "create_conversation_button"];
 
-function buildNewSessionProbe(control: LayoutControl): string {
-  return `(() => {
-    const nodes = [...document.querySelectorAll(${JSON.stringify(buildControlSelector(control))})];
-    const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"],[inert]');
-    const blocked = nodes.some(node => {
+const newSessionBlocked = `node => {
       let ancestor = node.closest('[disabled],[aria-disabled="true"]');
       // 新版侧栏禁止拖动排序，不代表其中的新建按钮不可点击；真实禁用仍须阻止。
       while (ancestor && ancestor !== node && !ancestor.hasAttribute('disabled')
@@ -295,7 +299,13 @@ function buildNewSessionProbe(control: LayoutControl): string {
         ancestor = ancestor.parentElement?.closest('[disabled],[aria-disabled="true"]');
       }
       return Boolean(ancestor);
-    });
+}`;
+
+function buildNewSessionProbe(control: LayoutControl): string {
+  return `(() => {
+    const nodes = [...document.querySelectorAll(${JSON.stringify(buildControlSelector(control))})];
+    const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"],[inert]');
+    const blocked = nodes.some(${newSessionBlocked});
     return { matches: nodes.length, visible: nodes.some(visible), blocked };
   })()`;
 }
@@ -342,16 +352,126 @@ export class DoubaoCdpClient implements DoubaoClient {
     const ok = state.valid && state.idle && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
     return { ok, reason: ok ? "豆包控件及原生页面通过只读检查" : "豆包页面、原生模块、草稿或控件唯一性未通过检查", controls };
   }
-  async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
+  async restoreArtifactPreview(signal?: AbortSignal): Promise<boolean> {
+    const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
+    requestSignal.throwIfAborted();
+    if (!this.connected()) return false;
+    const restored = await this.evaluate(`(() => {
+      if (!/^\\/chat\\/\\d+\\/?$/.test(location.pathname)
+        || !Array.isArray(window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'])
+        || window.__mab_doubao_request_id && window.__mab_doubao_result == null
+        || document.querySelector('button[aria-label="停止生成"],[data-testid="stop_button"]')) return false;
+      const buttons = [...document.querySelectorAll('[data-testid="right-panel-fullpage-toggle"]')]
+        .filter(node => ['恢复为侧栏', 'Restore to sidebar'].includes(node.getAttribute('aria-label'))
+          && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+          && !node.closest('[hidden],[aria-hidden="true"],[inert],[disabled],[aria-disabled="true"]'));
+      if (buttons.length !== 1) return false;
+      const pathname = location.pathname;
+      buttons[0].click();
+      return pathname;
+    })()`);
+    if (typeof restored !== "string") return false;
+    const deadline = Date.now() + Math.min(this.options.timeoutMs, 3_000);
+    while (Date.now() < deadline) {
+      requestSignal.throwIfAborted();
+      const ready = await this.evaluate(`(() => {
+        if (location.pathname !== ${JSON.stringify(restored)}) return false;
+        const inputs = [...document.querySelectorAll('[data-testid="chat_input_input"]')]
+          .filter(node => node.getClientRects().length > 0 && !node.closest('[hidden],[aria-hidden="true"],[inert]'));
+        return inputs.length === 1;
+      })()`);
+      if (ready === true) return true;
+      await sleep(100, requestSignal);
+    }
+    return false;
+  }
+  async captureLayout(signal?: AbortSignal, operation: LayoutOperation = "new-session", allowDraft = false): Promise<LayoutProfile["controls"] | undefined> {
     const identity = await this.desktopIdentity();
     if (!identity) return;
-    for (const testId of newSessionTestIds) {
+    const testIds = operation === "new-session" ? newSessionTestIds : [undefined];
+    for (const testId of testIds) {
       const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
         input: { attributes: { "data-testid": "chat_input_input" } },
-        "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } },
+        ...(testId ? { "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": testId } } } } : {}),
       } };
-      if ((await this.probeLayout(profile, "new-session", signal)).ok) return profile.controls;
+      if ((await this.probeLayout(profile, operation, signal, allowDraft)).ok) return profile.controls;
     }
+    signal?.throwIfAborted();
+    const controls = await this.evaluate(`(() => {
+      const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+        && !node.closest('[hidden],[aria-hidden="true"],[inert],[disabled],[aria-disabled="true"]');
+      const inputs = [...document.querySelectorAll('[data-testid],[role="textbox"]')].filter(node => {
+        const label = node.getAttribute('aria-label') || '';
+        const testId = node.getAttribute('data-testid') || '';
+        return visible(node) && /(?:chat|message|composer).*input|input.*(?:chat|message|composer)|消息输入|聊天输入|输入消息|输入问题/i.test(testId + ' ' + label)
+          && node.querySelectorAll('[contenteditable="true"]').length === 1;
+      });
+      if (inputs.length !== 1) return;
+      const input = inputs[0], testId = input.getAttribute('data-testid');
+      const controls = { input: { tag: input.tagName.toLowerCase(), attributes: testId ? { 'data-testid': testId }
+        : { role: 'textbox', 'aria-label': input.getAttribute('aria-label') } } };
+      if (${JSON.stringify(operation)} === 'new-session') {
+        const buttons = [...document.querySelectorAll('button,[role="button"]')].filter(node => visible(node)
+          && /^(新工作任务|新对话|新建对话|New (?:task|chat|conversation))$/i.test(node.getAttribute('aria-label') || ''));
+        if (buttons.length !== 1) return;
+        const button = buttons[0];
+        controls['new-session'] = { tag: button.tagName.toLowerCase(), attributes: { 'aria-label': button.getAttribute('aria-label') } };
+      }
+      return controls;
+    })()`) as LayoutProfile["controls"] | undefined;
+    signal?.throwIfAborted();
+    if (!controls) return;
+    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity,
+      revision: 1, min_plugin_version: "0.0.0", controls };
+    if ((await this.probeLayout(profile, operation, signal, allowDraft)).ok) return controls;
+  }
+  async captureLayoutEvidence(signal?: AbortSignal): Promise<DoubaoLayoutEvidence | undefined> {
+    signal?.throwIfAborted();
+    const evidence = await this.evaluate(`(() => {
+      const native = window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'];
+      if (!/^\\/chat(?:\\/\\d+)?\\/?$/.test(location.pathname) || !Array.isArray(native)
+        || window.__mab_doubao_request_id && window.__mab_doubao_result == null
+        || window.__mab_doubao_question
+        || document.querySelector('button[aria-label="停止生成"],[data-testid="stop_button"]')) return;
+      const blockedAction = ${newSessionBlocked};
+      const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+        && !node.closest('[hidden],[aria-hidden="true"],[inert]');
+      const attributes = node => {
+        const result = {};
+        for (const key of ['data-testid', 'role', 'contenteditable', 'aria-label']) {
+          const value = node.getAttribute(key);
+          if (value && value.length <= 64 && /^[\\p{L}\\p{N}_.: -]+$/u.test(value)) result[key] = value;
+        }
+        return result;
+      };
+      const ancestors = node => {
+        const result = [];
+        for (let parent = node.parentElement; parent && result.length < 3 && parent !== document.body; parent = parent.parentElement) {
+          const attrs = attributes(parent);
+          if (Object.keys(attrs).length) result.push({ tag: parent.tagName.toLowerCase(), attributes: attrs });
+        }
+        return result;
+      };
+      const inputNodes = [...document.querySelectorAll('[data-testid],[role="textbox"],[contenteditable="true"]')]
+        .filter(node => visible(node) && !node.closest('[disabled],[aria-disabled="true"]') && (node.getAttribute('role') === 'textbox' || node.matches('[contenteditable="true"]')
+          || node.querySelectorAll('[contenteditable="true"]').length === 1))
+        .filter(node => !node.closest('[data-testid="send_message"],[data-testid="receive_message"],[data-testid^="conversation-list"]'));
+      if (!inputNodes.length || inputNodes.length > 16 || inputNodes.some(node => (node.matches('[contenteditable="true"]') ? [node] : [...node.querySelectorAll('[contenteditable="true"]')]).some(editor => editor.innerText?.trim()))) return;
+      const inputs = inputNodes
+        .filter(node => node.matches('[contenteditable="true"]') || !node.innerText?.trim() && !node.querySelectorAll('button,[role="button"]').length)
+        .map(node => ({ tag: node.tagName.toLowerCase(), attributes: attributes(node), editable: node.matches('[contenteditable="true"]') || node.querySelectorAll('[contenteditable="true"]').length === 1,
+          inert: blockedAction(node), ancestors: ancestors(node) }));
+      const actions = [...document.querySelectorAll('button,[role="button"]')]
+        .filter(node => visible(node) && !blockedAction(node) && !node.closest('[data-testid^="conversation-list"],[role="tablist"],[data-testid="send_message"],[data-testid="receive_message"]'))
+        .map(node => ({ tag: node.tagName.toLowerCase(), attributes: attributes(node), inert: blockedAction(node), ancestors: ancestors(node) }))
+        .filter(item => item.attributes['data-testid'] || item.attributes['aria-label'])
+        .slice(0, 32);
+      if (!inputs.some(item => item.editable) || !actions.length) return;
+      const version = navigator.userAgent.match(/SamanthaDoubao\\/([0-9.]+)/)?.[1];
+      return { page: /^\\/chat\\/\\d+/.test(location.pathname) ? '/chat/:conversation' : '/chat', ...(version ? { version } : {}), inputs, actions };
+    })()`);
+    signal?.throwIfAborted();
+    return evidence as DoubaoLayoutEvidence | undefined;
   }
   private socket?: WebSocket;
   private connecting?: Promise<void>;
@@ -416,6 +536,7 @@ export class DoubaoCdpClient implements DoubaoClient {
   }
   async close(): Promise<void> {
     await this.cancel();
+    this.pendingTaskInteraction = undefined;
     this.socket?.close(); this.socket = undefined;
     for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已关闭"));
     this.pending.clear();
@@ -529,12 +650,41 @@ export class DoubaoCdpClient implements DoubaoClient {
     })()` : "window.__mab_doubao_blank_task?.read()");
     return typeof value === "string" && value ? value : undefined;
   }
-  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
-    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId, false, expectedBlankToken, onMessage));
+  private pendingTaskInteraction?: AgentInteraction;
+  pendingInteractionSessionId(): string | undefined { return this.pendingTaskInteraction?.sessionId; }
+  async respondInteraction(response: AgentInteractionResponse, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse> {
+    const run = this.queue.then(() => {
+      signal?.throwIfAborted();
+      const pending = this.pendingTaskInteraction;
+      if (!isInteractionResponse(response) || !pending || response.sessionId !== pending.sessionId || response.interactionId !== pending.interactionId || response.revision !== pending.revision) throw new Error("豆包授权已失效、已处理或与原会话不一致");
+      if (!pending.options.some(option => option.optionId === response.optionId)) throw new Error("豆包原生授权选项不存在，未确认");
+      this.pendingTaskInteraction = undefined;
+      return this.runComplete("原任务确认", signal, undefined, pending.sessionId, false, undefined, onMessage, { mode: "task-bound", response });
+    });
     this.queue = run.then(() => undefined, () => undefined);
     return run;
   }
-  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse> {
+    const run = this.queue.then(() => {
+      if (this.pendingTaskInteraction) throw new Error("豆包原任务正在等待结构化授权，普通正文不能代替确认");
+      return this.runComplete(text, signal, attachments, conversationId, false, expectedBlankToken, onMessage, interaction);
+    });
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+  async completeChat(text: string, signal?: AbortSignal, conversationId = ""): Promise<AgentResponse> {
+    const run = this.queue.then(async () => {
+      if (this.pendingTaskInteraction) throw new Error("豆包原任务正在等待结构化授权，不能启动其他任务");
+      const mode = this.options.mode, previousConversationId = this.conversationId;
+      try {
+        this.options.mode = "chat";
+        return await this.runComplete(text, signal, undefined, conversationId);
+      } finally { this.options.mode = mode; this.conversationId = previousConversationId; }
+    });
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse> {
     validateAttachments(attachments);
     for (const item of attachments ?? []) {
       if (item.contentType.toLowerCase().startsWith("video/")) throw new Error("豆包桌面端不支持视频附件输入");
@@ -546,7 +696,8 @@ export class DoubaoCdpClient implements DoubaoClient {
     if (requestSignal.aborted) throw new Error("请求已取消");
     const target = conversationId ?? this.conversationId;
     const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
-    const body = requestBody(text, target, this.options.botId, this.options.pluginList, uploaded, this.options.mode);
+    const originalBody = requestBody(text, target, this.options.botId, this.options.pluginList, uploaded, this.options.mode);
+    const body = interaction ? JSON.stringify({ ...JSON.parse(originalBody), bridge_interaction: interaction }) : originalBody;
     let attempts = 1;
     const requestId = JSON.parse(body).option.unique_key as string;
     let deadline = Date.now() + this.options.timeoutMs;
@@ -626,7 +777,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       }
       if (progress?.requestId === requestId && typeof progress.reply === "string" && !text.trim().startsWith(progress.reply.trim())) await forward(cleanDoubaoReply(progress.reply, text));
       if (typeof result !== "string") continue;
-      const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean; waitingForInput?: boolean; interactionId?: string };
+      const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean; waitingForInput?: boolean; interactionId?: string; interaction?: unknown };
       if (parsed.requestId && parsed.requestId !== requestId) continue;
       if (parsed.failed) {
         const failure = parsed.reason ?? `豆包任务失败${parsed.errorCode ? `（错误码 ${parsed.errorCode}）` : ""}`;
@@ -645,8 +796,12 @@ export class DoubaoCdpClient implements DoubaoClient {
         if (!parsed.conversationId || !parsed.reply?.trim()) throw new Error("DOUBAO_INTERACTION_INVALID：待答交互缺少会话标识或题目，不能作为任务完成返回");
         this.options.logger?.warn("豆包等待用户选择（交互回传）：会话 " + parsed.conversationId + "，交互 " + parsed.interactionId + "；题目已交给原通道回传，原任务未取消");
         this.conversationId = parsed.conversationId;
+        if (interaction?.mode === "task-bound") {
+          if (!isInteraction(parsed.interaction) || parsed.interaction.sessionId !== parsed.conversationId) throw new Error("DOUBAO_INTERACTION_INVALID：原生授权无法安全映射，原任务未完成，请在豆包桌面处理");
+          this.pendingTaskInteraction = parsed.interaction;
+        }
         if (forwardFailure) throw forwardFailure;
-        return { text: parsed.reply, sessionId: parsed.conversationId };
+        return { text: parsed.reply, sessionId: parsed.conversationId, ...(this.pendingTaskInteraction ? { interaction: this.pendingTaskInteraction } : {}) };
       }
       let artifacts = permissionRequestAttempted ? [] : parsed.artifacts ?? [];
       if (!permissionRequestAttempted && (parsed.pending || parsed.expectVideo)) {

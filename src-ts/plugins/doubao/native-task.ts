@@ -1,7 +1,19 @@
 // shortcut: 依赖桌面端原生模块导出，豆包升级接口后需重新校验；接口缺失时拒绝发送。
 export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getRequestUrl) => {
+  const response = body.bridge_interaction?.response;
+  const failInteraction = reason => { window.__mab_doubao_result = JSON.stringify({ failed: true, requestId: body.option.unique_key, reason }); };
   const waiting = window.__mab_doubao_question;
   if (waiting && !window.__mab_doubao_controller?.signal.aborted) {
+    const snapshot = waiting.snapshot;
+    if (waiting.taskBound || response) {
+      if (!response) { failInteraction('豆包原任务正在等待结构化授权，普通正文不能代替确认'); return; }
+      if (!snapshot || response.sessionId !== snapshot.sessionId || body.client_meta.conversation_id !== snapshot.sessionId || response.interactionId !== snapshot.interactionId || response.revision !== snapshot.revision) { failInteraction('豆包授权凭证已失效或与原会话不一致，未确认'); return; }
+      const index = snapshot.options.findIndex(option => option.optionId === response.optionId);
+      if (index < 0) { failInteraction('豆包原生授权选项不存在，未确认'); return; }
+      // 提交前消费快照；回执未知时不能再次执行授权动作。
+      waiting.snapshot = undefined;
+      body.bridge_interaction.answer = String(index + 1);
+    }
     window.__mab_doubao_result = null;
     window.__mab_doubao_request_id = body.option.unique_key;
     waiting.resume(body).catch(error => {
@@ -9,6 +21,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     });
     return;
   }
+  if (response) { failInteraction('豆包授权已处理或原任务不存在，未发送新任务'); return; }
   window.__mab_doubao_controller?.abort();
   const controller = new AbortController();
   window.__mab_doubao_controller = controller;
@@ -16,6 +29,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   window.__mab_doubao_request_id = body.option.unique_key;
   let progressSequence = 0;
   let activeRequestId = body.option.unique_key;
+  const taskBound = body.bridge_interaction?.mode === 'task-bound';
+  let interactionRevision = 0;
   window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: progressSequence };
   window.__mab_doubao_result = null;
   const finish = result => {
@@ -153,18 +168,27 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const submittedQuestions = new Set();
     let expectVideo = false, conversationId = body.client_meta.conversation_id, replyPrefix = '';
     const holdQuestion = pending => {
+      pending.taskBound = taskBound;
       pending.answered = new Promise(resolve => {
         pending.release = () => { controller.signal.removeEventListener('abort', pending.release); resolve(); };
         controller.signal.addEventListener('abort', pending.release, { once: true });
       });
       window.__mab_doubao_question = pending;
     };
+    const showQuestion = (pending, prompt, labels) => {
+      if (!labels.length || labels.length > 32 || labels.some(label => typeof label !== 'string' || !label || label.length > 1000) || typeof prompt !== 'string' || !prompt || prompt.length > 6000) {
+        return;
+      }
+      const revision = body.option.unique_key + ':' + (++interactionRevision);
+      pending.snapshot = { interactionId: revision, revision, sessionId: conversationId, prompt, options: labels.map((label, index) => ({ optionId: revision + ':' + index, label })) };
+      return pending.snapshot;
+    };
     const answerText = next => {
       if (next.client_meta.conversation_id !== conversationId) throw Error('豆包原任务正在等待另一会话的用户回答，未取消或发送新任务');
       activeRequestId = next.option.unique_key;
       replyPrefix = visibleReply(true);
       if (next.messages.some(message => message.content_block.some(block => block.block_type !== 10000))) throw Error('请先用文字回答当前问题，附件未提交');
-      return readTexts(next.messages.map(message => message.content_block)).join('\n').trim();
+      return next.bridge_interaction?.answer || readTexts(next.messages.map(message => message.content_block)).join('\n').trim();
     };
     const ask = block => {
       const question = block.content?.interaction_ask_block;
@@ -175,8 +199,9 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       const show = () => {
         const current = question.questions[index];
         const options = (current.options || []).map((option, i) => (i + 1) + '. ' + option.label + (option.description ? '：' + option.description : ''));
-        const questionText = [current.title, ...options, '请在当前 AUN 对话回复选项编号或答案，原任务正在等待你的选择。'].filter(Boolean).join('\n');
-        finish({ ok: true, waitingForInput: true, interactionId: question.clarify_id, conversationId, reply: [visibleReply(), questionText].filter(Boolean).join('\n\n') });
+        const questionText = [current.title, ...options, taskBound ? '请使用当前 AUN 授权卡片选择，原任务正在等待你的决定。' : '请在当前 AUN 对话回复选项编号或答案，原任务正在等待你的选择。'].filter(Boolean).join('\n');
+        const interaction = showQuestion(pending, current.title, (current.options || []).map(option => option.label + (option.description ? '：' + option.description : '')));
+        finish({ ok: true, waitingForInput: true, interactionId: question.clarify_id, conversationId, interaction, reply: [visibleReply(), questionText].filter(Boolean).join('\n\n') });
       };
       const pending = { id: question.clarify_id, controller, async resume(next) {
         const text = answerText(next);
@@ -209,11 +234,16 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       const context = quick.decision_context ?? quick.decisionContext;
       const items = quick.items.map(item => ({ ...item, action_type: Number(item.action_type ?? item.actionType), schema_payload: item.schema_payload ?? item.schemaPayload, extra_params: item.extra_params ?? item.extraParams }));
       let unknownSubmission = false;
-      const show = () => finish({ ok: true, waitingForInput: true, interactionId: block.block_id, conversationId, reply: [visibleReply(), [
-        context?.title, context?.content, quick.guide_text ?? quick.guideText,
+      const show = () => {
+        const prompt = [context?.title, context?.content, quick.guide_text ?? quick.guideText].filter(Boolean).join('\n');
+        const labels = items.map((item, i) => item.text || '选项 ' + (i + 1));
+        const interaction = showQuestion(pending, prompt, labels);
+        finish({ ok: true, waitingForInput: true, interactionId: block.block_id, conversationId, interaction, reply: [visibleReply(), [
+        prompt,
         ...items.map((item, i) => (i + 1) + '. ' + (item.text || '选项 ' + (i + 1))),
-        '请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。',
+        taskBound ? '请使用当前 AUN 授权卡片选择，原任务正在等待你的决定。' : '请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。',
       ].filter(Boolean).join('\n')].filter(Boolean).join('\n\n') });
+      };
       const pending = { id: block.block_id, controller, async resume(next) {
         const text = answerText(next);
         if (unknownSubmission) throw Error('DOUBAO_INTERACTION_RESULT_UNKNOWN：上次选项提交状态未知，保留原任务，未重复执行');

@@ -408,6 +408,103 @@ test("本机布局无需发布 AID 即可生成并在重启后优先读取", asy
   } finally { service.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("豆包自维护候选通过本机布局服务校验并持久化，不依赖发布源", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-self-maintained-"));
+  const localIdentity: LayoutIdentity = { ...identity, pluginId: "doubao", desktopVersion: "2.40.20" };
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.62-test.20261222.1" });
+  const dataDir = join(root, "plugin-data");
+  const binding = service.bind("doubao", dataDir);
+  const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity: localIdentity, revision: 98,
+    min_plugin_version: "0.0.0", controls: { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { "data-testid": "create_conversation_button" } } } };
+  try {
+    const saveLocal = (binding.context as any).saveLocal;
+    assert.equal(typeof saveLocal, "function", "缺少受限的本机候选保存入口");
+    const saved = await saveLocal(profile);
+    assert.equal(saved.profile.revision, 1, "本机 revision 由服务端管理");
+    assert.equal(saved.profile.min_plugin_version, "1.0.62-test.20261222.1");
+    assert.match(saved.sha256, /^[a-f0-9]{64}$/);
+    const resolved = await binding.context.resolve(localIdentity);
+    assert.equal(resolved.candidates[0].source, "local");
+    assert.deepEqual(resolved.candidates[0].profile.controls, profile.controls);
+    await assert.rejects(saveLocal({ ...profile, identity: { ...localIdentity, pluginId: "workbuddy" } }), /自身 plugin ID/);
+    await assert.rejects(saveLocal({ ...profile, controls: { input: { attributes: { onclick: "不允许的属性" } } } }), /布局/);
+    const cancelled = new AbortController(); cancelled.abort(new Error("测试保存取消"));
+    await assert.rejects(saveLocal(profile, cancelled.signal), /测试保存取消/);
+    assert.equal((await binding.context.resolve(localIdentity)).candidates[0].sha256, saved.sha256, "拒绝非法或取消的保存后仍保留旧候选");
+    service.close();
+    const restarted = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.62-test.20261222.1" });
+    try {
+      const next = restarted.bind("doubao", dataDir);
+      assert.equal((await next.context.resolve(localIdentity)).candidates[0].sha256, saved.sha256);
+    } finally { restarted.close(); }
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("并发保存豆包自维护布局时 revision 串行递增", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-local-concurrent-save-"));
+  const localIdentity: LayoutIdentity = { ...identity, pluginId: "doubao", desktopVersion: "2.40.20" };
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.62-test.20261222.1" });
+  const binding = service.bind("doubao", join(root, "plugin-data"));
+  const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity: localIdentity, revision: 1,
+    min_plugin_version: "0.0.0", controls: { input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { "data-testid": "create_conversation_button" } } } };
+  let enterFirstSave!: () => void, releaseFirstSave!: () => void, secondRead!: () => void;
+  const firstSaveEntered = new Promise<void>(resolve => { enterFirstSave = resolve; });
+  const firstSaveGate = new Promise<void>(resolve => { releaseFirstSave = resolve; });
+  const secondReadComplete = new Promise<void>(resolve => { secondRead = resolve; });
+  const local = (service as any).bindings.get("doubao").local;
+  const originalRead = local.read.bind(local), originalSave = local.save.bind(local);
+  let readCount = 0, saveCount = 0;
+  local.read = async (...args: any[]) => {
+    const index = ++readCount;
+    const result = await originalRead(...args);
+    if (index === 2) secondRead();
+    return result;
+  };
+  local.save = async (...args: any[]) => {
+    if (++saveCount === 1) { enterFirstSave(); await firstSaveGate; }
+    return originalSave(...args);
+  };
+  try {
+    const saveLocal = binding.context.saveLocal!;
+    const first = saveLocal(profile);
+    await firstSaveEntered;
+    const second = saveLocal(profile);
+    if (readCount === 2) await secondReadComplete;
+    releaseFirstSave();
+    const saved = await Promise.all([first, second]);
+    assert.deepEqual(saved.map(item => item.profile.revision), [1, 2]);
+    assert.equal((await binding.context.resolve(localIdentity)).candidates[0].profile.revision, 2);
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("本机采集等待桌面任务时，自维护保存不会反向等待采集队列", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-local-save-lock-"));
+  const service = new DesktopLayoutService({ stateDir: root, pluginVersion: () => "1.0.62-test.20261222.1" });
+  const localIdentity: LayoutIdentity = { ...identity, pluginId: "doubao", desktopVersion: "2.40.20" };
+  const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity: localIdentity, revision: 1,
+    min_plugin_version: "0.0.0", controls: { input: { attributes: { role: "textbox" } } } };
+  let entered!: () => void, release!: () => void;
+  const inspecting = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const binding = service.bind("doubao", join(root, "plugin-data"), {
+    operations: ["chat"], versions: async () => ({ running: localIdentity }),
+    inspect: async () => { entered(); await gate; return { state: "idle", identity: localIdentity, controls: profile.controls }; },
+    probe: async () => ({ ok: true, reason: "通过", controls: {} }),
+  });
+  const capture = service.captureLocal("doubao");
+  let saving: ReturnType<NonNullable<typeof binding.context.saveLocal>> | undefined;
+  try {
+    await inspecting;
+    const captureQueue = (service as any).localCaptureQueue;
+    saving = binding.context.saveLocal!(profile);
+    assert.equal((service as any).localCaptureQueue, captureQueue, "采集等待桌面队列时，文件保存必须独立串行");
+    const saved = await saving;
+    assert.equal(saved.profile.revision, 1);
+    release();
+    assert.equal((await capture).profile.revision, 2);
+  } finally { release(); await capture.catch(() => {}); await saving?.catch(() => {}); service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("本机采集期间停止插件不保存候选，低版本插件不读取新布局", async () => {
   const root = await mkdtemp(join(tempBase!, "desktop-layout-local-revoke-"));
   const dataDir = join(root, "plugin-data");

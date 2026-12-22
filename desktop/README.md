@@ -14,7 +14,7 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 开发期可额外传入 `--node <Node可执行文件>`、`--entry <编译后的installer/node/entry.js>`。优先使用显式安装目录，其次使用程序相邻的维护入口，再尝试本用户标准安装位置和 `~/.agent-bridge/paths.json`，避免解压版调用另一套旧 CLI。路径通过参数列表传递，不使用 shell 拼接。
 
-窗口提供桥接身份、桌面 Agent、诊断与设置三个页面。首次初始化、打开桌面或重新扫描时，会为已发现且尚未关联的程序创建短 AID 并关联，Owner 为 Bridge。MSI 安装初始化会检查实时连接，未就绪时复用“重启并连接”恢复对应客户端，使用后台分配的调试端口；请在安装前保存工作。日常打开桌面或重新扫描的自动关联不重启客户端。上述过程均不发送测试聊天，消息测试由桌面 Agent 页单独执行。已有关联与手动取消关联的选择保留。手动接入仍需确认选择与重启许可，手选程序位置也需确认后才保存。
+窗口提供桥接身份、好友与申请、桌面 Agent、诊断与设置、通话记录页面。首次初始化、打开桌面或重新扫描时，会为已发现且尚未关联的程序创建短 AID 并关联，Owner 为 Bridge。MSI 安装初始化会检查实时连接，未就绪时复用“重启并连接”恢复对应客户端，使用后台分配的调试端口；请在安装前保存工作。日常打开桌面或重新扫描的自动关联不重启客户端。上述过程均不发送测试聊天，消息测试由桌面 Agent 页单独执行。已有关联与手动取消关联的选择保留。手动接入仍需确认选择与重启许可，手选程序位置也需确认后才保存。
 
 已发现的程序按行显示，已关联的 Agent 自动勾选，可取消关联；未发现程序不显示。已关联项目不会重复作为新建或绑定任务提交。未关联项目默认不勾选，刷新和重新扫描会同步后台实际关联。
 
@@ -30,17 +30,24 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 关闭窗口收起到托盘。托盘提供后台启停、扫描、复制 AID、日志和登录启动设置，以及“仅退出桌面”和“停止后台并退出”。长任务由维护 CLI 独立执行，桌面退出不会结束任务；重新打开后回读进度。取消会请求执行器在安全阶段停止，不强杀正在切换安装的进程。
 
-## 自包含构建
+## 通话记录
+
+“通话记录”按表格显示经过本机后台的入站、出站和本机调用，包含来源、目标、请求与回复预览、状态、开始时间、耗时和可读取的结构化积分。支持刷新、分页和只读详情，可复制请求、最终回复、关联 ID 与附件元数据。WorkBuddy 实际消费为 0 时显示 0；字段不可读或多条完成消息的积分不完整时显示未知，不从正文或原价推算消费。
+
+记录保存在后台状态目录的 `calls.json`，最多保留最近 4096 条且不超过 32 MiB；请求、回复各最多 60000 字符，详情注明截断。历史记录不自动补录，未经过本机的远端调用不在本表。记录写入失败会留后台错误日志，原调用继续返回实际结果。AID 直接调用也在执行端本地记账，无需为记录强制增加 Bridge 转发；发起端未收到结构化积分时保持未知。
+
+## 桌面与运行时分开构建
 
 先提交源码，再运行：
 
 ```sh
 node scripts/build-desktop.mjs --dotnet <dotnet路径> --rid win-x64 --output <空输出目录>
 node scripts/build-desktop-portable.mjs --desktop <桌面发布目录> --runtime <Windows Node目录> --native-helper <windows-host.exe> --dependencies <维护依赖node_modules目录> --mobile <手机共享载荷目录> --output <空便携目录>
-node scripts/build-installer.mjs --source-commit <当前完整提交> --installer-version <新MSI版本> --native-helper <windows-host.exe> --desktop-portable <完整便携目录>
+node scripts/build-desktop-npm.mjs <桌面发布目录> <空npm包目录> <完整便携目录>
+node scripts/build-installer.mjs --source-commit <当前完整提交> --installer-version <新MSI版本> --native-helper <windows-host.exe> --output <新版.msi>
 ```
 
-MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含维护依赖和手机共享服务端的 `--desktop-portable`，裸 `--desktop` 会被拒绝；不提供桌面载荷时保留原在线安装向导路径。开始菜单与安装配置入口打开桌面；安装和升级可分别选择创建开始菜单、桌面快捷方式，默认均勾选，静默安装以 `BRIDGE_CREATE_STARTMENU=0|1`、`BRIDGE_CREATE_DESKTOP=0|1` 控制。MSI 保留修复与卸载，升级清理本工程旧“管理器”入口。二进制为 `agent-bridge-desktop.exe`，发布目录含 .NET 运行时，无需用户额外安装 .NET。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
+MSI 需要 Windows、WiX 和既有辅助程序。桌面 npm 包需要先构建包含维护依赖和手机共享服务端的完整便携配套，再生成 `setup.zip`。MSI 只携带下载引导，不接受 `--desktop`、`--desktop-portable` 或 Node 归档等内嵌载荷；安装时下载最新桌面包及所需运行时。开始菜单与安装配置入口打开桌面；安装和升级可分别选择创建开始菜单、桌面快捷方式，默认均勾选，静默安装以 `BRIDGE_CREATE_STARTMENU=0|1`、`BRIDGE_CREATE_DESKTOP=0|1` 控制。MSI 保留修复与卸载，升级清理本工程旧“管理器”入口。二进制为 `agent-bridge-desktop.exe`，桌面使用依赖框架的发布方式，不携带 .NET Runtime。在线 MSI 复用已有的 x64 .NET 10，缺少时下载官方 Runtime（不下载 SDK），私有依赖放在程序目录 `dotnet-runtime/`，不进入 MSI 或桌面 npm 包，卸载时保留该依赖；Node.js 仍位于 `runtime/` 并随本工程一起维护。原桌面快捷方式和登录启动保持不变。桌面更新只为自身子进程设置运行时路径，不修改用户全局 .NET 环境。清单核对源码提交、桌面源码和全部发布文件哈希，拒绝混入旧文件。
 
 `--tray` 表示登录后收起；`--close-for-update` 只向同用户、同安装/状态作用域的桌面请求退出并等待，供 MSI 释放文件。后台继续由原 CLI 管理。
 
@@ -63,6 +70,8 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面版本必须使用包含�
 | `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
 | `cancel` | `{ "taskId": "任务凭证" }` | 请求执行器安全停止，返回最新 `task` |
 | `start`、`stop`、`restart` | `{}` | 通过既有维护逻辑启停后台，返回状态 |
+| `calls-list` | `{ "page": 1 }`，页码可省略 | 返回本机通话预览、页码和总数；后台需运行 |
+| `calls-read` | `{ "id": "调用ID" }` | 返回单条通话详情 |
 | `autostart` | `{ "enabled": true }` | 核验并修改本工程后台登录任务，返回回读值；桌面自身登录入口由 C# 同步设置 |
 
 `onboard` 示例：

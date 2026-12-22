@@ -18,7 +18,6 @@ interface InspectionOptions { launch?: (id: string) => Promise<void>; now?: () =
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 4096);
-class InspectionDeadline extends Error { constructor() { super("巡检观察窗口已截止，未重发请求。"); } }
 
 export function validateInspectionInput(operation: string, input: unknown): Record<string, any> {
   const allowed: Record<string, string[]> = { "inspection-status": [], "inspection-configure": ["enabled", "time", "aids"], "inspection-run": ["aids"], "inspection-tick": [] };
@@ -26,13 +25,6 @@ export function validateInspectionInput(operation: string, input: unknown): Reco
   if (operation === "inspection-configure" && (typeof input.enabled !== "boolean" || typeof input.time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error("巡检配置参数需为启用开关及 HH:mm 时间。");
   if (input.aids !== undefined && (!Array.isArray(input.aids) || !input.aids.length || input.aids.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid) || aid.length > 254) || new Set(input.aids).size !== input.aids.length)) throw new Error("请选择至少一个有效且不重复的巡检目标。");
   return input;
-}
-
-async function within<T>(work: Promise<T>, deadline: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new InspectionDeadline()), Math.max(0, deadline - Date.now())); })]);
-  } finally { if (timer) clearTimeout(timer); }
 }
 
 /** 每个目标独立话题、一次发送；存储与互斥作用域随用户状态目录保留。 */
@@ -165,38 +157,44 @@ export class DesktopInspection {
       return this.status();
     });
   }
-  private async inspect(agent: InspectionAgent, persist: (agent?: InspectionAgent) => Promise<void>, deadline: number): Promise<void> {
-    let attempted = false, uncertain = false, observed = false, lastReplyAt = 0;
+  private async inspect(agent: InspectionAgent, persist: (agent?: InspectionAgent) => Promise<void>): Promise<void> {
+    let attempted = false, uncertain = false, observed = false, lastReplyAt = 0, streaming = false, streamed = false;
+    let deadline = Date.now() + this.timeoutMs;
     const replies = new Map<string, { text: string; timestamp: number }>();
     try {
-      const created = await within(this.chat.run("chat-create", { peerAid: agent.aid, name: "每日巡检 " + this.date().day + " " + agent.batchId!.slice(0, 6) }), deadline);
+      const created = await this.chat.run("chat-create", { peerAid: agent.aid, name: "每日巡检 " + this.date().day + " " + agent.batchId!.slice(0, 6) });
       validateChatInput("chat-read", { peerAid: agent.aid, threadId: created?.thread?.threadId });
       if (created.thread.peerAid !== agent.aid) throw new Error("巡检话题不属于目标 Agent。");
       agent.threadId = created.thread.threadId; await persist(agent);
       attempted = true;
       try {
-        const sent = await within(this.chat.run("chat-send", { batchId: agent.batchId, text: agent.question, targets: [{ peerAid: agent.aid, threadId: agent.threadId }] }), deadline);
+        const sent = await this.chat.run("chat-send", { batchId: agent.batchId, text: agent.question, targets: [{ peerAid: agent.aid, threadId: agent.threadId }] });
         const outcome = sent?.results?.find((item: any) => item.peerAid === agent.aid && item.threadId === agent.threadId);
         if (!outcome || !["pending", "completed", "unknown", "failed"].includes(outcome.status)) throw new Error("巡检发送回执无效。");
         if (outcome.status === "failed") { agent.status = "error"; agent.error = outcome.error ?? "消息发送失败。"; return; }
         if (outcome.status === "unknown") { uncertain = true; agent.error = String(outcome.error ?? "消息投递状态未知，不会重发。").slice(0, 4096); }
       } catch (error) { uncertain = true; agent.error = message(error); }
       await persist(agent);
-      while (Date.now() < deadline) {
+      deadline = Date.now() + this.timeoutMs;
+      while (streaming || Date.now() < deadline) {
         try {
-          const read = await within(this.chat.run("chat-read", { peerAid: agent.aid, threadId: agent.threadId }), deadline);
+          const read = await this.chat.run("chat-read", { peerAid: agent.aid, threadId: agent.threadId });
           if (read?.thread?.peerAid !== agent.aid || read.thread.threadId !== agent.threadId || !Array.isArray(read.messages)) throw new Error("巡检查询返回了不一致的话题。");
           const turn = read.messages.find((item: any) => item.role === "user" && item.id === agent.batchId && item.text === agent.question);
           observed ||= !!turn;
+          const wasStreaming = streaming;
+          streaming = turn?.streaming === true;
+          streamed ||= streaming || turn?.streamed === true;
+          if (wasStreaming && !streaming) deadline = Date.now() + this.timeoutMs;
           const currentReplies = read.messages.filter((item: any) => item.role === "assistant" && typeof item.text === "string"
-            && typeof item.id === "string" && item.id.startsWith(agent.batchId + ":") && Number.isFinite(item.timestamp) && item.timestamp <= deadline);
+            && typeof item.id === "string" && item.id.startsWith(agent.batchId + ":") && Number.isFinite(item.timestamp));
           let newReply = false;
           for (const reply of currentReplies) if (!replies.has(reply.id)) {
             replies.set(reply.id, { text: reply.text, timestamp: reply.timestamp }); newReply = true;
           }
           if (newReply) {
-            lastReplyAt = Date.now(); agent.replies = [...replies.values()].map(reply => reply.text);
-            agent.reply = turn?.streaming ? agent.replies.join("") : agent.replies.at(-1)!; await persist(agent);
+            lastReplyAt = Date.now(); deadline = lastReplyAt + this.timeoutMs; agent.replies = [...replies.values()].map(reply => reply.text);
+            agent.reply = streamed ? agent.replies.join("") : agent.replies.at(-1)!; await persist(agent);
           }
           if (turn?.status === "failed") { agent.status = "error"; agent.error = String(turn.error ?? "消息处理失败。").slice(0, 4096); return; }
           const latest = [...replies.values()].at(-1);
@@ -205,17 +203,18 @@ export class DesktopInspection {
           }
           if (!turn || turn.status === "unknown" || read.error) { uncertain = true; agent.error = String(read.error ?? turn?.error ?? "原发送结果未知，不会重发。").slice(0, 4096); }
         } catch (error) {
-          if (error instanceof InspectionDeadline && observed) break;
+          if (streaming) deadline = Date.now() + this.timeoutMs;
+          streaming = false;
           uncertain = true; agent.error = message(error);
         }
         await persist(agent);
-        if (Date.now() < deadline) await delay(Math.min(this.pollMs, deadline - Date.now()));
+        if (streaming || Date.now() < deadline) await delay(this.pollMs);
       }
-      if (agent.replies?.length && observed) {
+      if (agent.replies?.length && observed && !streamed) {
         agent.status = agent.reply === agent.expected ? "passed" : "wrong"; delete agent.error; return;
       }
       agent.status = uncertain ? "unknown" : "timeout";
-      agent.error ??= uncertain ? "发送或查询证据不足，无法判定目标结果；不会重发。" : "180 秒观察窗口内没有收到本批次的认证回复。";
+      agent.error ??= uncertain ? "发送或查询证据不足，无法判定目标结果；不会重发。" : `连续 ${Math.ceil(this.timeoutMs / 1000)} 秒没有新的认证回包，且未处于流式生成状态。`;
     } catch (error) { agent.status = attempted ? "unknown" : "error"; agent.error = message(error); }
   }
   async work(id: string): Promise<void> {
@@ -223,14 +222,13 @@ export class DesktopInspection {
     await this.tasks.work(id, async () => {
       const report = await this.report(id);
       if (report.finishedAt !== undefined || report.agents.length) throw new Error("原巡检批次已经开始，不会重复执行。");
-      const deadline = Date.now() + this.timeoutMs;
       let writes = Promise.resolve();
       const persist = (agent?: InspectionAgent) => {
         const snapshot: InspectionReport = structuredClone(report), savedAgent = agent && structuredClone(agent);
         writes = writes.then(() => this.save(snapshot, savedAgent)); return writes;
       };
       try {
-        const listed = await within(this.chat.run("chat-list", {}), deadline);
+        const listed = await this.chat.run("chat-list", {});
         if (!Array.isArray(listed?.agents)) throw new Error("巡检无法读取当前绑定 Agent。");
         if (report.aids !== undefined) validateInspectionInput("inspection-run", { aids: report.aids });
         const seen = new Set<string>();
@@ -242,7 +240,7 @@ export class DesktopInspection {
             question: `一次性聊天巡检：请计算 ${left}+${right}，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ${code}。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。` };
         });
         await persist();
-        await Promise.all(report.agents.map(async agent => { await this.inspect(agent, persist, deadline); await persist(agent); }));
+        await Promise.all(report.agents.map(async agent => { await this.inspect(agent, persist); await persist(agent); }));
       } catch (error) {
         report.error = message(error);
         for (const agent of report.agents) if (agent.status === "pending") { agent.status = "unknown"; agent.error = report.error; }
@@ -255,12 +253,11 @@ export class DesktopInspection {
 
 export async function inspectionWorker(context: Paths, runId: string): Promise<void> {
   DesktopTasks.assertId(runId);
-  const started = Date.now();
   const address = await readJson<any>(join(context.state, "daemon-address.json"));
   if (!object(address) || address.host !== undefined && !["127.0.0.1", "localhost", "::1", "0.0.0.0", "::"].includes(address.host)) throw new Error("巡检后台状态文件未指向本机服务。");
-  const api = new BridgeApi(address.port, AbortSignal.timeout(180_000));
+  const api = new BridgeApi(address.port);
   if ((await api.request<any>("/api/health", "GET", undefined, 3000)).status !== "ok") throw new Error("巡检后台健康检查未通过。");
-  await new DesktopInspection(new DesktopChat(api, context), context, { timeoutMs: Math.max(1, 180_000 - (Date.now() - started)) }).work(runId);
+  await new DesktopInspection(new DesktopChat(api, context), context).work(runId);
 }
 export async function desktopInspectionMain(context: Paths = paths(), argv = process.argv.slice(2)): Promise<void> {
   if (argv.length !== 2 || argv[0] !== "--run") throw new Error("用法：node desktop-inspection.js --run <巡检编号>");
