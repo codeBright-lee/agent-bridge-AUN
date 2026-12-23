@@ -6,7 +6,7 @@ import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, P
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 import { findChatgptExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { recoverDesktop, retainDesktop } from "../desktop-runtime";
+import { readDesktopPort, recoverDesktop, retainDesktop, writeDesktopPort } from "../desktop-runtime";
 import { createChatgptAbilities } from "./ability";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
@@ -150,8 +150,10 @@ export class ChatgptPlugin {
       : ["local", port(config.localCdpPort, 9230)]));
     await this.store.load();
     this.failure = undefined;
+    const preferredPort = port(config.localCdpPort, 9230);
+    let activePort = ssh || this.options.client ? preferredPort : await readDesktopPort(context.dataDir, preferredPort);
     this.client = this.options.client ?? new ChatgptCdpClient({
-      port: port(config.localCdpPort, 9230),
+      port: activePort,
       dataDir: context.dataDir,
       timeoutMs: typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 30_000,
       connectionTimeoutMs: typeof config.startupTimeoutMs === "number" && config.startupTimeoutMs > 0 ? config.startupTimeoutMs : 30_000,
@@ -172,7 +174,6 @@ export class ChatgptPlugin {
       ? await findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined)
       : undefined;
     const desktop = context.desktop;
-    let activePort = port(config.localCdpPort, 9230);
     const startupTimeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     this.reconnect = async () => {
       try { await this.client!.connect(); }
@@ -180,7 +181,7 @@ export class ChatgptPlugin {
         if (!desktopExecutable) throw first;
         await (desktop ?? { recover: recoverDesktop }).recover({
           executable: desktopExecutable, preferredPort: activePort, ownedProcess: this.ownedProcess,
-          args: port => [`--remote-debugging-port=${port}`], beforeLaunch: port => { activePort = port; this.client!.setPort?.(port); },
+          args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
           connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
           onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
         });
@@ -200,7 +201,7 @@ export class ChatgptPlugin {
         try {
           await (desktop ?? { recover: recoverDesktop }).recover({
             executable: desktopExecutable, preferredPort: activePort,
-            args: port => [`--remote-debugging-port=${port}`], beforeLaunch: port => { activePort = port; this.client!.setPort?.(port); },
+            args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
             connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
             onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
           });

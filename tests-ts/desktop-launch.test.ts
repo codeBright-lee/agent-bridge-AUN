@@ -309,14 +309,14 @@ test("Windows 桌面清理覆盖无 CDP 参数的旧主进程并排除渲染进�
   assert.doesNotMatch(script, /\$isQwen/);
 });
 
-test("WorkBuddy 保留有效 CDP 时只清理其它 Remote 实例，其它客户端沿用原规则", async () => {
+for (const fileName of ["WorkBuddy.exe", "QwenWorkCN.exe", "DeepSeek Harness.exe", "Doubao.exe", "ZCode.exe", "ChatGPT.exe"]) test(`${fileName} 保留有效 CDP 时只清理 Remote 重复实例`, async () => {
   let script = "";
-  await terminateWindowsDesktop("C:\\Programs\\WorkBuddy\\WorkBuddy.exe", 9229, "win32", async (_file, args) => {
+  await terminateWindowsDesktop(`C:\\Programs\\Client\\${fileName}`, 9229, "win32", async (_file, args) => {
     script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
     return { stdout: "[]" };
   });
   assert.match(script, /\$roots = @\(\$roots \| Where-Object/);
-  assert.match(script, /-not \$isWorkbuddy -or .*remote-debugging-\(port\|address\)/);
+  assert.match(script, /\$roots = @\(\$roots \| Where-Object \{ \$_\.ProcessId -ne \$keepRoot\.ProcessId -and \(\[string\]\$_.CommandLine\) -match '\(\?i\)--remote-debugging-\(port\|address\)' \}\)/);
 });
 
 test("千问新版路径检查和清理同时识别同安装目录的旧版本主进程", async () => {
@@ -527,8 +527,8 @@ for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.e
     assert.deepEqual(await terminateWindowsDesktop(executable, otherPort), []);
     for (const child of children) process.kill(child.pid!, 0);
     const ordinary = [children[2].pid!, children[6].pid!];
-    const preserved = fileName === "WorkBuddyAI.exe" ? ordinary : [];
-    const expected = [children[1].pid!, ...(preserved.length ? [] : ordinary)];
+    const preserved = ordinary;
+    const expected = [children[1].pid!];
     assert.deepEqual((await terminateWindowsDesktop(executable, active.port)).sort(), expected.sort());
     for (const pid of [children[0].pid!, active.pid, children[3].pid!, children[4].pid!, children[5].pid!, ...preserved]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable, active.port), []);

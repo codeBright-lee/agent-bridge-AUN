@@ -1,4 +1,6 @@
 import { launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 export interface DesktopRecoveryRequest<T> {
   executable: string;
@@ -40,4 +42,20 @@ export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Pro
 
 export async function retainDesktop(executable: string, port: number): Promise<void> {
   await terminateWindowsDesktop(executable, port);
+}
+
+export async function readDesktopPort(dataDir: string | undefined, preferredPort: number): Promise<number> {
+  if (!dataDir) return preferredPort;
+  try {
+    const saved = JSON.parse(await readFile(join(dataDir, "desktop-cdp.json"), "utf8"));
+    return saved?.preferredPort === preferredPort && Number.isInteger(saved.port) && saved.port > 0 && saved.port <= 65535 ? saved.port : preferredPort;
+  } catch { return preferredPort; }
+}
+
+export async function writeDesktopPort(dataDir: string | undefined, preferredPort: number, port: number): Promise<void> {
+  if (!dataDir) return;
+  await mkdir(dataDir, { recursive: true });
+  const path = join(dataDir, "desktop-cdp.json");
+  await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
+  await rename(`${path}.tmp`, path);
 }

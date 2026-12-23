@@ -7,7 +7,7 @@ import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
 import { errorHasCode, findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { recoverDesktop, retainDesktop } from "../desktop-runtime";
+import { readDesktopPort, recoverDesktop, retainDesktop, writeDesktopPort } from "../desktop-runtime";
 import { createZcodeAbilities } from "./ability";
 import type { DesktopLayoutAdapter } from "../../desktop-layouts/service";
 import type { LayoutIdentity } from "../../desktop-layouts/profile";
@@ -64,7 +64,8 @@ export class ZcodePlugin {
   async activate(context: PluginContext): Promise<void> {
     this.layoutExecutable = typeof context.config.executablePath === "string" ? context.config.executablePath : undefined;
     this.identity = undefined;
-    let activePort = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
+    const preferredPort = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
+    let activePort = this.options.client ? preferredPort : await readDesktopPort(context.dataDir, preferredPort);
     const args = context.config.startupArgs ?? [];
     if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || /^--remote-debugging-(?:port|address)(?:=|$)/i.test(arg))) throw new Error("startupArgs 必须为字符串数组，CDP 地址和端口由插件配置管理");
     const client = this.options.client ?? new ZcodeCdpClient({ port: activePort, attachmentDirectory: context.dataDir ? join(context.dataDir, "attachments") : undefined });
@@ -88,7 +89,7 @@ export class ZcodePlugin {
             await (context.desktop ?? { recover: recoverDesktop }).recover({
               executable, preferredPort: activePort,
               args: port => [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
-              beforeLaunch: port => { activePort = port; client.setPort?.(port); }, connect,
+              beforeLaunch: async port => { activePort = port; client.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); }, connect,
               timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000,
               onProcess: child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
               launch: (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal: context.signal,

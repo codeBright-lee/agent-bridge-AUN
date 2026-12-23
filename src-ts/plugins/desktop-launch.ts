@@ -247,7 +247,7 @@ export function errorHasCode(error: unknown, code: string): boolean {
   return false;
 }
 
-/** 清理同一用户、同一安装路径的主进程；WorkBuddy 已有有效 CDP 时保留普通实例。 */
+/** 清理同一用户、同一安装路径的主进程；已有有效 CDP 时保留普通实例。 */
 export async function terminateWindowsDesktop(executable: string, keepPort?: number, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<number[]> {
   if (platform !== "win32") return [];
   if (keepPort !== undefined && (!Number.isInteger(keepPort) || keepPort < 1 || keepPort > 65535)) throw new Error("要保留的桌面 CDP 端口无效");
@@ -303,8 +303,8 @@ while ($current -and -not $visited.ContainsKey([int]$current.ProcessId)) {
   $current = $parent
 }
 if (-not $keepRoot) { Write-Output '[]'; return }
-# WorkBuddy 只按 Remote 参数清理重复实例，保留用户手动启动的普通实例。
-$roots = @($roots | Where-Object { $_.ProcessId -ne $keepRoot.ProcessId -and (-not $isWorkbuddy -or ([string]$_.CommandLine) -match '(?i)--remote-debugging-(port|address)') })
+# 保留有效 CDP 所属实例，并清理所有桌面插件的 Remote 重复实例。
+$roots = @($roots | Where-Object { $_.ProcessId -ne $keepRoot.ProcessId -and ([string]$_.CommandLine) -match '(?i)--remote-debugging-(port|address)' })
 `}
 $terminated = @()
 foreach ($item in $roots) {
