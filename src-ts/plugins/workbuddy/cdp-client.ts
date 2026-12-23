@@ -181,6 +181,18 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     return { input: { attributes: { "data-slate-editor": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "发送" } } };
   }
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    // 新连接只在候选布局内等待页面挂载，原生回执不依赖聊天界面。
+    for (;;) {
+      signal?.throwIfAborted();
+      const result = await this.probeCurrentLayout(profile, operation, signal);
+      if (result.ok || Date.now() >= this.layoutReadyUntil) {
+        if (result.ok) this.layoutReadyUntil = 0;
+        return result;
+      }
+      await sleep(200);
+    }
+  }
+  private async probeCurrentLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
     if (profile.identity.pluginId !== "workbuddy" || !this.connected()) return { ok: false, reason: "WorkBuddy 布局身份或连接不符", controls: {} };
     if (operation !== "chat" && operation !== "attachment") return { ok: false, reason: "该 WorkBuddy 操作尚无独立布局验收", controls: {} };
     const state = await this.historyAvailability();
@@ -233,6 +245,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     if (!state || !["waiting", "delivered"].includes(state.state)) throw new Error("WorkBuddy 原生会话交付状态无效");
     return { text: state.state === "waiting" ? "原始会话忙，回执等待交付" : "已核验原始会话交付", sessionId: message.nativeSessionId, aunMessage: state };
   }
+  private layoutReadyUntil = 0;
   private socket?: WebSocket; private sequence = 0; private readonly pending = new Map<number, Pending>();
   private pendingInteraction?: WorkbuddyInteraction;
   private pendingInteractionCleanup?: string[];
@@ -394,12 +407,12 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         socket.onclose = () => { clearTimeout(timer); if (this.socket === socket) this.close(); reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP WebSocket 已关闭（端口 ${this.port}）`)); };
       });
       await this.evaluate(chineseLocaleScript);
-      // 冷启动时调试连接早于页面挂载，先核验原生输入组件再交给布局检查。
-      await this.waitFor(`(${conversationStateScript(null)}) !== 'unknown' && Boolean(document.querySelector('button[aria-label="发送"]'))`, "WorkBuddy 桌面输入组件或会话尚未就绪");
       await this.initializeCollaboration();
+      this.layoutReadyUntil = Date.now() + this.commandTimeout();
     } catch (error) { this.close(); throw error; }
   }
   close(): void {
+    this.layoutReadyUntil = 0;
     this.collaboration?.disconnected(); this.collaboration = undefined;
     const socket = this.socket;
     this.socket = undefined;

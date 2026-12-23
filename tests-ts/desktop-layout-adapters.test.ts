@@ -261,3 +261,44 @@ test("全部窗口适配器由后台统一识别，命令行和进程通道不�
   for (const plugin of plugins) assert.ok(plugin.desktopLayoutAdapter.operations.length, plugin.manifest.id);
   for (const id of ["codex-cli", "claude-cli", "cc-tunnel", "codex-tunnel"]) assert.ok(!(LAYOUT_PLUGIN_IDS as readonly string[]).includes(id));
 });
+
+for (const pluginId of ["workbuddy", "qwenwork"] as const) test(`${pluginId} 冷启动先连接，再按候选布局等待挂载且探测保持只读`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const original = globalThis.WebSocket;
+  t.after(() => { globalThis.WebSocket = original; });
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() { this.readyState = 3; }
+  } as unknown as typeof WebSocket;
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const Client = pluginId === "workbuddy" ? WorkbuddyCdpClient : QwenCdpClient;
+  const client = new Client({ timeoutMs: 5000, fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "WorkBuddy", url: "file:///index.html#windowId=main", webSocketDebuggerUrl: "ws://localhost/page" }])) }) as any;
+  let mounted = false, synchronized = false, probing = false, finished = false;
+  const candidate = { ...profile, identity: { ...identity, pluginId } };
+  client.historyAvailability = async () => ({ conversationId: "original", waiting: false });
+  client.readTaskStateFor = async (expression: string) => { assert.match(expression, /dynamic-qwen-editor/); return { editor: 1, input: "", generating: false, messages: 0 }; };
+  client.evaluate = async (expression: string) => {
+    assert.ok(!/\.click\(|dispatchEvent|Input\.insertText/.test(expression));
+    if (!probing) return true;
+    if (expression.includes("const matches")) return { matches: mounted ? 1 : 0, visible: mounted, blocked: false };
+    return synchronized;
+  };
+  try {
+    await client.connect();
+    probing = true;
+    const result = client.probeLayout(candidate, "chat").then((value: LayoutProbe) => { finished = true; return value; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(finished, false, "页面未挂载时不能提前报告布局失败");
+    mounted = true;
+    t.mock.timers.tick(200);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (pluginId === "workbuddy") assert.equal(finished, false, "输入组件尚未同步时不能使用旧会话");
+    synchronized = true;
+    t.mock.timers.tick(200);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal((await result).ok, true);
+  } finally { client.close(); }
+});

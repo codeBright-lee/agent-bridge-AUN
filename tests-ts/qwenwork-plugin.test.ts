@@ -36,8 +36,7 @@ test("千问冷启动主窗口超过三十秒才出现时，首条请求仍等�
   assert.equal(launches, 1);
 });
 
-test("千问冷启动连接不能在输入框挂载前返回成功", async t => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+test("千问连接先建立原生链路，默认输入框缺失时仍允许加载动态布局", async t => {
   const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
   const original = globalThis.WebSocket;
   t.after(() => { globalThis.WebSocket = original; });
@@ -48,18 +47,13 @@ test("千问冷启动连接不能在输入框挂载前返回成功", async t => 
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() { this.readyState = 3; }
   } as unknown as typeof WebSocket;
-  const client = new QwenCdpClient({ timeoutMs: 5000, fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "file:///index.html#windowId=main", webSocketDebuggerUrl: "ws://localhost/page" }])) }) as any;
-  let ready = false;
-  let connected = false;
-  client.evaluate = async (expression: string) => expression.includes("querySelectorAll") ? ready : true;
-  const result = client.connect().then(() => { connected = true; });
-  void result.catch(() => undefined);
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.equal(connected, false, "只有 WebSocket 不代表输入框已经可用");
-  ready = true;
-  t.mock.timers.tick(250);
-  await result;
-  client.close();
+  const client = new QwenCdpClient({ timeoutMs: 50, fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "file:///index.html#windowId=main", webSocketDebuggerUrl: "ws://localhost/page" }])) }) as any;
+  client.evaluate = async (expression: string) => {
+    assert.ok(!expression.includes("querySelectorAll"), "连接不能依赖尚未加载的默认布局");
+    return true;
+  };
+  try { await client.connect(); assert.equal(client.connected(), true); }
+  finally { client.close(); }
 });
 
 test("千问超时诊断只报告当前对话等待的权限及路径，不批准也不停止任务", async () => {

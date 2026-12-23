@@ -214,6 +214,7 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 /** 千问桌面客户端的 CDP/tRPC 通信。 */
 export class QwenCdpClient implements QwenClient {
   readonly attachmentInput = true;
+  private layoutReadyUntil = 0;
   private socket?: WebSocket;
   private layoutProfile?: LayoutProfile;
   private sequence = 0;
@@ -507,6 +508,18 @@ export class QwenCdpClient implements QwenClient {
   }
 
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    // 新连接只在候选布局内等待页面挂载，原生回执不依赖聊天界面。
+    for (;;) {
+      signal?.throwIfAborted();
+      const result = await this.probeCurrentLayout(profile, operation, signal);
+      if (result.ok || Date.now() >= this.layoutReadyUntil) {
+        if (result.ok) this.layoutReadyUntil = 0;
+        return result;
+      }
+      await wait(200);
+    }
+  }
+  private async probeCurrentLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
     signal?.throwIfAborted();
     if (!this.connected()) return { ok: false, reason: "千问 CDP 未连接", controls: {} };
     if (profile.identity.pluginId !== "qwenwork") return { ok: false, reason: "布局插件身份与千问不符", controls: {} };
@@ -795,13 +808,14 @@ export class QwenCdpClient implements QwenClient {
         }
         return 'ok';
       })()`);
-      await this.waitForInputReady();
       if (this.collaborationHost) await this.cdp("Runtime.enable");
       await this.startCollaboration();
+      this.layoutReadyUntil = Date.now() + this.options.timeoutMs;
     } catch (error) { this.close(); throw error; }
   }
 
   close(): void {
+    this.layoutReadyUntil = 0;
     this.collaboration?.disconnected();
     const socket = this.socket;
     this.socket = undefined;
