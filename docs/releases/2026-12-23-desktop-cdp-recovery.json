@@ -1,0 +1,644 @@
+{
+  "date": "2026-12-23",
+  "status": "发布处理中，尚未全部完成",
+  "branch": "main",
+  "packages": [
+    {
+      "id": "core",
+      "name": "agent-bridge-aun",
+      "version": "1.0.117",
+      "previous": "1.0.116",
+      "filename": "agent-bridge-aun-1.0.117.tgz",
+      "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+      "sha256": "a3c0bf2fc2f6e64c1617a4792ed55eb61485239e01e71adbfd4cfd2cff4bae59",
+      "entry": "dist/src-ts/cli.js",
+      "entrySha256": "af7e81b8c3f862257034320680dc638dca068b282d40b7530061939a19254a38",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "previousFormalVersion": "1.0.116",
+      "published": true,
+      "registryVerified": true,
+      "registry": {
+        "shasum": "a4ddf8946f968e0f4d7543063b9152e0e3e7f4e3",
+        "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.117.tgz",
+        "fileCount": 123,
+        "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+        "signatures": [
+          {
+            "sig": "MEUCIAZzCYwShr1UW1t/BYO4qTCVQsiDjqoyfqtS1fceWMDdAiEAhpCA/amEFFR0n3r2T7QZ9ZfqUho7YQdkJQJ8fLBuTbs=",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEQCIEI+Y2/PZt7qeVJ474JeYHcZmj7ZSWiO5HuwamFio1e7AiBz9Gu5psw3D5AOh8yzlaDP1s+P+8a3BVN1sorZmMokDg=="
+          }
+        ],
+        "unpackedSize": 3692430
+      },
+      "publishState": "已核验registry，待整批隔离安装复测"
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.53",
+      "previous": "1.0.52",
+      "filename": "agent-bridge-dsh-1.0.53.tgz",
+      "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+      "sha256": "ed16a2cd6808f3fd3fcf99ad24bb47ef1bf7ab95357e9a2b39964ea9e0a79e88",
+      "entry": "dist/src-ts/plugins/dsh/index.js",
+      "entrySha256": "c958977588190cce9c35a53eff5a8b9aa99f30f3a70ea48e232733b340eba355",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "previousFormalVersion": "1.0.52",
+      "published": false,
+      "registryVerified": false,
+      "publishState": "未发布"
+    },
+    {
+      "id": "workbuddy",
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.55",
+      "previous": "1.1.54",
+      "filename": "agent-bridge-workbuddy-1.1.55.tgz",
+      "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+      "sha256": "18f01a66c38c20614b805d916493ed5d3902d2a66ee271cefd72d560596e3510",
+      "entry": "dist/src-ts/plugins/workbuddy/index.js",
+      "entrySha256": "b1b2458365ce039814a29fee8b6a4a0569b3ad66c24f8be73cf794ae1f25b1f9",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "cdpSha256": "1b4604cce305bc6beaf7e447eacca8f5cb56d28b9d1a8fd2d98aea72b5ad227b",
+      "previousFormalVersion": "1.1.54",
+      "published": false,
+      "registryVerified": false,
+      "publishState": "未发布"
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.51",
+      "previous": "1.0.50-test.20261218.1",
+      "filename": "agent-bridge-qwenwork-1.0.51.tgz",
+      "integrity": "sha512-csFurs29dQ+2+K1W/1vR9J04Vt3AF8zdmNqDUUPZQcP6Y2YSIk7DNpV5EoywxaH6hf+sc4byiRNrJJ0LWY4TQQ==",
+      "sha256": "e60a0002141ff53698404a397b5cc185dc8bd74681b70774a117dc3c276a69c2",
+      "entry": "dist/src-ts/plugins/qwenwork/index.js",
+      "entrySha256": "03b789f115f57fb88f8fbf3d457a69d63c1bf08e89ed6d0fac2ea78a7fef7f76",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "cdpSha256": "0efb3e039dc00a63376efdac36a7a0eae985a83d37c470405e08f2e958d4c3ed",
+      "previousFormalVersion": "1.0.48",
+      "published": false,
+      "registryVerified": false,
+      "publishState": "未发布"
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.65",
+      "previous": "1.0.64",
+      "filename": "agent-bridge-doubao-1.0.65.tgz",
+      "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+      "sha256": "5ca74c4e21b237c2822ef9c1131df6c9bb68ecc318b0d117c1eeddcda458b70d",
+      "entry": "dist/src-ts/plugins/doubao/index.js",
+      "entrySha256": "0a075e0ea8a0d2114e82000233cef1bd10ca6be134844c1d09a9c11b849d385e",
+      "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+      "previousFormalVersion": "1.0.62",
+      "published": false,
+      "registryVerified": false,
+      "publishState": "未发布"
+    },
+    {
+      "id": "zcode",
+      "name": "agent-bridge-zcode",
+      "version": "1.0.26",
+      "previous": "1.0.25",
+      "filename": "agent-bridge-zcode-1.0.26.tgz",
+      "integrity": "sha512-6+H3v9cGaSP9v+mTspwXI67vsk0LLncKSXBReXvHDeYGVVK1RGc5Iaoa5ckg/JM8Rx5OHshgtp9X3xndeuuSCw==",
+      "sha256": "0c1d83fae0bf9f68e2e3d7c70ba7a379ea13436299c6e67312070c29f8de4ed8",
+      "entry": "dist/src-ts/plugins/zcode/index.js",
+      "entrySha256": "98c522542f5e98fa6e1b699c22d3d7039a2b8e040248e17c36d26acce93b55eb",
+      "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+      "previousFormalVersion": "1.0.23",
+      "published": false,
+      "registryVerified": false,
+      "publishState": "未发布"
+    }
+  ],
+  "tests": {
+    "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+    "total": 3951,
+    "passed": 3908,
+    "skipped": 43,
+    "failed": 0,
+    "specialPassed": 75,
+    "coldLayoutRed": 6,
+    "coldLayoutGreen": 6,
+    "skips": "沿用测试自身平台、外部依赖及真机条件判断；Linux上不伪称Windows专项通过",
+    "firstCleanRun": "Node测试进程反序列化异常；对应3项专项与完整重跑通过",
+    "dirtyWorkspace": "两项原有未提交的AUN/ACP自由输入测试失败；未纳入候选且未修改"
+  },
+  "host246": {
+    "integrity": {
+      "at": "2026-12-23T07:29:31.379Z",
+      "address": {
+        "host": "0.0.0.0",
+        "port": 26107,
+        "pid": 14140
+      },
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      },
+      "packages": [
+        {
+          "id": "core",
+          "version": "1.0.117",
+          "files": 123,
+          "status": "ready",
+          "build": {
+            "commit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+            "dirty": false
+          }
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.53",
+          "files": 24,
+          "status": "ready",
+          "health": {
+            "status": "ready",
+            "details": {
+              "transport": "cdp",
+              "port": 9226,
+              "connected": true
+            }
+          }
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.55",
+          "files": 23,
+          "status": "ready",
+          "health": {
+            "status": "ready",
+            "details": {
+              "transport": "cdp",
+              "port": 60461
+            }
+          }
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.51",
+          "files": 26,
+          "status": "ready",
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 17893,
+              "restarts": 1,
+              "recovering": false
+            }
+          }
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.65",
+          "files": 23,
+          "status": "ready",
+          "health": {
+            "status": "ready",
+            "details": {
+              "adapter": "doubao",
+              "transport": "cdp",
+              "port": 57737,
+              "cdp": true
+            }
+          }
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.26",
+          "files": 27,
+          "status": "ready",
+          "health": {
+            "status": "ready",
+            "details": {
+              "transport": "cdp",
+              "port": 9231
+            }
+          }
+        }
+      ],
+      "ok": true
+    },
+    "coreRollback": {
+      "ok": true,
+      "version": "1.0.116",
+      "events": [
+        {
+          "at": "2026-12-23T04:38:40.986Z",
+          "level": "info",
+          "message": "发现 后台新版本，开始自动升级",
+          "fields": {
+            "currentVersion": "1.0.116",
+            "latestVersion": "1.0.117"
+          }
+        },
+        {
+          "at": "2026-12-23T04:40:39.820Z",
+          "level": "error",
+          "message": "后台自动升级失败，已恢复旧版本",
+          "fields": {
+            "error": "新后台健康检查失败",
+            "version": "1.0.116"
+          }
+        }
+      ]
+    },
+    "desktopAcceptance": [
+      {
+        "id": "dsh",
+        "aun": {
+          "self": "devproj.agentid.cn",
+          "peer": "dshfor246.agentid.cn",
+          "thread": "cdp-real-96b1c047-4c0a-41d2-bc8f-0583208113af",
+          "marker": "CDP_REAL_6a7614eadb824578b08e47f737be8e10",
+          "startedAt": "2026-12-23T06:49:08.194Z",
+          "replies": [
+            {
+              "at": "2026-12-23T06:49:26.615Z",
+              "text": "CDP_REAL_6a7614eadb824578b08e47f737be8e10",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "sent": {
+            "status": "delivered"
+          },
+          "finishedAt": "2026-12-23T06:49:27.049Z"
+        },
+        "plain": {
+          "at": "2026-12-23T06:48:36.759Z",
+          "id": "dsh",
+          "health": {
+            "status": "degraded",
+            "message": "fetch failed",
+            "details": {
+              "transport": "cdp",
+              "port": 9226,
+              "connected": false
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Roaming\\@deepseek-ai/dsh-desktop"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 9516,
+              "ParentProcessId": 6092,
+              "SessionId": 2,
+              "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe\"",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+            }
+          ]
+        },
+        "after": {
+          "at": "2026-12-23T06:49:45.510Z",
+          "id": "dsh",
+          "health": {
+            "status": "ready",
+            "details": {
+              "transport": "cdp",
+              "port": 9226,
+              "connected": true
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Roaming\\@deepseek-ai/dsh-desktop"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 20196,
+              "ParentProcessId": 14140,
+              "SessionId": 2,
+              "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe\" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9226",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+            }
+          ]
+        },
+        "userDataPreserved": true,
+        "singleRoot": true
+      },
+      {
+        "id": "workbuddy",
+        "aun": {
+          "self": "devproj.agentid.cn",
+          "peer": "workbuddy246.agentid.cn",
+          "thread": "cdp-real-2966ba4c-9637-4fd3-bdfe-c50ace575817",
+          "marker": "CDP_REAL_766a767eed5a43cc9f8393ed3a20a721",
+          "startedAt": "2026-12-23T06:50:24.247Z",
+          "replies": [
+            {
+              "at": "2026-12-23T06:51:27.830Z",
+              "text": "CDP_REAL_766a767eed5a43cc9f8393ed3a20a721",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "sent": {
+            "status": "delivered"
+          },
+          "finishedAt": "2026-12-23T06:51:28.058Z"
+        },
+        "plain": {
+          "at": "2026-12-23T06:49:59.855Z",
+          "id": "workbuddy",
+          "health": {
+            "status": "failed",
+            "message": "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接",
+            "details": {
+              "transport": "cdp"
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\.workbuddy\\app"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 11224,
+              "ParentProcessId": 23176,
+              "SessionId": 2,
+              "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe\"",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe"
+            }
+          ]
+        },
+        "after": {
+          "at": "2026-12-23T06:51:55.341Z",
+          "id": "workbuddy",
+          "health": {
+            "status": "ready",
+            "details": {
+              "transport": "cdp",
+              "port": 60461
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\.workbuddy\\app"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 23248,
+              "ParentProcessId": 16112,
+              "SessionId": 2,
+              "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe\" \"--remote-debugging-port=60461\" \"--lang=zh-CN\" \"--accept-lang=zh-CN,zh\"",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe"
+            }
+          ]
+        },
+        "userDataPreserved": true,
+        "singleRoot": true
+      },
+      {
+        "id": "qwenwork",
+        "aun": {
+          "self": "devproj.agentid.cn",
+          "peer": "qw246.agentid.cn",
+          "thread": "cdp-real-829c282d-96f1-47c8-93bb-0fc47a7f58ca",
+          "marker": "CDP_REAL_e2a595721db74fa18b84cf953478fa2c",
+          "startedAt": "2026-12-23T06:52:37.574Z",
+          "replies": [
+            {
+              "at": "2026-12-23T06:54:16.994Z",
+              "text": "CDP_REAL_e2a595721db74fa18b84cf953478fa2c",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "sent": {
+            "status": "delivered"
+          },
+          "finishedAt": "2026-12-23T06:54:17.339Z"
+        },
+        "plain": {
+          "at": "2026-12-23T06:52:33.468Z",
+          "id": "qwenwork",
+          "health": {
+            "status": "degraded",
+            "message": "千问办公当前离线，收到任务后按需连接或启动桌面",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 17893,
+              "restarts": 0,
+              "recovering": false
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Roaming\\QwenWorkCN"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 14988,
+              "ParentProcessId": 18416,
+              "SessionId": 2,
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.7.1-26121701\\QwenWorkCN.exe",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.7.1-26121701\\QwenWorkCN.exe"
+            }
+          ]
+        },
+        "after": {
+          "at": "2026-12-23T06:54:20.109Z",
+          "id": "qwenwork",
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 17893,
+              "restarts": 1,
+              "recovering": false
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Roaming\\QwenWorkCN"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 1540,
+              "ParentProcessId": 14140,
+              "SessionId": 2,
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.7.1-26121701\\QwenWorkCN.exe --remote-debugging-port=9228",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.7.1-26121701\\QwenWorkCN.exe"
+            }
+          ]
+        },
+        "userDataPreserved": true,
+        "singleRoot": true
+      },
+      {
+        "id": "doubao",
+        "aun": {
+          "self": "devproj.agentid.cn",
+          "peer": "doubao246.agentid.cn",
+          "thread": "cdp-real-59272814-2084-4154-b25e-0d101f9035c7",
+          "marker": "CDP_REAL_99a3618bc0024641abe238dfce61fdfe",
+          "startedAt": "2026-12-23T07:28:05.780Z",
+          "replies": [
+            {
+              "at": "2026-12-23T07:28:27.227Z",
+              "text": "CDP_REAL_99a3618bc0024641abe238dfce61fdfe",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "sent": {
+            "status": "delivered"
+          },
+          "finishedAt": "2026-12-23T07:28:27.460Z"
+        },
+        "plain": {
+          "at": "2026-12-23T07:28:03.112Z",
+          "id": "doubao",
+          "health": {
+            "status": "degraded",
+            "message": "豆包 CDP 未连接",
+            "details": {
+              "adapter": "doubao",
+              "transport": "cdp",
+              "port": 64143,
+              "cdp": false
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Local\\Doubao\\User"
+          ],
+          "renderers": 2,
+          "roots": [
+            {
+              "ProcessId": 7372,
+              "ParentProcessId": 9440,
+              "SessionId": 2,
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+            }
+          ]
+        },
+        "after": {
+          "at": "2026-12-23T07:28:29.727Z",
+          "id": "doubao",
+          "health": {
+            "status": "ready",
+            "details": {
+              "adapter": "doubao",
+              "transport": "cdp",
+              "port": 57737,
+              "cdp": true
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Local\\Doubao\\User"
+          ],
+          "renderers": 4,
+          "roots": [
+            {
+              "ProcessId": 20268,
+              "ParentProcessId": 14140,
+              "SessionId": 2,
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe --remote-debugging-port=57737",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+            }
+          ]
+        },
+        "userDataPreserved": true,
+        "singleRoot": true
+      },
+      {
+        "id": "zcode",
+        "aun": {
+          "self": "devproj.agentid.cn",
+          "peer": "zcode246.agentid.cn",
+          "thread": "cdp-real-3a3b87ff-9b07-4d2b-b387-7a03ca71576d",
+          "marker": "CDP_REAL_3fd8c7f4d7554f3a915df964fb7d401e",
+          "startedAt": "2026-12-23T07:28:42.367Z",
+          "replies": [
+            {
+              "at": "2026-12-23T07:29:09.622Z",
+              "text": "CDP_REAL_3fd8c7f4d7554f3a915df964fb7d401e",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "sent": {
+            "status": "delivered"
+          },
+          "finishedAt": "2026-12-23T07:29:10.036Z"
+        },
+        "plain": {
+          "at": "2026-12-23T07:28:37.570Z",
+          "id": "zcode",
+          "health": {
+            "status": "failed",
+            "message": "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接",
+            "details": {
+              "transport": "cdp"
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Roaming\\ZCode"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 19300,
+              "ParentProcessId": 20664,
+              "SessionId": 2,
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+            }
+          ]
+        },
+        "after": {
+          "at": "2026-12-23T07:29:11.985Z",
+          "id": "zcode",
+          "health": {
+            "status": "ready",
+            "details": {
+              "transport": "cdp",
+              "port": 9231
+            }
+          },
+          "profiles": [
+            "C:\\Users\\molian\\AppData\\Roaming\\ZCode"
+          ],
+          "renderers": 1,
+          "roots": [
+            {
+              "ProcessId": 3464,
+              "ParentProcessId": 14140,
+              "SessionId": 2,
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe --remote-debugging-address=127.0.0.1 --remote-debugging-port=9231",
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+            }
+          ]
+        },
+        "userDataPreserved": true,
+        "singleRoot": true
+      }
+    ]
+  },
+  "notReleased": [
+    {
+      "id": "chatgpt",
+      "reason": ".246配置为空，health failed，正式可执行文件发现入口未找到客户端；需补充可用客户端后验收独立插件包"
+    },
+    {
+      "id": "dsh-chrome",
+      "reason": ".246 CDP9232 fetch failed，发现入口未找到Chrome；现有实现禁止另建浏览器用户目录，不宣称自动恢复已完成"
+    }
+  ],
+  "host193": "只读核对已安装版本；本轮未升级，未列为完成项",
+  "registry": null,
+  "updatedAt": "2026-12-23T07:35:51.177212+00:00"
+}
