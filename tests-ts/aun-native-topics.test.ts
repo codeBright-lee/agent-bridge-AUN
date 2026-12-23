@@ -499,7 +499,7 @@ test("WorkBuddy 等待确认后释放原话题队列，确认沿用原会话", a
   ]);
 });
 
-test("结构化交互继续原调用且保持桌面 FIFO，普通后续任务等到续传完成", async () => {
+for (const agentPlugin of ["workbuddy", "qwenwork", "doubao"]) test(`${agentPlugin} 结构化交互继续原调用且保持桌面 FIFO，普通后续任务等到续传完成`, async () => {
   let resolveChoice!: (value: any) => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { entered = resolve; });
   const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", prompt: "确认？", options: [{ optionId: "native-yes", label: "确认" }] };
@@ -509,14 +509,14 @@ test("结构化交互继续原调用且保持桌面 FIFO，普通后续任务等
     if (path === "agent/session/interaction/respond") return { sessionId: "native-one", text: "原任务已继续" };
     return { sessionId: params.task === "原任务" ? "native-one" : "native-two", text: "待确认", ...(params.task === "原任务" ? { interaction } : {}) };
   } });
-  const ctx = { ...context, agentPlugin: "workbuddy", onInteraction: async (result: any) => {
+  const ctx = { ...context, agentPlugin, onInteraction: async (result: any) => {
     assert.deepEqual(result.interaction, interaction); entered();
     return new Promise<any>(resolve => { resolveChoice = resolve; });
   } };
   const signal = new AbortController().signal;
   const first = f.topics.run(ctx, "native-one", "原任务", signal);
   await waiting;
-  const second = f.topics.run({ ...context, agentPlugin: "workbuddy" }, "native-two", "后续任务", signal);
+  const second = f.topics.run({ ...context, agentPlugin }, "native-two", "后续任务", signal);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.calls.filter(call => call.path === "agent/task/run").length, 1);
   resolveChoice({ requestId: "original", interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", optionId: "native-yes", responseId: "response-one" });

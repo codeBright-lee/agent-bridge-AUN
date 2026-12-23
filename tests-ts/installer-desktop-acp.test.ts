@@ -588,7 +588,9 @@ test("ACP 流式账本变成未知时不能用已有中间正文冒充完成", a
 }));
 
 test("ACP 独立成员使用表单确认，另一个真实会话可独立完成，重复快照只响应一次", async () => fixture(async (_service, _api, context, Type) => {
-  const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", prompt: "是否开始生成视频？", options: [{ optionId: "native-yes", label: "开始生成" }, { optionId: "native-no", label: "取消" }] };
+  const interaction = { interactionId: "interaction-one", revision: "revision-one", sessionId: "native-one", prompt: "是否开始生成视频？", options: [
+    { optionId: "native-yes", label: "开始生成" }, { optionId: "native-no", label: "取消" }, { optionId: "native-input", label: "让用户可以输入", input: true },
+  ] };
   const batches = new Map<string, string>();
   const sent: any[] = [], responses: any[] = [];
   let release!: (value: unknown) => void;
@@ -609,20 +611,26 @@ test("ACP 独立成员使用表单确认，另一个真实会话可独立完成�
   const second = new Type(chat, context, peer2, { pollMs: 1, maxWaitMs: 500, stderr() {} });
   for (const service of [first, second]) await service.request("initialize", { protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } } });
   const a = await first.request("session/new"), b = await second.request("session/new");
+  let elicitations = 0;
   const active = first.request("session/prompt", { sessionId: a.sessionId, prompt: [{ type: "text", text: "任务" }] }, () => {}, async (method: string, params: any) => {
     assert.equal(method, "elicitation/create"); assert.equal(params.mode, "form"); assert.equal(params.sessionId, a.sessionId);
-    assert.deepEqual(params.requestedSchema.required, ["option"]);
-    assert.deepEqual(params.requestedSchema.properties.option.oneOf, [{ const: "native-yes", title: "开始生成" }, { const: "native-no", title: "取消" }]);
-    asked(); return new Promise(resolve => { release = resolve; });
+    if (elicitations++ === 0) {
+      assert.deepEqual(params.requestedSchema.required, ["option"]);
+      assert.deepEqual(params.requestedSchema.properties.option.oneOf, [{ const: "native-yes", title: "开始生成" }, { const: "native-no", title: "取消" }, { const: "native-input", title: "让用户可以输入" }]);
+      asked(); return new Promise(resolve => { release = resolve; });
+    }
+    assert.match(params.message, /输入/);
+    assert.deepEqual(params.requestedSchema.required, ["input"]);
+    return { action: "accept", content: { input: "按用户文字处理" } };
   });
   await question;
   await second.request("session/prompt", { sessionId: b.sessionId, prompt: [{ type: "text", text: "任务" }] });
   assert.equal(responses.length, 0); assert.equal(sent.length, 2);
   await assert.rejects(first.request("session/prompt", { sessionId: a.sessionId, prompt: [{ type: "text", text: "普通后续任务" }] }), /并发|正在等待/);
-  release({ action: "accept", content: { option: "native-yes" } });
+  release({ action: "accept", content: { option: "native-input" } });
   assert.deepEqual(await active, { stopReason: "end_turn" });
   assert.equal(responses.length, 1); assert.equal(responses[0].response.requestId, "original-" + peer);
-  assert.equal(responses[0].response.optionId, "native-yes"); assert.equal(sent[0].interactionMode, "task-bound");
+  assert.equal(responses[0].response.optionId, "native-input"); assert.equal(responses[0].response.input, "按用户文字处理"); assert.equal(sent[0].interactionMode, "task-bound");
 }));
 
 for (const action of ["cancel", "stale", "unknown"]) test(`ACP ${action} 确认不点击、不发送新任务，重启可重新选择原快照`, async () => fixture(async (_service, api, context, Type) => {

@@ -56,8 +56,8 @@ async function fixture(blankCreation = false) {
 test("千问原生任务能力注册完整，历史读取保持只读并复用正文游标", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open"]);
-    assert.equal(f.plugin.abilities[1].definition.contract_revision, "3");
+    assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open", "agent/session/interaction/respond"]);
+    assert.equal(f.plugin.abilities[1].definition.contract_revision, "5");
     const recent = await f.call("recent", { limit: 1 });
     assert.equal(recent.sessions.length, 1); assert.ok(recent.nextCursor); assert.equal(recent.scope, "persisted");
     const first = await f.call("read", { sessionId: "old-chat", limit: 1 });
@@ -82,6 +82,49 @@ test("千问选择按 Provider 与 Peer 隔离，无选择的 run 独立新建�
     await assert.rejects(f.call("run", { task: "消失不能新建兜底" }), /不存在|不可读取/); assert.equal(f.sent.length, 5);
     await f.plugin.deactivate("reload"); await f.activate();
     await f.call("run", { task: "重载独立任务" }); assert.equal(f.sent.at(-1)?.id, "new-4");
+  } finally { await f.close(); }
+});
+
+test("千问待确认问题保护原任务，只允许原认证调用者回答一次并续跑", async () => {
+  const f = await fixture();
+  try {
+    const client = f.client as any;
+    let pending: string | undefined, replies = 0;
+    const interaction = { interactionId: "question-one", revision: "version-one", sessionId: "old-chat", prompt: "红色如何处理？",
+      options: [{ optionId: "input", label: "让用户可以输入", input: true }] };
+    const complete = client.complete;
+    client.pendingInteractionSessionId = () => pending;
+    client.complete = async (...args: any[]) => {
+      assert.equal(args[10], "task-bound");
+      const result = await complete(...args); pending = result.sessionId;
+      return { ...result, text: "", interaction };
+    };
+    client.respondInteraction = async (response: any) => {
+      assert.equal(response.input, "仅订正字标红"); replies++; pending = undefined;
+      return { text: "原任务继续完成", sessionId: "old-chat" };
+    };
+    await f.call("switch", { sessionId: "old-chat" });
+    assert.deepEqual((await f.call("run", { task: "整理正文", interactionMode: "task-bound" })).interaction, interaction);
+    for (const action of [() => f.call("new"), () => f.call("switch", { sessionId: "user-chat" }),
+      () => f.call("run", { task: "不抢占" }), () => f.plugin.handle({ task: "不抢占" }),
+      () => f.plugin.controlSession({ operation: "new", sessionId: "other" }),
+      () => f.plugin.modelProvider!.complete({ prompt: "不抢占", sessionId: "model", signal: new AbortController().signal, timeoutMs: 1000 })]) {
+      await assert.rejects(action(), /待确认|等待.*回答/);
+      assert.equal(f.active(), "old-chat");
+      assert.equal(f.sent.length, 1);
+    }
+    const ability = f.plugin.abilities.find(item => item.definition.path === "agent/session/interaction/respond")!;
+    const response = { requestId: "original", interactionId: "question-one", revision: "version-one", sessionId: "old-chat", optionId: "input", input: "仅订正字标红", responseId: "answer-one" };
+    const context = { providerAid: "qwen.agentid.cn", callerAid: "peer.agentid.cn", path: ability.definition.path, signal: new AbortController().signal };
+    await assert.rejects(ability.handler(response, { ...context, callerAid: "other.agentid.cn" }), /认证|调用者/);
+    await assert.rejects(ability.handler(response, { ...context, providerAid: "other.agentid.cn" }), /认证|调用者/);
+    assert.equal(replies, 0);
+    const result = await ability.handler(response, context);
+    const ajv = new Ajv({ strict: false });
+    assert.equal(ajv.validate(ability.definition.result_schema, result), true, ajv.errorsText());
+    assert.deepEqual(result, { text: "原任务继续完成", sessionId: "old-chat" });
+    await assert.rejects(ability.handler(response, context), /失效|认证/);
+    assert.equal(replies, 1);
   } finally { await f.close(); }
 });
 

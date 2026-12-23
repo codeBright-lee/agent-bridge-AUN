@@ -1,11 +1,12 @@
 import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import { AgentTaskAbilities } from "../agent-task-abilities";
+import { interactionResponseSchema, interactionSchema, isInteractionResponse } from "../../agent-interaction";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { abortable, AgentOperationError } from "../../agent";
-import type { ModelProviderRequest, PluginAbilityInvocation, PluginDeactivateOptions } from "../../plugin";
+import type { ModelProviderRequest, PluginAbility, PluginAbilityInvocation, PluginDeactivateOptions } from "../../plugin";
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
@@ -114,8 +115,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     },
     select: (sessionId, context) => this.selectTask(sessionId, context),
     run: (request, selectedId, context) => this.runTask(request, selectedId, context),
-  }, ["image", "document"]);
-  get abilities() {
+  }, ["image", "document"], false, true);
+  private readonly interactionOwners = new Map<string, { providerAid: string; callerAid?: string; interactionId: string }>();
+  get abilities(): PluginAbility[] {
     const client = this.client ?? this.injectedClient;
     const legacy = Boolean(this.relayTarget || client && (!client.complete || !client.createSession || !client.activateSession || !client.currentSessionId || !client.queryHistory));
     const task = legacy ? createTaskAbility(request => this.handle(request)) : undefined;
@@ -127,7 +129,26 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         await this.releaseStaleTask();
         if (this.pendingAbilityTask) throw new Error("千问空白任务已绑定远程任务，未执行技能导航");
         return this.client.openSkillRoute(route, signal);
-      }))];
+      })), {
+        definition: { path: "agent/session/interaction/respond", name: "回答原任务待确认问题", summary: "只回答原任务仍有效的问题与选项，支持用户自定义文字；过期或重复凭证不发送新任务。", contract_revision: "1",
+          params_schema: interactionResponseSchema,
+          result_schema: { ...this.taskAbilities.abilities[0]!.definition.result_schema, properties: { ...(this.taskAbilities.abilities[0]!.definition.result_schema.properties as object), interaction: interactionSchema } },
+          effects: ["state.read", "state.write", "system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+        handler: async (value, context) => {
+          if (!isInteractionResponse(value)) throw new Error("千问待确认响应参数无效");
+          return this.enqueueTask(async () => {
+            context.signal.throwIfAborted();
+            const client = this.taskClient(), owner = this.interactionOwners.get(value.sessionId);
+            if (!client.respondInteraction || client.pendingInteractionSessionId?.() !== value.sessionId || !owner
+              || owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid || owner.interactionId !== value.interactionId) throw new Error("千问确认不属于原任务的认证调用者或已失效");
+            this.interactionOwners.delete(value.sessionId);
+            const response = await client.respondInteraction(value, value.sessionId, context.onMessage, context.signal);
+            if (response.interaction) this.interactionOwners.set(value.sessionId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
+            const task = createTaskAbility(async () => response, false, true);
+            return { ...await task.handler({ task: "原任务问题回答" }, context) as object, sessionId: value.sessionId };
+          }, true);
+        },
+      }];
   }
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;
@@ -521,7 +542,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete
-        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest || taskAbility, blankTaskToken, expectedSessionId, request.aunExecution)
+        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest || taskAbility, blankTaskToken, expectedSessionId, request.aunExecution, request.interactionMode)
         : { text: await this.complete(request.task, timeoutMs, request.signal) };
       if (isQwenApiUnavailableReply(response.text)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
@@ -628,6 +649,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       const nativeId = await client.currentSessionId!();
       if (!validModelSessionId(nativeId) || !isBlank && nativeId !== selectedId || response.sessionId && response.sessionId !== nativeId) throw new Error("千问回复后任务身份变化，未接受其他任务结果");
       if (isBlank) this.pendingAbilityTask = undefined;
+      if (response.interaction && request.interactionMode === "task-bound") this.interactionOwners.set(nativeId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
       return { ...response, sessionId: nativeId };
     } finally {
       if (independent && this.pendingAbilityTask === pending) this.pendingAbilityTask = undefined;
@@ -696,6 +718,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.stopped = true;
     await this.requestQueue;
     this.taskAbilities.reset();
+    this.interactionOwners.clear();
     this.pendingAbilityTask = undefined;
     if (this.recovery) await this.recovery;
     for (const dispose of this.disposers.splice(0)) dispose();
@@ -839,10 +862,13 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     return run;
   }
 
-  private enqueueTask<T>(operation: () => Promise<T>): Promise<T> {
+  private enqueueTask<T>(operation: () => Promise<T>, interactionResponse = false): Promise<T> {
     this.taskCount += 1;
     this.busy = true;
-    return this.enqueue(operation).finally(() => {
+    return this.enqueue(() => {
+      if (!interactionResponse && this.client?.pendingInteractionSessionId?.()) throw new Error("千问原任务仍待确认，其他请求不能抢占等待回答的任务");
+      return operation();
+    }).finally(() => {
       this.taskCount -= 1;
       this.busy = this.taskCount > 0;
     });

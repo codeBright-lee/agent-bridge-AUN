@@ -8,6 +8,7 @@ export function qwenTestPage(client: any, context: any): (expression: string) =>
   const originalFibers = new WeakMap<object, any>();
   const composer = { querySelector: (selector: string) => document.querySelector(selector) ?? null };
   document.querySelectorAll = (selector: string) => {
+    if (selector === '[data-slot="session-question"]') return [];
     if (selector !== inputSelector) return queryAll(selector);
     const editor = document.querySelector(inputSelector);
     if (!editor) return [];
