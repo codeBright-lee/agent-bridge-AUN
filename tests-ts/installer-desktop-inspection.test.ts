@@ -230,7 +230,47 @@ test("巡检后台 worker 校验本机健康地址，状态显示限制输出且
   await writeFile(reportFile, JSON.stringify(report));
   const status = await service.run("inspection-status", {});
   assert.equal(status.report.truncated, true); assert.ok(Buffer.byteLength(JSON.stringify(status)) < 768 * 1024);
+  const detail = await service.run("inspection-read", { runId: ids[0] });
+  assert.equal(detail.report.truncated, true); assert.ok(Buffer.byteLength(JSON.stringify(detail)) < 768 * 1024);
   assert.equal(JSON.parse(await readFile(reportFile, "utf8")).agents[0].reply, report.agents[0].reply);
+}));
+
+test("巡检历史按批次分页并提供只读详情，配置损坏时仍可读取", async () => fixture(async (service, api, _context, _options, ids) => {
+  const runs = join(service.root, "runs");
+  const newest = randomUUID(), older = randomUUID(), damaged = randomUUID();
+  await mkdir(join(runs, newest), { recursive: true });
+  await mkdir(join(runs, older), { recursive: true });
+  await mkdir(join(runs, damaged), { recursive: true });
+  const report = (runId: string, startedAt: number, status: string) => ({ runId, startedAt, finishedAt: startedAt + 1000, error: status === "error" ? "批次失败" : undefined,
+    agents: [{ aid: "doubao.agentid.cn", label: "豆包", batchId: randomUUID(), threadId: "thread-" + randomUUID(), question: "问题", expected: "预期", status, reply: "回复", error: status === "error" ? "目标失败" : undefined }] });
+  await writeFile(join(runs, newest, "report.json"), JSON.stringify(report(newest, 3000, "passed")));
+  await writeFile(join(runs, older, "report.json"), JSON.stringify(report(older, 1000, "error")));
+  await writeFile(join(runs, damaged, "report.json"), "不是有效 JSON");
+  await writeFile(join(service.root, "config.json"), JSON.stringify({ enabled: true, time: "10:00", aids: ["旧配置字段"] }));
+
+  const page = await service.run("inspection-list", { page: 1 });
+  assert.equal(page.page, 1); assert.equal(page.pageSize, 20); assert.equal(page.total, 3); assert.equal(page.hasNext, false);
+  assert.deepEqual(page.runs.map((item: any) => item.runId), [newest, older, damaged]);
+  assert.equal(page.runs[0].counts.passed, 1); assert.equal(page.runs[1].counts.error, 1);
+  assert.match(page.runs[2].error, /JSON|巡检记录|无效/);
+
+  const detail = await service.run("inspection-read", { runId: older });
+  assert.equal(detail.report.runId, older); assert.equal(detail.report.agents[0].error, "目标失败");
+  assert.match(detail.reportPath, /report\.json$/); assert.match(detail.workerLogPath, /worker-stderr\.log$/);
+  await assert.rejects(service.run("inspection-read", { runId: "../outside" }), /编号/);
+  assert.deepEqual(api.sent, []); assert.deepEqual(ids, []);
+  for (let index = 0; index < 20; index++) {
+    const id = randomUUID(); await mkdir(join(runs, id));
+    await writeFile(join(runs, id, "report.json"), JSON.stringify(report(id, 4000 + index, "passed")));
+  }
+  const first = await service.run("inspection-list", {}), second = await service.run("inspection-list", { page: 2 });
+  assert.equal(first.runs.length, 20); assert.equal(first.hasNext, true);
+  assert.equal(second.runs.length, 3); assert.equal(second.total, 23); assert.equal(second.hasNext, false);
+  assert.deepEqual(second.runs.map((item: any) => item.runId), [newest, older, damaged]);
+  assert.deepEqual(await readFile(join(runs, damaged, "report.json"), "utf8"), "不是有效 JSON");
+  for (const input of [{ page: 0 }, { page: 1.5 }, { page: "2" }, { page: 1, aids: [] }]) await assert.rejects(service.run("inspection-list", input), /页码|参数/);
+  const missing = randomUUID(); await mkdir(join(runs, missing));
+  assert.match((await service.run("inspection-list", { page: 2 })).runs.find((item: any) => item.runId === missing).error, /巡检记录读取失败/);
 }));
 
 test("桌面更新后的巡检启动当前模块并保留原安装目录", async () => fixture(async (_service, api, context, _options, _ids, Type) => {

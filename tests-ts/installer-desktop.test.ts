@@ -389,4 +389,8 @@ test("巡检状态与配置可离线使用，定时巡检离线不创建运行�
   assert.equal(invalid.ok, false); assert.match(invalid.message, /HH:mm/);
   const tick = JSON.parse((await cli("inspection-tick", "{}")).stdout);
   assert.equal(tick.ok, true, tick.message); assert.equal(tick.data.running, false); assert.equal(tick.data.report, undefined);
+  const history = JSON.parse((await cli("inspection-list", "{}")).stdout);
+  assert.equal(history.ok, true); assert.deepEqual(history.data.runs, []); assert.equal(history.data.total, 0);
+  const invalidPage = JSON.parse((await cli("inspection-list", '{"page":0}')).stdout);
+  assert.equal(invalidPage.ok, false); assert.match(invalidPage.message, /页码/);
 });

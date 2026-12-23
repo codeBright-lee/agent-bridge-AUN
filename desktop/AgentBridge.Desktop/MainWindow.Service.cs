@@ -27,6 +27,11 @@ public partial class MainWindow
     private DateTimeOffset? networkQrExpiresAt;
     private DateTime lastInspectionTick = DateTime.UtcNow;
     private DateTime lastServiceRefresh;
+    private JsonArray? renderedInspectionHistory;
+    private bool inspectionHistoryLoading;
+    private int inspectionHistoryPage = 1;
+    private bool inspectionHistoryHasNext;
+    private string? inspectionHistoryRoot;
 
     private void InitializeServices()
     {
@@ -69,6 +74,7 @@ public partial class MainWindow
         }
         try { ApplyInspectionStatus(await client.RunAsync("inspection-status")); await LoadInspectionAgentsAsync(); }
         catch (Exception error) { InspectionStatus.Text = "读取巡检状态失败：" + error.Message; }
+        await LoadInspectionHistoryAsync(inspectionHistoryPage);
         servicesLoaded = true;
         UpdateServiceActions();
     }
@@ -239,7 +245,8 @@ public partial class MainWindow
                 InspectionResults.Children.Add(new TextBlock
                 {
                     Text = "最近巡检：" + (Text(report, "runId") ?? "") + "\n开始：" + ServiceTimestamp(report["startedAt"])
-                        + (report["finishedAt"] is { } finished ? "\n结束：" + ServiceTimestamp(finished) : ""), TextWrapping = TextWrapping.Wrap, Opacity = 0.7
+                        + (report["finishedAt"] is { } finished ? "\n结束：" + ServiceTimestamp(finished) : "")
+                        + (Text(report, "error") is { Length: > 0 } batchError ? "\n批次错误：" + batchError : ""), TextWrapping = TextWrapping.Wrap, Opacity = 0.7
                 });
                 foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>())
                 {
@@ -292,7 +299,11 @@ public partial class MainWindow
 
     private async void InspectionEnabledClicked(object? sender, RoutedEventArgs e) { inspectionSettingsDirty = true; await SaveInspectionSettingsAsync(); }
     private async void InspectionSaveClicked(object? sender, RoutedEventArgs e) => await SaveInspectionSettingsAsync();
-    private async void InspectionRefreshClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () => ApplyInspectionStatus(await client.RunAsync("inspection-status")));
+    private async void InspectionRefreshClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () =>
+    {
+        try { ApplyInspectionStatus(await client.RunAsync("inspection-status")); }
+        finally { await LoadInspectionHistoryAsync(inspectionHistoryPage); }
+    });
     private async void InspectionRunClicked(object? sender, RoutedEventArgs e) => await RunServiceActionAsync(async () =>
     {
         ApplyInspectionStatus(await client.RunAsync("inspection-run", new JsonObject { ["aids"] = SelectedInspectionAids() }));

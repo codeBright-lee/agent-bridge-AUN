@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { aidPattern, Api, BridgeApi, Journal, Paths, paths, readJson, saveJson } from "./common";
@@ -20,8 +20,10 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 4096);
 
 export function validateInspectionInput(operation: string, input: unknown): Record<string, any> {
-  const allowed: Record<string, string[]> = { "inspection-status": [], "inspection-configure": ["enabled", "time", "aids"], "inspection-run": ["aids"], "inspection-tick": [] };
+  const allowed: Record<string, string[]> = { "inspection-status": [], "inspection-list": ["page"], "inspection-read": ["runId"], "inspection-configure": ["enabled", "time", "aids"], "inspection-run": ["aids"], "inspection-tick": [] };
   if (!allowed[operation] || !object(input) || Object.keys(input).some(key => !allowed[operation].includes(key))) throw new Error("巡检操作包含不支持的参数。");
+  if (operation === "inspection-list" && input.page !== undefined && (!Number.isSafeInteger(input.page) || input.page < 1)) throw new Error("巡检历史页码无效。");
+  if (operation === "inspection-read") DesktopTasks.assertId(input.runId);
   if (operation === "inspection-configure" && (typeof input.enabled !== "boolean" || typeof input.time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time))) throw new Error("巡检配置参数需为启用开关及 HH:mm 时间。");
   if (input.aids !== undefined && (!Array.isArray(input.aids) || !input.aids.length || input.aids.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid) || aid.length > 254) || new Set(input.aids).size !== input.aids.length)) throw new Error("请选择至少一个有效且不重复的巡检目标。");
   return input;
@@ -107,6 +109,54 @@ export class DesktopInspection {
     }
     return { ...config, running: task.status === "running", root: this.root, report: this.preview(report) };
   }
+  private paths(id: string): Record<string, string> {
+    const directory = this.directory(id);
+    return {
+      runDirectory: directory,
+      reportPath: join(directory, "report.json"),
+      workerLogPath: join(directory, "worker-stderr.log"),
+      processDirectory: join(directory, "desktop-process-" + id),
+      processStartedPath: join(directory, "desktop-process-" + id, "started.json"),
+      processExitPath: join(directory, "desktop-process-" + id, "exit.json"),
+    };
+  }
+  private counts(report: InspectionReport): Record<InspectionState, number> {
+    const result: Record<InspectionState, number> = { passed: 0, wrong: 0, timeout: 0, unknown: 0, pending: 0, error: 0 };
+    for (const agent of report.agents) {
+      if (!object(agent) || !Object.hasOwn(result, agent.status)) throw new Error("巡检记录包含无效的目标状态，已保留原文件。");
+      result[agent.status]++;
+    }
+    return result;
+  }
+  private async history(rawPage = 1): Promise<any> {
+    const runs = join(this.root, "runs");
+    let entries;
+    try { entries = await readdir(runs, { withFileTypes: true }); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { root: this.root, runs: [], page: rawPage, pageSize: 20, total: 0, hasNext: false };
+      throw error;
+    }
+    const summaries: any[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      try { DesktopTasks.assertId(entry.name); } catch { continue; }
+      const paths = this.paths(entry.name);
+      try {
+        const report = await this.report(entry.name);
+        summaries.push({ runId: report.runId, startedAt: report.startedAt, ...(report.finishedAt === undefined ? {} : { finishedAt: report.finishedAt }), counts: this.counts(report), agentCount: report.agents.length,
+          ...(report.error ? { error: String(report.error).slice(0, 4096) } : {}), reportPath: paths.reportPath });
+      } catch (error) {
+        summaries.push({ runId: entry.name, counts: {}, error: "巡检记录读取失败：" + message(error), reportPath: paths.reportPath });
+      }
+    }
+    summaries.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    const page = Math.max(1, Math.floor(rawPage) || 1), pageSize = 20, start = (page - 1) * pageSize;
+    return { root: this.root, runs: summaries.slice(start, start + pageSize), page, pageSize, total: summaries.length, hasNext: start + pageSize < summaries.length };
+  }
+  private async historyRead(id: string): Promise<any> {
+    const report = await this.report(id), paths = this.paths(id);
+    return { root: this.root, ...paths, report: this.preview(report) };
+  }
   private async atomic<T>(work: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try { return await this.gate.exclusive(work); }
@@ -137,6 +187,8 @@ export class DesktopInspection {
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateInspectionInput(operation, raw);
     if (operation === "inspection-status") return this.status();
+    if (operation === "inspection-list") return this.history(input.page ?? 1);
+    if (operation === "inspection-read") return this.historyRead(input.runId);
     return this.atomic(async () => {
       if (operation === "inspection-configure") { await saveJson(join(this.root, "config.json"), input); return this.status(); }
       const status = await this.status(), date = this.date(), dailyFile = join(this.root, "daily", date.day + ".json");

@@ -109,6 +109,16 @@
           <TextBlock x:Name="InspectionRoot" Text="记录位置：尚未读取" TextWrapping="Wrap" Opacity="0.7" />
           <StackPanel x:Name="InspectionResults" Spacing="10"><TextBlock Text="尚无巡检记录。" Opacity="0.65" /></StackPanel>
           <Border Height="1" Background="#20000000" Margin="0,8" />
+          <TextBlock Text="巡检历史" FontWeight="SemiBold" />
+          <TextBlock x:Name="InspectionHistoryStatus" Text="尚未读取历史。" TextWrapping="Wrap" Opacity="0.7" />
+          <StackPanel x:Name="InspectionHistoryRows" Spacing="8"><TextBlock Text="尚无巡检历史。" Opacity="0.65" /></StackPanel>
+          <WrapPanel>
+            <Button x:Name="InspectionHistoryPreviousButton" Content="上一页" Click="InspectionHistoryPreviousClicked" IsEnabled="False" Margin="0,0,10,4" />
+            <TextBlock x:Name="InspectionHistoryPageText" Text="第 1 页" VerticalAlignment="Center" Margin="0,0,10,4" />
+            <Button x:Name="InspectionHistoryNextButton" Content="下一页" Click="InspectionHistoryNextClicked" IsEnabled="False" Margin="0,0,10,4" />
+            <Button x:Name="InspectionHistoryOpenButton" Content="打开日志目录" Click="InspectionHistoryOpenClicked" Margin="0,0,0,4" />
+          </WrapPanel>
+          <Border Height="1" Background="#20000000" Margin="0,8" />
           <TextBlock Text="运行详情" FontWeight="SemiBold" /><TextBox x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100" />
           <TextBlock Text="当前操作" FontWeight="SemiBold" /><TextBox x:Name="ProgressText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="130" />
           <Button x:Name="CancelButton" Content="请求取消当前任务" Click="CancelClicked" HorizontalAlignment="Left" IsEnabled="False" />
