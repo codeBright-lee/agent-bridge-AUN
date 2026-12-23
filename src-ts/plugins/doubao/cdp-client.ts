@@ -311,6 +311,7 @@ function buildNewSessionProbe(control: LayoutControl): string {
 }
 
 export class DoubaoCdpClient implements DoubaoClient {
+  private layoutReadyUntil = 0;
   private layoutProfile?: LayoutProfile;
   setLayoutProfile(profile?: LayoutProfile): void {
     if (profile && profile.identity.pluginId !== "doubao") throw new Error("不能将其他插件布局应用到豆包");
@@ -337,6 +338,18 @@ export class DoubaoCdpClient implements DoubaoClient {
     })()`) as { valid: boolean; idle: boolean };
   }
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft = false): Promise<LayoutProbe> {
+    // 新连接仅在候选布局内等待冷启动挂载，连接本身不依赖聊天界面。
+    for (;;) {
+      signal?.throwIfAborted();
+      const result = await this.probeCurrentLayout(profile, operation, signal, allowDraft);
+      if (result.ok || Date.now() >= this.layoutReadyUntil) {
+        if (result.ok) this.layoutReadyUntil = 0;
+        return result;
+      }
+      await sleep(200, signal);
+    }
+  }
+  private async probeCurrentLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft = false): Promise<LayoutProbe> {
     signal?.throwIfAborted();
     const controls: LayoutProbe["controls"] = {};
     if (profile.identity.pluginId !== "doubao" || !this.connected() || !profile.controls.input) return { ok: false, reason: "豆包布局身份、连接或输入控件不符", controls };
@@ -517,6 +530,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       const disconnect = (error: Error) => {
         clearTimeout(timer);
         if (this.socket === socket) {
+          this.layoutReadyUntil = 0;
           this.socket = undefined;
           for (const pending of this.pending.values()) pending.reject(error);
           this.pending.clear();
@@ -527,6 +541,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       socket.onclose = () => disconnect(new Error("豆包 CDP 已断开"));
       socket.onerror = () => { disconnect(new Error("豆包 CDP WebSocket 连接失败")); socket.close(); };
     });
+    this.layoutReadyUntil = Date.now() + Math.min(this.options.timeoutMs, 30_000);
   }
   async cancel(): Promise<void> {
     this.closeController.abort();
@@ -535,6 +550,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
   }
   async close(): Promise<void> {
+    this.layoutReadyUntil = 0;
     await this.cancel();
     this.pendingTaskInteraction = undefined;
     this.socket?.close(); this.socket = undefined;

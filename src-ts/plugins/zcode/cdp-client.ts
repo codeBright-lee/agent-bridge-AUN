@@ -119,6 +119,7 @@ type Pending = { resolve(value: any): void; reject(error: Error): void; timer: N
 export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; attachmentDirectory?: string }
 
 export class ZcodeCdpClient implements WorkbuddyClient {
+  private layoutReadyUntil = 0;
   private layoutProfile?: LayoutProfile;
   setLayoutProfile(profile?: LayoutProfile): void {
     if (profile && profile.identity.pluginId !== "zcode") throw new Error("不能将其他插件布局应用到 ZCode");
@@ -150,6 +151,18 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     return (await this.probeLayout(profile, "chat", signal)).ok ? controls : undefined;
   }
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    // 新连接仅在候选布局内等待冷启动挂载，连接本身不依赖聊天界面。
+    for (;;) {
+      signal?.throwIfAborted();
+      const result = await this.probeCurrentLayout(profile, operation, signal);
+      if (result.ok || Date.now() >= this.layoutReadyUntil) {
+        if (result.ok) this.layoutReadyUntil = 0;
+        return result;
+      }
+      await sleep(200);
+    }
+  }
+  private async probeCurrentLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
     signal?.throwIfAborted(); const controls: LayoutProbe["controls"] = {};
     if (profile.identity.pluginId !== "zcode" || !this.connected() || !["chat", "attachment", "interaction"].includes(operation)) return { ok: false, reason: "ZCode 布局身份、连接或操作不符", controls };
     for (const name of ["zcode-workspace", "session", "input", "send"]) {
@@ -217,10 +230,12 @@ export class ZcodeCdpClient implements WorkbuddyClient {
           else pending.resolve(message.result);
         };
       });
+      this.layoutReadyUntil = Date.now() + Math.min(this.timeoutMs, 30_000);
     } catch (error) { this.close(); throw error; }
   }
 
   close(): void {
+    this.layoutReadyUntil = 0;
     const socket = this.socket;
     this.socket = undefined;
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("ZCode CDP 已关闭")); }
