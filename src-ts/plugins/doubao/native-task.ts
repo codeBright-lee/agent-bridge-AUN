@@ -31,10 +31,12 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   let activeRequestId = body.option.unique_key;
   const taskBound = body.bridge_interaction?.mode === 'task-bound';
   let interactionRevision = 0;
+  let interrupted = false, deferredResult;
   window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: progressSequence };
   window.__mab_doubao_result = null;
   const finish = result => {
     if (window.__mab_doubao_controller !== controller) return;
+    if (interrupted && !result.interrupted) { deferredResult = result; return; }
     if (!result.waitingForInput && window.__mab_doubao_question?.controller === controller) window.__mab_doubao_question = undefined;
     window.__mab_doubao_result = JSON.stringify({ ...result, requestId: activeRequestId });
   };
@@ -162,7 +164,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     }, message: { content_blocks_v2: item.content_block, unique_id: item.local_message_id, ext: extra } }));
     controller.signal.throwIfAborted();
     const handle = messageService.sendMessage({ messages, sessionId: body.option.unique_key, session: { reportParams: { is_local_computer_on: 1 } }, sendMode: 'normal' });
-    controller.signal.addEventListener('abort', () => { Promise.resolve().then(() => handle.cancel()).catch(() => {}); }, { once: true });
+    const cancel = () => { Promise.resolve().then(() => handle.cancel()).catch(() => {}); };
+    controller.signal.addEventListener('abort', cancel, { once: true });
     const localIds = new Set(body.messages.map(item => item.local_message_id)), replies = new Map();
     const questionIds = new Set(), messageIds = new Set();
     const submittedQuestions = new Set();
@@ -285,7 +288,22 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       }
       for (const block of message.content_blocks_v2 || message.content_blocks || message.content_block || []) { ask(block); askQuickReply(block, message); }
     };
+    window.__mab_doubao_interrupt = async requestId => {
+      if (window.__mab_doubao_controller !== controller || requestId !== activeRequestId) throw Error('豆包原请求已变化，未中断其他任务');
+      if (!conversationId || window.__mab_doubao_question?.controller === controller) throw Error('豆包尚未确认原生会话或正在等待授权，未中断');
+      if (window.__mab_doubao_result !== null) return { sessionId: conversationId, interrupted: false };
+      if (interrupted) throw Error('豆包原请求正在中断，请查询原请求');
+      interrupted = true;
+      try { await handle.cancel(); }
+      catch (error) { interrupted = false; if (deferredResult) finish(deferredResult); throw error; }
+      const reply = visibleReply();
+      finish({ ok: true, interrupted: true, conversationId, reply: reply + (reply ? '\n\n' : '') + '本轮生成已中断，可在原会话继续补充。' });
+      controller.signal.removeEventListener('abort', cancel);
+      controller.abort();
+      return { sessionId: conversationId, interrupted: true };
+    };
     for await (const message of handle.subscribe()) {
+      if (controller.signal.aborted) break;
       if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: activeRequestId, sequence: ++progressSequence };
       if (message.conversation_id) conversationId = message.conversation_id;
       if (localIds.has(message.local_message_id) || localIds.has(message.unique_id)) {

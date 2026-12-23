@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { buildLocalComputerInjection, DoubaoCdpClient, requestBody } from "../src-ts/plugins/doubao/cdp-client";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 
-function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; runtime?: "old" | "new"; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
+function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; runtime?: "old" | "new"; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; cancel?: () => void | Promise<void>; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
   const interactions: any[] = [];
   let onInteraction: (() => void) | undefined;
@@ -24,7 +24,7 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     service: { get: async function get() {
       return { getMessageService: async () => ({ sendMessage(value: any) {
         sent.push(value);
-        return { cancel() {}, subscribe: () => options.messages ? options.messages(value) : (async function* () {
+        return { cancel: () => options.cancel?.(), subscribe: () => options.messages ? options.messages(value) : (async function* () {
           yield { ...value.messages[0], message_id: "question", conversation_id: "real-conversation" };
           yield { message_id: "answer", conversation_id: "real-conversation", reply_id: "question", content_blocks_v2: [{ content: { text_block: { text: "命令已执行" } } }], ...(options.failure ? { error_details: { has_error: true, error_msg: "执行失败" } } : {}) };
         })() };
@@ -51,6 +51,33 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   const window: any = { [options.runtime === "new" ? "chunk_@flow-web/desktop" : "@flow-web/desktop:stable"]: chunks };
   return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, modules, factories, requireNative };
 }
+
+test("豆包原生中断核对当前请求，保留已生成正文和真实会话，且不再次取消", async () => {
+  let markStarted!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const stopped = new Promise<void>(resolve => { release = resolve; });
+  let cancelled = 0;
+  const page = nativePage({ cancel: () => { cancelled++; release(); }, messages: async function* (value) {
+    yield { ...value.messages[0], message_id: "question", conversation_id: "123" };
+    yield { message_id: "answer", conversation_id: "123", reply_id: "question", content_blocks_v2: [{ content: { text_block: { text: "中断前正文" } } }] };
+    markStarted();
+    await stopped;
+  } });
+  start(page, "123");
+  await started;
+  try {
+    assert.equal(typeof page.window.__mab_doubao_interrupt, "function", "原生任务必须提供限定原请求的中断入口");
+    await assert.rejects(page.window.__mab_doubao_interrupt("other-request"), /请求|变化/);
+    assert.equal(cancelled, 0);
+    const result = await page.window.__mab_doubao_interrupt(page.window.__mab_doubao_request_id);
+    assert.equal(result.sessionId, "123");
+    const final = JSON.parse(page.window.__mab_doubao_result);
+    assert.equal(final.interrupted, true);
+    assert.equal(final.conversationId, "123");
+    assert.match(final.reply, /中断前正文/);
+    assert.equal(cancelled, 1);
+  } finally { release(); }
+});
 
 test("豆包 2.32 本地电脑使用新版 webpack runtime 名称", async () => {
   const page = nativePage({ runtime: "new" });
@@ -827,4 +854,48 @@ for (const [choice, actionType] of [["允许一次", 1010], ["拒绝", 1011]] as
   start(page, "123", "授权回答", { mode: "task-bound", response }); await new Promise(setImmediate);
   assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /失效|不存在|已处理/);
   assert.equal(page.interactions.length, 1); assert.equal(page.sent.length, 1);
+});
+
+
+test("豆包取消失败与自然完成竞争时保留真实终态", async () => {
+  let started!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const page = nativePage({ cancel: async () => { release(); await new Promise(setImmediate); throw new Error("取消接口失败"); }, messages: async function* () {
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "完整结果" } } }] };
+    started(); await gate;
+  } });
+  start(page, "123"); await entered;
+  await assert.rejects(page.window.__mab_doubao_interrupt(page.window.__mab_doubao_request_id), /取消接口失败/);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "完整结果");
+  assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+});
+
+test("豆包客户端真正中断当前生成，补充沿用原生会话且不取消后续任务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let started!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let round = 0, cancelled = 0;
+  const page = nativePage({ cancel: () => { cancelled++; release(); }, messages: async function* () {
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: ++round === 1 ? "部分正文" : "已按补充继续" } } }] };
+    if (round === 1) { started(); await gate; }
+  } });
+  const client = new DoubaoCdpClient() as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const first = client.complete("原任务", undefined, undefined, "");
+  await entered;
+  try {
+    assert.equal((await client.interrupt()).sessionId, "123");
+    t.mock.timers.tick(1000); await new Promise(setImmediate);
+    const stopped = await first;
+    assert.equal(stopped.sessionId, "123"); assert.match(stopped.text, /^部分正文/);
+    assert.deepEqual(await client.interrupt(), { sessionId: "123", interrupted: false });
+    const next = client.complete("纠正：按第二种方案", undefined, undefined, stopped.sessionId);
+    await new Promise(setImmediate); t.mock.timers.tick(1000); await new Promise(setImmediate);
+    assert.equal((await next).sessionId, "123");
+    assert.equal(page.sent.length, 2); assert.equal(cancelled, 1);
+    assert.match(JSON.stringify(page.sent[1].messages), /纠正：按第二种方案/);
+  } finally { release(); }
 });

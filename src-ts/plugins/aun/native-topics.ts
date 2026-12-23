@@ -13,6 +13,7 @@ export interface NativeTopicsContext {
   providerAid: string;
   callerAid?: string;
   association: string;
+  requestId?: string;
   readonly aunExecution?: AgentRequest["aunExecution"];
   onInteraction?: (result: NativeTaskResult) => Promise<AgentInteractionResponse>;
 }
@@ -256,6 +257,17 @@ export class AunNativeTopics {
     });
   }
 
+  async interrupt(ctx: NativeTopicsContext, requestId: string, signal: AbortSignal, guard: NativeTopicsGuard): Promise<{ sessionId: string; interrupted: boolean }> {
+    const snapshot = this.snapshot(ctx);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(requestId)) throw new Error("原请求编号无效");
+    await this.guarded(ctx, snapshot, signal, guard);
+    const abilities = await this.require(snapshot, ctx, signal, ["agent/task/interrupt"]);
+    const result = await this.invoke(ctx, snapshot, signal, "agent/task/interrupt", { requestId }, abilities);
+    await this.guarded(ctx, snapshot, signal, guard);
+    if (!record(result) || !exactKeys(result, ["sessionId", "interrupted"]) || !validText(result.sessionId, 512) || typeof result.interrupted !== "boolean") throw new Error("原任务中断未返回可确认的会话");
+    return { sessionId: result.sessionId as string, interrupted: result.interrupted };
+  }
+
   async call(ctx: NativeTopicsContext, path: string, params: unknown, signal: AbortSignal, guard?: NativeTopicsGuard, beforeStart?: () => void | Promise<void>, expiresAt?: number, startGuard?: () => void): Promise<unknown> {
     const snapshot = this.snapshot(ctx);
     if (typeof path !== "string" || !/^[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?)+$/.test(path)) throw new Error("Ability 路径无效");
@@ -334,15 +346,15 @@ export class AunNativeTopics {
     if (typeof ctx.providerAid !== "string" || !AID_PATTERN.test(ctx.providerAid)) throw new Error("AUN 话题 Provider AID 无效");
     if (typeof ctx.callerAid !== "string" || !AID_PATTERN.test(ctx.callerAid)) throw new Error("缺少有效的 AUN Peer 调用者 AID");
     if (typeof ctx.association !== "string" || ctx.association.length > 512 || /[\u0000-\u001f\u007f]/.test(ctx.association)) throw new Error("AUN 话题绑定关联无效");
-    return { agentPlugin: ctx.agentPlugin, providerAid: ctx.providerAid, callerAid: ctx.callerAid, association: ctx.association, ...(ctx.aunExecution ? { aunExecution: ctx.aunExecution } : {}), ...(ctx.onInteraction ? { onInteraction: ctx.onInteraction } : {}) };
+    return { agentPlugin: ctx.agentPlugin, providerAid: ctx.providerAid, callerAid: ctx.callerAid, association: ctx.association, ...(ctx.requestId ? { requestId: ctx.requestId } : {}), ...(ctx.aunExecution ? { aunExecution: ctx.aunExecution } : {}), ...(ctx.onInteraction ? { onInteraction: ctx.onInteraction } : {}) };
   }
 
   private async guarded(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal, guard?: NativeTopicsGuard): Promise<void> {
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     await guard?.();
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
   }
 
   private serial<T>(ctx: NativeTopicsContext, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
@@ -378,7 +390,7 @@ export class AunNativeTopics {
       if (!record(item) || typeof item.path !== "string" || paths.has(item.path)) throw new Error("桌面 Agent 能力列表结构无效或包含重复路径");
       paths.add(item.path);
     }
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     return paths;
   }
 
@@ -443,12 +455,14 @@ export class AunNativeTopics {
     path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void | Promise<void>, expiresAt?: number, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<unknown> {
     if (!abilities.has(path)) throw new Error(`桌面 Agent 未声明能力：${path}`);
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    const aunExecution = snapshot.aunExecution ?? (snapshot.requestId && snapshot.callerAid && ["agent/task/run", "agent/session/run"].includes(path)
+      ? this.context.issueAunExecutionContext?.(snapshot.agentPlugin, { providerAid: snapshot.providerAid, callerAid: snapshot.callerAid, requestId: snapshot.requestId }) : undefined);
     let result: unknown;
     try {
       result = await this.context.callPluginAbility!(snapshot.agentPlugin, path, params, {
         providerAid: snapshot.providerAid, callerAid: snapshot.callerAid, signal,
-        ...(snapshot.aunExecution ? { aunExecution: snapshot.aunExecution } : {}),
+        ...(aunExecution ? { aunExecution } : {}),
         ...(onMessage ? { onMessage } : {}),
         ...(expiresAt === undefined ? {} : { expiresAt }),
         beforeStart: async () => { signal.throwIfAborted(); startGuard?.(); signal.throwIfAborted(); await beforeStart?.(); signal.throwIfAborted(); },
@@ -463,7 +477,7 @@ export class AunNativeTopics {
       throw Object.assign(new Error(`桌面 Agent 能力 ${path} 调用失败：${errorMessage(error)}`, { cause: error }), code ? { code } : {});
     }
     signal.throwIfAborted();
-    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     return result;
   }
 

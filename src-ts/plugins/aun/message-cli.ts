@@ -6,6 +6,7 @@ import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messagin
 export const AUN_MESSAGE_USAGE =
   "用法：aba aun message send --self <本端AID> --to <对端AID> --thread <话题ID> --text '<正文>' [--origin-session <原生会话ID>] [--encrypt yes|auto] [--wait <时长>] [--ttl <秒>] [--interaction-mode task-bound] [--format json]\n"
   + "      aba aun message interaction-respond --self <本端AID> --to <对端AID> --thread <话题ID> --response '<结构化确认JSON>' [--format json]\n"
+  + "      aba aun message interrupt <原请求ID> --self <本端AID> --to <对端AID> --thread <话题ID> [--format json]\n"
   + "      aba aun message query <请求ID> --self <本端AID> --to <对端AID> [--attachment-output] [--format json]\n"
   + "普通消息支持关联回复；delivered 仅表示送达，completed 表示本轮回复结束，仍需检查 replies 是否为结果或澄清问题。\n"
   + "WorkBuddy 普通消息发送必须提供 --origin-session，或使用自动保存来源的原生 aun_message 工具。\n"
@@ -40,7 +41,8 @@ type MessageQueryCommand = {
 };
 
 type MessageInteractionCommand = { action: "interaction-respond"; selfAid: string; peerAid: string; threadId: string; response: AgentInteractionResponse };
-export type MessageCommand = MessageSendCommand | MessageQueryCommand | MessageInteractionCommand;
+type MessageInterruptCommand = { action: "interrupt"; selfAid: string; peerAid: string; threadId: string; requestId: string };
+export type MessageCommand = MessageSendCommand | MessageQueryCommand | MessageInteractionCommand | MessageInterruptCommand;
 
 const valuePattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 
@@ -82,7 +84,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
   const args = [...argv];
   if (args[0] === "message") args.shift();
   const action = args.shift();
-  if (action !== "send" && action !== "query" && action !== "interaction-respond") invalid(AUN_MESSAGE_USAGE);
+  if (action !== "send" && action !== "query" && action !== "interaction-respond" && action !== "interrupt") invalid(AUN_MESSAGE_USAGE);
 
   const values: string[] = [];
   const options = new Map<string, string | true>();
@@ -108,7 +110,7 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
     const booleanOption = key === "attachment-output";
     const allowed = action === "send"
       ? ["self", "to", "thread", "text", "encrypt", "wait", "wait-ms", "ttl", "ttl-seconds", "interaction-mode", "origin-session"]
-      : action === "interaction-respond" ? ["self", "to", "thread", "response"] : ["self", "to", "attachment-output"];
+      : action === "interrupt" ? ["self", "to", "thread"] : action === "interaction-respond" ? ["self", "to", "thread", "response"] : ["self", "to", "attachment-output"];
     if (!allowed.includes(key) || options.has(key) || key === "wait-ms" && options.has("wait") || key === "wait" && options.has("wait-ms")
       || key === "ttl-seconds" && options.has("ttl") || key === "ttl" && options.has("ttl-seconds")) invalid(`不支持或重复的消息参数：${arg}`);
     if (booleanOption) {
@@ -122,6 +124,10 @@ export function parseMessageCommand(argv: string[]): MessageCommand {
 
   const selfAid = requiredAid(typeof options.get("self") === "string" ? options.get("self") as string : undefined, "--self");
   const peerAid = requiredAid(typeof options.get("to") === "string" ? options.get("to") as string : undefined, "--to");
+  if (action === "interrupt") {
+    if (values.length !== 1) invalid("interrupt 需要原请求 ID");
+    return { action, selfAid, peerAid, threadId: requiredId(options.get("thread") as string | undefined, "--thread"), requestId: requiredId(values[0], "原请求 ID") };
+  }
   if (action === "interaction-respond") {
     if (values.length) invalid("interaction-respond 不接受位置参数");
     const threadId = requiredId(options.get("thread") as string | undefined, "--thread");
@@ -170,6 +176,11 @@ export async function executeMessageCommand(command: MessageCommand, port: AunPe
       ...(command.waitMs === undefined ? {} : { waitMs: command.waitMs }),
       ...(command.ttlSeconds === undefined ? {} : { ttlSeconds: command.ttlSeconds }),
     });
+    return { action: command.action, record };
+  }
+  if (command.action === "interrupt") {
+    const record = await port.send({ selfAid: command.selfAid, peerAid: command.peerAid,
+      payload: { type: "text", text: "", thread_id: command.threadId, task_interrupt: { requestId: command.requestId } }, waitMs: 15_000, ttlSeconds: 30 });
     return { action: command.action, record };
   }
   if (command.action === "interaction-respond") {

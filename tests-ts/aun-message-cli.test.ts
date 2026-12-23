@@ -122,3 +122,12 @@ test("消息确认命令只发送显式结构化响应，不发送普通任务�
   assert.throws(() => parseMessageCommand(["interaction-respond", "--self", selfAid, "--to", peerAid, "--thread", threadId, "--response", JSON.stringify({ ...response, text: "确认" })]), /无效/);
   assert.equal((parseMessageCommand([...sendArgs, "--interaction-mode", "task-bound"]) as any).interactionMode, "task-bound");
 });
+
+
+test("消息中断仅引用原请求，不能混入正文或修改目标", async () => {
+  const f = fixture();
+  const args = ["interrupt", "original-task", "--self", selfAid, "--to", peerAid, "--thread", threadId];
+  await executeMessageCommand(parseMessageCommand(args), f.port);
+  assert.deepEqual(f.sends, [{ selfAid, peerAid, payload: { type: "text", text: "", thread_id: threadId, task_interrupt: { requestId: "original-task" } }, waitMs: 15_000, ttlSeconds: 30 }]);
+  for (const changed of [[...args, "--text", "补充"], [...args, "extra"], args.filter(value => value !== "original-task"), [...args, "--thread", "other"]]) assert.throws(() => parseMessageCommand(changed));
+});

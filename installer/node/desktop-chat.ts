@@ -2,6 +2,7 @@ import { isInteraction, isInteractionResponse, type AgentInteraction } from "./a
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { aidPattern, Api, BridgeApiError, Paths, readJson, saveJson } from "./common";
 
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -17,12 +18,13 @@ interface Outcome { status: string; requestId?: string; record?: any; error?: st
 export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; streamed?: boolean; requestId?: string; interaction?: AgentInteraction; }
 
 export function validateChatInput(operation: string, input: unknown): Record<string, any> {
-  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId", "batchId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
+  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId", "batchId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interrupt": ["peerAid", "threadId", "batchId"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
   if (!allowed[operation] || !object(input) || Object.keys(input).some(key => !allowed[operation].includes(key))) throw new Error("聊天操作包含不支持的参数。");
   const peer = (value: unknown) => { if (typeof value !== "string" || !aidPattern.test(value) || value.length > 254) throw new Error("聊天目标 AID 无效。"); };
   const thread = (value: unknown) => { if (typeof value !== "string" || !threadPattern.test(value)) throw new Error("聊天话题编号无效。"); };
-  if (["chat-create", "chat-read", "chat-interaction-respond"].includes(operation)) peer(input.peerAid);
-  if (["chat-read", "chat-interaction-respond"].includes(operation)) thread(input.threadId);
+  if (["chat-create", "chat-read", "chat-interrupt", "chat-interaction-respond"].includes(operation)) peer(input.peerAid);
+  if (["chat-read", "chat-interrupt", "chat-interaction-respond"].includes(operation)) thread(input.threadId);
+  if (operation === "chat-interrupt" && (typeof input.batchId !== "string" || !uuidPattern.test(input.batchId))) throw new Error("聊天批次编号无效。");
   if (operation === "chat-read" && input.batchId !== undefined && (typeof input.batchId !== "string" || !uuidPattern.test(input.batchId))) throw new Error("聊天批次编号无效。");
   if (operation === "chat-interaction-respond" && (!uuidPattern.test(input.batchId) || !isInteractionResponse(input.response))) throw new Error("聊天确认响应或原批次无效。");
   if (operation === "chat-create" && input.name !== undefined && (typeof input.name !== "string" || !input.name.trim() || [...input.name].length > 32 || /[\u0000-\u001f]/.test(input.name))) throw new Error("会话名称需为 1–32 个字符。");
@@ -240,6 +242,41 @@ export class DesktopChat {
       return { bridgeAid: identity.selfAid, thread };
     }
     if (operation === "chat-read") return this.history(identity, input);
+    if (operation === "chat-interrupt") {
+      const thread = await this.thread(identity, input.peerAid, input.threadId);
+      const directory = this.directory(identity.selfAid, input.peerAid, input.threadId);
+      const turn = await this.read<Turn | undefined>(join(directory, input.batchId + ".intent.json"), undefined);
+      if (!turn || turn.batchId !== input.batchId || turn.selfAid !== identity.selfAid || turn.peerAid !== input.peerAid || turn.threadId !== input.threadId) throw new Error("中断不属于原始聊天批次。");
+      const original = async () => {
+        await this.history(identity, input);
+        const outcome = await this.read<Outcome | undefined>(join(directory, input.batchId + ".result.json"), undefined);
+        if (!outcome?.requestId || !outcome.record) throw new Error("原请求凭证未知，未中断其他任务。");
+        this.verifyRecord(outcome.record, turn);
+        if (outcome.record.requestId !== outcome.requestId) throw new Error("原请求编号不一致。");
+        return outcome;
+      };
+      const outcome = await original();
+      if (["completed", "failed"].includes(outcome.record.status)) return { interrupted: false };
+      try {
+        await this.current(thread);
+        const record = (await this.api.command<any>(["message", "interrupt", outcome.requestId!, "--self", identity.selfAid, "--to", input.peerAid, "--thread", input.threadId])).data?.record;
+        this.verifyRecord(record, turn);
+        await this.current(thread);
+        if (record.status !== "completed" || record.payload?.task_interrupt?.requestId !== outcome.requestId) throw new Error("原请求中断未确认。");
+        const reply = this.replies(record, turn).at(-1);
+        const result = reply && JSON.parse(reply.payload.text);
+        if (!object(result) || result.requestId !== outcome.requestId || typeof result.sessionId !== "string" || !result.sessionId || typeof result.interrupted !== "boolean") throw new Error("中断回执与原请求不一致。");
+        const deadline = Date.now() + 15_000;
+        while (!["completed", "failed"].includes((await original()).record.status)) {
+          if (Date.now() >= deadline) throw new Error("中断已确认，但原批次终态尚未返回；请查询原会话，未发送补充。");
+          await delay(100);
+        }
+        return result;
+      } catch (error) {
+        if (["completed", "failed"].includes((await original()).record.status)) return { interrupted: false };
+        throw error;
+      }
+    }
     if (operation === "chat-interaction-respond") {
       const thread = await this.thread(identity, input.peerAid, input.threadId);
       const directory = this.directory(identity.selfAid, input.peerAid, input.threadId);

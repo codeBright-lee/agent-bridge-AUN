@@ -90,12 +90,13 @@ test("Codex 精确会话能力使不同话题独立执行且不用共享选择",
   } finally { release(); await Promise.allSettled([busy, ...(next ? [next] : [])]); }
 });
 
-function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown>; awaitBeforeStart?: boolean } = {}) {
+function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown>; awaitBeforeStart?: boolean; issue?: PluginContext["issueAunExecutionContext"] } = {}) {
   const calls: Array<{ path: string; params: unknown }> = [];
   const invocations: Array<{ expiresAt?: number; beforeStart?: () => void | Promise<void>; signal?: AbortSignal; aunExecution?: unknown }> = [];
   const listed: Array<[string, string | undefined]> = [];
   const plugin: PluginContext = {
     dataDir: "/tmp",
+    ...(options.issue ? { issueAunExecutionContext: options.issue } : {}),
     logger: { info() {}, warn() {}, error() {} },
     config: {},
     http: { register() {}, unregister() {} },
@@ -544,4 +545,44 @@ test("豆包声明交互回复能力时，AUN 将授权选择绑定回原任务"
   assert.equal(result.text, "授权后原任务已继续");
   assert.equal((f.calls[1].params as any).interactionMode, "task-bound");
   assert.deepEqual(f.calls.map(call => call.path), ["agent/task/switch", "agent/task/run", "agent/session/interaction/respond"]);
+});
+
+
+test("原请求中断越过普通任务队列，但仍核验能力、权限和结果", async () => {
+  let release!: () => void, started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const f = fixture({ available: [...paths, "agent/task/interrupt"], handle: async path => {
+    if (path === "agent/task/switch") return { sessionId: "native-one", title: "原话题" };
+    if (path === "agent/task/run") { started(); await gate; return { sessionId: "native-one", text: "已中断" }; }
+    assert.equal(path, "agent/task/interrupt");
+    release();
+    return { sessionId: "native-one", interrupted: true };
+  } });
+  const signal = new AbortController().signal;
+  const running = f.topics.run(context, "native-one", "慢任务", signal);
+  try {
+    await entered;
+    assert.deepEqual(await f.topics.interrupt(context, "original", signal, () => {}), { sessionId: "native-one", interrupted: true });
+    assert.deepEqual(f.calls.map(call => call.path), ["agent/task/switch", "agent/task/run", "agent/task/interrupt"]);
+    await assert.rejects(f.topics.interrupt(context, "original", signal, () => { throw new Error("权限撤销"); }), /权限撤销/);
+    await assert.rejects(fixture().topics.interrupt(context, "original", signal, () => {}), /缺少所需能力/);
+    await assert.rejects(fixture({ available: ["agent/task/interrupt"], handle: async () => ({ sessionId: "", interrupted: true }) }).topics.interrupt(context, "original", signal, () => {}), /未返回/);
+  } finally { release(); await running; }
+});
+
+test("原生任务的每次执行独立签发请求上下文，不在选择阶段消费", async () => {
+  const issued: unknown[] = [];
+  const f = fixture({ issue: (_id, input) => {
+    const execution = Object.freeze({ ...input }); issued.push(execution);
+    return execution as import("../src-ts/agent").AunExecutionContext;
+  } });
+  const ctx = { ...context, requestId: "original" };
+  for (const text of ["原任务", "补充"]) await f.topics.run(ctx, "s1", text, new AbortController().signal);
+  assert.equal(issued.length, 2);
+  assert.equal(f.invocations[0].aunExecution, undefined);
+  assert.equal(f.invocations[1].aunExecution, issued[0]);
+  assert.equal(f.invocations[2].aunExecution, undefined);
+  assert.equal(f.invocations[3].aunExecution, issued[1]);
+  assert.notEqual(issued[0], issued[1]);
 });

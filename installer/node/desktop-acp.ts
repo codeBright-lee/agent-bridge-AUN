@@ -51,6 +51,7 @@ export class DesktopAcp {
   readonly peerAids: string[];
   private formElicitation = false;
   private readonly active = new Map<string, AbortController>();
+  private readonly cancellations = new Map<string, Promise<void>>();
   private readonly pollMs: number;
   private readonly maxWaitMs: number;
   private readonly stderr: (text: string) => void;
@@ -454,7 +455,25 @@ export class DesktopAcp {
     if (method === "session/prompt") return this.prompt(this.id(raw.sessionId), raw.prompt, notify, serverRequest);
     if (method === "session/cancel") {
       const sessionId = this.id(raw.sessionId), active = this.active.get(sessionId);
-      if (active) { this.stderr(cancelMessage); active.abort(new AcpError(cancelMessage, -32001)); }
+      if (active && !this.cancellations.has(sessionId)) {
+        const cancel = (async () => {
+          let message = "原请求已中断，可在原会话继续补充。";
+          try {
+            const session = await this.session(sessionId), pending = session.pending;
+            let failure: unknown;
+            if (pending) for (const target of this.sessionPeers(session).filter(target => pending.peerAids?.includes(target.peerAid))) {
+              if (this.active.get(sessionId) !== active) return;
+              try { await this.chat.run("chat-interrupt", { peerAid: target.peerAid, threadId: target.threadId, batchId: pending.batchId }); }
+              catch (error) { failure ??= error; }
+            }
+            if (failure) throw failure;
+          } catch (error) { message = "原请求中断未确认：" + String(error) + "；" + cancelMessage; }
+          this.stderr(message);
+          active.abort(new AcpError(message, -32001));
+        })();
+        this.cancellations.set(sessionId, cancel);
+        try { await cancel; } finally { this.cancellations.delete(sessionId); }
+      } else await this.cancellations.get(sessionId);
       return {};
     }
     if (method === "session/set_model") {

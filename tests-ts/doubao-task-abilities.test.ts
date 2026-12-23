@@ -63,7 +63,7 @@ test("豆包原生能力首轮和原会话续聊均透传流式差量回调", as
 test("豆包 recent/read 读取原生历史且不切换或发送", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`), "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate", "agent/session/interaction/respond"]);
+    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`), "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate", "agent/task/interrupt", "agent/session/interaction/respond"]);
     assert.equal((await f.call("recent", { limit: 1 })).sessions[0].id, "101");
     const body = await f.call("read", { sessionId: "101" });
     assert.equal(body.turns[0].text, "真实正文");
@@ -262,4 +262,29 @@ test("豆包客户端空白令牌检测同一页面及用户交互且不因恢�
   };
   await assert.rejects(client.complete("不能发送到已变更页面", undefined, undefined, "", nextToken), /空白任务绑定失效/);
   assert.equal(page.window.__mab_doubao_request_id, undefined);
+});
+
+test("豆包中断能力只接收原运行任务的认证请求，完成后不能再取消", async () => {
+  const f = await fixture();
+  let started!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let cancelled = 0;
+  const run = f.plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
+  const context = { providerAid: "doubao.agentid.cn", callerAid: "peer.agentid.cn", path: run.definition.path, signal: new AbortController().signal,
+    aunExecution: { providerAid: "doubao.agentid.cn", callerAid: "peer.agentid.cn", requestId: "original" } } as PluginAbilityInvocation;
+  f.client.complete = async () => { started(); await gate; return { text: "中断前的正文", sessionId: "201" }; };
+  Object.assign(f.client, { interrupt: async () => { cancelled++; release(); return { sessionId: "201", interrupted: true }; } });
+  const running = run.handler({ task: "原任务" }, context);
+  try {
+    await entered;
+    await assert.rejects(f.call("interrupt", { requestId: "other-request" }), /原请求|调用者/);
+    await assert.rejects(f.call("interrupt", { requestId: "original" }, "other.agentid.cn"), /原请求|调用者/);
+    await assert.rejects(f.call("interrupt", { requestId: "original" }, "peer.agentid.cn", "other.agentid.cn"), /原请求|调用者/);
+    assert.equal(cancelled, 0);
+    assert.deepEqual(await f.call("interrupt", { requestId: "original" }), { sessionId: "201", interrupted: true });
+    await running;
+    await assert.rejects(f.call("interrupt", { requestId: "original" }), /原请求|调用者/);
+    assert.equal(cancelled, 1);
+  } finally { release(); await running; await f.close(); }
 });

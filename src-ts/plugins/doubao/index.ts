@@ -36,6 +36,7 @@ export const doubaoManifest = {
 };
 
 export class DoubaoPlugin {
+  private activeTask?: { providerAid: string; callerAid?: string; requestId?: string; client: DoubaoClient };
   readonly manifest = doubaoManifest;
   private layouts?: DesktopLayoutsContext;
   private runningLayoutIdentity?: LayoutIdentity;
@@ -190,7 +191,11 @@ export class DoubaoPlugin {
         await this.createLayoutSession(undefined, context.signal);
       }
       context.signal.throwIfAborted();
-      const response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken, request.onMessage, request.interactionMode ? { mode: request.interactionMode } : undefined);
+      const active = { providerAid: context.providerAid, callerAid: context.callerAid, requestId: context.aunExecution?.requestId, client };
+      this.activeTask = active;
+      let response: AgentResponse;
+      try { response = await this.completeWithSandboxRecovery(client, await this.skillTask(request.task), context.signal, undefined, nativeId ?? "", expectedBlankToken, request.onMessage, request.interactionMode ? { mode: request.interactionMode } : undefined); }
+      finally { if (this.activeTask === active) this.activeTask = undefined; }
       if (!response.sessionId || !/^\d+$/.test(response.sessionId) || nativeId && response.sessionId !== nativeId) throw new Error("豆包任务返回的原生会话身份不一致，未交付其他会话结果");
       if (response.interaction && request.interactionMode === "task-bound") this.interactionOwners.set(response.sessionId, { providerAid: context.providerAid, callerAid: context.callerAid, interaction: response.interaction });
       if (pending) this.pendingAbilityTask = undefined;
@@ -200,6 +205,19 @@ export class DoubaoPlugin {
   readonly abilities: PluginAbility[] = [...createDoubaoAbilities(() => this.health()), ...this.taskAbilities.abilities.map(ability => ability.definition.path === "agent/task/switch" ? {
     ...ability, definition: { ...ability.definition, name: "选择历史任务", summary: "验证并选择精确原生历史任务供本 Provider 与 Peer 后续 run 定向续聊，不改变桌面当前显示，不发送消息。" },
   } : ability), {
+    definition: { path: "agent/task/interrupt", name: "中断原任务生成", summary: "核对认证 Provider、Peer 和原请求，只中断仍在运行的同一任务，保留原生会话和已有输出；不提交授权，不发送新正文。", contract_revision: "1",
+      params_schema: { type: "object", required: ["requestId"], properties: { requestId: { type: "string", minLength: 1, maxLength: 256 } }, additionalProperties: false },
+      result_schema: { type: "object", required: ["sessionId", "interrupted"], properties: { sessionId: { type: "string", minLength: 1 }, interrupted: { type: "boolean" } }, additionalProperties: false },
+      effects: ["state.write", "system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+    handler: async (value, context) => {
+      context.signal.throwIfAborted();
+      const active = this.activeTask, request = value as { requestId?: unknown } | null;
+      if (!request || typeof request !== "object" || Object.keys(request).length !== 1 || typeof request.requestId !== "string" || !request.requestId || request.requestId.length > 256
+        || !active || active.requestId !== request.requestId || active.providerAid !== context.providerAid || !context.callerAid || active.callerAid !== context.callerAid) throw new Error("豆包原请求已结束或不属于原任务的认证调用者，未中断");
+      if (!active.client.interrupt) throw new Error("豆包当前客户端不支持原生中断");
+      return active.client.interrupt();
+    },
+  }, {
     definition: { path: "agent/session/interaction/respond", name: "回答原任务待授权操作", summary: "只提交已展示且仍有效的原生任务选项，验证认证调用者和原会话；不新建任务，不重复授权。", contract_revision: "1",
       params_schema: interactionResponseSchema, result_schema: this.taskAbilities.abilities[0]!.definition.result_schema,
       effects: ["state.read", "state.write", "system.interact"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },

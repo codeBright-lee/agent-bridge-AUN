@@ -224,6 +224,7 @@ export class AunPlugin implements Plugin {
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
   private readonly clients = new Map<string, AunConnection>();
+  private readonly activeNativeRequests = new Map<string, { requestId: string; guard: () => Promise<void> }>();
   private readonly ownerClients = new Map<string, AunConnection>();
   private ownerStore?: InstanceType<AunSdk["AIDStore"]>;
   private ownedProfiles?: OwnedProfileSync;
@@ -3218,6 +3219,25 @@ export class AunPlugin implements Plugin {
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
     const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
+    if (body && Object.hasOwn(body, "task_interrupt")) {
+      try {
+        const request = body.task_interrupt as { requestId?: unknown } | null;
+        if (!raw || !sender || !agentPlugin || !currentBinding() || !this.directThreadMessage(raw, aid, sender)
+          || !await this.menu?.allowsChat(aid, sender) || body.type !== "text" || body.text !== "" || typeof body.thread_id !== "string"
+          || typeof body.request_id !== "string" || !request || typeof request !== "object" || Array.isArray(request) || Object.keys(request).length !== 1
+          || typeof request.requestId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(request.requestId) || !this.nativeTopics) throw new Error("中断身份、话题或原请求无效");
+        const key = JSON.stringify([aid, sender, body.thread_id]);
+        const active = this.activeNativeRequests.get(key);
+        if (!active || active.requestId !== request.requestId) throw new Error("原请求已结束或不属于当前话题，未中断其他任务");
+        const guard = async () => { if (!currentBinding()) throw new Error("原任务关联已变化"); await active.guard(); };
+        const result = await this.nativeTopics.interrupt({ agentPlugin, providerAid: aid, callerAid: sender, association: association ?? "" }, request.requestId, AbortSignal.timeout(15_000), guard);
+        await this.sendText(aid, sender, JSON.stringify({ requestId: request.requestId, ...result }), body.thread_id, true, undefined, undefined, undefined, "completed");
+      } catch (error) {
+        this.context?.logger.warn("AUN 原请求中断未确认", { aid, error: safeError(errorDetails(error)) });
+        if (raw && sender && this.directThreadMessage(raw, aid, sender)) await this.sendText(aid, sender, `中断未确认：${safeError(errorDetails(error))}`, typeof body.thread_id === "string" ? body.thread_id : undefined, true, undefined, undefined, undefined, "failed");
+      }
+      return;
+    }
     if (body && Object.hasOwn(body, "interaction_response")) {
       let consumed = false;
       try {
@@ -3576,7 +3596,8 @@ export class AunPlugin implements Plugin {
     if (!current || current.deleted || current.sessionId !== topic.sessionId) { signal.throwIfAborted(); return true; }
     if (!current.nativeTask && !codexMain && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
     if (!current.nativeTask && (!context.listPluginAbilities || !context.callPluginAbility)) return false;
-    const nativeContext: NativeTopicsContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+    const nativeContext: NativeTopicsContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association,
+      requestId: message.requestId || message.messageId || topic.firstMessageId || randomUUID() };
     const connection = this.clients.get(aid);
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string, error?: unknown) => {
       if (connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && (this.bindingTimes[aid] ?? "") === association && !this.unbindingAids.has(aid)) this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, status, text, error);
@@ -3689,6 +3710,9 @@ export class AunPlugin implements Plugin {
   }
 
   private nativeTaskOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, signal: AbortSignal, guard: () => Promise<void>) {
+    const requestKey = JSON.stringify([aid, message.peerId, topic.threadId]);
+    const active = { requestId: message.requestId ?? "", guard };
+    this.activeNativeRequests.set(requestKey, active);
     let sessionId = topic.nativeTask?.sessionId ?? topic.agentSessionId;
     let sentText = "", pendingDelta = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -3755,7 +3779,10 @@ export class AunPlugin implements Plugin {
           await this.sendText(aid, message.peerId, "", topic.threadId, true, undefined, undefined, guard, "completed");
         }
       },
-      close: async () => { stopped = true; clearTimer(); await delivery; },
+      close: async () => {
+        if (this.activeNativeRequests.get(requestKey) === active) this.activeNativeRequests.delete(requestKey);
+        stopped = true; clearTimer(); await delivery;
+      },
     };
   }
 
@@ -3871,7 +3898,8 @@ export class AunPlugin implements Plugin {
     const pending = this.pendingMessages.get(sourceKey);
     const executionSignal = lease.signal;
     const context = this.context, nativeTopics = this.nativeTopics;
-    const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin!, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation! };
+    const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin!, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation!,
+      requestId: message.requestId || message.messageId || inboundId };
     let failed = false, deliveryFailed = false;
     let stage = "等待同话题前序消息", failureText: string | undefined, failureCause: unknown;
     const connection = this.clients.get(aid);

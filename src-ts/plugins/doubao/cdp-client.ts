@@ -14,6 +14,7 @@ import type { LayoutControl, LayoutIdentity, LayoutOperation, LayoutProbe, Layou
 import type { DoubaoLayoutEvidence } from "./layout-maintenance";
 
 export interface DoubaoClient {
+  interrupt?(): Promise<{ sessionId: string; interrupted: boolean }>;
   pendingInteractionSessionId?(): string | undefined;
   respondInteraction?(response: AgentInteractionResponse, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse>;
   recoverDraft?(signal?: AbortSignal): Promise<void>;
@@ -489,6 +490,7 @@ export class DoubaoCdpClient implements DoubaoClient {
   private socket?: WebSocket;
   private connecting?: Promise<void>;
   private queue: Promise<unknown> = Promise.resolve();
+  private activeNativeRequestId?: string;
   private sequence = 0;
   private conversationId = "";
   private readonly closeController = new AbortController();
@@ -680,6 +682,13 @@ export class DoubaoCdpClient implements DoubaoClient {
     this.queue = run.then(() => undefined, () => undefined);
     return run;
   }
+  async interrupt(): Promise<{ sessionId: string; interrupted: boolean }> {
+    const requestId = this.activeNativeRequestId;
+    if (this.options.mode !== "local-computer" || !requestId) throw new Error("豆包当前任务不支持原生中断");
+    const result = await this.evaluate(`window.__mab_doubao_interrupt?.(${JSON.stringify(requestId)})`, true) as { sessionId?: unknown; interrupted?: unknown } | undefined;
+    if (!result || typeof result.sessionId !== "string" || !/^\d+$/.test(result.sessionId) || typeof result.interrupted !== "boolean") throw new Error("豆包原生中断未返回可确认的原会话，未重试");
+    return { sessionId: result.sessionId, interrupted: result.interrupted };
+  }
   async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse> {
     const run = this.queue.then(() => {
       if (this.pendingTaskInteraction) throw new Error("豆包原任务正在等待结构化授权，普通正文不能代替确认");
@@ -716,6 +725,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     const body = interaction ? JSON.stringify({ ...JSON.parse(originalBody), bridge_interaction: interaction }) : originalBody;
     let attempts = 1;
     const requestId = JSON.parse(body).option.unique_key as string;
+    this.activeNativeRequestId = requestId;
     let deadline = Date.now() + this.options.timeoutMs;
     let progressSequence = 0;
     let streamedText = "";
@@ -793,8 +803,13 @@ export class DoubaoCdpClient implements DoubaoClient {
       }
       if (progress?.requestId === requestId && typeof progress.reply === "string" && !text.trim().startsWith(progress.reply.trim())) await forward(cleanDoubaoReply(progress.reply, text));
       if (typeof result !== "string") continue;
-      const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean; waitingForInput?: boolean; interactionId?: string; interaction?: unknown };
+      const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean; waitingForInput?: boolean; interactionId?: string; interaction?: unknown; interrupted?: boolean };
       if (parsed.requestId && parsed.requestId !== requestId) continue;
+      if (parsed.interrupted) {
+        if (!parsed.conversationId || !/^\d+$/.test(parsed.conversationId) || !parsed.reply) throw new Error("豆包中断结果缺少原生会话或正文");
+        this.conversationId = parsed.conversationId;
+        return { sessionId: parsed.conversationId, text: cleanDoubaoReply(parsed.reply, text) };
+      }
       if (parsed.failed) {
         const failure = parsed.reason ?? `豆包任务失败${parsed.errorCode ? `（错误码 ${parsed.errorCode}）` : ""}`;
         if (signal?.aborted) throw new AgentOperationError("DOUBAO_REQUEST_CANCELLED", "等待豆包平台响应", new Error(`${failure}；请求已取消，不再重试`));
