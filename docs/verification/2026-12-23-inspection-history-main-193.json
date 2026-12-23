@@ -1,0 +1,272 @@
+{
+  "branch": "main",
+  "featureCommit": "ea11842bde92cf956bba4f2f80bb8d1ad892bba8",
+  "ruleCommit": "cdd321394aa4ffd379322bb567bfb8af0dfcfd4c",
+  "candidateSource": "cdd321394aa4ffd379322bb567bfb8af0dfcfd4c",
+  "runnerSource": "8488da68780f79a08445960df3dde8365178ebfc",
+  "archive": {
+    "archive": "/home/lihui/.agent-bridge/diagnostics/2026-12-23-inspection-history/main-193/inspection-live-8488da68.zip",
+    "sha256": "1aba64cdba33c66fc4257107bd0ef7fb471c0c3ce49bbea71a50bb0365b4bfcd",
+    "candidateSource": "cdd321394aa4ffd379322bb567bfb8af0dfcfd4c",
+    "runnerSource": "8488da68780f79a08445960df3dde8365178ebfc"
+  },
+  "committedSourceTests": {
+    "total": 3952,
+    "pass": 3909,
+    "fail": 0,
+    "skipped": 43
+  },
+  "existingWorktreeTests": {
+    "total": 3953,
+    "pass": 3908,
+    "fail": 2,
+    "skipped": 43
+  },
+  "inspectionTargetedPass": 37,
+  "desktopUiPass": 204,
+  "desktopCliPass": 26,
+  "liveResult": {
+    "taskState": "Ready",
+    "lastTaskResult": 0,
+    "result": {
+      "ok": true,
+      "startedAt": "2026-12-23T15:45:42.7964905+08:00",
+      "finishedAt": "2026-12-23T15:45:51.8326703+08:00",
+      "desktopPid": 26660,
+      "desktopUnchanged": true,
+      "healthBefore": {
+        "status": "ok",
+        "plugins": 6
+      },
+      "healthAfter": {
+        "status": "ok",
+        "plugins": 6
+      },
+      "ui": {
+        "ok": true,
+        "runId": "a17656f0-2300-4844-83c5-d1780af6c08c",
+        "root": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935",
+        "reportPath": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\a17656f0-2300-4844-83c5-d1780af6c08c\\report.json",
+        "checks": [
+          "只读 CLI 返回真实历史批次",
+          "详情与原始报告的批次号一致",
+          "真实窗口显示已有批次与分页列表",
+          "日志目录按钮绑定真实历史目录",
+          "真实详情窗口显示批次号与原始报告路径",
+          "详情保留目标字段：aid",
+          "详情保留目标字段：question",
+          "详情保留目标字段：reply",
+          "详情保留目标字段：aid",
+          "详情保留目标字段：question",
+          "详情保留目标字段：reply",
+          "详情保留目标字段：aid",
+          "详情保留目标字段：question",
+          "详情保留目标字段：reply",
+          "Windows 剪贴板完整收到详情与换行",
+          "原始日志按钮存在且目标文件可读取",
+          "验收前后全部历史文件摘要一致"
+        ],
+        "shellOpenTested": false
+      },
+      "candidateSource": "cdd321394aa4ffd379322bb567bfb8af0dfcfd4c",
+      "runnerSource": "8488da68780f79a08445960df3dde8365178ebfc",
+      "formalUpgrade": false
+    },
+    "log": "通过：17 项真实巡检历史与界面验证。\r\n"
+  },
+  "cleanup": {
+    "ok": true,
+    "removedTasks": [
+      "AgentBridge-InspectionHistory-d8b914e8",
+      "AgentBridge-InspectionHistory-8488da68",
+      "AgentBridge-InspectionHistory-8488da68-stable"
+    ],
+    "remainingOwnedTasks": 0,
+    "remainingOwnedProcesses": 0,
+    "desktop": [
+      {
+        "ProcessId": 26660,
+        "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop\\agent-bridge-desktop.exe"
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 6
+    }
+  },
+  "userFilesPreserved": {
+    ".gitignore": true,
+    "tests-ts/aun-task-interactions.test.ts": true,
+    "tests-ts/installer-desktop-acp.test.ts": true
+  },
+  "evidenceDirectory": "/home/lihui/.agent-bridge/diagnostics/2026-12-23-inspection-history/main-193",
+  "evidenceFiles": {
+    "npm-test-committed.log": {
+      "bytes": 890514,
+      "sha256": "8e4514aa94e457b48f4c3b9b5b3eaf48a6feacd6ce1f0da0eda6d4566a687922"
+    },
+    "npm-test-main.log": {
+      "bytes": 891619,
+      "sha256": "ce8aba379b7b27138ff5a00fdfb80c8d972f350d844a953c625821060e4570e7"
+    },
+    "targeted-main.log": {
+      "bytes": 8216,
+      "sha256": "416e7ad0d85c10ecd9771e962f5d3ab2de4ef39f7371ae15c2f1f4dab8c84fba"
+    },
+    "dotnet-ui-main.log": {
+      "bytes": 44,
+      "sha256": "5c47fa409667b2374039e1bfec858f9d7afc13d4d5d9c3de99308d38b3ab2db5"
+    },
+    "dotnet-cli-main.log": {
+      "bytes": 56,
+      "sha256": "bbbed29632389fbe8394961db7f7850a654f0623cd0c5487e5305304b24d7627"
+    },
+    "dotnet-live-sta-ui.log": {
+      "bytes": 44,
+      "sha256": "5c47fa409667b2374039e1bfec858f9d7afc13d4d5d9c3de99308d38b3ab2db5"
+    },
+    "build-desktop-main.log": {
+      "bytes": 535,
+      "sha256": "e0f89133c6f303454607d8b0cbf17a4a434c53828a4aab02a40d0ef5f3b82b63"
+    },
+    "build-live-runner-sta.log": {
+      "bytes": 500,
+      "sha256": "7f63feb2654f7da53251633f657e6e40b70543390f1697e340c40e7a0b223285"
+    },
+    "live-artifact-sta.json": {
+      "bytes": 331,
+      "sha256": "249e47e229a14ea4ca8f49375581f780661f4f27bbec5664d451a6d53fed8088"
+    },
+    "193-baseline.json": {
+      "bytes": 888,
+      "sha256": "3b8dbf1bba5b2ec6d3e9c90ece1b1137d234120549fb1990ef20201bba640b2b"
+    },
+    "193-inspection-baseline.json": {
+      "bytes": 523,
+      "sha256": "2e23ce9bb02905306c1513618fbe68be39998f6b4a151aab4b5d1d021b09082a"
+    },
+    "193-result.json": {
+      "bytes": 252,
+      "sha256": "fd0e749a0511581ba9ecdda5808bd14777510dd679eb16ac81227b887c59d6f5"
+    },
+    "193-failure-diagnosis.json": {
+      "bytes": 1328,
+      "sha256": "73385981394b7690f21d79e41c96be1733a49ec8aacc541dbdebe4138cf81dcc"
+    },
+    "193-result-sta.json": {
+      "bytes": 291,
+      "sha256": "cf8c723608e96732bdd3e41d32edd03f50700711aa788c2c01af0351b81f1e07"
+    },
+    "193-environment-changed.json": {
+      "bytes": 2708,
+      "sha256": "f7239bae4e057e70c6e95261e50aebf473b441451e0e805918de34cfb0b86e47"
+    },
+    "193-health-after-restart.json": {
+      "bytes": 478,
+      "sha256": "08e819f37a9bfe6751481505452676146d9defd206b4ef0544ad653289cd36d9"
+    },
+    "193-result-stable.json": {
+      "bytes": 1521,
+      "sha256": "36b8d4263b2f68a0ab47ebad3503950d0550deb7ee4822c1ad1e50510b78a8f0"
+    },
+    "193-cleanup.json": {
+      "bytes": 386,
+      "sha256": "850c4695cb7499498185271c1bc5109b70b454efee71b8b6451f4f8df5b8ebe1"
+    }
+  },
+  "npmPublished": false,
+  "formalDesktopUpgraded": false,
+  "newInspectionStarted": false,
+  "dailyLockClaimed": false,
+  "shellOpenTested": false,
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": {
+        "taskState": "Ready",
+        "lastTaskResult": 1,
+        "result": {
+          "ok": false,
+          "startedAt": "2026-12-23T15:40:19.9167478+08:00",
+          "finishedAt": "2026-12-23T15:40:45.5165969+08:00",
+          "error": "Unhandled exception. System.Exception: 巡检历史真机验收失败。"
+        },
+        "log": ""
+      },
+      "diagnosis": [
+        {
+          "TimeCreated": "/Date(1798011645432)/",
+          "ProviderName": ".NET Runtime",
+          "Id": 1026,
+          "Message": "Application: dotnet.exe\nCoreCLR Version: 10.0.1626.57010\n.NET Version: 10.0.16\nDescription: The process was terminated due to an unhandled exception.\nException Info: System.Exception: 巡检历史真机验收失败。\r\n ---> System.Runtime.InteropServices.COMException (0x800401F0): 尚未调用 CoInitialize。 (0x800401F0 (CO_E_NOTINITIALIZED))\r\n   at System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(Int32 errorCode)\r\n   at Avalonia.Win32.ClipboardImpl.SetDataAsync(IAsyncDataTransfer dataTransfer)\r\n   at DesktopInspectionLiveTests.VerifyAsync(BridgeLocation location, String resultPath)\r\n   at DesktopInspectionLiveTests.<>c__DisplayClass0_0.<<Run>b__0>d.MoveNext()\r\n   --- End of inner exception stack trace ---\r\n   at DesktopInspectionLiveTests.Run(BridgeLocation location, String resultPath)\r\n   at Program.<Main>$(String[] args)\r\n   at Program.<Main>(String[] args)\n"
+        }
+      ]
+    },
+    {
+      "attempt": 2,
+      "result": {
+        "taskState": "Ready",
+        "lastTaskResult": 1,
+        "result": {
+          "ok": false,
+          "startedAt": "2026-12-23T15:43:52.0621334+08:00",
+          "finishedAt": "2026-12-23T15:43:52.8242513+08:00",
+          "error": "找不到路径“C:\\Users\\molian\\.agent-bridge\\state\\daemon-address.json”，因为该路径不存在。"
+        },
+        "log": ""
+      }
+    },
+    {
+      "attempt": 3,
+      "result": {
+        "taskState": "Ready",
+        "lastTaskResult": 0,
+        "result": {
+          "ok": true,
+          "startedAt": "2026-12-23T15:45:42.7964905+08:00",
+          "finishedAt": "2026-12-23T15:45:51.8326703+08:00",
+          "desktopPid": 26660,
+          "desktopUnchanged": true,
+          "healthBefore": {
+            "status": "ok",
+            "plugins": 6
+          },
+          "healthAfter": {
+            "status": "ok",
+            "plugins": 6
+          },
+          "ui": {
+            "ok": true,
+            "runId": "a17656f0-2300-4844-83c5-d1780af6c08c",
+            "root": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935",
+            "reportPath": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\a17656f0-2300-4844-83c5-d1780af6c08c\\report.json",
+            "checks": [
+              "只读 CLI 返回真实历史批次",
+              "详情与原始报告的批次号一致",
+              "真实窗口显示已有批次与分页列表",
+              "日志目录按钮绑定真实历史目录",
+              "真实详情窗口显示批次号与原始报告路径",
+              "详情保留目标字段：aid",
+              "详情保留目标字段：question",
+              "详情保留目标字段：reply",
+              "详情保留目标字段：aid",
+              "详情保留目标字段：question",
+              "详情保留目标字段：reply",
+              "详情保留目标字段：aid",
+              "详情保留目标字段：question",
+              "详情保留目标字段：reply",
+              "Windows 剪贴板完整收到详情与换行",
+              "原始日志按钮存在且目标文件可读取",
+              "验收前后全部历史文件摘要一致"
+            ],
+            "shellOpenTested": false
+          },
+          "candidateSource": "cdd321394aa4ffd379322bb567bfb8af0dfcfd4c",
+          "runnerSource": "8488da68780f79a08445960df3dde8365178ebfc",
+          "formalUpgrade": false
+        },
+        "log": "通过：17 项真实巡检历史与界面验证。\r\n"
+      }
+    }
+  ]
+}
