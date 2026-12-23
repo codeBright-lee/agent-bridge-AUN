@@ -795,6 +795,7 @@ export class QwenCdpClient implements QwenClient {
         }
         return 'ok';
       })()`);
+      await this.waitForInputReady();
       if (this.collaborationHost) await this.cdp("Runtime.enable");
       await this.startCollaboration();
     } catch (error) { this.close(); throw error; }

@@ -6,6 +6,62 @@ import { QwenworkPlugin, qwenworkManifest } from "../src-ts/plugins/qwenwork";
 import { resolveRuntimePort } from "../src-ts/plugin";
 import { assistantMessageSelector, freshAssistantMessages, mergeAssistantMessages } from "../src-ts/plugins/qwenwork/cdp-client";
 
+test("千问冷启动主窗口超过三十秒才出现时，首条请求仍等待同一次启动", async t => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { waitFor } = await import("../src-ts/plugins/desktop-launch");
+  const root = await mkdtemp(join(tmpdir(), "qwen-cold-start-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const executablePath = join(root, "QwenWorkCN.exe");
+  await writeFile(executablePath, "");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const readyAt = Date.now() + 35_000;
+  let launches = 0;
+  const plugin = new QwenworkPlugin() as any;
+  plugin.stopped = false;
+  plugin.context = { config: { executablePath }, desktop: { recover: async (request: any) => {
+    launches++;
+    return waitFor(request.connect, request.timeoutMs, 250);
+  } } };
+  const result = plugin.startDesktop({ connect: async () => { if (Date.now() < readyAt) throw new Error("主窗口尚未出现"); } });
+  void result.catch(() => undefined);
+  // 等待真实文件定位结束，再推进模拟的桌面冷启动时钟。
+  while (!launches) await new Promise<void>(resolve => setImmediate(resolve));
+  for (let second = 0; second < 40; second++) {
+    t.mock.timers.tick(1000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  await result;
+  assert.equal(launches, 1);
+});
+
+test("千问冷启动连接不能在输入框挂载前返回成功", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const original = globalThis.WebSocket;
+  t.after(() => { globalThis.WebSocket = original; });
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() { this.readyState = 3; }
+  } as unknown as typeof WebSocket;
+  const client = new QwenCdpClient({ timeoutMs: 5000, fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "file:///index.html#windowId=main", webSocketDebuggerUrl: "ws://localhost/page" }])) }) as any;
+  let ready = false;
+  let connected = false;
+  client.evaluate = async (expression: string) => expression.includes("querySelectorAll") ? ready : true;
+  const result = client.connect().then(() => { connected = true; });
+  void result.catch(() => undefined);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(connected, false, "只有 WebSocket 不代表输入框已经可用");
+  ready = true;
+  t.mock.timers.tick(250);
+  await result;
+  client.close();
+});
+
 test("千问超时诊断只报告当前对话等待的权限及路径，不批准也不停止任务", async () => {
   const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
   const client = new QwenCdpClient() as any;

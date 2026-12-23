@@ -4,6 +4,45 @@ import { runInNewContext } from "node:vm";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("WorkBuddy 冷启动连上 CDP 后等待输入组件与原生会话同步，再允许首条任务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const OriginalWebSocket = globalThis.WebSocket;
+  t.after(() => { globalThis.WebSocket = OriginalWebSocket; });
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() { this.readyState = 3; }
+  } as unknown as typeof WebSocket;
+  const client = new WorkbuddyCdpClient({ timeoutMs: 5000, fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "WorkBuddy", webSocketDebuggerUrl: "ws://localhost/page" }])) }) as any;
+  let mounted = false;
+  let synchronized = false;
+  let connected = false;
+  const editor = { __reactFiberTest: { memoizedProps: { get viewConversationId() { return synchronized ? "original" : "old"; } } } };
+  client.evaluate = async (expression: string) => {
+    if (!expression.includes("__reactFiber")) return true;
+    return runInNewContext(expression, { document: {
+      querySelector: (selector: string) => mounted ? selector.includes("contenteditable") ? editor : {} : null,
+      querySelectorAll: () => [{ className: "_selected_", getAttribute: () => "original" }],
+    } });
+  };
+  client.initializeCollaboration = async () => {};
+  const result = client.connect().then(() => { connected = true; });
+  void result.catch(() => undefined);
+  await flush();
+  assert.equal(connected, false, "只有 WebSocket 不代表页面可用");
+  mounted = true;
+  await tick(t);
+  assert.equal(connected, false, "不能接受仍指向旧任务的输入组件");
+  synchronized = true;
+  await tick(t);
+  await result;
+  assert.equal(connected, true);
+  client.close();
+});
+
 async function tick(t: import("node:test").TestContext, seconds = 1): Promise<void> {
   for (let i = 0; i < seconds; i++) { t.mock.timers.tick(1000); await flush(); }
 }

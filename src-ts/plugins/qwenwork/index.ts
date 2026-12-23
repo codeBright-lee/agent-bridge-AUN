@@ -34,7 +34,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.50-test.20261218.1",
+  version: "1.0.51",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -823,7 +823,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         }
         this.context?.logger?.info(`正在启动千问办公，等待 CDP ${port}`, { executablePath: executable });
       },
-      connect: () => client.connect(), timeoutMs: typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000,
+      connect: () => client.connect(), timeoutMs: typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 60_000,
       onProcess: child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, signal: this.context?.signal,
     }); }
     catch (error) { throw new AgentOperationError("QWEN_CDP_START_FAILED", "启动千问办公 CDP", error); }

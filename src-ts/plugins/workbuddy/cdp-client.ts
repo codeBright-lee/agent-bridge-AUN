@@ -394,6 +394,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         socket.onclose = () => { clearTimeout(timer); if (this.socket === socket) this.close(); reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP WebSocket 已关闭（端口 ${this.port}）`)); };
       });
       await this.evaluate(chineseLocaleScript);
+      // 冷启动时调试连接早于页面挂载，先核验原生输入组件再交给布局检查。
+      await this.waitFor(`(${conversationStateScript(null)}) !== 'unknown' && Boolean(document.querySelector('button[aria-label="发送"]'))`, "WorkBuddy 桌面输入组件或会话尚未就绪");
       await this.initializeCollaboration();
     } catch (error) { this.close(); throw error; }
   }
