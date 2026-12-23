@@ -16,6 +16,20 @@ internal static class DesktopInspectionLiveTests
     public static void Run(BridgeLocation location, string resultPath)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("真机验收需要 Windows 交互桌面。");
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try { RunUi(location, resultPath); }
+            catch (Exception error) { failure = error; File.WriteAllText(resultPath, new JsonObject { ["ok"] = false, ["error"] = error.ToString() }.ToJsonString()); }
+        });
+        // 与正式桌面入口一致，Windows 剪贴板需要 STA 线程。
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start(); thread.Join();
+        if (failure is not null) throw new Exception("巡检历史真机验收失败。", failure);
+    }
+
+    private static void RunUi(BridgeLocation location, string resultPath)
+    {
         AppBuilder.Configure<TestApplication>().UsePlatformDetect().SetupWithoutStarting();
         using var stop = new CancellationTokenSource();
         Exception? failure = null;
