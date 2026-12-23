@@ -1,5 +1,4 @@
 ﻿param([string]$InstallRoot, [switch]$LibraryOnly)
-[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
