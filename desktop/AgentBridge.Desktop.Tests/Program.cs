@@ -3,6 +3,13 @@ using System.Text.Json.Nodes;
 
 if (args.Contains("--updates")) { await DesktopUpdateTests.RunAsync(); return; }
 
+if (args.FirstOrDefault() == "--inspection-live")
+{
+    if (args.Length != 5) throw new ArgumentException("用法：--inspection-live <安装根目录> <Node路径> <维护入口> <结果文件>");
+    DesktopInspectionLiveTests.Run(new BridgeLocation(args[1], args[2], args[3]), args[4]);
+    return;
+}
+
 if (args.Contains("--calls-ui"))
 {
     DesktopCallsUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"));
