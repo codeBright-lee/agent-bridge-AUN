@@ -51,7 +51,7 @@ export async function acquireCoreUpdateLock(path: string): Promise<() => Promise
 async function removePublishedEntry(target: string): Promise<void> {
   try { await rm(target, { recursive: true, force: true }); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EBUSY" || !(await lstat(target)).isDirectory()) throw error;
+    if (!["EBUSY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "") || !(await lstat(target)).isDirectory()) throw error;
     // 桌面进程可继承工作目录；保留被占用的目录，仍须清理全部旧发布文件。
     for (const entry of await readdir(target)) await removePublishedEntry(join(target, entry));
   }

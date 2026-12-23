@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,13 +35,13 @@ test("后台升级与目录迁移通过同一互斥锁串行化", async () => {
   } finally { releaseView('"1.0.0"'); await update.catch(() => undefined); await rm(value.root, { recursive: true, force: true }); }
 });
 
-for (const healthy of [true, false]) {
-  test(`桌面进程占用发布目录时仍可${healthy ? "升级并清理旧文件" : "回滚原文件"}`, async t => {
+for (const code of ["EBUSY", "EPERM"]) for (const healthy of [true, false]) {
+  test(`桌面进程占用发布目录（${code}）时仍可${healthy ? "升级并清理旧文件" : "回滚原文件"}`, async t => {
     const value = await fixture();
     const originalRm = fs.rm;
     t.mock.method(fs, "rm", async (target: Parameters<typeof rm>[0], options: Parameters<typeof rm>[1]) => {
       if ([join(value.packageRoot, "dist"), join(value.packageRoot, "dist", "src-ts")].includes(String(target))) {
-        throw Object.assign(new Error("目录被桌面进程占用"), { code: "EBUSY" });
+        throw Object.assign(new Error("目录被桌面进程占用"), { code });
       }
       return originalRm(target, options);
     });
@@ -57,6 +57,25 @@ for (const healthy of [true, false]) {
       else assert.equal(await readFile(join(value.packageRoot, "dist", "obsolete.js"), "utf8"), "旧发布文件");
       assert.equal(await readFile(join(value.packageRoot, "local-config.json"), "utf8"), "保留本地配置");
     } finally { t.mock.restoreAll(); await rm(value.root, { recursive: true, force: true }); }
+  });
+}
+
+for (const healthy of [true, false]) {
+  test(`Windows 子进程工作目录占用时仍可${healthy ? "升级" : "回滚"}`, { skip: process.platform !== "win32" }, async t => {
+    const value = await fixture(), directory = join(value.packageRoot, "dist", "skills", "agent-bridge-install");
+    await mkdir(directory, { recursive: true }); await writeFile(join(directory, "obsolete.txt"), "旧文件");
+    const child = spawn(process.execPath, ["-e", "process.stdout.write('ready');setInterval(()=>{},1000)"], { cwd: directory, stdio: ["ignore", "pipe", "ignore"] });
+    t.after(async () => { child.kill(); await new Promise<void>(done => child.once("exit", () => done())); await rm(value.root, { recursive: true, force: true }); });
+    await new Promise<void>((done, fail) => { child.stdout!.once("data", () => done()); child.once("error", fail); });
+    let checks = 0;
+    const updated = await updateCoreAtStartup({ ...value,
+      npm: async args => args[0] === "view" ? '"1.1.0"' : stagePackage(args),
+      stopDaemon: async () => {}, startDaemon: async () => {}, waitForHealth: async () => healthy || ++checks > 1,
+    });
+    assert.equal(updated, healthy);
+    assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, healthy ? "1.1.0" : "1.0.0");
+    if (healthy) await assert.rejects(readFile(join(directory, "obsolete.txt")), { code: "ENOENT" });
+    else assert.equal(await readFile(join(directory, "obsolete.txt"), "utf8"), "旧文件");
   });
 }
 
