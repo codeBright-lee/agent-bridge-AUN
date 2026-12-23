@@ -14,7 +14,11 @@ async function fixture() {
   const source = "desktop/AgentBridge.Desktop/Program.cs";
   await writeFile(join(project, source), "桌面源码");
   const files = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
-  for (const name of Object.keys(files)) await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name);
+  for (const name of ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "dotnet-runtime/dotnet.exe", "dotnet-runtime/host/fxr/10.0.16/hostfxr.dll", "dotnet-runtime/shared/Microsoft.NETCore.App/10.0.16/Microsoft.NETCore.App.runtimeconfig.json"]) files[name] = hash(name);
+  for (const name of Object.keys(files)) {
+    await mkdir(join(payload, name, ".."), { recursive: true });
+    await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name);
+  }
   files["agent-bridge-desktop.runtimeconfig.json"] = hash(await readFile(join(payload, "agent-bridge-desktop.runtimeconfig.json")));
   const csproj = "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", projectText = "<Project><Version>1.0.128</Version></Project>";
   await writeFile(join(project, csproj), projectText);
@@ -33,6 +37,19 @@ test("桌面载荷校验源码、.NET 10 框架配置及全部文件哈希", asy
     await writeFile(join(f.payload, "Avalonia.Controls.dll"), "Avalonia.Controls.dll");
     await writeFile(join(f.project, "desktop/AgentBridge.Desktop/Program.cs"), "尚未重新发布的源码");
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /源码/);
+  } finally { await f.close(); }
+});
+
+test("正式桌面包兼容156更新器，并自带无需系统安装的运行时", async () => {
+  const { verifyDesktopPayload } = await load(), f = await fixture();
+  try {
+    assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).version, f.manifest.version);
+    for (const name of ["coreclr.dll", "dotnet-runtime/dotnet.exe"]) {
+      const digest = f.manifest.files[name]; delete f.manifest.files[name];
+      await rm(join(f.payload, name)); await f.save();
+      await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /兼容|运行时/);
+      f.manifest.files[name] = digest; await writeFile(join(f.payload, name), name); await f.save();
+    }
   } finally { await f.close(); }
 });
 

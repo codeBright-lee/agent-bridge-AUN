@@ -35,8 +35,8 @@ test("桌面 npm 包只分发完整桌面文件，并验证源码与版本", asy
     const source = "<Project><Version>1.0.153</Version></Project>";
     await writeFile(join(folder, "AgentBridge.Desktop.csproj"), source);
     const digest = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
-    const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
-    for (const name of names) await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name);
+    const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "dotnet-runtime/dotnet.exe", "dotnet-runtime/host/fxr/10.0.16/hostfxr.dll", "dotnet-runtime/shared/Microsoft.NETCore.App/10.0.16/Microsoft.NETCore.App.runtimeconfig.json"];
+    for (const name of names) { await mkdir(join(payload, name, ".."), { recursive: true }); await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name); }
     await mkdir(join(project, "installer/node"), { recursive: true });
     await writeFile(join(project, "installer/node/entry.ts"), "维护源码");
     await mkdir(join(payload, "maintenance"));

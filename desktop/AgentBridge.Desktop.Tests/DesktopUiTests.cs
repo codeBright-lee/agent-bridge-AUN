@@ -160,6 +160,12 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
                 }
             });
             var window = Window();
+            var updateTimer = (DispatcherTimer)Field(window, "desktopUpdateTimer")!;
+            updateTimer.Interval = TimeSpan.FromHours(6);
+            window.GetType().GetField("busy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, true);
+            await window.CheckDesktopUpdateAsync(automatic: true);
+            Check(updateTimer.Interval <= TimeSpan.FromMinutes(1), "维护任务阻挡桌面更新时一分钟内自动重试");
+            window.GetType().GetField("busy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, false);
             var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
             Check(window.Title?.Contains(version) == true, "窗口标题显示实际桌面版本");
             await Click(window, "AboutClicked");
