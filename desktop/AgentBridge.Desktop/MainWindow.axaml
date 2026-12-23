@@ -2,8 +2,9 @@
         x:Class="AgentBridge.Desktop.MainWindow" Width="960" Height="710" MinWidth="730" MinHeight="540"
         Title="Agent Bridge 桌面" Icon="/Assets/agent-bridge.ico" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
   <Window.Styles>
-    <Style Selector="Button"><Setter Property="Padding" Value="16,9" /><Setter Property="CornerRadius" Value="7" /></Style>
+    <Style Selector="Button"><Setter Property="Padding" Value="12,6" /><Setter Property="CornerRadius" Value="7" /></Style>
     <Style Selector="TextBox"><Setter Property="CornerRadius" Value="7" /></Style>
+    <Style Selector="Grid.inspectionHeader > TextBlock"><Setter Property="Margin" Value="8,7" /><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
   </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto" Margin="28,22">
     <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,24">
@@ -13,7 +14,7 @@
     </Grid>
     <TabControl Grid.Row="1" x:Name="Pages">
       <TabItem Header="桥接身份">
-        <ScrollViewer><StackPanel Margin="4,20" Spacing="14">
+        <ScrollViewer><StackPanel Margin="4,14" Spacing="10">
           <TextBlock Text="桥接管理员身份" FontSize="23" FontWeight="SemiBold" />
           <TextBlock Text="创建或恢复管理员，沿用已有身份、Owner 和桌面关联。" Opacity="0.7" TextWrapping="Wrap" />
           <TextBlock Text="桥接管理员 AID（留空则自动生成）" /><TextBox x:Name="BridgeAid" Watermark="bridge-xxxxxx.agentid.cn" />
@@ -61,11 +62,10 @@
         </Grid>
       </TabItem>
       <TabItem Header="诊断与设置">
-        <ScrollViewer><StackPanel Margin="4,20" Spacing="14">
+        <ScrollViewer><StackPanel Margin="4,14" Spacing="10">
           <TextBlock Text="后台与运行设置" FontSize="23" FontWeight="SemiBold" />
-          <WrapPanel><Button Content="启动后台" Click="StartClicked" Margin="0,0,10,8" /><Button Content="停止后台" Click="StopClicked" Margin="0,0,10,8" /><Button Content="重启后台" Click="RestartClicked" Margin="0,0,10,8" /></WrapPanel>
+          <WrapPanel><Button Content="启动后台" Click="StartClicked" Margin="0,0,10,4" /><Button Content="停止后台" Click="StopClicked" Margin="0,0,10,4" /><Button Content="重启后台" Click="RestartClicked" Margin="0,0,10,4" /><Button Content="打开日志位置" Click="LogsClicked" Margin="0,0,10,4" /><Button Content="在浏览器打开 ABWeb" Click="WebClicked" Margin="0,0,10,4" /></WrapPanel>
           <CheckBox x:Name="AutoStart" Content="登录时启动后台和桌面" Click="AutostartClicked" />
-          <WrapPanel><Button Content="打开日志位置" Click="LogsClicked" Margin="0,0,10,8" /><Button Content="在浏览器打开 ABWeb" Click="WebClicked" Margin="0,0,10,8" /></WrapPanel>
           <Border Height="1" Background="#20000000" Margin="0,8" />
           <TextBlock Text="手机共享网络" FontSize="20" FontWeight="SemiBold" />
           <TextBlock Text="开启共享后，使用 T3 Code 手机端扫码，在手机上选择已绑定的 Agent 聊天。会话按 Agent 分别保存。" Opacity="0.7" TextWrapping="Wrap" />
@@ -95,23 +95,37 @@
             <Button Content="取消全选" Click="ClearInspectionAgents" Margin="0,0,10,4" />
           </WrapPanel>
           <WrapPanel x:Name="InspectionAgents" />
-          <WrapPanel>
+          <WrapPanel x:Name="InspectionActions">
             <CheckBox x:Name="InspectionEnabled" Content="启用每日巡检" Click="InspectionEnabledClicked" Margin="0,0,18,8" />
             <TextBlock Text="每天（本机时间）" VerticalAlignment="Center" Margin="0,0,8,8" />
             <TextBox x:Name="InspectionTime" Text="10:00" Watermark="HH:mm" Width="90" MaxLength="5" TextChanged="InspectionTimeChanged" Margin="0,0,10,8" />
             <Button x:Name="InspectionSaveButton" Content="保存巡检设置" Click="InspectionSaveClicked" Margin="0,0,10,8" />
-          </WrapPanel>
-          <WrapPanel>
             <Button x:Name="InspectionRunButton" Content="立即巡检" Click="InspectionRunClicked" Margin="0,0,10,8" />
             <Button x:Name="InspectionRefreshButton" Content="刷新结果" Click="InspectionRefreshClicked" Margin="0,0,10,8" />
           </WrapPanel>
           <TextBlock x:Name="InspectionStatus" Text="尚未读取巡检状态。" TextWrapping="Wrap" />
           <TextBlock x:Name="InspectionRoot" Text="记录位置：尚未读取" TextWrapping="Wrap" Opacity="0.7" />
-          <StackPanel x:Name="InspectionResults" Spacing="10"><TextBlock Text="尚无巡检记录。" Opacity="0.65" /></StackPanel>
+          <TextBlock Text="最近一轮巡检结果" FontWeight="SemiBold" />
+          <SelectableTextBlock x:Name="InspectionReportSummary" TextWrapping="Wrap" Opacity="0.7" />
+          <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="6">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel>
+              <Grid x:Name="InspectionResultTableHeader" Classes="inspectionHeader" ColumnDefinitions="110,210,120,180,140,240,240" Background="#18808080">
+                <TextBlock Text="Agent" /><TextBlock Grid.Column="1" Text="AID" /><TextBlock Grid.Column="2" Text="状态" /><TextBlock Grid.Column="3" Text="问题" /><TextBlock Grid.Column="4" Text="预期" /><TextBlock Grid.Column="5" Text="回复" /><TextBlock Grid.Column="6" Text="错误" />
+              </Grid>
+              <StackPanel x:Name="InspectionResults"><TextBlock Text="尚无巡检记录。" Margin="10" Opacity="0.65" /></StackPanel>
+            </StackPanel></ScrollViewer>
+          </Border>
           <Border Height="1" Background="#20000000" Margin="0,8" />
           <TextBlock Text="巡检历史" FontWeight="SemiBold" />
           <TextBlock x:Name="InspectionHistoryStatus" Text="尚未读取历史。" TextWrapping="Wrap" Opacity="0.7" />
-          <StackPanel x:Name="InspectionHistoryRows" Spacing="8"><TextBlock Text="尚无巡检历史。" Opacity="0.65" /></StackPanel>
+          <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="6">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel>
+              <Grid x:Name="InspectionHistoryTableHeader" Classes="inspectionHeader" ColumnDefinitions="155,230,48,48,48,48,48,48,240,100" Background="#18808080">
+                <TextBlock Text="时间" /><TextBlock Grid.Column="1" Text="批次" /><TextBlock Grid.Column="2" Text="通过" /><TextBlock Grid.Column="3" Text="不符" /><TextBlock Grid.Column="4" Text="错误" /><TextBlock Grid.Column="5" Text="超时" /><TextBlock Grid.Column="6" Text="未知" /><TextBlock Grid.Column="7" Text="等待" /><TextBlock Grid.Column="8" Text="批次错误" /><TextBlock Grid.Column="9" Text="详情" />
+              </Grid>
+              <StackPanel x:Name="InspectionHistoryRows"><TextBlock Text="尚无巡检历史。" Margin="10" Opacity="0.65" /></StackPanel>
+            </StackPanel></ScrollViewer>
+          </Border>
           <WrapPanel>
             <Button x:Name="InspectionHistoryPreviousButton" Content="上一页" Click="InspectionHistoryPreviousClicked" IsEnabled="False" Margin="0,0,10,4" />
             <TextBlock x:Name="InspectionHistoryPageText" Text="第 1 页" VerticalAlignment="Center" Margin="0,0,10,4" />
@@ -120,8 +134,8 @@
           </WrapPanel>
           <Border Height="1" Background="#20000000" Margin="0,8" />
           <TextBlock Text="运行详情" FontWeight="SemiBold" /><TextBox x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100" />
-          <TextBlock Text="当前操作" FontWeight="SemiBold" /><TextBox x:Name="ProgressText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="130" />
-          <Button x:Name="CancelButton" Content="请求取消当前任务" Click="CancelClicked" HorizontalAlignment="Left" IsEnabled="False" />
+          <Grid ColumnDefinitions="*,Auto"><TextBlock Text="当前操作" FontWeight="SemiBold" VerticalAlignment="Center" /><Button Grid.Column="1" x:Name="CancelButton" Content="请求取消当前任务" Click="CancelClicked" IsEnabled="False" /></Grid>
+          <TextBox x:Name="ProgressText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="130" />
         </StackPanel></ScrollViewer>
       </TabItem>
       <TabItem x:Name="CallsPage" Header="通话记录">

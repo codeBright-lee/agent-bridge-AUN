@@ -246,24 +246,15 @@ public partial class MainWindow
             InspectionResults.Children.Clear();
             if (data["report"] is JsonObject report)
             {
-                InspectionResults.Children.Add(new TextBlock
-                {
-                    Text = "最近巡检：" + (Text(report, "runId") ?? "") + "\n开始：" + ServiceTimestamp(report["startedAt"])
-                        + (report["finishedAt"] is { } finished ? "\n结束：" + ServiceTimestamp(finished) : "")
-                        + (Text(report, "error") is { Length: > 0 } batchError ? "\n批次错误：" + batchError : ""), TextWrapping = TextWrapping.Wrap, Opacity = 0.7
-                });
+                InspectionReportSummary.Text = "批次：" + (Text(report, "runId") ?? "") + "　开始：" + ServiceTimestamp(report["startedAt"])
+                    + (report["finishedAt"] is { } finished ? "　结束：" + ServiceTimestamp(finished) : "")
+                    + (Text(report, "error") is { Length: > 0 } batchError ? "\n批次错误：" + batchError : "");
                 foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>())
-                {
-                    var content = new StackPanel { Spacing = 5 };
-                    content.Children.Add(new TextBlock { Text = (Text(agent, "label") ?? Text(agent, "aid") ?? "Agent") + " · " + InspectionState(Text(agent, "status")), FontWeight = FontWeight.SemiBold });
-                    content.Children.Add(new TextBlock { Text = Text(agent, "aid") ?? "", Opacity = 0.65, TextWrapping = TextWrapping.Wrap });
-                    content.Children.Add(new TextBlock { Text = "问题：" + (Text(agent, "question") ?? "尚未出题") + "\n预期：" + (Text(agent, "expected") ?? "尚未取得"), TextWrapping = TextWrapping.Wrap });
-                    content.Children.Add(new SelectableTextBlock { Text = "回复：" + (Text(agent, "reply") ?? "尚未收到回复"), TextWrapping = TextWrapping.Wrap });
-                    if (Text(agent, "error") is { Length: > 0 } error) content.Children.Add(new TextBlock { Text = "说明：" + error, TextWrapping = TextWrapping.Wrap });
-                    InspectionResults.Children.Add(new Border { Child = content, Padding = new Thickness(12), CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Color.Parse("#0A000000")) });
-                }
+                    InspectionResults.Children.Add(InspectionResultRow(agent));
+                if (InspectionResults.Children.Count == 0) InspectionResults.Children.Add(new TextBlock { Text = "本批次没有 Agent 结果，请查看上方批次状态。", Margin = new Thickness(10), Opacity = 0.65 });
             }
-            if (InspectionResults.Children.Count == 0) InspectionResults.Children.Add(new TextBlock { Text = "尚无巡检记录。", Opacity = 0.65 });
+            else InspectionReportSummary.Text = "";
+            if (InspectionResults.Children.Count == 0) InspectionResults.Children.Add(new TextBlock { Text = "尚无巡检记录。", Margin = new Thickness(10), Opacity = 0.65 });
         }
         UpdateServiceActions();
     }

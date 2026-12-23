@@ -35,16 +35,15 @@ public partial class MainWindow
                 {
                     var runId = Text(item, "runId") ?? "未知批次";
                     var counts = item["counts"] as JsonObject;
-                    var summary = $"{ServiceTimestamp(item["startedAt"])} · {runId}\n"
-                        + $"通过 {Number(counts, "passed")} · 不符 {Number(counts, "wrong")} · 错误 {Number(counts, "error")} · 超时 {Number(counts, "timeout")} · 未知 {Number(counts, "unknown")} · 等待 {Number(counts, "pending")}"
-                        + (Text(item, "error") is { Length: > 0 } error ? "\n说明：" + error : "");
-                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10, MinHeight = 64 };
-                    row.Children.Add(new SelectableTextBlock { Text = summary, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-                    var details = new Button { Content = "查看详情", VerticalAlignment = VerticalAlignment.Center };
+                    var row = InspectionTableRow(InspectionHistoryTableHeader.ColumnDefinitions.ToString(), ServiceTimestamp(item["startedAt"]), runId,
+                        Number(counts, "passed").ToString(), Number(counts, "wrong").ToString(), Number(counts, "error").ToString(),
+                        Number(counts, "timeout").ToString(), Number(counts, "unknown").ToString(), Number(counts, "pending").ToString(),
+                        Text(item, "error") ?? "—");
+                    var details = new Button { Content = "查看详情", Padding = new Thickness(8, 6), Margin = new Thickness(6), VerticalAlignment = VerticalAlignment.Center };
                     details.Click += async (_, _) => await ShowInspectionDetailsAsync(runId, details);
-                    Grid.SetColumn(details, 1); row.Children.Add(details); InspectionHistoryRows.Children.Add(row);
+                    Grid.SetColumn(details, 9); row.Children.Add(details); InspectionHistoryRows.Children.Add(row);
                 }
-                if (runs.Count == 0) InspectionHistoryRows.Children.Add(new TextBlock { Text = "尚无巡检历史。", Opacity = 0.65 });
+                if (runs.Count == 0) InspectionHistoryRows.Children.Add(new TextBlock { Text = "尚无巡检历史。", Margin = new Thickness(10), Opacity = 0.65 });
             }
             inspectionHistoryPage = currentPage; inspectionHistoryHasNext = hasNext;
             inspectionHistoryRoot = Text(data, "root");
@@ -76,8 +75,18 @@ public partial class MainWindow
             var data = await client.RunAsync("inspection-read", new JsonObject { ["runId"] = runId });
             if (data["report"] is not JsonObject report || Text(report, "runId") != runId) throw new InvalidOperationException("后台返回的巡检详情无效。");
             var bodyText = InspectionDetailText(data, report);
-            var body = new TextBox { Text = bodyText, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
-            ScrollViewer.SetVerticalScrollBarVisibility(body, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+            var summary = new TextBox { Text = InspectionDetailText(data, report, includeAgents: false), IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 180 };
+            ScrollViewer.SetVerticalScrollBarVisibility(summary, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+            var rows = new StackPanel();
+            var header = InspectionTableRow(InspectionResultTableHeader.ColumnDefinitions.ToString(), "Agent", "AID", "状态", "问题", "预期", "回复", "错误");
+            header.Background = new SolidColorBrush(Color.Parse("#18808080"));
+            foreach (var cell in header.Children.OfType<Border>().Select(cell => cell.Child).OfType<SelectableTextBlock>()) cell.FontWeight = FontWeight.SemiBold;
+            rows.Children.Add(header);
+            foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>()) rows.Children.Add(InspectionResultRow(agent));
+            if (rows.Children.Count == 1) rows.Children.Add(new TextBlock { Text = "本批次没有 Agent 结果。", Margin = new Thickness(10) });
+            var table = new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+            var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 10 };
+            body.Children.Add(summary); Grid.SetRow(table, 1); body.Children.Add(table);
             var copy = new Button { Content = "复制全部" }; var close = new Button { Content = "关闭" }; var open = new Button { Content = "打开原始日志" };
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
             actions.Children.Add(copy); actions.Children.Add(open); actions.Children.Add(close);
@@ -97,7 +106,7 @@ public partial class MainWindow
         finally { inspectionHistoryLoading = false; button.IsEnabled = true; UpdateInspectionHistoryActions(); }
     }
 
-    private static string InspectionDetailText(JsonObject data, JsonObject report)
+    private static string InspectionDetailText(JsonObject data, JsonObject report, bool includeAgents = true)
     {
         var builder = new StringBuilder();
         builder.AppendLine("巡检批次：" + (Text(report, "runId") ?? "未知"));
@@ -107,6 +116,7 @@ public partial class MainWindow
         foreach (var (field, label) in new[] { ("reportPath", "原始报告"), ("workerLogPath", "工作进程日志"), ("processStartedPath", "启动回执"), ("processExitPath", "退出回执") })
             if (Text(data, field) is { Length: > 0 } value) builder.AppendLine(label + "：" + value);
         if (report["truncated"] is JsonValue truncated && truncated.TryGetValue<bool>(out var wasTruncated) && wasTruncated) builder.AppendLine("提示：当前预览有截断，完整内容请打开原始日志文件。");
+        if (!includeAgents) return builder.ToString();
         foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>())
         {
             builder.AppendLine(); builder.AppendLine("目标：" + (Text(agent, "label") ?? Text(agent, "aid") ?? "Agent") + " · " + InspectionState(Text(agent, "status")));
@@ -114,6 +124,30 @@ public partial class MainWindow
                 if (Text(agent, field) is { } value) builder.AppendLine(label + "：" + value);
         }
         return builder.ToString();
+    }
+
+    private static Grid InspectionTableRow(string columns, params string[] values)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(columns), MinHeight = 40 };
+        for (var column = 0; column < values.Length; column++)
+        {
+            var cell = new Border
+            {
+                Padding = new Thickness(8, 7), BorderBrush = new SolidColorBrush(Color.Parse("#30808080")), BorderThickness = new Thickness(0, 0, 1, 1),
+                Child = new SelectableTextBlock { Text = values[column], TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }
+            };
+            Grid.SetColumn(cell, column); row.Children.Add(cell);
+        }
+        return row;
+    }
+
+    private Grid InspectionResultRow(JsonObject agent)
+    {
+        var row = InspectionTableRow(InspectionResultTableHeader.ColumnDefinitions.ToString(), Text(agent, "label") ?? Text(agent, "aid") ?? "Agent",
+            Text(agent, "aid") ?? "—", InspectionState(Text(agent, "status")), Text(agent, "question") ?? "尚未出题",
+            Text(agent, "expected") ?? "尚未取得", Text(agent, "reply") ?? "尚未收到回复", Text(agent, "error") ?? "—");
+        ToolTip.SetTip(row, "消息批次号：" + (Text(agent, "batchId") ?? "尚未取得") + "\n话题编号：" + (Text(agent, "threadId") ?? "尚未取得"));
+        return row;
     }
 
     private static int Number(JsonObject? value, string key) => value?[key] is JsonValue number && number.TryGetValue<int>(out var result) ? result : 0;

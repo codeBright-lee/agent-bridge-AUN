@@ -2,6 +2,8 @@ using AgentBridge.Desktop;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Diagnostics;
@@ -70,14 +72,32 @@ internal static class DesktopInspectionLiveTests
             // 阻止 Opened 与页签切换触发初始化、巡检 tick 或其他后台操作。
             typeof(MainWindow).GetField("busy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, true);
             window.ShowSettings(); window.Show();
+            Invoke(window, "ApplyInspectionStatus", new JsonObject { ["report"] = detail["report"]!.DeepClone(), ["root"] = root }, false);
+            var results = window.FindControl<StackPanel>("InspectionResults")!;
+            Check(results.Children.OfType<Grid>().Count() == detail["report"]!["agents"]!.AsArray().Count, "真实最近一轮结果按 Agent 分行显示");
             await (Task)Invoke(window, "LoadInspectionHistoryAsync", 1)!;
             var rows = window.FindControl<StackPanel>("InspectionHistoryRows")!;
             Check(rows.GetVisualDescendants().OfType<SelectableTextBlock>().Any(text => text.Text?.Contains(runId) == true), "真实窗口显示已有批次与分页列表");
             Check(window.FindControl<Button>("InspectionHistoryOpenButton")!.IsEnabled && Field(window, "inspectionHistoryRoot")?.ToString() == root, "日志目录按钮绑定真实历史目录");
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (var (headerName, suffix) in new[] { ("InspectionResultTableHeader", ".results.png"), ("InspectionHistoryTableHeader", ".history.png") })
+                {
+                    var header = window.FindControl<Grid>(headerName)!;
+                    header.BringIntoView();
+                    await Task.Delay(100);
+                    var table = header.GetVisualParent()!;
+                    Check(table.Bounds.Width > 0 && table.Bounds.Height > 0, "表格已完成真实窗口布局：" + headerName);
+                    using var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(table.Bounds.Width), (int)Math.Ceiling(Math.Min(table.Bounds.Height, 2400))));
+                    bitmap.Render(table); bitmap.Save(resultPath + suffix);
+                }
+            }
             rows.GetVisualDescendants().OfType<Button>().First(button => button.Content?.ToString() == "查看详情").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => window.OwnedWindows.Any());
             dialog = window.OwnedWindows.Single();
-            var text = dialog.GetVisualDescendants().OfType<TextBox>().Single().Text ?? "";
+            var text = (dialog.GetVisualDescendants().OfType<TextBox>().Single().Text ?? "") + string.Join("\n", dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Select(cell => cell.Text));
+            Check(window.FindControl<Grid>("InspectionHistoryTableHeader")!.ColumnDefinitions.Count == 10 && rows.Children.OfType<Grid>().Count() == runs.Count, "真实巡检历史按十列表格显示");
+            Check(dialog.GetVisualDescendants().OfType<Grid>().Count(row => row.ColumnDefinitions.Count == 7) == detail["report"]!["agents"]!.AsArray().Count + 1, "真实批次详情按七列表格显示每个 Agent");
             Check(text.Contains(runId) && text.Contains(reportPath), "真实详情窗口显示批次号与原始报告路径");
             foreach (var agent in detail["report"]!["agents"]!.AsArray().OfType<JsonObject>())
                 foreach (var key in new[] { "aid", "question", "reply", "error" })
@@ -104,5 +124,8 @@ internal static class DesktopInspectionLiveTests
         var elapsed = Stopwatch.StartNew();
         while (!ready()) { if (elapsed.Elapsed > TimeSpan.FromSeconds(15)) throw new TimeoutException("等待巡检历史界面超时。"); await Task.Delay(25); }
     }
-    private sealed class TestApplication : Application { }
+    private sealed class TestApplication : Application
+    {
+        public override void Initialize() => Styles.Add(new FluentTheme());
+    }
 }
