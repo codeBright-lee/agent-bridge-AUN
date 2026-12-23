@@ -1,0 +1,268 @@
+{
+  "date": "2026-12-23",
+  "branch": "main",
+  "reviewedCodeCommit": "ca58ecd125bdccd9f81204eaf964b0b5acc5b8cf",
+  "headAtRecording": "6d665d8dd246e903ad71822be714543d9c104ccb",
+  "feature": {
+    "sourceBranch": "t3/e6d01d3d",
+    "originalCommit": "987031cbe89d46514612e7bedff2de831973a0cc",
+    "mainCommit": "ea11842bde92cf956bba4f2f80bb8d1ad892bba8",
+    "stablePatchId": "0374ffd5bd778c1482e54d9a8ee633bef0358869",
+    "patchesMatch": true
+  },
+  "findings": [
+    {
+      "id": 1,
+      "priority": "P2",
+      "title": "巡检完成后历史摘要停止自动刷新",
+      "path": "desktop/AgentBridge.Desktop/MainWindow.Service.cs",
+      "line": 77,
+      "actual": "实际 MainWindow 夹具由等待切为已完成；推进三次 tick，只执行 inspection-tick，最新 running=false，历史仍为通过0、等待1。",
+      "suggestion": "在巡检从运行转为结束时补刷当前历史页，保留页码。",
+      "verifiedByExecution": true
+    },
+    {
+      "id": 2,
+      "priority": "P2",
+      "title": "真机验收入口会覆盖非文本剪贴板且不恢复",
+      "path": "desktop/AgentBridge.Desktop.Tests/DesktopInspectionLiveTests.cs",
+      "line": 102,
+      "actual": "原内容为截图或文件时 TryGetTextAsync 返回 null；复制覆盖后 finally 因非空判断跳过恢复。",
+      "suggestion": "保存并恢复所有数据格式；不能完整恢复时在覆盖前跳过复制实测并明确记录。",
+      "verifiedByExecution": false
+    }
+  ],
+  "tests": {
+    "typescriptCompile": true,
+    "inspectionAndMaintenance": {
+      "total": 37,
+      "passed": 37,
+      "failed": 0
+    },
+    "desktopUi": {
+      "passed": 204
+    },
+    "desktopCli": {
+      "passed": 26
+    },
+    "historyRefreshRepro": {
+      "confirmedStaleHistory": true,
+      "cycles": 3,
+      "history": "1970-01-01 08:00:01 · 11111111-1111-4111-8111-111111111111\n通过 0 · 不符 0 · 错误 0 · 超时 0 · 未知 0 · 等待 1",
+      "calls": [
+        "inspection-tick",
+        "inspection-tick",
+        "inspection-tick"
+      ],
+      "latestRunning": false
+    },
+    "diffCheck": true,
+    "fullNpmTestRerun": false
+  },
+  "host225": {
+    "hostName": "DESKTOP-807RE41",
+    "checkedAt": "2026-12-23T08:14:43.608Z",
+    "pid": 28596,
+    "runtimeMatchesPaths": true,
+    "cliMatchesPaths": true,
+    "health": {
+      "status": "ok",
+      "plugins": 7
+    },
+    "coreBuild": {
+      "commit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "dirty": false
+    },
+    "packages": [
+      {
+        "id": "core",
+        "name": "agent-bridge-aun",
+        "version": "1.0.117",
+        "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+        "sha256": "a3c0bf2fc2f6e64c1617a4792ed55eb61485239e01e71adbfd4cfd2cff4bae59",
+        "fileCount": 123,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": null,
+        "healthMessage": null
+      },
+      {
+        "id": "abweb",
+        "name": "agent-bridge-abweb",
+        "version": "1.0.33",
+        "integrity": "sha512-HGrlDhr11fC8e+US0F5GL1SeWI8L4sERKD2CKqivc2C7BJdHkz4TrSEu/14tBMofsrW9UACPBAaBKPbRbbmVfw==",
+        "sha256": "c01b3305c736ec4d66f80987755d36037f0a51e891adaf75601ffe063bc4234c",
+        "fileCount": 12,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "ready",
+        "healthMessage": null
+      },
+      {
+        "id": "aun",
+        "name": "agent-bridge-auncore",
+        "version": "1.0.102",
+        "integrity": "sha512-z84kNGPys2zeOlA2JGP1ODAumHw6qAhjZJtEKBKaJVEAJjtowoyrrmsSLKczOp5aXsTn3FaHJOToeodaWm3M0g==",
+        "sha256": "43d77219b5cd16e6d0f37cb1acdbb178f34febe8fe5124107fde78a6aacbcb93",
+        "fileCount": 61,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "ready",
+        "healthMessage": "已连接"
+      },
+      {
+        "id": "manager",
+        "name": "agent-bridge-manager",
+        "version": "1.0.8",
+        "integrity": "sha512-lXP0osq6eC29RJgIy3rTYRuPTkTur3H3ZpHQt5b89O0kGTff8DM8SLMzy/nT+KQdLFnXYgHltXfe7fo8pyb18Q==",
+        "sha256": "f49fb0a4f8e57d7baf8cd1c625a1d0de39fc40f3ec075d03d2b7f60280d2c22e",
+        "fileCount": 12,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "ready",
+        "healthMessage": null
+      },
+      {
+        "id": "dsh",
+        "name": "agent-bridge-dsh",
+        "version": "1.0.53",
+        "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+        "sha256": "ed16a2cd6808f3fd3fcf99ad24bb47ef1bf7ab95357e9a2b39964ea9e0a79e88",
+        "fileCount": 24,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "degraded",
+        "healthMessage": "fetch failed"
+      },
+      {
+        "id": "doubao",
+        "name": "agent-bridge-doubao",
+        "version": "1.0.65",
+        "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+        "sha256": "5ca74c4e21b237c2822ef9c1131df6c9bb68ecc318b0d117c1eeddcda458b70d",
+        "fileCount": 23,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "ready",
+        "healthMessage": null
+      },
+      {
+        "id": "qwenwork",
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.51",
+        "integrity": "sha512-csFurs29dQ+2+K1W/1vR9J04Vt3AF8zdmNqDUUPZQcP6Y2YSIk7DNpV5EoywxaH6hf+sc4byiRNrJJ0LWY4TQQ==",
+        "sha256": "e60a0002141ff53698404a397b5cc185dc8bd74681b70774a117dc3c276a69c2",
+        "fileCount": 26,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "degraded",
+        "healthMessage": "千问办公当前离线，收到任务后按需连接或启动桌面"
+      },
+      {
+        "id": "workbuddy",
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.55",
+        "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+        "sha256": "18f01a66c38c20614b805d916493ed5d3902d2a66ee271cefd72d560596e3510",
+        "fileCount": 23,
+        "fileHashesMatch": true,
+        "loadedStatus": "ready",
+        "healthStatus": "ready",
+        "healthMessage": null
+      }
+    ],
+    "totalFiles": 304,
+    "alreadyLatest": true,
+    "installationPerformed": false,
+    "restarted": false,
+    "messageRoundTripTested": false,
+    "dependencyFilesCompared": false,
+    "zcodeInstalled": false
+  },
+  "releaseTags": [
+    {
+      "tag": "agent-bridge-aun@1.0.117",
+      "sourceBranch": "main",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "annotated": true,
+      "remoteVerified": true
+    },
+    {
+      "tag": "agent-bridge-dsh@1.0.53",
+      "sourceBranch": "main",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "annotated": true,
+      "remoteVerified": true
+    },
+    {
+      "tag": "agent-bridge-workbuddy@1.1.55",
+      "sourceBranch": "main",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "annotated": true,
+      "remoteVerified": true
+    },
+    {
+      "tag": "agent-bridge-qwenwork@1.0.51",
+      "sourceBranch": "main",
+      "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+      "annotated": true,
+      "remoteVerified": true
+    },
+    {
+      "tag": "agent-bridge-doubao@1.0.65",
+      "sourceBranch": "main",
+      "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+      "annotated": true,
+      "remoteVerified": true
+    },
+    {
+      "tag": "agent-bridge-zcode@1.0.26",
+      "sourceBranch": "main",
+      "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+      "annotated": true,
+      "remoteVerified": true
+    }
+  ],
+  "npmPublishedThisReview": false,
+  "featureReleasedThisReview": false,
+  "sourceModified": false,
+  "evidenceDirectory": "/home/lihui/.agent-bridge/diagnostics/2026-12-23-merge-review-225",
+  "evidenceFiles": {
+    "registry-records.json": {
+      "bytes": 37718,
+      "sha256": "7070381afb8e750fd75b7a297ddd02f435de8a7739eb9ae4342c4362cfd74d23"
+    },
+    "installed-integrity.json": {
+      "bytes": 3997,
+      "sha256": "70e2a71f35a80231b52a57ba8c4972ce9c1c74e5b5171508903775cff9879200"
+    },
+    "repro-Repro.csproj": {
+      "bytes": 416,
+      "sha256": "def8efd9a9e691eaade73c6f5ee622da999087c65299b109e296f71ffdf20383"
+    },
+    "installed-integrity.log": {
+      "bytes": 2475,
+      "sha256": "a8792108c306daae4297c09d787ae43580cb2f8f502778d3a4dd64f53c65aef9"
+    },
+    "desktop-cli.log": {
+      "bytes": 56,
+      "sha256": "bbbed29632389fbe8394961db7f7850a654f0623cd0c5487e5305304b24d7627"
+    },
+    "targeted.log": {
+      "bytes": 8217,
+      "sha256": "dd1a813ecfd96d1bf740b0fd84db9e98271f46a21c48bd4a880092bf6dda8f0d"
+    },
+    "desktop-ui.log": {
+      "bytes": 44,
+      "sha256": "5c47fa409667b2374039e1bfec858f9d7afc13d4d5d9c3de99308d38b3ab2db5"
+    },
+    "repro-Program.cs": {
+      "bytes": 4151,
+      "sha256": "f842cd5c7c7cba1c5bb2c7777a37940b450fc68127f3d19796f552dab8f3e021"
+    },
+    "history-refresh-repro.log": {
+      "bytes": 330,
+      "sha256": "0c58b53e9248c2e070e91a120fc299e5febf8b091147be279d8dc28f477934b0"
+    }
+  }
+}
