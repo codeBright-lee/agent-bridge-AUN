@@ -34,7 +34,7 @@ test("后台保活只恢复缺失进程，手动停止后保持暂停", async t 
   assert.equal(JSON.parse(await readFile(join(context.state, "daemon-control.json"), "utf8")).stopped, true);
 });
 
-test("保活任务只接受本安装对应且入口摘要一致的桌面更新载荷", async t => {
+test("桌面更新校验维护模块后替换原入口，保留旧任务与卸载协议", async t => {
   const root = await mkdtemp(join(tmpdir(), "ab-task-entry-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const context = paths(root, { USERPROFILE: root, LOCALAPPDATA: root });
@@ -46,15 +46,27 @@ test("保活任务只接受本安装对应且入口摘要一致的桌面更新�
   await writeFile(join(version, "desktop-build.json"), JSON.stringify({ version: "1.0.162", files: { "maintenance/entry.js": createHash("sha256").update(await readFile(entry)).digest("hex") } }));
   const xml = `<Task><Exec><Command>${context.host}</Command><Arguments>run-hidden "${context.node}" "${entry}" daemon "${context.install}"</Arguments></Exec></Task>`;
   const bridge = new WindowsBridge(context, new Journal(context));
-  assert.doesNotThrow(() => bridge.assertTask(xml));
+  assert.throws(() => bridge.assertTask(xml), /未修改或删除/);
   const wrapped = `$ErrorActionPreference="Stop";$env:AGENT_BRIDGE_HOST="0.0.0.0";$env:AGENT_BRIDGE_PORT="26107";$env:AGENT_BRIDGE_CORE_UPDATE_CHILD="1";$env:AGENT_BRIDGE_TOKEN=([IO.File]::ReadAllText((Join-Path $env:USERPROFILE ".agent-bridge\\token.txt"))).Trim(); & "${context.node}" "${join(context.install, "node", "entry.js")}" daemon;exit $LASTEXITCODE`;
   const encoded = Buffer.from(wrapped, "utf16le").toString("base64");
   const powershell = systemExe("WindowsPowerShell\\v1.0\\powershell.exe");
   assert.doesNotThrow(() => bridge.assertTask(`<Task><Exec><Command>${context.host}</Command><Arguments>run-hidden "${powershell}" -NoProfile -NonInteractive -EncodedCommand ${encoded}</Arguments></Exec></Task>`));
   assert.throws(() => bridge.assertTask(`<Task><Exec><Command>${context.host}</Command><Arguments>run-hidden "${powershell}" -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(wrapped + ";evil", "utf16le").toString("base64")}</Arguments></Exec></Task>`), /未修改或删除/);
-  assert.throws(() => bridge.assertTask(xml.replace(scope, "other-install")), /未修改或删除/);
-  await writeFile(entry, "// 已变化的测试入口\n");
-  assert.throws(() => bridge.assertTask(xml), /未修改或删除/);
+  await mkdir(join(context.install, "node"), { recursive: true });
+  await writeFile(join(context.install, "node", "entry.js"), "// 旧入口\n");
+  const files = Object.fromEntries(await Promise.all(["entry", "windows", "common", "desktop-tasks"].map(async name => {
+    const file = join(version, "maintenance", name + ".js");
+    await writeFile(file, "// 新维护模块\n");
+    return ["maintenance/" + name + ".js", createHash("sha256").update(await readFile(file)).digest("hex")];
+  })));
+  const marker = { version: "1.0.162", sourceCommit: "a".repeat(40), files };
+  await writeFile(join(version, "desktop-build.json"), JSON.stringify(marker));
+  await bridge.syncMaintenance(join(version, "maintenance"));
+  assert.equal(await readFile(join(context.install, "node", "entry.js"), "utf8"), "// 新维护模块\n");
+  await writeFile(entry, "// 被修改的维护模块\n");
+  await writeFile(join(version, "desktop-build.json"), JSON.stringify({ ...marker, version: "1.0.163" }));
+  await assert.rejects(bridge.syncMaintenance(join(version, "maintenance")), /摘要不一致/);
+  assert.equal(await readFile(join(context.install, "node", "entry.js"), "utf8"), "// 新维护模块\n", "校验失败不得破坏原入口");
 });
 
 test("桌面更新将旧登录任务迁移到周期恢复，保留用户启动设置", async t => {

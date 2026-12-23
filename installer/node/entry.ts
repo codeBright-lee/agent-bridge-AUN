@@ -12,7 +12,7 @@ import { independentInstall } from "./independent";
 
 async function main(): Promise<void> {
   const [operation = "setup", ...argv] = process.argv.slice(2);
-  const context = paths(operation === "daemon" ? argv[0] : undefined), log = new Journal(context);
+  const context = paths(), log = new Journal(context);
   if (operation === "desktop") { const { desktopMain } = await import("./desktop"); await desktopMain(context, log, argv[0]); return; }
   log.environment(); log.write(`执行操作：${operation}`);
   const windows = new WindowsBridge(context, log);
