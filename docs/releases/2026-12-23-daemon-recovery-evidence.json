@@ -1,0 +1,2564 @@
+{
+  "releases": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.123",
+      "sourceCommit": "24699f86af818a98aa409d9483551f47d4b16cd3",
+      "integrity": "sha512-prPkvWzk0KZRnR95nNPUwj65sGR4+OfG4oTeWUQf52Ti1iXkLWvpTkmeawZI5EhhUss+txmpElEgl7NkJcAkJg==",
+      "tag": "agent-bridge-aun@1.0.123"
+    },
+    {
+      "name": "agent-bridge-desktop-win32-x64",
+      "version": "1.0.163",
+      "sourceCommit": "70e70196c07f1fdb0ddd35496501a79a0fe4dff1",
+      "integrity": "sha512-lGq/SbLcr8CoXre217oUDJwvsBnnnFWNt7IIVYlUY4PHe43zAngROI8qBTv4QRTAF7sX6bVya5DSe4Aub9Kb1Q==",
+      "tag": "agent-bridge-desktop-win32-x64@1.0.163"
+    }
+  ],
+  "tests": {
+    "complete": {
+      "total": 4005,
+      "pass": 3959,
+      "fail": 0,
+      "skipped": 46
+    },
+    "windowsCoreUpdater": {
+      "total": 24,
+      "pass": 24,
+      "fail": 0,
+      "skipped": 0
+    },
+    "skipReason": "完整测试中的46项为平台或显式真机开关限制，其中新增2项Windows占用目录测试已在246专项实际运行通过"
+  },
+  "realUpgrade": {
+    "rollback246": {
+      "ok": true,
+      "mode": "rollback",
+      "updated": false,
+      "before": "1.0.122",
+      "version": "1.0.122",
+      "address": {
+        "host": "0.0.0.0",
+        "port": 26107,
+        "pid": 19708
+      }
+    },
+    "upgrade246": {
+      "ok": true,
+      "mode": "upgrade",
+      "updated": true,
+      "before": "1.0.122",
+      "version": "1.0.123",
+      "address": {
+        "host": "0.0.0.0",
+        "port": 26107,
+        "pid": 11088
+      }
+    },
+    "upgrade193": {
+      "at": "2026-12-23T21:19:15.8991683+08:00",
+      "version": "1.0.123",
+      "health": {
+        "status": "ok",
+        "plugins": 6
+      }
+    },
+    "upgrade225": {
+      "at": "2026-12-23T21:18:33.7138379+08:00",
+      "version": "1.0.123",
+      "health": {
+        "status": "ok",
+        "plugins": 7
+      }
+    }
+  },
+  "hosts": {
+    "246": {
+      "host": "DESKTOP-HANKUMD",
+      "at": "2026-12-23T21:19:10.1151044+08:00",
+      "install": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge",
+      "installerVersion": "1.0.129",
+      "bundleVersion": "1.0.123",
+      "core": {
+        "version": "1.0.123",
+        "sourceCommit": "24699f86af818a98aa409d9483551f47d4b16cd3",
+        "dirty": false,
+        "files": 124,
+        "failures": [],
+        "pid": 11088,
+        "privateBytes": 399650816,
+        "handles": 442
+      },
+      "desktop": {
+        "version": "1.0.163",
+        "sourceCommit": "70e70196c07f1fdb0ddd35496501a79a0fe4dff1",
+        "files": 247,
+        "failures": [],
+        "pid": 23012,
+        "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+        "privateBytes": 98160640,
+        "handles": 793
+      },
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.33",
+          "status": "ready",
+          "packageName": "agent-bridge-abweb"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.104",
+          "status": "ready",
+          "packageName": "agent-bridge-auncore"
+        },
+        {
+          "id": "cc-tunnel",
+          "version": "1.0.4",
+          "status": "ready",
+          "packageName": "agent-bridge-cc-tunnel"
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.19",
+          "status": "failed",
+          "packageName": "agent-bridge-chatgpt"
+        },
+        {
+          "id": "claude-cli",
+          "version": "1.0.10",
+          "status": "ready",
+          "packageName": "agent-bridge-claude-cli"
+        },
+        {
+          "id": "codex-cli",
+          "version": "1.0.5",
+          "status": "failed",
+          "packageName": "agent-bridge-codex-cli"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.8",
+          "status": "failed",
+          "packageName": "agent-bridge-codex-tunnel"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.66",
+          "status": "ready",
+          "packageName": "agent-bridge-doubao"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.53",
+          "status": "ready",
+          "packageName": "agent-bridge-dsh"
+        },
+        {
+          "id": "dsh-chrome",
+          "version": "1.0.10",
+          "status": "ready",
+          "packageName": "agent-bridge-dsh-chrome"
+        },
+        {
+          "id": "feishu",
+          "version": "1.0.8",
+          "status": "ready",
+          "packageName": "agent-bridge-feishu"
+        },
+        {
+          "id": "hermes",
+          "version": "1.0.6",
+          "status": "ready",
+          "packageName": "agent-bridge-hermes"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.8",
+          "status": "ready",
+          "packageName": "agent-bridge-manager"
+        },
+        {
+          "id": "personal-assistant",
+          "version": "1.0.36",
+          "status": "ready",
+          "packageName": "agent-bridge-pa"
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.51",
+          "status": "ready",
+          "packageName": "agent-bridge-qwenwork"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.55",
+          "status": "ready",
+          "packageName": "agent-bridge-workbuddy"
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.26",
+          "status": "ready",
+          "packageName": "agent-bridge-zcode"
+        }
+      ],
+      "updatePolicy": {
+        "mode": "auto-install"
+      },
+      "scheduledTask": {
+        "state": "Ready",
+        "command": "run-hidden \"C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe\" \"C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\node\\entry.js\" daemon"
+      }
+    },
+    "193": {
+      "host": "DESKTOP-56VQH0B",
+      "at": "2026-12-23T21:26:29.6700335+08:00",
+      "install": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun",
+      "installerVersion": "1.0.159",
+      "bundleVersion": "1.0.123",
+      "core": {
+        "version": "1.0.123",
+        "sourceCommit": "24699f86af818a98aa409d9483551f47d4b16cd3",
+        "dirty": false,
+        "files": 124,
+        "failures": [],
+        "pid": 13616,
+        "privateBytes": 112705536,
+        "handles": 299
+      },
+      "desktop": {
+        "version": "1.0.163",
+        "sourceCommit": "70e70196c07f1fdb0ddd35496501a79a0fe4dff1",
+        "files": 247,
+        "failures": [],
+        "pid": 27532,
+        "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.163\\agent-bridge-desktop.exe",
+        "privateBytes": 72761344,
+        "handles": 723
+      },
+      "health": {
+        "status": "ok",
+        "plugins": 6
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.33",
+          "status": "ready",
+          "packageName": "agent-bridge-abweb"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.102",
+          "status": "ready",
+          "packageName": "agent-bridge-auncore"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.65",
+          "status": "ready",
+          "packageName": "agent-bridge-doubao"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.53",
+          "status": "ready",
+          "packageName": "agent-bridge-dsh"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.8",
+          "status": "ready",
+          "packageName": "agent-bridge-manager"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.55",
+          "status": "ready",
+          "packageName": "agent-bridge-workbuddy"
+        }
+      ],
+      "updatePolicy": {
+        "mode": "auto-install"
+      },
+      "scheduledTask": {
+        "state": "Ready",
+        "command": "run-hidden \"C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\runtime\\node.exe\" \"C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\node\\entry.js\" daemon"
+      }
+    },
+    "225": {
+      "host": "DESKTOP-807RE41",
+      "at": "2026-12-23T21:19:14.5645099+08:00",
+      "install": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun",
+      "installerVersion": "1.0.159",
+      "bundleVersion": "1.0.123",
+      "core": {
+        "version": "1.0.123",
+        "sourceCommit": "24699f86af818a98aa409d9483551f47d4b16cd3",
+        "dirty": false,
+        "files": 124,
+        "failures": [],
+        "pid": 29228,
+        "privateBytes": 195137536,
+        "handles": 340
+      },
+      "desktop": {
+        "version": "1.0.163",
+        "sourceCommit": "70e70196c07f1fdb0ddd35496501a79a0fe4dff1",
+        "files": 247,
+        "failures": [],
+        "pid": 15804,
+        "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.163\\agent-bridge-desktop.exe",
+        "privateBytes": 44683264,
+        "handles": 694
+      },
+      "health": {
+        "status": "ok",
+        "plugins": 7
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.33",
+          "status": "ready",
+          "packageName": "agent-bridge-abweb"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.102",
+          "status": "ready",
+          "packageName": "agent-bridge-auncore"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.65",
+          "status": "ready",
+          "packageName": "agent-bridge-doubao"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.53",
+          "status": "ready",
+          "packageName": "agent-bridge-dsh"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.8",
+          "status": "ready",
+          "packageName": "agent-bridge-manager"
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.51",
+          "status": "ready",
+          "packageName": "agent-bridge-qwenwork"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.55",
+          "status": "ready",
+          "packageName": "agent-bridge-workbuddy"
+        }
+      ],
+      "updatePolicy": {
+        "mode": "auto-install"
+      },
+      "scheduledTask": {
+        "state": "Ready",
+        "command": "run-hidden \"C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\runtime\\node.exe\" \"C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\node\\entry.js\" daemon"
+      }
+    }
+  },
+  "memory": {
+    "from": "2026-12-23T21:08:49.8344524+08:00",
+    "until": "2026-12-23T21:19:40.8211187+08:00",
+    "attempts": 31,
+    "successfulSamples": 28,
+    "failedSamples": 3,
+    "gapReason": "3次远程采样失败发生在本轮升级/回滚窗口，未补填；不能仅凭采样失败判定后台异常",
+    "roles": [
+      {
+        "pid": 6380,
+        "role": "手机配套原生宿主",
+        "samples": 28,
+        "started": "2026-12-17T14:57:34.6472920+08:00",
+        "from": "2026-12-23T21:08:49.8344524+08:00",
+        "until": "2026-12-23T21:19:40.8211187+08:00",
+        "privateBytes": {
+          "first": 1335296,
+          "last": 1335296,
+          "minimum": 1335296,
+          "maximum": 1335296
+        },
+        "handles": {
+          "first": 75,
+          "last": 75,
+          "minimum": 75,
+          "maximum": 75
+        }
+      },
+      {
+        "pid": 16596,
+        "role": "手机配套进程监督器",
+        "samples": 28,
+        "started": "2026-12-17T14:57:34.6637720+08:00",
+        "from": "2026-12-23T21:08:49.8344524+08:00",
+        "until": "2026-12-23T21:19:40.8211187+08:00",
+        "privateBytes": {
+          "first": 21479424,
+          "last": 21479424,
+          "minimum": 21479424,
+          "maximum": 21479424
+        },
+        "handles": {
+          "first": 181,
+          "last": 181,
+          "minimum": 181,
+          "maximum": 181
+        }
+      },
+      {
+        "pid": 12680,
+        "role": "手机配套服务",
+        "samples": 28,
+        "started": "2026-12-17T14:57:34.7408880+08:00",
+        "from": "2026-12-23T21:08:49.8344524+08:00",
+        "until": "2026-12-23T21:19:40.8211187+08:00",
+        "privateBytes": {
+          "first": 646053888,
+          "last": 620384256,
+          "minimum": 620384256,
+          "maximum": 646053888
+        },
+        "handles": {
+          "first": 443,
+          "last": 445,
+          "minimum": 443,
+          "maximum": 453
+        }
+      },
+      {
+        "pid": 10028,
+        "role": "后台122",
+        "samples": 8,
+        "started": "2026-12-23T20:51:52.6237100+08:00",
+        "from": "2026-12-23T21:08:49.8344524+08:00",
+        "until": "2026-12-23T21:11:20.1073334+08:00",
+        "privateBytes": {
+          "first": 341377024,
+          "last": 319877120,
+          "minimum": 319877120,
+          "maximum": 352317440
+        },
+        "handles": {
+          "first": 410,
+          "last": 410,
+          "minimum": 410,
+          "maximum": 410
+        }
+      },
+      {
+        "pid": 23012,
+        "role": "桌面163",
+        "samples": 28,
+        "started": "2026-12-23T20:52:07.1475500+08:00",
+        "from": "2026-12-23T21:08:49.8344524+08:00",
+        "until": "2026-12-23T21:19:40.8211187+08:00",
+        "privateBytes": {
+          "first": 96006144,
+          "last": 98627584,
+          "minimum": 94760960,
+          "maximum": 108208128
+        },
+        "handles": {
+          "first": 742,
+          "last": 695,
+          "minimum": 677,
+          "maximum": 790
+        }
+      },
+      {
+        "pid": 11088,
+        "role": "后台123",
+        "samples": 17,
+        "started": "2026-12-23T21:13:36.3975740+08:00",
+        "from": "2026-12-23T21:13:57.6046383+08:00",
+        "until": "2026-12-23T21:19:40.8211187+08:00",
+        "privateBytes": {
+          "first": 382504960,
+          "last": 427073536,
+          "minimum": 284061696,
+          "maximum": 432332800
+        },
+        "handles": {
+          "first": 409,
+          "last": 442,
+          "minimum": 409,
+          "maximum": 448
+        }
+      }
+    ],
+    "healthRequests": {
+      "at": "2026-12-23T21:17:57.7085575+08:00",
+      "requests": 500,
+      "before": {
+        "pid": 11088,
+        "privateBytes": 397717504,
+        "handles": 442
+      },
+      "after": {
+        "pid": 11088,
+        "privateBytes": 401580032,
+        "handles": 443
+      }
+    },
+    "scope": "有限窗口的进程私有内存、工作集和句柄观测；不等于长期无泄漏证明"
+  },
+  "memorySamples": [
+    {
+      "at": "2026-12-23T21:08:49.8344524+08:00",
+      "freeBytes": 24583712768,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 71196672,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 341377024,
+          "workingSet": 258314240,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96006144,
+          "workingSet": 39043072,
+          "handles": 742,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:09:11.2352625+08:00",
+      "freeBytes": 24614703104,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 69685248,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 328429568,
+          "workingSet": 246018048,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96006144,
+          "workingSet": 38277120,
+          "handles": 748,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:09:32.6003068+08:00",
+      "freeBytes": 24576966656,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 67346432,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 351969280,
+          "workingSet": 267882496,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96006144,
+          "workingSet": 38031360,
+          "handles": 757,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:09:53.9783731+08:00",
+      "freeBytes": 24621170688,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 68747264,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 320847872,
+          "workingSet": 231047168,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96006144,
+          "workingSet": 38359040,
+          "handles": 769,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:10:15.4272872+08:00",
+      "freeBytes": 24564944896,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 68202496,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 352317440,
+          "workingSet": 253763584,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96006144,
+          "workingSet": 36204544,
+          "handles": 775,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:10:36.9062215+08:00",
+      "freeBytes": 24545165312,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 67440640,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 319971328,
+          "workingSet": 216817664,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96006144,
+          "workingSet": 36360192,
+          "handles": 785,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 19524,
+          "ppid": 23012,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 54153216,
+          "workingSet": 45248512,
+          "handles": 182,
+          "threads": 18,
+          "started": "2026-12-23T21:10:36.5040810+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:10:58.3928147+08:00",
+      "freeBytes": 24420397056,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 74694656,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 341868544,
+          "workingSet": 226775040,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96137216,
+          "workingSet": 36777984,
+          "handles": 677,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:11:20.1073334+08:00",
+      "freeBytes": 24318894080,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2826240,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 77000704,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 10028,
+          "ppid": 5724,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 319877120,
+          "workingSet": 204394496,
+          "handles": 410,
+          "threads": 11,
+          "started": "2026-12-23T20:51:52.6237100+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96137216,
+          "workingSet": 36315136,
+          "handles": 686,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 13332,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1425408,
+          "workingSet": 6877184,
+          "handles": 75,
+          "threads": 4,
+          "started": "2026-12-23T21:10:59.4096610+08:00"
+        },
+        {
+          "pid": 18784,
+          "ppid": 13332,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 58257408,
+          "workingSet": 46186496,
+          "handles": 189,
+          "threads": 17,
+          "started": "2026-12-23T21:10:59.4284360+08:00"
+        },
+        {
+          "pid": 23500,
+          "ppid": 18784,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 196345856,
+          "workingSet": 174059520,
+          "handles": 246,
+          "threads": 16,
+          "started": "2026-12-23T21:10:59.6523640+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "error": "Command '['python3', '/tmp/ab246-daemon-investigation.py']' returned non-zero exit status 1.",
+      "at": "2026-12-23T21:11:43.726399"
+    },
+    {
+      "error": "Command '['python3', '/tmp/ab246-daemon-investigation.py']' returned non-zero exit status 1.",
+      "at": "2026-12-23T21:12:07.213229"
+    },
+    {
+      "at": "2026-12-23T21:12:28.7092873+08:00",
+      "freeBytes": 24405716992,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 646053888,
+          "workingSet": 89235456,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 99667968,
+          "workingSet": 115105792,
+          "handles": 725,
+          "threads": 30,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 19708,
+          "ppid": 18784,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 312119296,
+          "workingSet": 264343552,
+          "handles": 406,
+          "threads": 20,
+          "started": "2026-12-23T21:12:03.5161990+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:12:50.1734759+08:00",
+      "freeBytes": 24455925760,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 636710912,
+          "workingSet": 249360384,
+          "handles": 445,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 108208128,
+          "workingSet": 117092352,
+          "handles": 737,
+          "threads": 31,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 19708,
+          "ppid": 18784,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 273076224,
+          "workingSet": 229310464,
+          "handles": 406,
+          "threads": 20,
+          "started": "2026-12-23T21:12:03.5161990+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:13:12.3255717+08:00",
+      "freeBytes": 24048128000,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 636940288,
+          "workingSet": 250908672,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 95391744,
+          "workingSet": 105033728,
+          "handles": 744,
+          "threads": 30,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 19708,
+          "ppid": 18784,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 411320320,
+          "workingSet": 336281600,
+          "handles": 413,
+          "threads": 17,
+          "started": "2026-12-23T21:12:03.5161990+08:00"
+        },
+        {
+          "pid": 20828,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1433600,
+          "workingSet": 6881280,
+          "handles": 75,
+          "threads": 4,
+          "started": "2026-12-23T21:13:01.5650880+08:00"
+        },
+        {
+          "pid": 20832,
+          "ppid": 20828,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 57946112,
+          "workingSet": 57421824,
+          "handles": 189,
+          "threads": 17,
+          "started": "2026-12-23T21:13:01.5886820+08:00"
+        },
+        {
+          "pid": 1532,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 195547136,
+          "workingSet": 187801600,
+          "handles": 218,
+          "threads": 16,
+          "started": "2026-12-23T21:13:01.7788350+08:00"
+        },
+        {
+          "pid": 19052,
+          "ppid": 23012,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 64565248,
+          "workingSet": 64675840,
+          "handles": 185,
+          "threads": 18,
+          "started": "2026-12-23T21:13:11.9689680+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "error": "Command '['python3', '/tmp/ab246-daemon-investigation.py']' returned non-zero exit status 1.",
+      "at": "2026-12-23T21:13:35.919224"
+    },
+    {
+      "at": "2026-12-23T21:13:57.6046383+08:00",
+      "freeBytes": 24150843392,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 251891712,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 100179968,
+          "workingSet": 110280704,
+          "handles": 760,
+          "threads": 30,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 382504960,
+          "workingSet": 284991488,
+          "handles": 409,
+          "threads": 20,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:14:19.0847151+08:00",
+      "freeBytes": 24097673216,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 250847232,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 94760960,
+          "workingSet": 104062976,
+          "handles": 769,
+          "threads": 30,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 380354560,
+          "workingSet": 331440128,
+          "handles": 448,
+          "threads": 20,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:14:40.5620249+08:00",
+      "freeBytes": 24054738944,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 250462208,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 94867456,
+          "workingSet": 102780928,
+          "handles": 686,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 415313920,
+          "workingSet": 375791616,
+          "handles": 444,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:15:02.0425460+08:00",
+      "freeBytes": 24129626112,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 249069568,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 95522816,
+          "workingSet": 95805440,
+          "handles": 695,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 404832256,
+          "workingSet": 372371456,
+          "handles": 444,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:15:23.5077981+08:00",
+      "freeBytes": 24115539968,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 233234432,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96374784,
+          "workingSet": 91381760,
+          "handles": 707,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 429780992,
+          "workingSet": 396464128,
+          "handles": 444,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:15:45.0529822+08:00",
+      "freeBytes": 24151937024,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 199974912,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 96817152,
+          "workingSet": 85676032,
+          "handles": 716,
+          "threads": 23,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 409059328,
+          "workingSet": 374751232,
+          "handles": 444,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:16:06.5051380+08:00",
+      "freeBytes": 24278138880,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 173801472,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 97230848,
+          "workingSet": 81342464,
+          "handles": 719,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 284061696,
+          "workingSet": 247615488,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:16:27.9946787+08:00",
+      "freeBytes": 24274907136,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 158855168,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98082816,
+          "workingSet": 70774784,
+          "handles": 731,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 304644096,
+          "workingSet": 251949056,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:16:49.4654218+08:00",
+      "freeBytes": 24268587008,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 144343040,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98705408,
+          "workingSet": 60825600,
+          "handles": 743,
+          "threads": 23,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 330706944,
+          "workingSet": 246669312,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:17:10.9118164+08:00",
+      "freeBytes": 24246517760,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 124379136,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98668544,
+          "workingSet": 50376704,
+          "handles": 746,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 334356480,
+          "workingSet": 244432896,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:17:32.2738944+08:00",
+      "freeBytes": 24253321216,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 109416448,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98668544,
+          "workingSet": 43974656,
+          "handles": 755,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 339853312,
+          "workingSet": 236756992,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:17:53.6752851+08:00",
+      "freeBytes": 24226684928,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 637575168,
+          "workingSet": 95563776,
+          "handles": 443,
+          "threads": 20,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 99356672,
+          "workingSet": 39976960,
+          "handles": 766,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 421715968,
+          "workingSet": 240320512,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:18:15.0873732+08:00",
+      "freeBytes": 24147476480,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 640921600,
+          "workingSet": 125014016,
+          "handles": 453,
+          "threads": 21,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 99356672,
+          "workingSet": 36917248,
+          "handles": 772,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 432332800,
+          "workingSet": 277811200,
+          "handles": 442,
+          "threads": 15,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:18:36.5177847+08:00",
+      "freeBytes": 25219543040,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 620384256,
+          "workingSet": 110927872,
+          "handles": 445,
+          "threads": 21,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 99356672,
+          "workingSet": 36311040,
+          "handles": 778,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 387457024,
+          "workingSet": 237395968,
+          "handles": 442,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:18:57.9675451+08:00",
+      "freeBytes": 25206771712,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 620384256,
+          "workingSet": 113246208,
+          "handles": 445,
+          "threads": 21,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98119680,
+          "workingSet": 34983936,
+          "handles": 790,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 420929536,
+          "workingSet": 267509760,
+          "handles": 442,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:19:19.3921490+08:00",
+      "freeBytes": 25183883264,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 620384256,
+          "workingSet": 112955392,
+          "handles": 445,
+          "threads": 21,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98160640,
+          "workingSet": 36868096,
+          "handles": 686,
+          "threads": 22,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 401694720,
+          "workingSet": 246546432,
+          "handles": 442,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    {
+      "at": "2026-12-23T21:19:40.8211187+08:00",
+      "freeBytes": 25079709696,
+      "processes": [
+        {
+          "pid": 6380,
+          "ppid": 1716,
+          "name": "windows-host.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\windows-host.exe",
+          "privateBytes": 1335296,
+          "workingSet": 630784,
+          "handles": 75,
+          "threads": 1,
+          "started": "2026-12-17T14:57:34.6472920+08:00"
+        },
+        {
+          "pid": 16596,
+          "ppid": 6380,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 21479424,
+          "workingSet": 2973696,
+          "handles": 181,
+          "threads": 9,
+          "started": "2026-12-17T14:57:34.6637720+08:00"
+        },
+        {
+          "pid": 12680,
+          "ppid": 16596,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\mobile\\runtime\\node.exe",
+          "privateBytes": 620384256,
+          "workingSet": 112025600,
+          "handles": 445,
+          "threads": 21,
+          "started": "2026-12-17T14:57:34.7408880+08:00"
+        },
+        {
+          "pid": 23012,
+          "ppid": 1716,
+          "name": "agent-bridge-desktop.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+          "privateBytes": 98627584,
+          "workingSet": 37474304,
+          "handles": 695,
+          "threads": 23,
+          "started": "2026-12-23T20:52:07.1475500+08:00"
+        },
+        {
+          "pid": 11088,
+          "ppid": 20832,
+          "name": "node.exe",
+          "path": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\runtime\\node.exe",
+          "privateBytes": 427073536,
+          "workingSet": 293187584,
+          "handles": 442,
+          "threads": 17,
+          "started": "2026-12-23T21:13:36.3975740+08:00"
+        }
+      ],
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    }
+  ],
+  "msi225": {
+    "at": "2026-12-23T21:27:06.3139825+08:00",
+    "installed": [
+      {
+        "name": "Agent Bridge 桌面",
+        "version": "1.0.159"
+      }
+    ],
+    "desktopInstallers": [
+      {
+        "path": "C:\\Users\\molian\\Desktop\\agent-bridge-desktop-1.0.159.msi",
+        "bytes": 1265664,
+        "sha256": "f2132409852e4b3cfe615fca9964f247cbd8f08959d6a5eaf6b20f013c7a595e"
+      }
+    ]
+  },
+  "registryPlugins225": [
+    {
+      "package": "agent-bridge-abweb",
+      "installed": "1.0.33",
+      "registry": "1.0.33",
+      "matches": true
+    },
+    {
+      "package": "agent-bridge-auncore",
+      "installed": "1.0.102",
+      "registry": "1.0.102",
+      "matches": true
+    },
+    {
+      "package": "agent-bridge-doubao",
+      "installed": "1.0.65",
+      "registry": "1.0.65",
+      "matches": true
+    },
+    {
+      "package": "agent-bridge-dsh",
+      "installed": "1.0.53",
+      "registry": "1.0.53",
+      "matches": true
+    },
+    {
+      "package": "agent-bridge-manager",
+      "installed": "1.0.8",
+      "registry": "1.0.8",
+      "matches": true
+    },
+    {
+      "package": "agent-bridge-qwenwork",
+      "installed": "1.0.51",
+      "registry": "1.0.51",
+      "matches": true
+    },
+    {
+      "package": "agent-bridge-workbuddy",
+      "installed": "1.1.55",
+      "registry": "1.1.55",
+      "matches": true
+    }
+  ],
+  "cleanup": {
+    "246": {
+      "at": "2026-12-23T21:27:42.0927155+08:00",
+      "taskDeleted": true,
+      "desktopPid": 23012,
+      "desktopPath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\agent-bridge-desktop.exe",
+      "health": {
+        "status": "ok",
+        "plugins": 17
+      }
+    },
+    "193": {
+      "host": "DESKTOP-56VQH0B",
+      "taskDeleted": true,
+      "desktop": [
+        {
+          "pid": 27532,
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.163\\agent-bridge-desktop.exe"
+        }
+      ]
+    },
+    "225": {
+      "host": "DESKTOP-807RE41",
+      "taskDeleted": true,
+      "desktop": [
+        {
+          "pid": 15804,
+          "path": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.163\\agent-bridge-desktop.exe"
+        }
+      ]
+    }
+  },
+  "finalMemorySpotCheck246": {
+    "at": "2026-12-23T21:29:13.4258749+08:00",
+    "processes": [
+      {
+        "pid": 11088,
+        "name": "node",
+        "privateBytes": 337367040,
+        "handles": 410
+      },
+      {
+        "pid": 12680,
+        "name": "node",
+        "privateBytes": 620347392,
+        "handles": 443
+      },
+      {
+        "pid": 23012,
+        "name": "agent-bridge-desktop",
+        "privateBytes": 98611200,
+        "handles": 684
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "freeBytes": 25048240128
+  }
+}
