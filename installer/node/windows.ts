@@ -85,7 +85,14 @@ export class WindowsBridge {
     const values = tokens(args);
     const recovery = normalize(command) === normalize(this.context.host) && values.length === 5 && values[0] === "run-hidden"
       && normalize(values[1]) === normalize(this.context.node) && this.ownedEntry(values[2]) && values[3] === "daemon" && normalize(values[4]) === normalize(this.context.install);
-    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(recovery || bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
+    let wrappedRecovery = false;
+    if (normalize(command) === normalize(this.context.host) && values.length === 6 && values[0] === "run-hidden" && normalize(values[1]) === normalize(systemExe("WindowsPowerShell\\v1.0\\powershell.exe"))
+      && values[2] === "-NoProfile" && values[3] === "-NonInteractive" && values[4] === "-EncodedCommand" && /^[A-Za-z0-9+/]+={0,2}$/.test(values[5])) {
+      const script = Buffer.from(values[5], "base64").toString("utf16le");
+      const expected = `$ErrorActionPreference="Stop";$env:AGENT_BRIDGE_HOST="0.0.0.0";$env:AGENT_BRIDGE_PORT="26107";$env:AGENT_BRIDGE_CORE_UPDATE_CHILD="1";$env:AGENT_BRIDGE_TOKEN=([IO.File]::ReadAllText((Join-Path $env:USERPROFILE ".agent-bridge\\token.txt"))).Trim(); & "${this.context.node}" "${join(this.context.install, "node", "entry.js")}" daemon;exit $LASTEXITCODE`;
+      wrappedRecovery = script === expected;
+    }
+    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(recovery || wrappedRecovery || bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
   }
   async changeTask(argv: string[]): Promise<void> {
     await this.changeTasks([argv]);

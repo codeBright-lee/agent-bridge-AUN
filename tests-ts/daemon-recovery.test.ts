@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { BridgeApi, daemonEnvironment, Journal, paths } from "../installer/node/common";
+import { BridgeApi, daemonEnvironment, Journal, paths, systemExe } from "../installer/node/common";
 import { WindowsBridge } from "../installer/node/windows";
 import { DesktopMaintenance, validateDesktopInput } from "../installer/node/desktop";
 
@@ -47,6 +47,11 @@ test("保活任务只接受本安装对应且入口摘要一致的桌面更新�
   const xml = `<Task><Exec><Command>${context.host}</Command><Arguments>run-hidden "${context.node}" "${entry}" daemon "${context.install}"</Arguments></Exec></Task>`;
   const bridge = new WindowsBridge(context, new Journal(context));
   assert.doesNotThrow(() => bridge.assertTask(xml));
+  const wrapped = `$ErrorActionPreference="Stop";$env:AGENT_BRIDGE_HOST="0.0.0.0";$env:AGENT_BRIDGE_PORT="26107";$env:AGENT_BRIDGE_CORE_UPDATE_CHILD="1";$env:AGENT_BRIDGE_TOKEN=([IO.File]::ReadAllText((Join-Path $env:USERPROFILE ".agent-bridge\\token.txt"))).Trim(); & "${context.node}" "${join(context.install, "node", "entry.js")}" daemon;exit $LASTEXITCODE`;
+  const encoded = Buffer.from(wrapped, "utf16le").toString("base64");
+  const powershell = systemExe("WindowsPowerShell\\v1.0\\powershell.exe");
+  assert.doesNotThrow(() => bridge.assertTask(`<Task><Exec><Command>${context.host}</Command><Arguments>run-hidden "${powershell}" -NoProfile -NonInteractive -EncodedCommand ${encoded}</Arguments></Exec></Task>`));
+  assert.throws(() => bridge.assertTask(`<Task><Exec><Command>${context.host}</Command><Arguments>run-hidden "${powershell}" -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(wrapped + ";evil", "utf16le").toString("base64")}</Arguments></Exec></Task>`), /未修改或删除/);
   assert.throws(() => bridge.assertTask(xml.replace(scope, "other-install")), /未修改或删除/);
   await writeFile(entry, "// 已变化的测试入口\n");
   assert.throws(() => bridge.assertTask(xml), /未修改或删除/);
