@@ -1,3 +1,4 @@
+﻿[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot '..\scripts\windows-desktop-version-audit.ps1') -LibraryOnly
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bridge-json-audit-'+[guid]::NewGuid().ToString('N'))
