@@ -1,7 +1,6 @@
 using AgentBridge.Desktop;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -22,7 +21,7 @@ internal static class DesktopInspectionLiveTests
             try { RunUi(location, resultPath); }
             catch (Exception error) { failure = error; File.WriteAllText(resultPath, new JsonObject { ["ok"] = false, ["error"] = error.ToString() }.ToJsonString()); }
         });
-        // 与正式桌面入口一致，Windows 剪贴板需要 STA 线程。
+        // 与正式桌面入口一致，Windows 窗口使用 STA 线程。
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start(); thread.Join();
         if (failure is not null) throw new Exception("巡检历史真机验收失败。", failure);
@@ -64,8 +63,6 @@ internal static class DesktopInspectionLiveTests
         Check(raw["runId"]!.GetValue<string>() == runId && detail["report"]!["runId"]!.GetValue<string>() == runId, "详情与原始报告的批次号一致");
         MainWindow? window = null;
         Window? dialog = null;
-        string? clipboardBefore = null;
-        var copied = false;
         try
         {
             window = new MainWindow(location);
@@ -86,20 +83,15 @@ internal static class DesktopInspectionLiveTests
                 foreach (var key in new[] { "aid", "question", "reply", "error" })
                     if (agent[key] is JsonValue value && value.TryGetValue<string>(out var expected) && !string.IsNullOrEmpty(expected))
                         Check(text.Contains(expected), "详情保留目标字段：" + key);
-            var clipboard = dialog.Clipboard ?? throw new Exception("真实窗口无法访问剪贴板。");
-            clipboardBefore = await clipboard.TryGetTextAsync();
-            var copy = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Content?.ToString() == "复制全部");
-            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); copied = true;
-            await UntilAsync(() => copy.Content?.ToString() == "已复制");
-            Check(await clipboard.TryGetTextAsync() == text, "Windows 剪贴板完整收到详情与换行");
+            Check(dialog.GetVisualDescendants().OfType<Button>().Any(button => button.Content?.ToString() == "复制全部"), "详情提供复制按钮，真机验收保留用户剪贴板");
             Check(dialog.GetVisualDescendants().OfType<Button>().Any(button => button.Content?.ToString() == "打开原始日志") && File.Exists(reportPath), "原始日志按钮存在且目标文件可读取");
             Check(before.SequenceEqual(Snapshot(root)), "验收前后全部历史文件摘要一致");
-            await File.WriteAllTextAsync(resultPath, new JsonObject { ["ok"] = true, ["runId"] = runId, ["root"] = root, ["reportPath"] = reportPath, ["checks"] = checks, ["shellOpenTested"] = false }.ToJsonString());
+            await File.WriteAllTextAsync(resultPath, new JsonObject { ["ok"] = true, ["runId"] = runId, ["root"] = root, ["reportPath"] = reportPath, ["checks"] = checks, ["shellOpenTested"] = false,
+                ["clipboardCopyTested"] = false, ["clipboardCopySkippedReason"] = "保留用户剪贴板的全部格式；复制行为由隔离界面回归覆盖。" }.ToJsonString());
             Console.WriteLine($"通过：{checks.Count} 项真实巡检历史与界面验证。");
         }
         finally
         {
-            if (copied && clipboardBefore is not null && dialog?.Clipboard is { } clipboard) await clipboard.SetTextAsync(clipboardBefore);
             dialog?.Close(); window?.Close();
         }
     }

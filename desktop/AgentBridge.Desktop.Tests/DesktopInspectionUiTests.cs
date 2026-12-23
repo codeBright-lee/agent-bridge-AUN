@@ -1,6 +1,7 @@
 using AgentBridge.Desktop;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -24,13 +25,14 @@ const fs=require('node:fs'),path=require('node:path');
 const op=process.argv.at(-1),input=JSON.parse(fs.readFileSync(0,'utf8'));
 fs.appendFileSync(path.join(__dirname,'commands.jsonl'),JSON.stringify({op,input})+'\n');
 const runId='11111111-1111-4111-8111-111111111111';
+const finished=fs.existsSync(path.join(__dirname,'finished')),watching=finished||fs.existsSync(path.join(__dirname,'running'));
 let data={};
 if(op==='status')data={agents:[]};
 if(op==='chat-list'||op==='friends-status')data={agents:[]};
-if(op==='inspection-status')data={root:__dirname,enabled:true,time:'10:00',report:{runId,startedAt:1000,finishedAt:2000,error:'批次工作进程失败',agents:[]}};
+if(op==='inspection-status'||op==='inspection-tick')data={root:__dirname,enabled:true,time:'10:00',running:watching&&!finished,report:{runId,startedAt:1000,finishedAt:watching&&!finished?undefined:2000,error:'批次工作进程失败',agents:[]}};
 if(op==='inspection-list'){
  if(fs.existsSync(path.join(__dirname,'fail'))){console.log(JSON.stringify({protocolVersion:1,ok:false,message:'历史暂不可读'}));return;}
- data={root:__dirname,runs:[{runId,startedAt:1000,finishedAt:2000,counts:{passed:1,wrong:2,error:1,timeout:1,unknown:1,pending:3},error:'批次失败',reportPath:path.join(__dirname,'report.json')}],page:input.page,pageSize:20,total:21,hasNext:input.page===1};
+ data={root:__dirname,runs:[{runId,startedAt:1000,finishedAt:2000,counts:watching?{passed:finished?1:0,pending:finished?0:1}:{passed:1,wrong:2,error:1,timeout:1,unknown:1,pending:3},error:'批次失败',reportPath:path.join(__dirname,'report.json')}],page:input.page,pageSize:20,total:21,hasNext:input.page===1};
 }
 if(op==='inspection-read')data={root:__dirname,reportPath:path.join(__dirname,'report.json'),workerLogPath:path.join(__dirname,'worker-stderr.log'),runDirectory:__dirname,report:{runId,startedAt:1000,finishedAt:2000,error:'批次失败',truncated:true,agents:[{aid:'doubao.agentid.cn',label:'豆包',status:'error',question:'测试问题',expected:'预期答案',reply:'实际回复',error:'目标错误',threadId:'thread-one',batchId:'batch-one'}]}};
 console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
@@ -74,9 +76,71 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             dialog.Close(); await Task.Delay(20);
             var commands = File.ReadAllLines(Path.Combine(root, "commands.jsonl")).Select(line => JsonNode.Parse(line)!).ToArray();
             Check(commands.All(call => call["op"]!.GetValue<string>() is not ("inspection-run" or "inspection-tick" or "chat-send")), "查看日志不会启动巡检或发送消息");
-            return passed;
+            File.Delete(Path.Combine(root, "fail"));
+            await File.WriteAllTextAsync(Path.Combine(root, "running"), "运行中");
+            await (Task)Invoke(window, "LoadServiceSettingsAsync")!;
+            Check(rows.GetVisualDescendants().OfType<SelectableTextBlock>().Any(text => text.Text?.Contains("等待 1") == true), "运行中的历史显示等待项");
+            typeof(MainWindow).GetField("busy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, true);
+            window.ShowSettings();
+            typeof(MainWindow).GetField("busy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, false);
+            await File.WriteAllTextAsync(Path.Combine(root, "finished"), "已完成");
+            typeof(MainWindow).GetField("lastInspectionTick", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, DateTime.UtcNow.AddSeconds(-31));
+            typeof(MainWindow).GetField("lastServiceRefresh", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, DateTime.UtcNow.AddSeconds(-16));
+            await (Task)Invoke(window, "RefreshServicesIfNeededAsync")!;
+            Check(Field(window, "inspectionRunning") is false && rows.GetVisualDescendants().OfType<SelectableTextBlock>().Any(text => text.Text?.Contains("通过 1") == true && text.Text.Contains("等待 0")), "定时巡检结束后历史自动显示完成结果");
+            Check(Control<TextBlock>(window, "InspectionHistoryPageText").Text?.Contains("第 2 页") == true, "巡检结束自动刷新保留历史页码");
+            return passed + await VerifyLiveClipboardAsync(node);
         }
         finally { window?.Close(); Directory.Delete(root, true); }
+    }
+
+    private static async Task<int> VerifyLiveClipboardAsync(string node)
+    {
+        // 非文本夹具只写入 Headless 剪贴板，避免 Windows 回归覆盖用户数据。
+        if (OperatingSystem.IsWindows()) return 0;
+        var root = Path.Combine(Path.GetTempPath(), "bridge-inspection-clipboard-" + Guid.NewGuid());
+        var history = Path.Combine(root, "history");
+        Directory.CreateDirectory(history);
+        var owner = new Window(); owner.Show();
+        var clipboard = owner.Clipboard!;
+        var passed = 0;
+        try
+        {
+            var runId = "11111111-1111-4111-8111-111111111111";
+            await File.WriteAllTextAsync(Path.Combine(history, "report.json"), new JsonObject { ["runId"] = runId }.ToJsonString());
+            var entry = Path.Combine(root, "fixture.cjs");
+            await File.WriteAllTextAsync(entry, """
+const path=require('node:path'),op=process.argv.at(-1);
+const root=path.join(__dirname,'history'),runId='11111111-1111-4111-8111-111111111111',reportPath=path.join(root,'report.json');
+const data=op==='inspection-list'?{root,page:1,pageSize:20,total:1,hasNext:false,runs:[{runId,startedAt:1000,counts:{passed:1}}]}:{root,reportPath,report:{runId,startedAt:1000,agents:[{aid:'doubao.agentid.cn',question:'问题',reply:'回复'}]}};
+console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
+""");
+            var binary = DataFormat.CreateBytesApplicationFormat("agent-bridge-test-clipboard");
+            byte[] bytes = [0, 1, 2, 255];
+            foreach (var mode in new[] { "非文本", "混合格式", "空", "文本" })
+            {
+                var data = new DataTransfer();
+                var item = new DataTransferItem();
+                if (mode is "文本" or "混合格式") item.SetText("用户原有文本");
+                if (mode is "非文本" or "混合格式") item.Set(binary, bytes);
+                if (mode != "空") data.Add(item);
+                await clipboard.SetDataAsync(data);
+                var formatsBefore = await clipboard.GetDataFormatsAsync();
+                var textBefore = await clipboard.TryGetTextAsync();
+                var result = Path.Combine(root, "result.json");
+                await (Task)typeof(DesktopInspectionLiveTests).GetMethod("VerifyAsync", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .Invoke(null, [new BridgeLocation(root, node, entry), result])!;
+                if (!formatsBefore.SequenceEqual(await clipboard.GetDataFormatsAsync()) || textBefore != await clipboard.TryGetTextAsync()
+                    || (mode is "非文本" or "混合格式") && !(await clipboard.TryGetValueAsync(binary) ?? []).SequenceEqual(bytes))
+                    throw new Exception("只读真机验收必须保留剪贴板：" + mode);
+                var report = JsonNode.Parse(await File.ReadAllTextAsync(result))!;
+                if (report["clipboardCopyTested"]?.GetValue<bool>() != false || string.IsNullOrEmpty(report["clipboardCopySkippedReason"]?.GetValue<string>()))
+                    throw new Exception("真机结果必须明确标注跳过剪贴板写入");
+                passed++;
+            }
+            return passed;
+        }
+        finally { await clipboard.ClearAsync(); owner.Close(); Directory.Delete(root, true); }
     }
 
     private static T Control<T>(MainWindow window, string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception("缺少控件：" + name);

@@ -56,7 +56,11 @@ public partial class MainWindow
         if (now - lastInspectionTick >= TimeSpan.FromSeconds(30))
         {
             lastInspectionTick = now;
-            await ExecuteAsync(async () => ApplyInspectionStatus(await client.RunAsync("inspection-tick")), background: true);
+            await ExecuteAsync(async () =>
+            {
+                ApplyInspectionStatus(await client.RunAsync("inspection-tick"));
+                if (IsVisible && Pages.SelectedIndex == 2) await LoadInspectionHistoryAsync(inspectionHistoryPage);
+            }, background: true);
         }
         if (busy || taskId is not null || !IsVisible || Pages.SelectedIndex != 2) return;
         if (!servicesLoaded || (networkState is "starting" or "connecting" || networkQrExpiresAt is not null || inspectionRunning) && now - lastServiceRefresh >= TimeSpan.FromSeconds(15))
