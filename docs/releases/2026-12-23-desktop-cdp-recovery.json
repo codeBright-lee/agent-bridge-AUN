@@ -1,6 +1,6 @@
 {
   "date": "2026-12-23",
-  "status": "发布处理中，尚未全部完成",
+  "status": "发布及registry复测完成",
   "branch": "main",
   "packages": [
     {
@@ -34,7 +34,7 @@
         ],
         "unpackedSize": 3692430
       },
-      "publishState": "已核验registry，待整批隔离安装复测"
+      "publishState": "已发布并完成隔离安装复测"
     },
     {
       "id": "dsh",
@@ -48,9 +48,26 @@
       "entrySha256": "c958977588190cce9c35a53eff5a8b9aa99f30f3a70ea48e232733b340eba355",
       "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
       "previousFormalVersion": "1.0.52",
-      "published": false,
-      "registryVerified": false,
-      "publishState": "未发布"
+      "published": true,
+      "registryVerified": true,
+      "registry": {
+        "shasum": "bd5331915e5a8723039b399ba9b295c3a5cd3c34",
+        "tarball": "https://registry.npmjs.org/agent-bridge-dsh/-/agent-bridge-dsh-1.0.53.tgz",
+        "fileCount": 24,
+        "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+        "signatures": [
+          {
+            "sig": "MEUCICQSleSTkpkJhVDkIdOxvH2EnpFOQjODRq/VnVcToHk3AiEAzuT8SNibc8Ln1Wb0MCMi0yZJgcxRQp5ILZ59kw8Hlz8=",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEQCIE7PFDOlx1tD8Hhho2qYJG6Hf2Xf7vWwxeKWfrdGHd8eAiAogFUGfcjyiNEJ0mPl+zFyNHF1AlRqdjd+2biDTSfomw=="
+          }
+        ],
+        "unpackedSize": 202660
+      },
+      "publishState": "已发布并完成隔离安装复测"
     },
     {
       "id": "workbuddy",
@@ -65,9 +82,26 @@
       "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
       "cdpSha256": "1b4604cce305bc6beaf7e447eacca8f5cb56d28b9d1a8fd2d98aea72b5ad227b",
       "previousFormalVersion": "1.1.54",
-      "published": false,
-      "registryVerified": false,
-      "publishState": "未发布"
+      "published": true,
+      "registryVerified": true,
+      "registry": {
+        "shasum": "9de9d02f69e7ab02ec9a55694d2846b16f492f99",
+        "tarball": "https://registry.npmjs.org/agent-bridge-workbuddy/-/agent-bridge-workbuddy-1.1.55.tgz",
+        "fileCount": 23,
+        "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+        "signatures": [
+          {
+            "sig": "MEUCIEaUnZzgFUyC8tRPTnSwk+LddhM2jewaTWul2kk6xmkmAiEA756jBp8AKMTPXpH1eiyaP/OL/IwX9uRdAGXxqRM68zI=",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEQCIAyX843rtgRyDEqQcM/X41H9FVQwb8Gx9oINnthLzbCSAiAl7WnEXZIPU8cx6v4PebpUHuyZfbE2WdzpifmlxZ0XBA=="
+          }
+        ],
+        "unpackedSize": 287583
+      },
+      "publishState": "已发布并完成隔离安装复测"
     },
     {
       "id": "qwenwork",
@@ -82,9 +116,26 @@
       "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
       "cdpSha256": "0efb3e039dc00a63376efdac36a7a0eae985a83d37c470405e08f2e958d4c3ed",
       "previousFormalVersion": "1.0.48",
-      "published": false,
-      "registryVerified": false,
-      "publishState": "未发布"
+      "published": true,
+      "registryVerified": true,
+      "registry": {
+        "shasum": "e39f62d8f6c295526ce4d9c313fc3b17f043ce5e",
+        "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.51.tgz",
+        "fileCount": 26,
+        "integrity": "sha512-csFurs29dQ+2+K1W/1vR9J04Vt3AF8zdmNqDUUPZQcP6Y2YSIk7DNpV5EoywxaH6hf+sc4byiRNrJJ0LWY4TQQ==",
+        "signatures": [
+          {
+            "sig": "MEYCIQCs733d95Xp/X09xvekXbfRKRSA7zH93VitRdELhixCbwIhAJ+HwfcZtS56DkeO4K+P5PhSd5gZeFjoFdCnDVwESa/t",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEQCICcR8ziYqIpsPOKdFfhDGr34cP6iQlnmRBrYaZ7hR1XQAiBO40wFFLjkMalj+DBzrDbJ7I1uDuKRMsyYmA2QssGEEw=="
+          }
+        ],
+        "unpackedSize": 294603
+      },
+      "publishState": "已发布并完成隔离安装复测"
     },
     {
       "id": "doubao",
@@ -98,9 +149,26 @@
       "entrySha256": "0a075e0ea8a0d2114e82000233cef1bd10ca6be134844c1d09a9c11b849d385e",
       "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
       "previousFormalVersion": "1.0.62",
-      "published": false,
-      "registryVerified": false,
-      "publishState": "未发布"
+      "published": true,
+      "registryVerified": true,
+      "registry": {
+        "shasum": "ba273f879121b5e315dd5bddc7a34fcdb985f5a7",
+        "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.65.tgz",
+        "fileCount": 256,
+        "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+        "signatures": [
+          {
+            "sig": "MEQCID30a5aWdmdU60NSe81KSG9c1RiQECjN106yFeg7jgwKAiB1R1I4tkU7p7DPTH5YgYsBGMx6qJZy4N5a8KKdoKTnIg==",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEYCIQCaRjvDXZhWrr1vBDlDX9KAbk314ZSn1zZYP4B3xeB2NAIhALG5dME73cxRRX+YPJLARcW75R/0zm02kiByWUabOA0S"
+          }
+        ],
+        "unpackedSize": 942410
+      },
+      "publishState": "已发布并完成隔离安装复测"
     },
     {
       "id": "zcode",
@@ -114,9 +182,26 @@
       "entrySha256": "98c522542f5e98fa6e1b699c22d3d7039a2b8e040248e17c36d26acce93b55eb",
       "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
       "previousFormalVersion": "1.0.23",
-      "published": false,
-      "registryVerified": false,
-      "publishState": "未发布"
+      "published": true,
+      "registryVerified": true,
+      "registry": {
+        "shasum": "6081b041aa5c830cc1373b912016a00360d14ab3",
+        "tarball": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.26.tgz",
+        "fileCount": 27,
+        "integrity": "sha512-6+H3v9cGaSP9v+mTspwXI67vsk0LLncKSXBReXvHDeYGVVK1RGc5Iaoa5ckg/JM8Rx5OHshgtp9X3xndeuuSCw==",
+        "signatures": [
+          {
+            "sig": "MEUCICUC7jVdF3BEwUEe3dwWy2MndkGG0CmeYVNhHaHMoC8VAiEAqGKoLvcA2m9YgQiGEB9EpjI85II7DXltj0OH8BVW8Ek=",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          },
+          {
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+            "sig": "MEUCIGsQEqdi8MaflRSj82TECn4GMiPGyu/s4xa+RObdtcvqAiEAqJH9F7Uhck9cbtMl9Po6UgfTSKzCLfNIx+eHqhCqKBY="
+          }
+        ],
+        "unpackedSize": 349782
+      },
+      "publishState": "已发布并完成隔离安装复测"
     }
   ],
   "tests": {
@@ -639,6 +724,200 @@
     }
   ],
   "host193": "只读核对已安装版本；本轮未升级，未列为完成项",
-  "registry": null,
-  "updatedAt": "2026-12-23T07:35:51.177212+00:00"
+  "registry": {
+    "ok": true,
+    "packages": [
+      {
+        "id": "core",
+        "name": "agent-bridge-aun",
+        "version": "1.0.117",
+        "previous": "1.0.116",
+        "filename": "agent-bridge-aun-1.0.117.tgz",
+        "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+        "sha256": "a3c0bf2fc2f6e64c1617a4792ed55eb61485239e01e71adbfd4cfd2cff4bae59",
+        "entry": "dist/src-ts/cli.js",
+        "entrySha256": "af7e81b8c3f862257034320680dc638dca068b282d40b7530061939a19254a38",
+        "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+        "registry": {
+          "shasum": "a4ddf8946f968e0f4d7543063b9152e0e3e7f4e3",
+          "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.117.tgz",
+          "fileCount": 123,
+          "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+          "signatures": [
+            {
+              "sig": "MEUCIAZzCYwShr1UW1t/BYO4qTCVQsiDjqoyfqtS1fceWMDdAiEAhpCA/amEFFR0n3r2T7QZ9ZfqUho7YQdkJQJ8fLBuTbs=",
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+            },
+            {
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+              "sig": "MEQCIEI+Y2/PZt7qeVJ474JeYHcZmj7ZSWiO5HuwamFio1e7AiBz9Gu5psw3D5AOh8yzlaDP1s+P+8a3BVN1sorZmMokDg=="
+            }
+          ],
+          "unpackedSize": 3692430
+        },
+        "published": true,
+        "registryVerified": true
+      },
+      {
+        "id": "dsh",
+        "name": "agent-bridge-dsh",
+        "version": "1.0.53",
+        "previous": "1.0.52",
+        "filename": "agent-bridge-dsh-1.0.53.tgz",
+        "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+        "sha256": "ed16a2cd6808f3fd3fcf99ad24bb47ef1bf7ab95357e9a2b39964ea9e0a79e88",
+        "entry": "dist/src-ts/plugins/dsh/index.js",
+        "entrySha256": "c958977588190cce9c35a53eff5a8b9aa99f30f3a70ea48e232733b340eba355",
+        "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+        "registry": {
+          "shasum": "bd5331915e5a8723039b399ba9b295c3a5cd3c34",
+          "tarball": "https://registry.npmjs.org/agent-bridge-dsh/-/agent-bridge-dsh-1.0.53.tgz",
+          "fileCount": 24,
+          "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+          "signatures": [
+            {
+              "sig": "MEUCICQSleSTkpkJhVDkIdOxvH2EnpFOQjODRq/VnVcToHk3AiEAzuT8SNibc8Ln1Wb0MCMi0yZJgcxRQp5ILZ59kw8Hlz8=",
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+            },
+            {
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+              "sig": "MEQCIE7PFDOlx1tD8Hhho2qYJG6Hf2Xf7vWwxeKWfrdGHd8eAiAogFUGfcjyiNEJ0mPl+zFyNHF1AlRqdjd+2biDTSfomw=="
+            }
+          ],
+          "unpackedSize": 202660
+        },
+        "published": true,
+        "registryVerified": true
+      },
+      {
+        "id": "workbuddy",
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.55",
+        "previous": "1.1.54",
+        "filename": "agent-bridge-workbuddy-1.1.55.tgz",
+        "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+        "sha256": "18f01a66c38c20614b805d916493ed5d3902d2a66ee271cefd72d560596e3510",
+        "entry": "dist/src-ts/plugins/workbuddy/index.js",
+        "entrySha256": "b1b2458365ce039814a29fee8b6a4a0569b3ad66c24f8be73cf794ae1f25b1f9",
+        "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+        "cdpSha256": "1b4604cce305bc6beaf7e447eacca8f5cb56d28b9d1a8fd2d98aea72b5ad227b",
+        "registry": {
+          "shasum": "9de9d02f69e7ab02ec9a55694d2846b16f492f99",
+          "tarball": "https://registry.npmjs.org/agent-bridge-workbuddy/-/agent-bridge-workbuddy-1.1.55.tgz",
+          "fileCount": 23,
+          "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+          "signatures": [
+            {
+              "sig": "MEUCIEaUnZzgFUyC8tRPTnSwk+LddhM2jewaTWul2kk6xmkmAiEA756jBp8AKMTPXpH1eiyaP/OL/IwX9uRdAGXxqRM68zI=",
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+            },
+            {
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+              "sig": "MEQCIAyX843rtgRyDEqQcM/X41H9FVQwb8Gx9oINnthLzbCSAiAl7WnEXZIPU8cx6v4PebpUHuyZfbE2WdzpifmlxZ0XBA=="
+            }
+          ],
+          "unpackedSize": 287583
+        },
+        "published": true,
+        "registryVerified": true
+      },
+      {
+        "id": "qwenwork",
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.51",
+        "previous": "1.0.50-test.20261218.1",
+        "filename": "agent-bridge-qwenwork-1.0.51.tgz",
+        "integrity": "sha512-csFurs29dQ+2+K1W/1vR9J04Vt3AF8zdmNqDUUPZQcP6Y2YSIk7DNpV5EoywxaH6hf+sc4byiRNrJJ0LWY4TQQ==",
+        "sha256": "e60a0002141ff53698404a397b5cc185dc8bd74681b70774a117dc3c276a69c2",
+        "entry": "dist/src-ts/plugins/qwenwork/index.js",
+        "entrySha256": "03b789f115f57fb88f8fbf3d457a69d63c1bf08e89ed6d0fac2ea78a7fef7f76",
+        "sourceCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+        "cdpSha256": "0efb3e039dc00a63376efdac36a7a0eae985a83d37c470405e08f2e958d4c3ed",
+        "registry": {
+          "shasum": "e39f62d8f6c295526ce4d9c313fc3b17f043ce5e",
+          "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.51.tgz",
+          "fileCount": 26,
+          "integrity": "sha512-csFurs29dQ+2+K1W/1vR9J04Vt3AF8zdmNqDUUPZQcP6Y2YSIk7DNpV5EoywxaH6hf+sc4byiRNrJJ0LWY4TQQ==",
+          "signatures": [
+            {
+              "sig": "MEYCIQCs733d95Xp/X09xvekXbfRKRSA7zH93VitRdELhixCbwIhAJ+HwfcZtS56DkeO4K+P5PhSd5gZeFjoFdCnDVwESa/t",
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+            },
+            {
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+              "sig": "MEQCICcR8ziYqIpsPOKdFfhDGr34cP6iQlnmRBrYaZ7hR1XQAiBO40wFFLjkMalj+DBzrDbJ7I1uDuKRMsyYmA2QssGEEw=="
+            }
+          ],
+          "unpackedSize": 294603
+        },
+        "published": true,
+        "registryVerified": true
+      },
+      {
+        "id": "doubao",
+        "name": "agent-bridge-doubao",
+        "version": "1.0.65",
+        "previous": "1.0.64",
+        "filename": "agent-bridge-doubao-1.0.65.tgz",
+        "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+        "sha256": "5ca74c4e21b237c2822ef9c1131df6c9bb68ecc318b0d117c1eeddcda458b70d",
+        "entry": "dist/src-ts/plugins/doubao/index.js",
+        "entrySha256": "0a075e0ea8a0d2114e82000233cef1bd10ca6be134844c1d09a9c11b849d385e",
+        "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+        "registry": {
+          "shasum": "ba273f879121b5e315dd5bddc7a34fcdb985f5a7",
+          "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.65.tgz",
+          "fileCount": 256,
+          "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+          "signatures": [
+            {
+              "sig": "MEQCID30a5aWdmdU60NSe81KSG9c1RiQECjN106yFeg7jgwKAiB1R1I4tkU7p7DPTH5YgYsBGMx6qJZy4N5a8KKdoKTnIg==",
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+            },
+            {
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+              "sig": "MEYCIQCaRjvDXZhWrr1vBDlDX9KAbk314ZSn1zZYP4B3xeB2NAIhALG5dME73cxRRX+YPJLARcW75R/0zm02kiByWUabOA0S"
+            }
+          ],
+          "unpackedSize": 942410
+        },
+        "published": true,
+        "registryVerified": true
+      },
+      {
+        "id": "zcode",
+        "name": "agent-bridge-zcode",
+        "version": "1.0.26",
+        "previous": "1.0.25",
+        "filename": "agent-bridge-zcode-1.0.26.tgz",
+        "integrity": "sha512-6+H3v9cGaSP9v+mTspwXI67vsk0LLncKSXBReXvHDeYGVVK1RGc5Iaoa5ckg/JM8Rx5OHshgtp9X3xndeuuSCw==",
+        "sha256": "0c1d83fae0bf9f68e2e3d7c70ba7a379ea13436299c6e67312070c29f8de4ed8",
+        "entry": "dist/src-ts/plugins/zcode/index.js",
+        "entrySha256": "98c522542f5e98fa6e1b699c22d3d7039a2b8e040248e17c36d26acce93b55eb",
+        "sourceCommit": "4791237f5156dcd2337150dc9b66e4054c049bc9",
+        "registry": {
+          "shasum": "6081b041aa5c830cc1373b912016a00360d14ab3",
+          "tarball": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.26.tgz",
+          "fileCount": 27,
+          "integrity": "sha512-6+H3v9cGaSP9v+mTspwXI67vsk0LLncKSXBReXvHDeYGVVK1RGc5Iaoa5ckg/JM8Rx5OHshgtp9X3xndeuuSCw==",
+          "signatures": [
+            {
+              "sig": "MEUCICUC7jVdF3BEwUEe3dwWy2MndkGG0CmeYVNhHaHMoC8VAiEAqGKoLvcA2m9YgQiGEB9EpjI85II7DXltj0OH8BVW8Ek=",
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+            },
+            {
+              "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+              "sig": "MEUCIGsQEqdi8MaflRSj82TECn4GMiPGyu/s4xa+RObdtcvqAiEAqJH9F7Uhck9cbtMl9Po6UgfTSKzCLfNIx+eHqhCqKBY="
+            }
+          ],
+          "unpackedSize": 349782
+        },
+        "published": true,
+        "registryVerified": true
+      }
+    ],
+    "registryInstallVerified": true,
+    "at": "2026-12-23T07:47:45.414610+00:00"
+  },
+  "updatedAt": "2026-12-23T07:47:45.572396+00:00"
 }
