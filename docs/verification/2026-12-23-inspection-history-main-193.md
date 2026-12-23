@@ -64,3 +64,5 @@ C:\Users\molian\.agent-bridge\desktop-inspection\9f8953369555beea2a154935\runs\a
 本轮没有正式升级桌面、发布 npm 或创建发布标签；包发布预检及 registry 隔离安装不在本次验收范围。没有重新领取每日批次锁，也没有代其它 runId 释放锁。
 
 机器可读记录见 [验收证据](2026-12-23-inspection-history-main-193.json)。原始本地日志位于 `/home/lihui/.agent-bridge/diagnostics/2026-12-23-inspection-history/main-193/`，机器记录包含关键文件摘要、两次失败、最终通过结果及任务清理凭证。
+
+用户随后纠正验收主机要求：已补充合并后准确 `main` 在 `.246` 的真实 Windows 候选界面验收，31 项检查通过，并核对刚发布后台与五插件的 246 个文件与 registry 一致。该结果独立保存在 [.246 真机验收记录](2026-12-23-inspection-history-main-246.md)，不以本文的 `.193` 结果代替。

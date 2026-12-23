@@ -1,0 +1,427 @@
+{
+  "date": "2026-12-23",
+  "branch": "main",
+  "sourceCommit": "ca58ecd125bdccd9f81204eaf964b0b5acc5b8cf",
+  "host": "192.168.31.246",
+  "hostname": "DESKTOP-HANKUMD",
+  "scope": "合并后的巡检历史功能与现有已发布插件环境的 Windows 真机验收",
+  "nativeUi": {
+    "ok": true,
+    "startedAt": "2026-12-23T16:14:26.0005026+08:00",
+    "finishedAt": "2026-12-23T16:14:34.6381382+08:00",
+    "desktopPid": 22996,
+    "desktopUnchanged": true,
+    "healthBefore": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "healthAfter": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "pluginsBefore": [
+      {
+        "id": "abweb",
+        "version": "1.0.33",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.103",
+        "status": "ready"
+      },
+      {
+        "id": "cc-tunnel",
+        "version": "1.0.4",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.19",
+        "status": "failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.10",
+        "status": "ready"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.5",
+        "status": "failed"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.8",
+        "status": "failed"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.53",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.10",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.6",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.36",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.51",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.55",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.65",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.26",
+        "status": "ready"
+      }
+    ],
+    "pluginsAfter": [
+      {
+        "id": "abweb",
+        "version": "1.0.33",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.103",
+        "status": "ready"
+      },
+      {
+        "id": "cc-tunnel",
+        "version": "1.0.4",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.19",
+        "status": "failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.10",
+        "status": "ready"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.5",
+        "status": "failed"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.8",
+        "status": "failed"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.53",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.10",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.6",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.36",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.51",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.55",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.65",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.26",
+        "status": "ready"
+      }
+    ],
+    "ui": {
+      "ok": true,
+      "runId": "654f8009-be88-463d-ab93-005fdcaea974",
+      "root": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935",
+      "reportPath": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\654f8009-be88-463d-ab93-005fdcaea974\\report.json",
+      "checks": [
+        "只读 CLI 返回真实历史批次",
+        "详情与原始报告的批次号一致",
+        "真实窗口显示已有批次与分页列表",
+        "日志目录按钮绑定真实历史目录",
+        "真实详情窗口显示批次号与原始报告路径",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：error",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：error",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：error",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：reply",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：reply",
+        "详情保留目标字段：error",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：reply",
+        "详情保留目标字段：error",
+        "详情保留目标字段：aid",
+        "详情保留目标字段：question",
+        "详情保留目标字段：error",
+        "Windows 剪贴板完整收到详情与换行",
+        "原始日志按钮存在且目标文件可读取",
+        "验收前后全部历史文件摘要一致"
+      ],
+      "shellOpenTested": false
+    },
+    "candidateSource": "ca58ecd125bdccd9f81204eaf964b0b5acc5b8cf",
+    "formalUpgrade": false
+  },
+  "registryComparison": {
+    "ok": true,
+    "packages": [
+      {
+        "id": "core",
+        "name": "agent-bridge-aun",
+        "version": "1.0.117",
+        "files": 123,
+        "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+        "errors": [],
+        "ok": true
+      },
+      {
+        "id": "dsh",
+        "name": "agent-bridge-dsh",
+        "version": "1.0.53",
+        "files": 24,
+        "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+        "errors": [],
+        "ok": true
+      },
+      {
+        "id": "workbuddy",
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.55",
+        "files": 23,
+        "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+        "errors": [],
+        "ok": true
+      },
+      {
+        "id": "qwenwork",
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.51",
+        "files": 26,
+        "integrity": "sha512-csFurs29dQ+2+K1W/1vR9J04Vt3AF8zdmNqDUUPZQcP6Y2YSIk7DNpV5EoywxaH6hf+sc4byiRNrJJ0LWY4TQQ==",
+        "errors": [],
+        "ok": true
+      },
+      {
+        "id": "doubao",
+        "name": "agent-bridge-doubao",
+        "version": "1.0.65",
+        "files": 23,
+        "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+        "errors": [],
+        "ok": true
+      },
+      {
+        "id": "zcode",
+        "name": "agent-bridge-zcode",
+        "version": "1.0.26",
+        "files": 27,
+        "integrity": "sha512-6+H3v9cGaSP9v+mTspwXI67vsk0LLncKSXBReXvHDeYGVVK1RGc5Iaoa5ckg/JM8Rx5OHshgtp9X3xndeuuSCw==",
+        "errors": [],
+        "ok": true
+      }
+    ],
+    "sampledAt": "2026-12-23T16:15:17.9108667+08:00"
+  },
+  "cleanup": {
+    "ok": true,
+    "removedTask": "AgentBridge-InspectionHistory-ca58ecd1-246",
+    "remainingTasks": 0,
+    "remainingOwnedProcesses": 0,
+    "desktops": [
+      {
+        "ProcessId": 22996,
+        "ExecutablePath": "C:\\Users\\molian\\.agent-bridge\\verification\\calls-e105c98e\\desktop-ui-runtime\\agent-bridge-desktop.exe"
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "sampledAt": "2026-12-23T16:16:31.0386237+08:00"
+  },
+  "baselineDesktop": {
+    "processes": [
+      {
+        "ProcessId": 22996,
+        "ParentProcessId": 7444,
+        "ExecutablePath": "C:\\Users\\molian\\.agent-bridge\\verification\\calls-e105c98e\\desktop-ui-runtime\\agent-bridge-desktop.exe",
+        "CommandLine": "\"C:\\Users\\molian\\.agent-bridge\\verification\\calls-e105c98e\\desktop-ui-runtime\\agent-bridge-desktop.exe\" --install-root C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge ",
+        "CreationDate": "/Date(1797932762352)/"
+      }
+    ],
+    "manifests": [
+      {
+        "path": "C:\\Users\\molian\\.agent-bridge\\verification\\calls-e105c98e\\desktop-ui-runtime\\desktop-build.json",
+        "version": "1.0.145",
+        "sourceCommit": "53d402b6b85a69375c6a9d37b52adbb4e37210b4",
+        "files": 218,
+        "mismatches": [
+          "agent-bridge-desktop.dll"
+        ]
+      }
+    ]
+  },
+  "archiveSha256": "68ae4bd4f4d4e8df73431bfa3e7af73c34d227e2cea01277757c22406cf9fb1a",
+  "userChangesPreserved": {
+    ".gitignore": true,
+    "tests-ts/aun-task-interactions.test.ts": true,
+    "tests-ts/installer-desktop-acp.test.ts": true
+  },
+  "localValidation": {
+    "desktopPayloadFiles": 50,
+    "candidateSourceVerified": true,
+    "typescriptUnchangedSinceFullTest": "cdd321394aa4ffd379322bb567bfb8af0dfcfd4c",
+    "fullTestReference": "/home/lihui/.agent-bridge/diagnostics/2026-12-23-inspection-history/main-193/npm-test-committed.log",
+    "fullTestRerun": false
+  },
+  "limits": {
+    "formalDesktopUpgrade": false,
+    "npmPublish": false,
+    "newInspection": false,
+    "chatResent": false,
+    "shellOpenTested": false,
+    "newDailyLockClaimed": false
+  },
+  "existingFailedPlugins": [
+    {
+      "id": "chatgpt",
+      "version": "1.0.19",
+      "status": "failed"
+    },
+    {
+      "id": "codex-cli",
+      "version": "1.0.5",
+      "status": "failed"
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.8",
+      "status": "failed"
+    }
+  ],
+  "evidenceDirectory": "/home/lihui/.agent-bridge/diagnostics/2026-12-23-inspection-history/main-246",
+  "evidenceFiles": {
+    "git-status.txt": {
+      "bytes": 151,
+      "sha256": "9e05c811635654ab7972a40fe1a927000d56b21f44c1b3d6b4bc9012e8ed1f84"
+    },
+    "git-head.txt": {
+      "bytes": 41,
+      "sha256": "286360938b7c4d50684af59b847f41b024f2c93772cb4d9c60e66326771482c4"
+    },
+    "registry-latest.json": {
+      "bytes": 2078,
+      "sha256": "e1aabd2887edc17c6f826c35247062771eccb992e904afc801eba6a05fa9f027"
+    },
+    "246-current.json": {
+      "bytes": 14216,
+      "sha256": "1083d032bf9c15c5d84959c06482a5fa0832aa6eb486edcb04db0319149a86ed"
+    },
+    "246-runtime.json": {
+      "bytes": 191,
+      "sha256": "85989e5dc6a39f7cf82a23e5ac67c5ae96da97815759b0502ab1e980064c7862"
+    },
+    "246-prepare-result.json": {
+      "bytes": 155,
+      "sha256": "d0add7b83d1a5f5fe2fe0a64dff278aac8212644a16c1a57f5d12d822616279c"
+    },
+    "246-launch-result.json": {
+      "bytes": 5754,
+      "sha256": "350a01cce3e27ab2d15fc78aa414a417761b022d254828a6ab7b49a4c833572b"
+    },
+    "246-result.json": {
+      "bytes": 5344,
+      "sha256": "aed696e86c4116c8535abe6517cae0a068b82e0cb80f9a0a959453143f73334a"
+    },
+    "246-registry-integrity.json": {
+      "bytes": 1315,
+      "sha256": "71291336dcaaa88d58a6e7d42b4f1e81917c8fbc442efcdeae44c46e47b78d67"
+    },
+    "246-cleanup.json": {
+      "bytes": 366,
+      "sha256": "92354d0e88166eb618ba8741409bcae2541ab588aa3b0c3fe0f0c59e0a3aa755"
+    },
+    "build-desktop.log": {
+      "bytes": 535,
+      "sha256": "1d1c3ca700e293438ef2bb265d6a3552fffc0347b2866fd084a44fc1c733fdb9"
+    },
+    "build-runner-self.log": {
+      "bytes": 698,
+      "sha256": "e764282b467420c264946a6b717d705328cb93ccb3f0e28aa52958290f1f09e9"
+    }
+  }
+}
