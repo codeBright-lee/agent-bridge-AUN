@@ -46,7 +46,7 @@ const input=JSON.parse(fs.readFileSync(0,'utf8')),op=process.argv.at(-1);
 fs.appendFileSync(path.join(__dirname,'commands.jsonl'),JSON.stringify({op,input})+'\n');
 let data={};
 const first={id:'call-one',startedAt:'2026-12-22T02:00:00.000Z',endedAt:'2026-12-22T02:00:01.250Z',direction:'inbound',channel:'aun',pluginId:'codex',peerAid:'peer.agentid.cn',agentAid:'codex.agentid.cn',requestId:'request-one',threadId:'thread-one',sessionId:'session-one',status:'completed',durationMs:1250,requestPreview:'请求预览',responsePreview:'回复预览',requestTruncated:true,usage:{credits:0,originalCredits:5,source:'调用回执'}};
-if(op==='status')data={installed:true,running:true,bridgeAid:'bridge.agentid.cn',ownerAid:'bridge.agentid.cn',agents:[]};
+if(['status','ensure-running'].includes(op))data={installed:true,running:true,bridgeAid:'bridge.agentid.cn',ownerAid:'bridge.agentid.cn',agents:[]};
 if(op==='scan')data={agents:[]};
 if(op==='friends-status')data={agents:[]};
 if(op==='calls-list'){

@@ -52,6 +52,7 @@ internal static class DesktopUiTests
         var windows = new List<MainWindow>();
         try
         {
+            passed += await DesktopBackendUiTests.VerifyAsync(node);
             passed += await InstallerSelectionUiTests.VerifyAsync(node);
             passed += await DesktopInspectionUiTests.VerifyAsync(node);
             passed += await DesktopTableUiTests.VerifyAsync(node);
@@ -129,7 +130,7 @@ const state=JSON.parse(fs.readFileSync(file,'utf8'));
 fs.appendFileSync(calls,JSON.stringify({operation,input})+'\n');
 let data={};
 const active=(kind)=>({id:'11111111-1111-4111-8111-111111111111',operation:kind,status:'running',message:'等待后台处理',steps:[]});
-if(operation==='status')data={installed:true,running:true,supported:true,bridgeAid:state.bridgeAid,ownerAid:state.ownerAid,ownerEditable:state.ownerEditable??true,ownerTargetLocked:state.ownerTargetLocked??false,ownerRepair:state.ownerRepair,ownershipStatus:state.ownershipStatus??'consensus',bindingsAvailable:true,needsInitialization:state.needsInitialization??(!state.bridgeAid&&!state.ownerAid),agents:state.agents??[],task:state.task};
+if(['status','ensure-running'].includes(operation))data={installed:true,running:true,supported:true,bridgeAid:state.bridgeAid,ownerAid:state.ownerAid,ownerEditable:state.ownerEditable??true,ownerTargetLocked:state.ownerTargetLocked??false,ownerRepair:state.ownerRepair,ownershipStatus:state.ownershipStatus??'consensus',bindingsAvailable:true,needsInitialization:state.needsInitialization??(!state.bridgeAid&&!state.ownerAid),agents:state.agents??[],task:state.task};
 if(operation==='scan')data={agents:state.agents??[]};
 if(operation==='setup'){state.task=active('setup');data={task:state.task};}
 if(operation==='onboard'){state.task=active('onboard');data={task:state.task};}

@@ -30,7 +30,7 @@ const agents = [
 const taskManagementAbilities: Readonly<Record<string, readonly string[]>> = {
   workbuddy: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/session/interaction/respond"],
   qwenwork: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate", "agent/skill/open", "agent/session/interaction/respond"],
-  doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate", "agent/session/interaction/respond"],
+  doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate", "agent/task/interrupt", "agent/session/interaction/respond"],
   zcode: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"],
   dsh: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/document/generate"],
   "dsh-chrome": ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run"],

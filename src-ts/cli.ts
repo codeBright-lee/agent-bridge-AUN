@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { request as httpRequest } from "node:http";
-import { existsSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { execFile, spawn } from "node:child_process";
@@ -23,11 +23,13 @@ import { cleanupLegacyDesktopData } from "./legacy-desktop-data";
 import { appendBoundedOutput } from "./bounded-output";
 import { DATA_MIGRATION_RETRY_MS, startDataMigrationRetry } from "./data-migration-retry";
 import { migrateAunHome } from "./plugins/aun/identity-paths";
+import { trackDaemonLifecycle } from "./daemon-lifecycle";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
 let pendingDataMigration = false;
 let migrationCoreUpdateLockRelease: (() => Promise<void>) | undefined;
+let noteDaemonShutdown = (_reason: string) => {};
 const logger: PluginLogger = {
   info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("info", message, fields, "aba"); },
   warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("warn", message, fields, "aba"); },
@@ -227,6 +229,7 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
 }
 
 async function startDaemon(): Promise<void> {
+  await rm(resolve(stateDirectory(), "daemon-control.json"), { force: true });
   if (process.platform === "win32") {
     for (const name of ["aba", "mab"]) try { await execFileAsync("schtasks.exe", ["/Run", "/TN", name], { timeout: 15_000, windowsHide: true }); return; } catch { /* 计划任务不存在时继续兼容旧名称 */ }
   }
@@ -245,7 +248,15 @@ async function startUpdatedDaemon(): Promise<{ pid?: number; healthy: () => Prom
       env.AGENT_BRIDGE_PORT ??= "26107";
     } catch { /* 当前 Windows 安装未使用 ABA 启动器 */ }
   }
-  child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true, env });
+  let descriptor: number | undefined;
+  if (process.platform === "win32") {
+    const directory = resolve(homedir(), ".agent-bridge"), file = resolve(directory, "daemon-native.log");
+    mkdirSync(directory, { recursive: true });
+    if (existsSync(file) && statSync(file).size > 1024 * 1024) writeFileSync(file, "");
+    descriptor = openSync(file, "a", 0o600);
+  }
+  try { child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: descriptor === undefined ? "ignore" : ["ignore", descriptor, descriptor], windowsHide: true, env }); }
+  finally { if (descriptor !== undefined) closeSync(descriptor); }
   let launchFailed = false;
   child?.once("error", () => { launchFailed = true; });
   child?.unref();
@@ -283,6 +294,8 @@ function scheduleCoreUpdateCheck(): void {
 }
 
 async function stop(): Promise<number> {
+  await mkdir(stateDirectory(), { recursive: true });
+  await writeFile(resolve(stateDirectory(), "daemon-control.json"), JSON.stringify({ stopped: true, updatedAt: new Date().toISOString() }));
   await stopDaemon();
   await migrateDefaultDirectories();
   console.log("旧 daemon 已停止");
@@ -399,11 +412,16 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
     } catch { /* 地址文件可能已被清理 */ }
     await daemonLock();
   };
-  const onInterrupt = () => void shutdown().finally(() => process.exit(0));
-  const onTerminate = () => void shutdown().finally(() => process.exit(0));
+  const onInterrupt = () => { noteDaemonShutdown("收到 SIGINT 停止信号"); void shutdown().finally(() => process.exit(0)); };
+  const onTerminate = () => { noteDaemonShutdown("收到 SIGTERM 停止信号"); void shutdown().finally(() => process.exit(0)); };
   process.once("SIGINT", onInterrupt);
   process.once("SIGTERM", onTerminate);
-  requestShutdown = () => { void shutdown().then(() => process.exit(0)); };
+  requestShutdown = () => {
+    noteDaemonShutdown("收到管理接口停止请求");
+    void writeFile(resolve(stateDirectory(), "daemon-control.json"), JSON.stringify({ stopped: true, updatedAt: new Date().toISOString() }))
+      .catch(error => logger.error("保存停止状态失败", { error: String(error) }))
+      .then(() => shutdown()).then(() => process.exit(0), error => { logger.error("停止后台失败", { error: String(error) }); process.exit(1); });
+  };
   const scheduleMigration = () => {
     stopMigrationRetry();
     pendingDataMigration = true;
@@ -519,6 +537,7 @@ async function main(): Promise<number> {
   }
   if ((args[0] === "start" || args[0] === "--serve") && process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY !== "1") {
     await stopDaemon(false);
+    await rm(resolve(stateDirectory(), "daemon-control.json"), { force: true });
     const migration = await migrateDefaultDirectories();
     pendingDataMigration = Boolean(migration.deferred.length) || !process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state");
   }
@@ -532,10 +551,12 @@ async function main(): Promise<number> {
   if (args[0] === "--serve" || args[0] === "start") {
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") {
       delete process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD;
+      noteDaemonShutdown = trackDaemonLifecycle(stateDirectory());
       return serveWithMigration();
     }
     if (await checkCoreUpdate()) return 0;
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") return 0;
+    noteDaemonShutdown = trackDaemonLifecycle(stateDirectory());
     return serveWithMigration();
   }
   if (args[0] === "ability") {

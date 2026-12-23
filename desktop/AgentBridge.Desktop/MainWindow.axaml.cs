@@ -16,6 +16,8 @@ public partial class MainWindow : Window
     private string? taskId;
     private bool busy;
     private bool mutating;
+    private DateTime nextBackendCheck;
+    private bool recoveryPrepared;
     public bool HasActiveTask => taskId is not null;
     public event Action<string?>? StatusChanged;
 
@@ -45,7 +47,7 @@ public partial class MainWindow : Window
 
     private async Task BackgroundTickAsync()
     {
-        if (!busy && taskId is not null) await RefreshAsync();
+        if (!busy && (taskId is not null || DateTime.UtcNow >= nextBackendCheck)) await RefreshAsync();
         await RefreshServicesIfNeededAsync();
         await RefreshFriendsIfNeededAsync();
     }
@@ -73,7 +75,15 @@ public partial class MainWindow : Window
 
     private async Task ReadStatusAsync()
     {
+        nextBackendCheck = DateTime.UtcNow.AddSeconds(30);
         status = await client.RunAsync("status");
+        if (Flag(status, "installed") && (!recoveryPrepared || !Flag(status, "running")) && !Flag(status, "backendStopped") && taskId is null
+            && status["task"]?["status"]?.GetValue<string>() is not ("running" or "pending" or "cancelling"))
+        {
+            Feedback.Text = "检测到后台未运行，正在自动恢复…";
+            status = await client.RunAsync("ensure-running", timeout: TimeSpan.FromMinutes(4));
+            recoveryPrepared = true;
+        }
         var running = Flag(status, "running");
         BackendState.Text = running ? "● 后台运行中" : Flag(status, "installed") ? "后台已停止" : "尚未准备后台";
         StatusChanged?.Invoke(BackendState.Text);

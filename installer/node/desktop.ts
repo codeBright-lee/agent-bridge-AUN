@@ -15,7 +15,7 @@ import { DesktopFriends, validateFriendsInput } from "./desktop-friends";
 export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; identityPrepared?: boolean; autoBindEligible?: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; connectionStatus?: "ready" | "unavailable" | "unknown"; connectionError?: string; testPassed?: boolean; error?: string; }
 export interface DesktopInput extends SetupOptions { pluginId?: string; pluginIds?: string[]; noAutostart?: boolean; autoDiscover?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
 const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千问", doubao: "豆包", dsh: "DeepSeek Harness", chatgpt: "ChatGPT（Codex）", zcode: "ZCode", hermes: "Hermes", "dsh-chrome": "DSH Chrome", "feishu-desktop": "飞书桌面" };
-const operations = ["status", "scan", "start", "stop", "restart", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test", "calls-list", "calls-read"];
+const operations = ["status", "scan", "start", "stop", "restart", "ensure-running", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test", "calls-list", "calls-read"];
 const reconnectableAgentIds = ["qwenwork", "doubao", "workbuddy", "dsh", "chatgpt", "zcode"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 export function validateDesktopInput(operation: string, value: unknown): Record<string, any> {
@@ -208,7 +208,7 @@ export class DesktopMaintenance {
     let autostart = false, autostartAvailable = this.platform === "win32";
     if (autostartAvailable) try { autostart = await this.autostart(); }
     catch (cause) { autostartAvailable = false; error = [error, String(cause)].filter(Boolean).join("；"); this.log.error(cause); }
-    const data = { installed: existsSync(this.context.cli) && existsSync(join(this.context.install, "bundle.json")), running: !!api,
+    const data = { installed: existsSync(this.context.cli) && existsSync(join(this.context.install, "bundle.json")), running: !!api, backendStopped: await this.windows.backendStopped(),
       bridgeAid, ownerAid, ownerEditable, ownerTargetLocked, ownerRepair, ownershipStatus, bindingsAvailable,
       needsInitialization: !!api && bindingsAvailable && !Object.values(bindings).includes("manager") && !progress && (!task || task.operation === "setup" && task.status === "completed"),
       agents, task, autostart, autostartAvailable,
@@ -292,7 +292,8 @@ export class DesktopMaintenance {
         return { enabled, autostart: enabled };
       }
       if (["stop", "restart"].includes(operation)) await this.windows.stop();
-      if (["start", "restart"].includes(operation)) { if (operation === "restart" || !await this.api()) await this.windows.start(); }
+      if (operation === "ensure-running") await this.windows.ensureRunning();
+      else if (["start", "restart"].includes(operation)) { if (operation === "restart" || !await this.api()) await this.windows.start(); }
       return this.status();
     });
   }

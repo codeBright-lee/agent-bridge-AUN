@@ -25,7 +25,7 @@ const file=path.join(__dirname,'state.json'),calls=path.join(__dirname,'calls.js
 const state=JSON.parse(fs.readFileSync(file,'utf8')),op=process.argv.at(-1),input=JSON.parse(fs.readFileSync(0,'utf8'));
 fs.appendFileSync(calls,JSON.stringify({op,input})+'\n');
 let data={};
-if(op==='status')data={installed:true,running:true,bindingsAvailable:true,bridgeAid:'bridge.agentid.cn',ownerAid:'bridge.agentid.cn',agents:state.agents,task:state.task};
+if(['status','ensure-running'].includes(op))data={installed:true,running:true,bindingsAvailable:true,bridgeAid:'bridge.agentid.cn',ownerAid:'bridge.agentid.cn',agents:state.agents,task:state.task};
 if(op==='scan')data={agents:state.agents};
 if(op==='agent-unbind'){
  if(state.fail){console.log(JSON.stringify({protocolVersion:1,ok:false,message:'解除关联失败，请核对'}));return;}

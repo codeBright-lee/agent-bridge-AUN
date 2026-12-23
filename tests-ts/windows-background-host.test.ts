@@ -32,6 +32,8 @@ test("登录任务从原生无窗口宿主启动，并继续接受旧版任务�
   assert.ok(actual);
   assert.ok(actual.includes(`<Command>${context.host}</Command>`));
   assert.ok(actual.includes("run-hidden &quot;"));
+  assert.match(actual, /<TimeTrigger>[\s\S]*<Interval>PT1M<\/Interval>/, "后台退出后由现有计划任务周期恢复");
+  assert.match(actual, /<RestartOnFailure><Interval>PT1M<\/Interval><Count>999<\/Count><\/RestartOnFailure>/);
   assert.doesNotThrow(() => bridge.assertTask(actual!));
   const legacy = `<Task><Exec><Command>${context.node}</Command><Arguments>"${join(context.install, "node", "entry.js")}" daemon</Arguments></Exec></Task>`;
   assert.doesNotThrow(() => bridge.assertTask(legacy));

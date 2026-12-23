@@ -11,8 +11,8 @@ import { ConsoleWizard } from "./console";
 import { independentInstall } from "./independent";
 
 async function main(): Promise<void> {
-  const context = paths(), log = new Journal(context);
   const [operation = "setup", ...argv] = process.argv.slice(2);
+  const context = paths(operation === "daemon" ? argv[0] : undefined), log = new Journal(context);
   if (operation === "desktop") { const { desktopMain } = await import("./desktop"); await desktopMain(context, log, argv[0]); return; }
   log.environment(); log.write(`执行操作：${operation}`);
   const windows = new WindowsBridge(context, log);
@@ -45,7 +45,11 @@ async function main(): Promise<void> {
     }
     if (operation === "stop") { const noAutostart = argv.includes("--no-autostart"); await windows.stop(noAutostart, noAutostart ? true : undefined); return; }
     if (operation === "uninstall") { await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
-    if (operation === "daemon") { await windows.start(); return; }
+    if (operation === "daemon") {
+      const { DesktopTasks } = await import("./desktop-tasks");
+      await new DesktopTasks(context, log).exclusive(() => windows.ensureRunning());
+      return;
+    }
     if (operation === "cli") {
       if (["start", "restart"].includes(argv[0])) { if (argv[0] === "restart") await windows.stop(); await windows.start(); return; }
       if (argv[0] === "stop") { await windows.stop(); return; }

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, parse, resolve } from "node:path";
+import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { aidPattern, BridgeApi, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson, systemExe, verifyPayload } from "./common";
 
@@ -26,6 +26,26 @@ export function decodeTaskXml(encoded: string): string {
 
 export class WindowsBridge {
   constructor(readonly context: Paths, readonly log: Journal, readonly signal?: AbortSignal) {}
+  private ownedEntry(file: string): boolean {
+    if (normalize(file) === normalize(join(this.context.install, "node", "entry.js"))) return true;
+    const scope = createHash("sha256").update(resolve(this.context.install).toUpperCase()).digest("hex").slice(0, 24);
+    const root = join(this.context.local, "agent-bridge-aun", "desktop-update", scope, "versions");
+    const match = relative(root, file).replace(/\\/g, "/").match(/^(\d+\.\d+\.\d+)\/maintenance\/entry\.js$/);
+    if (!match) return false;
+    try {
+      const manifest = JSON.parse(readFileSync(join(dirname(file), "..", "desktop-build.json"), "utf8"));
+      return manifest.version === match[1] && manifest.files?.["maintenance/entry.js"] === createHash("sha256").update(readFileSync(file)).digest("hex");
+    } catch { return false; }
+  }
+  private taskArguments(): string {
+    const entry = join(__dirname, "entry.js");
+    return `run-hidden "${this.context.node}" "${this.ownedEntry(entry) ? entry : join(this.context.install, "node", "entry.js")}" daemon "${this.context.install}"`;
+  }
+  private controlFile(): string {
+    const legacy = process.env.APPDATA ? join(process.env.APPDATA, "agent-bridge", "state") : join(this.context.home, ".agent-bridge", "agent-bridge", "state");
+    return join(!process.env.AGENT_BRIDGE_STATE_DIR && !existsSync(this.context.state) && existsSync(legacy) ? legacy : this.context.state, "daemon-control.json");
+  }
+  async backendStopped(): Promise<boolean> { return (await readJson<any>(this.controlFile(), undefined))?.stopped === true; }
   async processes(): Promise<Array<WindowsProcess & { cli: string }>> {
     const result: Array<WindowsProcess & { cli: string }> = [];
     for (const process of JSON.parse(await run(this.context.host, ["processes"])) as WindowsProcess[]) {
@@ -62,7 +82,10 @@ export class WindowsBridge {
     const command = unxml(content.match(/<Command>([\s\S]*?)<\/Command>/)?.[1] ?? "");
     const args = unxml(content.match(/<Arguments>([\s\S]*?)<\/Arguments>/)?.[1] ?? "");
     const entry = `"${join(this.context.install, "node", "entry.js")}" daemon`;
-    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
+    const values = tokens(args);
+    const recovery = normalize(command) === normalize(this.context.host) && values.length === 5 && values[0] === "run-hidden"
+      && normalize(values[1]) === normalize(this.context.node) && this.ownedEntry(values[2]) && values[3] === "daemon" && normalize(values[4]) === normalize(this.context.install);
+    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(recovery || bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
   }
   async changeTask(argv: string[]): Promise<void> {
     await this.changeTasks([argv]);
@@ -85,13 +108,15 @@ export class WindowsBridge {
     if (!/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("无法确认 Windows 用户 SID，未登记启动任务。");
     await mkdir(this.context.temp, { recursive: true });
     const file = join(this.context.temp, `aba-task-${randomUUID()}.xml`);
-    const content = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${sid}</UserId></LogonTrigger></Triggers><Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings><Actions Context="Author"><Exec><Command>${xml(this.context.host)}</Command><Arguments>${xml(`run-hidden "${this.context.node}" "${join(this.context.install, "node", "entry.js")}" daemon`)}</Arguments><WorkingDirectory>${xml(this.context.install)}</WorkingDirectory></Exec></Actions></Task>`;
+    const retryAt = new Date(Date.now() + 60_000).toISOString();
+    const content = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${sid}</UserId></LogonTrigger><TimeTrigger><Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>${retryAt}</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers><Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure></Settings><Actions Context="Author"><Exec><Command>${xml(this.context.host)}</Command><Arguments>${xml(this.taskArguments())}</Arguments><WorkingDirectory>${xml(this.context.install)}</WorkingDirectory></Exec></Actions></Task>`;
     try {
       await writeFile(file, "\uFEFF" + content, "utf16le");
       await this.changeTasks([["/Create", "/TN", "aba", "/XML", file, "/F"], ...(previous ? [["/Delete", "/TN", "mab", "/F"]] : [])]);
       const actual = await this.taskXml(); if (!actual) throw new Error("启动任务登记后无法回读。"); this.assertTask(actual);
     } finally { await rm(file, { force: true }); }
-    await saveJson(join(this.context.user, "paths.json"), { node: this.context.node, cli: this.context.cli });
+    const pathsFile = join(this.context.user, "paths.json");
+    await saveJson(pathsFile, { ...await readJson<any>(pathsFile, {}), node: this.context.node, cli: this.context.cli });
     this.log.write("aba 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
   }
   async stop(removeTask = false, inspectTask?: boolean, preserveDesktop = false): Promise<void> {
@@ -101,6 +126,7 @@ export class WindowsBridge {
     const legacyTask = inspect ? await this.taskXml("mab") : undefined;
     if (currentTask) this.assertTask(currentTask); if (legacyTask) this.assertTask(legacyTask, "mab");
     const processes = await this.processes();
+    await saveJson(this.controlFile(), { stopped: true, updatedAt: new Date().toISOString() });
     // 卸载时只结束已核验的后台进程；正常关闭接口会让自有桌面 Agent 一并退出。
     const address = preserveDesktop ? undefined : await this.address();
     if (address) {
@@ -126,9 +152,17 @@ export class WindowsBridge {
       // 让新后台先清理桌面旧副本，再移动状态目录；占用时沿用旧目录。
     }
     const bundle = await verifyPayload(this.context);
+    await rm(this.controlFile(), { force: true });
     await mkdir(this.context.temp, { recursive: true });
     const output = join(this.context.state, "logs", "daemon-output.log");
-    const child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: dirname(this.context.cli), detached: true, windowsHide: true, stdio: "ignore" });
+    await mkdir(this.context.user, { recursive: true });
+    const nativeOutput = join(this.context.user, "daemon-native.log");
+    if (existsSync(nativeOutput) && statSync(nativeOutput).size > 1024 * 1024) writeFileSync(nativeOutput, "");
+    const descriptor = openSync(nativeOutput, "a", 0o600);
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: dirname(this.context.cli), detached: true, windowsHide: true, stdio: ["ignore", descriptor, descriptor] });
+    } finally { closeSync(descriptor); }
     let failure: unknown; child.once("error", error => { failure = error; }); child.unref();
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
@@ -146,6 +180,18 @@ export class WindowsBridge {
       await pause(500);
     }
     throw new Error(`后台在 180 秒内未就绪，具体插件异常见：${output}`);
+  }
+  async ensureRunning(): Promise<BridgeApi | undefined> {
+    const task = await this.taskXml();
+    if (task && (await readJson<any>(join(this.context.user, "paths.json"), {})).autostart !== false) {
+      this.assertTask(task);
+      if (!task.includes("<Interval>PT1M</Interval>") || unxml(task.match(/<Arguments>([\s\S]*?)<\/Arguments>/)?.[1] ?? "") !== this.taskArguments()) await this.registerTask();
+    }
+    if (await this.backendStopped()) return undefined;
+    const address = await this.address();
+    if (address) return new BridgeApi(address.port, this.signal);
+    if ((await this.processes()).length) return undefined;
+    return this.start();
   }
   async install(registerAutostart = true): Promise<BridgeApi> {
     await verifyPayload(this.context);

@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir, release } from "node:os";
@@ -170,6 +170,11 @@ export function daemonEnvironment(context: Paths): NodeJS.ProcessEnv {
   // 后台沿用包内 Node/npm；Windows 自带工具也使用明确目录，客户 PATH 不参与环境准备。
   const windows = process.env.SystemRoot ?? "C:\\Windows";
   const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: context.temp, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", PATH: [dirname(context.node), join(windows, "System32"), windows, join(windows, "System32", "WindowsPowerShell", "v1.0"), process.env.PATH ?? ""].join(";") };
+  const tokenFile = join(context.user, "token.txt");
+  if (!env.AGENT_BRIDGE_TOKEN && existsSync(tokenFile)) {
+    env.AGENT_BRIDGE_TOKEN = readFileSync(tokenFile, "utf8").trim();
+    if (env.AGENT_BRIDGE_TOKEN) { env.AGENT_BRIDGE_HOST ??= "0.0.0.0"; env.AGENT_BRIDGE_PORT ??= "26107"; }
+  }
   if (process.env.AGENT_BRIDGE_STATE_DIR) env.AGENT_BRIDGE_STATE_DIR = context.state;
   else delete env.AGENT_BRIDGE_STATE_DIR;
   return env;
