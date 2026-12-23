@@ -1,0 +1,961 @@
+{
+  "说明": "2026年12月23日 .193 手动故障调查；不是新的每日巡检。时间字段原样保留 UTC。",
+  "主机": "192.168.31.193",
+  "原巡检": {
+    "runId": "7472cc9f-f4b8-4aaa-afde-f758be909ad7",
+    "report": {
+      "runId": "7472cc9f-f4b8-4aaa-afde-f758be909ad7",
+      "startedAt": 1798020838412,
+      "agents": [
+        {
+          "aid": "doubao-b1svb4.agentid.cn",
+          "label": "豆包",
+          "batchId": "104bda88-0e42-45e5-8af0-30e5fe1ce3d8",
+          "status": "error",
+          "expected": "ACC-c05eb02fe053e2eb 59",
+          "question": "一次性聊天巡检：请计算 11+48，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-c05eb02fe053e2eb。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1798020843735-4718-8e02",
+          "replies": [
+            "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：豆包新会话状态校验失败；原因：豆包新会话状态校验失败"
+          ],
+          "reply": "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：AUN_TASK_FAILED）：桌面 Agent 能力 agent/task/new 调用失败：豆包新会话状态校验失败；原因：豆包新会话状态校验失败",
+          "error": "消息处理失败。"
+        },
+        {
+          "aid": "workbuddy-nau61m.agentid.cn",
+          "label": "WorkBuddy",
+          "batchId": "cdb49e91-d4e3-4004-b194-291b11283bbe",
+          "status": "error",
+          "expected": "ACC-8bd4f74feb40a93a 158",
+          "question": "一次性聊天巡检：请计算 78+80，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-8bd4f74feb40a93a。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1798020841425-a085-249a",
+          "replies": [
+            "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：ECONNREFUSED）：桌面 Agent 能力 agent/task/new 调用失败：WorkBuddy CDP 连接失败（端口 58693）；桌面升级后请在后台使用“重启桌面”恢复连接；原因：WorkBuddy CDP 连接失败（端口 58693）；桌面升级后请在后台使用“重启桌面”恢复连接；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:58693（ECONNREFUSED）"
+          ],
+          "reply": "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：ECONNREFUSED）：桌面 Agent 能力 agent/task/new 调用失败：WorkBuddy CDP 连接失败（端口 58693）；桌面升级后请在后台使用“重启桌面”恢复连接；原因：WorkBuddy CDP 连接失败（端口 58693）；桌面升级后请在后台使用“重启桌面”恢复连接；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:58693（ECONNREFUSED）",
+          "error": "消息处理失败。"
+        },
+        {
+          "aid": "dsh-yr733l.agentid.cn",
+          "label": "DSH",
+          "batchId": "91af86ef-c44e-4d5d-bf4a-00aca0fe437e",
+          "status": "error",
+          "expected": "ACC-ef761d810ed31de8 102",
+          "question": "一次性聊天巡检：请计算 46+56，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-ef761d810ed31de8。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1798020842367-7174-10e7",
+          "replies": [
+            "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：ECONNREFUSED）：桌面 Agent 能力 agent/task/new 调用失败：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9226（ECONNREFUSED）"
+          ],
+          "reply": "原生话题执行失败（阶段：新建原生任务及首轮执行，错误码：ECONNREFUSED）：桌面 Agent 能力 agent/task/new 调用失败：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9226（ECONNREFUSED）",
+          "error": "消息处理失败。"
+        }
+      ],
+      "aids": [
+        "doubao-b1svb4.agentid.cn",
+        "workbuddy-nau61m.agentid.cn",
+        "dsh-yr733l.agentid.cn"
+      ],
+      "finishedAt": 1798020997891
+    },
+    "files": [
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\report.json",
+        "Length": 4158
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\worker-stderr.log",
+        "Length": 0
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\0bdd2aa3ea8c5e87cf5f6255\\result.json",
+        "Length": 1561
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\d3128c05847b0cb4b052f243\\result.json",
+        "Length": 1107
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\desktop-process-7472cc9f-f4b8-4aaa-afde-f758be909ad7\\exit.json",
+        "Length": 106
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\desktop-process-7472cc9f-f4b8-4aaa-afde-f758be909ad7\\runner.cjs",
+        "Length": 2935
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\desktop-process-7472cc9f-f4b8-4aaa-afde-f758be909ad7\\started.json",
+        "Length": 82
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\desktop-process-7472cc9f-f4b8-4aaa-afde-f758be909ad7\\task.xml",
+        "Length": 2406
+      },
+      {
+        "FullName": "C:\\Users\\molian\\.agent-bridge\\desktop-inspection\\9f8953369555beea2a154935\\runs\\7472cc9f-f4b8-4aaa-afde-f758be909ad7\\f74d401dfc141042d2090aae\\result.json",
+        "Length": 1072
+      }
+    ]
+  },
+  "包逐文件核对": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.117",
+      "root": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\app\\node_modules\\agent-bridge-aun",
+      "integrity": "sha512-F0b2oAqm6GjKeSBDrix+Zdz9+7HNckowUFMXjS8FCCTOX2cPZjNs65tt5SMtG+74ZOO4xGjtSHMIR+VL/n1tfw==",
+      "checked": 123,
+      "total": 123,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.33",
+      "root": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+      "integrity": "sha512-HGrlDhr11fC8e+US0F5GL1SeWI8L4sERKD2CKqivc2C7BJdHkz4TrSEu/14tBMofsrW9UACPBAaBKPbRbbmVfw==",
+      "checked": 12,
+      "total": 12,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.102",
+      "root": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+      "integrity": "sha512-z84kNGPys2zeOlA2JGP1ODAumHw6qAhjZJtEKBKaJVEAJjtowoyrrmsSLKczOp5aXsTn3FaHJOToeodaWm3M0g==",
+      "checked": 61,
+      "total": 61,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "version": "1.0.65",
+      "root": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+      "integrity": "sha512-Q1VLZI2atQmhwz4+R3RIs9hI9kj1BSaQKAENG/ayH2TZtleAzd+I1Xhi+7eUckiRbOg8CWb1d18GQZr+l7fojA==",
+      "checked": 256,
+      "total": 256,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.53",
+      "root": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+      "integrity": "sha512-rTc5i3Tqav7QDm2hOBF91uG6xLSPPpWXvkYCaj6Oaj51DIIvSn7Ig39i0DZcd2Uln8RDHCLMLBpXkYnhqQ+3Fw==",
+      "checked": 24,
+      "total": 24,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.8",
+      "root": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+      "integrity": "sha512-lXP0osq6eC29RJgIy3rTYRuPTkTur3H3ZpHQt5b89O0kGTff8DM8SLMzy/nT+KQdLFnXYgHltXfe7fo8pyb18Q==",
+      "checked": 12,
+      "total": 12,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.55",
+      "root": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+      "integrity": "sha512-82BXpPewI3RXRaTOU4QZ9l9as4MIfGx7oJPjRc3YDA0KnEJZsLZT17TIku4WsPYRKNghAB7Ga+Ocx6k5ssOWWw==",
+      "checked": 23,
+      "total": 23,
+      "mismatches": []
+    }
+  ],
+  "原故障后台日志": [
+    {
+      "time": "2026-12-23T10:02:15.194Z",
+      "level": "error",
+      "source": "dsh",
+      "message": "DSH CDP 初始连接失败，收到消息后重试：fetch failed"
+    },
+    {
+      "time": "2026-12-23T10:02:15.201Z",
+      "level": "error",
+      "source": "aba",
+      "message": "DSH CDP 初始连接失败，收到消息后重试：fetch failed"
+    },
+    {
+      "time": "2026-12-23T10:02:15.207Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "本机布局自动检查暂缓，继续由插件核验原生状态",
+      "fields": {
+        "reason": "桌面未连接或不空闲，未生成本机布局"
+      }
+    },
+    {
+      "time": "2026-12-23T10:02:17.285Z",
+      "level": "warn",
+      "source": "workbuddy",
+      "message": "WorkBuddy 当前离线，收到任务后按需连接或启动桌面"
+    },
+    {
+      "time": "2026-12-23T10:02:17.297Z",
+      "level": "info",
+      "source": "workbuddy",
+      "message": "本机布局自动检查暂缓，继续由插件核验原生状态",
+      "fields": {
+        "reason": "桌面未连接或不空闲，未生成本机布局"
+      }
+    },
+    {
+      "time": "2026-12-23T10:02:19.748Z",
+      "level": "error",
+      "source": "workbuddy",
+      "message": "WorkBuddy 每日积分领取失败",
+      "fields": {
+        "error": "WorkBuddy CDP 尚未连接（端口 9229，方法 Runtime.evaluate）"
+      }
+    },
+    {
+      "time": "2026-12-23T10:02:19.756Z",
+      "level": "error",
+      "source": "aba",
+      "message": "WorkBuddy 每日积分领取失败",
+      "fields": {
+        "error": "WorkBuddy CDP 尚未连接（端口 9229，方法 Runtime.evaluate）"
+      }
+    },
+    {
+      "time": "2026-12-23T10:14:19.608Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "本机布局自动检查暂缓，继续由插件核验原生状态",
+      "fields": {
+        "reason": "桌面未连接或不空闲，未生成本机布局"
+      }
+    },
+    {
+      "time": "2026-12-23T10:14:28.603Z",
+      "level": "info",
+      "source": "workbuddy",
+      "message": "本机布局自动检查暂缓，继续由插件核验原生状态",
+      "fields": {
+        "reason": "桌面未连接或不空闲，未生成本机布局"
+      }
+    },
+    {
+      "time": "2026-12-23T10:14:29.793Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH CDP 端口不可用，正在启动带调试参数的桌面",
+      "fields": {
+        "executable": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+        "port": 9226
+      }
+    },
+    {
+      "time": "2026-12-23T10:14:33.194Z",
+      "level": "info",
+      "source": "workbuddy",
+      "message": "使用 WorkBuddy 原有用户目录启动客户端，等待 CDP 58693"
+    }
+  ],
+  "故障后资源快照": {
+    "at": "2026-12-23T10:33:38.3151307Z",
+    "os": {
+      "TotalVisibleMemorySize": 12321528,
+      "FreePhysicalMemory": 478348,
+      "TotalVirtualMemorySize": 26179200,
+      "FreeVirtualMemory": 1357120,
+      "LastBootUpTime": "/Date(1796790963595)/"
+    },
+    "commit": {
+      "CommittedBytes": 25546727424,
+      "CommitLimit": 26807500800,
+      "PercentCommittedBytesInUse": 95,
+      "AvailableMBytes": 920
+    },
+    "pageFiles": [
+      {
+        "Name": "C:\\pagefile.sys",
+        "AllocatedBaseSize": 13532,
+        "CurrentUsage": 2407,
+        "PeakUsage": 3016
+      }
+    ],
+    "disk": [
+      {
+        "DeviceID": "C:",
+        "Size": 126824214528,
+        "FreeSpace": 29029122048
+      }
+    ],
+    "topMemory": [
+      {
+        "ProcessName": "powershell",
+        "Id": 25608,
+        "PrivateMemorySize64": 10716225536,
+        "WorkingSet64": 4752703488
+      },
+      {
+        "ProcessName": "powershell",
+        "Id": 21212,
+        "PrivateMemorySize64": 5766950912,
+        "WorkingSet64": 2700267520
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 26160,
+        "PrivateMemorySize64": 467136512,
+        "WorkingSet64": 44281856
+      },
+      {
+        "ProcessName": "explorer",
+        "Id": 7704,
+        "PrivateMemorySize64": 407265280,
+        "WorkingSet64": 57868288
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 26508,
+        "PrivateMemorySize64": 384126976,
+        "WorkingSet64": 31412224
+      },
+      {
+        "ProcessName": "MsMpEng",
+        "Id": 16108,
+        "PrivateMemorySize64": 371077120,
+        "WorkingSet64": 203005952
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 12860,
+        "PrivateMemorySize64": 219529216,
+        "WorkingSet64": 24268800
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 21176,
+        "PrivateMemorySize64": 218206208,
+        "WorkingSet64": 74547200
+      },
+      {
+        "ProcessName": "svchost",
+        "Id": 2932,
+        "PrivateMemorySize64": 213176320,
+        "WorkingSet64": 23285760
+      },
+      {
+        "ProcessName": "Taskmgr",
+        "Id": 12728,
+        "PrivateMemorySize64": 208277504,
+        "WorkingSet64": 57004032
+      },
+      {
+        "ProcessName": "StartMenuExperienceHost",
+        "Id": 9052,
+        "PrivateMemorySize64": 200384512,
+        "WorkingSet64": 18391040
+      },
+      {
+        "ProcessName": "dwm",
+        "Id": 5408,
+        "PrivateMemorySize64": 172343296,
+        "WorkingSet64": 33968128
+      }
+    ]
+  },
+  "Windows资源不足事件": [
+    {
+      "at": "/Date(1798021401635)/",
+      "id": 2004,
+      "message": "Windows 成功诊断出虚拟内存不足的情况。以下程序使用了大部分虚拟内存: powershell.exe (24980) 使用了 8661127168 字节；powershell.exe (25608) 使用了 7979012096 字节；powershell.exe (21212) 使用了 1351962624 字节。"
+    },
+    {
+      "at": "/Date(1798020158788)/",
+      "id": 2004,
+      "message": "Windows 成功诊断出虚拟内存不足的情况。以下程序使用了大部分虚拟内存: powershell.exe (21872) 使用了 7164686336 字节；powershell.exe (24980) 使用了 5096386560 字节；powershell.exe (25608) 使用了 5004959744 字节。"
+    }
+  ],
+  "清理结果": {
+    "at": "2026-12-23T10:36:01.8251834Z",
+    "remainingOwnProbe": false,
+    "remainingStaleProbe": false,
+    "memory": {
+      "FreePhysicalMemory": 8054752,
+      "FreeVirtualMemory": 11047268,
+      "TotalVirtualMemorySize": 19856568
+    },
+    "topMemory": [
+      {
+        "ProcessName": "Doubao",
+        "Id": 26160,
+        "PrivateMemorySize64": 465678336,
+        "WorkingSet64": 46706688
+      },
+      {
+        "ProcessName": "explorer",
+        "Id": 7704,
+        "PrivateMemorySize64": 407343104,
+        "WorkingSet64": 63889408
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 26508,
+        "PrivateMemorySize64": 384126976,
+        "WorkingSet64": 29655040
+      },
+      {
+        "ProcessName": "MsMpEng",
+        "Id": 16108,
+        "PrivateMemorySize64": 371544064,
+        "WorkingSet64": 195043328
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 12860,
+        "PrivateMemorySize64": 219783168,
+        "WorkingSet64": 29200384
+      }
+    ]
+  },
+  "清理对象说明": [
+    {
+      "pid": 25608,
+      "scriptSha256": "b58d6a2e0aa6319a2aa7ccf8208feed77a280afa19c080494a40e62a08732890",
+      "说明": "原巡检前已存在的桌面只读取证脚本，核对完整解码命令后终止。"
+    },
+    {
+      "pid": 21212,
+      "scriptSha256": "06474420930606040969b9da869a4f963e858d32f36fd82bd27f7ceeb349b7b0",
+      "说明": "本轮SSH超时后遗留的只读取证脚本，原巡检后产生，曾加重内存压力，核对脚本摘要后终止。"
+    }
+  ],
+  "后台恢复": {
+    "dsh": [
+      {
+        "startedAt": "2026-12-23T10:37:17.8702070Z",
+        "operation": "plugins/dsh/start",
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "at": "2026-12-23T10:37:44.4550972Z",
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 9226,
+            "connected": true
+          }
+        },
+        "processes": [
+          {
+            "pid": 23220,
+            "name": "DSH NEXT.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+            "debugArgs": [
+              "--remote-debugging-address=127.0.0.1",
+              "--remote-debugging-port=9226"
+            ]
+          },
+          {
+            "pid": 13004,
+            "name": "DSH NEXT.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+            "debugArgs": []
+          },
+          {
+            "pid": 11052,
+            "name": "DSH NEXT.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+            "debugArgs": []
+          },
+          {
+            "pid": 24772,
+            "name": "DSH NEXT.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+            "debugArgs": []
+          },
+          {
+            "pid": 27416,
+            "name": "DSH NEXT.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+            "debugArgs": [
+              "--remote-debugging-port=9226"
+            ]
+          },
+          {
+            "pid": 26012,
+            "name": "DSH NEXT.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\DSH NEXT\\DSH NEXT.exe",
+            "debugArgs": []
+          }
+        ]
+      }
+    ],
+    "workbuddy": [
+      {
+        "startedAt": "2026-12-23T10:38:06.6659468Z",
+        "operation": "plugins/workbuddy/start",
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "at": "2026-12-23T10:38:20.0314677Z",
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 58693
+          }
+        },
+        "processes": [
+          {
+            "pid": 22044,
+            "name": "WorkBuddy-app.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+            "debugArgs": [
+              "--remote-debugging-port=58693\""
+            ]
+          },
+          {
+            "pid": 27200,
+            "name": "WorkBuddy-app.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+            "debugArgs": []
+          },
+          {
+            "pid": 22608,
+            "name": "WorkBuddy-app.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+            "debugArgs": []
+          },
+          {
+            "pid": 23052,
+            "name": "WorkBuddy-app.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+            "debugArgs": [
+              "--remote-debugging-port=58693"
+            ]
+          },
+          {
+            "pid": 19936,
+            "name": "WorkBuddy-app.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+            "debugArgs": []
+          },
+          {
+            "pid": 12340,
+            "name": "WorkBuddy-app.exe",
+            "session": 3,
+            "exe": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+            "debugArgs": []
+          }
+        ]
+      }
+    ]
+  },
+  "真实回复复查": {
+    "dsh": {
+      "recordPath": "C:\\Users\\molian\\.agent-bridge\\diagnostics\\2026-12-23-inspection-recheck\\dsh.json",
+      "id": "dsh",
+      "peerAid": "dsh-yr733l.agentid.cn",
+      "batchId": "0c8efbc8-cffb-4967-abf2-eb692eeb0d36",
+      "marker": "复查通过-92f64c69a5c7",
+      "at": "2026-12-23T10:45:25.349Z",
+      "phase": "passed",
+      "threadId": "thread-1798022725470-8d23-d85b",
+      "sent": {
+        "results": [
+          {
+            "peerAid": "dsh-yr733l.agentid.cn",
+            "threadId": "thread-1798022725470-8d23-d85b",
+            "status": "pending",
+            "requestId": "task-4978e659-8211-43e1-9953-8ae5221802a8"
+          }
+        ]
+      },
+      "read": {
+        "thread": {
+          "selfAid": "bridge-u6t3ro.agentid.cn",
+          "peerAid": "dsh-yr733l.agentid.cn",
+          "threadId": "thread-1798022725470-8d23-d85b",
+          "name": "故障复查 复查通过-92f64c69a5c7",
+          "createdAt": 1798022725471,
+          "binding": "dsh",
+          "bindingTime": "2026-12-15T10:13:30.653Z",
+          "managerTime": "2026-12-15T09:41:51.500Z"
+        },
+        "messages": [
+          {
+            "id": "0c8efbc8-cffb-4967-abf2-eb692eeb0d36",
+            "role": "user",
+            "text": "这是故障修复后的独立连通性复查。不要调用工具，不要读写文件，只回复：复查通过-92f64c69a5c7",
+            "timestamp": 1798022725696,
+            "status": "completed",
+            "collecting": false,
+            "streaming": false,
+            "streamed": true,
+            "requestId": "task-4978e659-8211-43e1-9953-8ae5221802a8"
+          },
+          {
+            "id": "0c8efbc8-cffb-4967-abf2-eb692eeb0d36:bf1864a6-8f16-44d6-9d25-47e7964074a9",
+            "role": "assistant",
+            "text": "复查通过-92f64c69a5c7",
+            "timestamp": 1798022734057
+          }
+        ],
+        "pending": false,
+        "truncated": false
+      },
+      "passed": true,
+      "reply": "复查通过-92f64c69a5c7"
+    },
+    "doubao": {
+      "recordPath": "C:\\Users\\molian\\.agent-bridge\\diagnostics\\2026-12-23-inspection-recheck\\doubao.json",
+      "id": "doubao",
+      "peerAid": "doubao-b1svb4.agentid.cn",
+      "batchId": "71db4b54-bb26-47af-89a0-7b6df1e1287b",
+      "marker": "复查通过-3e76c8b2501e",
+      "at": "2026-12-23T10:47:14.078Z",
+      "phase": "passed",
+      "threadId": "thread-1798022834239-d51c-d2b8",
+      "sent": {
+        "results": [
+          {
+            "peerAid": "doubao-b1svb4.agentid.cn",
+            "threadId": "thread-1798022834239-d51c-d2b8",
+            "status": "pending",
+            "requestId": "task-93ec7377-2d5f-44e2-ba06-4eb28e7e4afa"
+          }
+        ]
+      },
+      "read": {
+        "thread": {
+          "selfAid": "bridge-u6t3ro.agentid.cn",
+          "peerAid": "doubao-b1svb4.agentid.cn",
+          "threadId": "thread-1798022834239-d51c-d2b8",
+          "name": "故障复查 复查通过-3e76c8b2501e",
+          "createdAt": 1798022834239,
+          "binding": "doubao",
+          "bindingTime": "2026-12-15T10:06:18.807Z",
+          "managerTime": "2026-12-15T09:41:51.500Z"
+        },
+        "messages": [
+          {
+            "id": "71db4b54-bb26-47af-89a0-7b6df1e1287b",
+            "role": "user",
+            "text": "这是故障修复后的独立连通性复查。不要调用工具，不要读写文件，只回复：复查通过-3e76c8b2501e",
+            "timestamp": 1798022834527,
+            "status": "completed",
+            "collecting": false,
+            "streaming": false,
+            "streamed": true,
+            "requestId": "task-93ec7377-2d5f-44e2-ba06-4eb28e7e4afa"
+          },
+          {
+            "id": "71db4b54-bb26-47af-89a0-7b6df1e1287b:aab03646-ea14-494a-b3c3-5505a6f7c54d",
+            "role": "assistant",
+            "text": "复查通过-3e76c8b2501e",
+            "timestamp": 1798022849822
+          }
+        ],
+        "pending": false,
+        "truncated": false
+      },
+      "passed": true,
+      "reply": "复查通过-3e76c8b2501e"
+    },
+    "workbuddy": {
+      "id": "workbuddy",
+      "peerAid": "workbuddy-nau61m.agentid.cn",
+      "batchId": "65120ae8-9329-4379-a696-c256053c7512",
+      "marker": "复查通过-cc2dac21b7ea",
+      "at": "2026-12-23T10:46:13.132Z",
+      "phase": "passed",
+      "threadId": "thread-1798022773275-5aa6-5e00",
+      "sent": {
+        "results": [
+          {
+            "peerAid": "workbuddy-nau61m.agentid.cn",
+            "threadId": "thread-1798022773275-5aa6-5e00",
+            "status": "pending",
+            "requestId": "task-65076583-8428-413b-b3bd-1ad872d760f9"
+          }
+        ]
+      },
+      "read": {
+        "thread": {
+          "selfAid": "bridge-u6t3ro.agentid.cn",
+          "peerAid": "workbuddy-nau61m.agentid.cn",
+          "threadId": "thread-1798022773275-5aa6-5e00",
+          "name": "故障复查 复查通过-cc2dac21b7ea",
+          "createdAt": 1798022773276,
+          "binding": "workbuddy",
+          "bindingTime": "2026-12-15T10:11:11.520Z",
+          "managerTime": "2026-12-15T09:41:51.500Z"
+        },
+        "messages": [
+          {
+            "id": "65120ae8-9329-4379-a696-c256053c7512",
+            "role": "user",
+            "text": "这是故障修复后的独立连通性复查。不要调用工具，不要读写文件，只回复：复查通过-cc2dac21b7ea",
+            "timestamp": 1798022773466,
+            "status": "completed",
+            "collecting": false,
+            "streaming": false,
+            "streamed": true,
+            "requestId": "task-65076583-8428-413b-b3bd-1ad872d760f9"
+          },
+          {
+            "id": "65120ae8-9329-4379-a696-c256053c7512:6e7e47b3-fd4a-4817-a32a-a85fdece62ad",
+            "role": "assistant",
+            "text": "复查通过-cc",
+            "timestamp": 1798022803186
+          },
+          {
+            "id": "65120ae8-9329-4379-a696-c256053c7512:b314f48d-9543-491c-8fc4-b2c4d7e9f2f2",
+            "role": "assistant",
+            "text": "2dac21b7ea",
+            "timestamp": 1798022803989
+          }
+        ],
+        "pending": false,
+        "truncated": false
+      },
+      "passed": true,
+      "checkedAt": "2026-12-23T10:48:37.411Z",
+      "reply": "复查通过-cc2dac21b7ea",
+      "verification": "沿用现有巡检：流式分片按顺序拼接，非流式采用最后一条；终态完成后精确比较"
+    }
+  },
+  "最终健康": {
+    "at": "2026-12-23T10:50:29.769Z",
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 26684
+    },
+    "backend": {
+      "status": "ok",
+      "plugins": 6
+    },
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.33",
+        "loaded": "ready",
+        "health": {
+          "status": "ready",
+          "details": {
+            "routeCount": 6,
+            "publicPath": "/abweb"
+          }
+        }
+      },
+      {
+        "id": "aun",
+        "version": "1.0.102",
+        "loaded": "ready",
+        "health": {
+          "status": "ready",
+          "message": "已连接",
+          "details": {
+            "aid": "mobile-du1e50.agentid.cn",
+            "connected": true,
+            "connectionStates": {
+              "bridge-u6t3ro.agentid.cn": "ready",
+              "doubao-b1svb4.agentid.cn": "ready",
+              "workbuddy-nau61m.agentid.cn": "ready",
+              "dsh-yr733l.agentid.cn": "ready"
+            },
+            "ownerConnectionStates": {},
+            "aids": [
+              "bridge-u6t3ro.agentid.cn",
+              "doubao-b1svb4.agentid.cn",
+              "workbuddy-nau61m.agentid.cn",
+              "dsh-yr733l.agentid.cn"
+            ],
+            "identities": [
+              "bridge-u6t3ro.agentid.cn",
+              "doubao-b1svb4.agentid.cn",
+              "dsh-yr733l.agentid.cn",
+              "mobile-du1e50.agentid.cn",
+              "workbuddy-nau61m.agentid.cn"
+            ],
+            "bindings": {
+              "bridge-u6t3ro.agentid.cn": "manager",
+              "doubao-b1svb4.agentid.cn": "doubao",
+              "workbuddy-nau61m.agentid.cn": "workbuddy",
+              "dsh-yr733l.agentid.cn": "dsh"
+            },
+            "ownerWatchAids": [],
+            "ownedProfileSync": "ready",
+            "ownedProfilePending": 0,
+            "bridgeAgentMd": {
+              "bridge-u6t3ro.agentid.cn": {
+                "status": "ready"
+              }
+            },
+            "bridgeBindings": "ready",
+            "identityStorePath": "C:\\Users\\molian\\.agent-bridge\\aun",
+            "identityStoreSource": "config"
+          }
+        }
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.65",
+        "loaded": "ready",
+        "health": {
+          "status": "ready",
+          "details": {
+            "adapter": "doubao",
+            "transport": "cdp",
+            "port": 52722,
+            "cdp": true
+          }
+        }
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.53",
+        "loaded": "ready",
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 9226,
+            "connected": true
+          }
+        }
+      },
+      {
+        "id": "manager",
+        "version": "1.0.8",
+        "loaded": "ready",
+        "health": {
+          "status": "ready",
+          "details": {
+            "modelConfigured": false
+          }
+        }
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.55",
+        "loaded": "ready",
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 58693
+          }
+        }
+      }
+    ],
+    "availability": {
+      "agents": [
+        {
+          "id": "doubao",
+          "displayName": "豆包",
+          "status": "ready",
+          "available": true,
+          "reason": "",
+          "connection": {
+            "transport": "cdp",
+            "host": "127.0.0.1",
+            "port": 52722
+          }
+        },
+        {
+          "id": "dsh",
+          "displayName": "DeepSeek Harness",
+          "status": "ready",
+          "available": true,
+          "reason": "",
+          "connection": {
+            "transport": "cdp",
+            "host": "127.0.0.1",
+            "port": 9226
+          }
+        },
+        {
+          "id": "manager",
+          "displayName": "桌面 Agent 管理员",
+          "status": "ready",
+          "available": true,
+          "reason": ""
+        },
+        {
+          "id": "workbuddy",
+          "displayName": "WorkBuddy",
+          "status": "ready",
+          "available": true,
+          "reason": "",
+          "connection": {
+            "transport": "cdp",
+            "host": "127.0.0.1",
+            "port": 58693
+          }
+        }
+      ]
+    },
+    "abweb": {
+      "path": "/abweb",
+      "status": 200,
+      "bytes": 14359,
+      "html": true
+    }
+  },
+  "最终资源": {
+    "freePhysicalKiB": 4770148,
+    "freeVirtualKiB": 7893712,
+    "remainingProbePids": [],
+    "topMemory": [
+      {
+        "ProcessName": "WorkBuddy-app",
+        "Id": 19936,
+        "PrivateMemorySize64": 760578048
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 26160,
+        "PrivateMemorySize64": 486809600
+      },
+      {
+        "ProcessName": "explorer",
+        "Id": 7704,
+        "PrivateMemorySize64": 408174592
+      },
+      {
+        "ProcessName": "MsMpEng",
+        "Id": 16108,
+        "PrivateMemorySize64": 386887680
+      },
+      {
+        "ProcessName": "Doubao",
+        "Id": 26508,
+        "PrivateMemorySize64": 382705664
+      }
+    ],
+    "desktop": [
+      {
+        "ProcessId": 5668,
+        "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\ca9066543749b49e3ebc71d2\\versions\\1.0.161\\agent-bridge-desktop.exe"
+      }
+    ]
+  },
+  "未确认项": [
+    "豆包原批次新会话状态校验失败的当时页面条件没有保存；当前截图无弹窗且同版本独立消息通过，不能认定历史失败来自弹窗或内存。",
+    "DSH原启动日志存在，未取得其当时客户端退出原因。",
+    "本轮覆盖 .193 当前全部六个已安装插件，不代表未安装插件或 .246 全部插件的真实闭环。"
+  ],
+  "源码及发布": "本轮未修改产品源码或安装包，不发布；未触发 .246 每日巡检，未领取或释放其它运行的每日锁。",
+  "本地原始证据目录": "/tmp/ab-193-inspection-20261223"
+}
