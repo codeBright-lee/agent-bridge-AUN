@@ -243,18 +243,31 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       if (!quick || ![2, 6, 7, 8, 9, 10, 12].includes(Number(quick.scene)) || Number(quick.status) === 2 || !quick.items?.length || !block.block_id || submittedQuestions.has(block.block_id) || window.__mab_doubao_question?.controller === controller) return;
       const context = quick.decision_context ?? quick.decisionContext;
       const items = quick.items.map(item => ({ ...item, action_type: Number(item.action_type ?? item.actionType), schema_payload: item.schema_payload ?? item.schemaPayload, extra_params: item.extra_params ?? item.extraParams }));
+      const operation = items.some(item => item.action_type === 1015);
       const nativeAction = item => {
         const matches = new Map();
+        if (operation) {
+          let parsed;
+          try { parsed = JSON.parse(item.schema_payload); } catch {}
+          if (!parsed?.tool_call_id || !parsed?.client_option?.params?.authorization_id) throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：接管授权缺少原任务凭证，未提交，原任务仍在等待');
+        }
         for (const button of document.querySelectorAll('button')) {
           const key = Object.keys(button).find(name => name.startsWith('__reactFiber$'));
           let match;
           for (let fiber = key && button[key]; fiber; fiber = fiber.return) {
             const props = fiber.memoizedProps;
             if (!Array.isArray(props?.items) || typeof props.onAction !== 'function' || typeof props.onResolved !== 'function') continue;
-            let owner = fiber;
-            while (owner && !owner.memoizedProps?.block?.block_id && !owner.memoizedProps?.block_id) owner = owner.return;
-            if ((owner?.memoizedProps?.block?.block_id ?? owner?.memoizedProps?.block_id) !== block.block_id || props.items.length !== items.length) continue;
-            const sourceMessage = owner.memoizedProps.message;
+            if (item.action_type === 1015 && typeof props.onBeginOperation !== 'function') continue;
+            let owner = fiber, portalOwner;
+            while (owner) {
+              if (owner.memoizedProps?.block?.block_id || owner.memoizedProps?.block_id) break;
+              if (owner.memoizedProps?.snapshot?.target?.chatId) portalOwner = owner;
+              owner = owner.return;
+            }
+            const blockId = owner?.memoizedProps?.block?.block_id ?? owner?.memoizedProps?.block_id;
+            const portal = operation && !blockId && portalOwner?.memoizedProps?.snapshot?.target?.chatId === conversationId;
+            if ((blockId !== block.block_id && !portal) || props.items.length !== items.length) continue;
+            const sourceMessage = (owner || portalOwner)?.memoizedProps?.message;
             if (sourceMessage && (sourceMessage.message_id !== message.message_id || (sourceMessage.conversation_id || sourceMessage.local_conversation_id) !== conversationId)) continue;
             const matchesBlockItems = props.items.every((candidate, index) => {
               const source = items[index];
@@ -266,31 +279,47 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
               && Number(candidate.action_type ?? candidate.actionType) === item.action_type
               && (candidate.schema_payload ?? candidate.schemaPayload) === item.schema_payload);
             // 按钮包装器会吞掉回执，使用上层完整动作及卡片收起回调。
-            if (selected) match = { onAction: props.onAction, onResolved: props.onResolved, item: selected };
+            if (selected) match = { onAction: props.onAction, onBeginOperation: props.onBeginOperation, onResolved: props.onResolved, item: selected };
           }
           if (match) matches.set(match.onAction, match);
         }
         if (matches.size !== 1) throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：未能唯一定位豆包原生授权界面动作，未提交，原任务仍在等待');
         return [...matches.values()][0];
       };
-      let unknownSubmission = false;
+      let unknownSubmission = false, operationItem, choices = items;
+      const optionText = (item, index) => item === operationItem ? '已操作完成' : item.text || '选项 ' + (index + 1);
       const show = () => {
         const prompt = [context?.title, context?.content, quick.guide_text ?? quick.guideText].filter(Boolean).join('\n');
-        const labels = items.map((item, i) => item.text || '选项 ' + (i + 1));
+        const labels = choices.map(optionText);
         const interaction = showQuestion(pending, prompt, labels);
         finish({ ok: true, waitingForInput: true, interactionId: block.block_id, conversationId, interaction, reply: [visibleReply(), [
         prompt,
-        ...items.map((item, i) => (i + 1) + '. ' + (item.text || '选项 ' + (i + 1))),
+        ...labels.map((label, i) => (i + 1) + '. ' + label),
         taskBound ? '请使用当前 AUN 授权卡片选择，原任务正在等待你的决定。' : '请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。',
       ].filter(Boolean).join('\n')].filter(Boolean).join('\n\n') });
       };
       const pending = { id: block.block_id, controller, async resume(next) {
         const text = answerText(next);
         if (unknownSubmission) throw Error('DOUBAO_INTERACTION_RESULT_UNKNOWN：上次选项提交状态未知，保留原任务，未重复执行');
-        const index = /^[1-9]\d*$/.test(text) ? Number(text) - 1 : items.findIndex(item => item.text === text);
-        const item = items[index];
+        const index = /^[1-9]\d*$/.test(text) ? Number(text) - 1 : choices.findIndex((item, i) => optionText(item, i) === text);
+        const item = choices[index];
         if (!item) { show(); return; }
-        const native = [1016, 1023, 1024].includes(item.action_type) ? nativeAction(item) : undefined;
+        const native = ([1015, 1016, 1023, 1024].includes(item.action_type) || operation && item.action_type === 1009) ? nativeAction(item) : undefined;
+        if (item.action_type === 1015 && !operationItem) {
+          if (typeof native?.onBeginOperation !== 'function') throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：豆包接管窗口操作不可用，未提交，原任务仍在等待');
+          unknownSubmission = true;
+          try {
+            if (await native.onBeginOperation(native.item) !== true) { unknownSubmission = false; throw Error('DOUBAO_INTERACTION_REJECTED：豆包未能打开接管操作窗口，原任务仍在等待'); }
+            operationItem = native.item;
+            choices = [operationItem, ...items.filter(candidate => candidate.action_type !== 1015)];
+            unknownSubmission = false;
+            show();
+            return;
+          } catch (error) {
+            if (!unknownSubmission) throw error;
+            throw Error('DOUBAO_INTERACTION_SUBMIT_UNKNOWN：豆包接管窗口启动状态未知，未重复执行：' + (error?.message || String(error)));
+          }
+        }
         const actions = native ? undefined : Object.values(load('cua_file_permission_elevation_action_submit_failed')).find(value => Array.isArray(value) && value.every(action => typeof action.type === 'number'));
         const action = actions?.find(action => action.type === item.action_type);
         if (!native && typeof action?.execute !== 'function') throw Error('DOUBAO_INTERACTION_DESKTOP_REQUIRED：选项“' + item.text + '”需要在豆包桌面完成文件选择或授权（动作 ' + item.action_type + '），原任务已保留，未自动选择');
@@ -303,7 +332,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         let result;
         try {
           result = native ? await native.onAction(native.item) : await action.execute({ item, itemIndex: index, block, message, conversationId, messageId: message.message_id, extraParams: item.extra_params, schemaPayload: { raw, parsed }, onLocalSubmitRejected: () => { rejected = true; } });
-          if (native && (result?.handled !== true || result?.settleCard !== true)) throw Error('豆包原生初始化动作未返回完成回执');
+          if (native && !(operation && result === true) && (result?.handled !== true || result?.settleCard !== true)) throw Error('豆包原生初始化动作未返回完成回执');
           if (native) native.onResolved();
         }
         catch (error) { throw Error('DOUBAO_INTERACTION_SUBMIT_UNKNOWN：向豆包提交选项“' + item.text + '”失败（交互 ' + block.block_id + '，动作 ' + item.action_type + '），提交状态未知，未重复执行：' + (error?.message || String(error))); }

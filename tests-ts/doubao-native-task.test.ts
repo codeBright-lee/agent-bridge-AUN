@@ -325,16 +325,16 @@ test("豆包快速回复授权面板先返回题干选项，明确选择后复�
   assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
 });
 
-for (const actionType of [1016, 1023, 1024]) test(`豆包 ${actionType} 授权调用原生界面动作并继续原任务`, async () => {
+for (const actionType of [1015, 1016, 1023, 1024]) test(`豆包 ${actionType} 授权调用原生界面动作并继续原任务`, async () => {
   const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
     scene: actionType === 1016 ? 6 : 10, status: 1, decision_context: { title: "允许使用桌面吗？" },
-    items: (actionType === 1016 ? [1016] : [1024, 1023]).map(type => ({ text: type === 1024 ? "拒绝" : "允许", action_type: type, schema_payload: JSON.stringify({
+    items: (actionType === 1016 ? [1016] : actionType === 1015 ? [1009, 1015] : [1024, 1023]).map(type => ({ text: type === 1009 ? "跳过" : type === 1024 ? "拒绝" : "允许", action_type: type, schema_payload: JSON.stringify({
       client_option: { scene: 6, params: { authorization_id: "authorization-1" } }, tool_call_id: "pip-call",
       server_option: { scene: 6, callback_id: "callback-1", params: { approve: type === 1023 } },
     }) })),
   } } };
   const nativeItems = block.content.quick_reply_block.items.map((item: any) => ({ ...item }));
-  let submitted = 0, resolved = 0;
+  let submitted = 0, begun = 0, resolved = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const page = nativePage({ messages: async function* () {
@@ -352,9 +352,15 @@ for (const actionType of [1016, 1023, 1024]) test(`豆包 ${actionType} 授权�
         assert.equal(item.action_type, actionType);
         assert.equal(JSON.parse(item.schema_payload).client_option.params.authorization_id, "authorization-1");
         release();
-        return { handled: true, settleCard: true };
+        return actionType === 1015 ? true : { handled: true, settleCard: true };
+      }, onBeginOperation: async (item: any) => {
+        begun++;
+        assert.equal(item.action_type, 1015);
+        assert.equal(JSON.parse(item.schema_payload).client_option.params.authorization_id, "authorization-1");
+        return true;
       }, onResolved: () => { resolved++; } },
-      return: { memoizedProps: { block }, return: null },
+      return: { memoizedProps: actionType === 1015 ? { items: nativeItems, onAction: async () => { wrapped++; return true; }, onResolved: () => { wrapped++; } } : {},
+        return: { memoizedProps: actionType === 1015 ? { snapshot: { target: { chatId: "pip-chat" } } } : { block }, return: null } },
     },
   };
   page.document.querySelectorAll = (selector: string) => { assert.equal(selector, "button"); return [button]; };
@@ -366,9 +372,25 @@ for (const actionType of [1016, 1023, 1024]) test(`豆包 ${actionType} 授权�
     requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
     sessionId: interaction.sessionId, optionId: interaction.options[block.content.quick_reply_block.items.findIndex((item: any) => item.action_type === actionType)].optionId, responseId: "choice-one",
   } });
+  if (actionType === 1015) {
+    await new Promise(setImmediate);
+    const next = JSON.parse(page.window.__mab_doubao_result);
+    assert.equal(next.waitingForInput, true, "打开接管窗口不能当成操作已完成：" + JSON.stringify(next));
+    assert.notEqual(next.interaction.revision, interaction.revision);
+    assert.equal(next.interaction.options[0].label, "已操作完成");
+    assert.equal(next.interaction.options[1].label, "跳过");
+    assert.equal(begun, 1);
+    assert.equal(submitted, 0);
+    assert.equal(resolved, 0);
+    start(page, "pip-chat", "确认完成", { mode: "task-bound", response: {
+      requestId: "original", interactionId: next.interaction.interactionId, revision: next.interaction.revision,
+      sessionId: next.interaction.sessionId, optionId: next.interaction.options[0].optionId, responseId: "choice-two",
+    } });
+  }
   for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已初始化"); i++) await new Promise(setImmediate);
   assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "虚拟桌面已初始化，原任务继续");
   assert.equal(submitted, 1);
+  assert.equal(begun, actionType === 1015 ? 1 : 0);
   assert.equal(resolved, 1);
   assert.equal(wrapped, 0, "选择返回原生处理回执的上层动作，不调用吞掉回执的按钮包装器");
   assert.equal(page.sent.length, 1);
@@ -423,6 +445,73 @@ for (const [name, blockIds] of [["卡片不匹配", ["other-block"]], ["候选�
   assert.equal(result.errorCode, "DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE");
   assert.match(result.reason, /未能唯一定位/);
   assert.equal(submitted, 0);
+  assert.equal(page.sent.length, 1);
+});
+for (const afterBegin of [false, true]) test(`豆包接管${afterBegin ? "开始后" : "开始前"}可跳过并继续原任务`, async () => {
+  const items = [1009, 1015].map(action_type => ({ text: action_type === 1009 ? "跳过" : "去接管", action_type, schema_payload: '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}' }));
+  const block = { block_id: "pip-operation", content: { quick_reply_block: { scene: 10, status: 1, decision_context: { title: "请接管" }, items } } };
+  let begun = 0, resolved = 0;
+  const submitted: number[] = [];
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] };
+    yield { message_id: "done", conversation_id: "pip-chat", content_blocks_v2: [{ content: { text_block: { text: "接管已跳过" } } }] };
+  } });
+  page.document.querySelectorAll = () => [{ "__reactFiber$operation": {
+    memoizedProps: { items, onBeginOperation: async () => { begun++; return true; }, onAction: async (item: any) => { submitted.push(item.action_type); return true; }, onResolved: () => { resolved++; } },
+    return: { memoizedProps: { snapshot: { target: { chatId: "pip-chat" } } }, return: null },
+  } }];
+  start(page, "pip-chat"); await new Promise(setImmediate);
+  if (afterBegin) { start(page, "pip-chat", "去接管"); await new Promise(setImmediate); }
+  start(page, "pip-chat", "跳过"); await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "接管已跳过");
+  assert.deepEqual(submitted, [1009]);
+  assert.equal(begun, Number(afterBegin));
+  assert.equal(resolved, 1);
+  assert.equal(page.sent.length, 1);
+});
+
+for (const begin of [true, false, undefined, "throw"] as const) test(`豆包接管窗口返回 ${begin} 时保留原任务，不误报完成`, async () => {
+  const item = { text: "去接管", action_type: 1015, schema_payload: '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}' };
+  const block = { block_id: "pip-operation", content: { quick_reply_block: { scene: 10, status: 1, decision_context: { title: "请接管" }, items: [item] } } };
+  let begun = 0, submitted = 0, resolved = 0;
+  const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });
+  page.document.querySelectorAll = () => [{ "__reactFiber$operation": {
+    memoizedProps: { items: [item], onBeginOperation: async () => { begun++; if (begin === "throw") throw Error("超时"); return begin; }, onAction: async () => { submitted++; return true; }, onResolved: () => { resolved++; } },
+    return: { memoizedProps: { snapshot: { target: { chatId: "pip-chat" } } }, return: null },
+  } }];
+  start(page, "pip-chat"); await new Promise(setImmediate);
+  start(page, "pip-chat", "1"); await new Promise(setImmediate);
+  const result = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(begun, 1);
+  assert.equal(submitted, 0);
+  assert.equal(resolved, 0);
+  if (begin === true) assert.equal(result.waitingForInput, true);
+  else assert.equal(result.errorCode, begin === "throw" ? "DOUBAO_INTERACTION_SUBMIT_UNKNOWN" : "DOUBAO_INTERACTION_REJECTED");
+  assert.ok(page.window.__mab_doubao_question);
+  assert.equal(page.sent.length, 1);
+});
+
+for (const [name, chatId, schema, count] of [
+  ["会话不同", "other-chat", '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}', 1],
+  ["凭证不同", "pip-chat", '{"tool_call_id":"other-call","client_option":{"params":{"authorization_id":"auth-1"}}}', 1],
+  ["缺少授权凭证", "pip-chat", '{"tool_call_id":"pip-call"}', 1],
+  ["浮层候选不唯一", "pip-chat", '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}', 2],
+] as const) test(`豆包接管浮层${name}不执行动作`, async () => {
+  const item = { text: "去接管", action_type: 1015, schema_payload: schema };
+  const sourceItem = { ...item, schema_payload: name === "缺少授权凭证" ? schema : '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}' };
+  const block = { block_id: "pip-operation", content: { quick_reply_block: { scene: 10, status: 1, decision_context: { title: "请接管" }, items: [sourceItem] } } };
+  let called = 0;
+  const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });
+  page.document.querySelectorAll = () => Array.from({ length: count }, () => ({
+    "__reactFiber$operation": {
+      memoizedProps: { items: [item], onBeginOperation: async () => { called++; return true; }, onAction: async () => { called++; return true; }, onResolved: () => {} },
+      return: { memoizedProps: { snapshot: { target: { chatId } } }, return: null },
+    },
+  }));
+  start(page, "pip-chat"); await new Promise(setImmediate);
+  start(page, "pip-chat", "1"); await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).errorCode, "DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE");
+  assert.equal(called, 0);
   assert.equal(page.sent.length, 1);
 });
 
