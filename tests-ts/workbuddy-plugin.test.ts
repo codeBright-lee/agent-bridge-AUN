@@ -133,6 +133,34 @@ test("WorkBuddy 按 React 当前树确认会话，不被输入框残留的旧 Fi
   }
 });
 
+test("WorkBuddy 当前原生会话可在侧栏未渲染时确认", async () => {
+  const editor: any = { cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const root: any = { stateNode: {} };
+  editor.__reactFiberTest = { return: root };
+  root.stateNode.current = { child: { memoizedProps: { viewConversationId: "native-current" }, child: { stateNode: editor } } };
+  const client = new WorkbuddyCdpClient() as any;
+  client.evaluate = async (expression: string) => runInNewContext(expression, { wb: { conversations: { currentId: "native-current" } }, document: {
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
+    querySelectorAll: () => [],
+  } });
+  assert.equal(await client.conversationState("native-current"), "match");
+  assert.equal(await client.conversationId(), "native-current");
+  assert.equal((await client.historyAvailability()).conversationId, "native-current");
+  assert.equal((await client.readHistorySnapshot()).conversationId, "native-current");
+});
+
+test("WorkBuddy 原生当前会话与输入框未同步时继续等待，原生首页不借用侧栏旧 ID", async () => {
+  for (const [nativeId, viewId, expected, state] of [["new", "old", "new", "unknown"], ["other", "other", "new", "mismatch"], [null, null, null, "match"]] as const) {
+    const client = new WorkbuddyCdpClient() as any;
+    const editor = { __reactFiberTest: { memoizedProps: { viewConversationId: viewId } } };
+    client.evaluate = async (expression: string) => runInNewContext(expression, { wb: { conversations: { currentId: nativeId } }, document: {
+      querySelector: () => editor, querySelectorAll: () => [{ className: "_selected_", getAttribute: () => "old" }],
+    } });
+    assert.equal(await client.conversationState(expected), state);
+    assert.equal(await client.conversationId(), nativeId ?? undefined);
+  }
+});
+
 test("WorkBuddy 缺少绑定时遇到生成中或待确认任务不抢占桌面", async () => {
   for (const state of [{ generating: true, waiting: false }, { generating: false, waiting: true }]) {
     let creates = 0;

@@ -56,10 +56,7 @@ test("WorkBuddy 新协作任务先取得真实会话，再绑定原始入站上�
 
 test("WorkBuddy 原生话题先 new 后 run 时，新建阶段没有入站执行上下文也取得真实会话", async () => {
   const f = await fixture();
-  f.client.listConversations = async () => {
-    const id = await f.client.conversationId!();
-    return id ? [{ id, title: "原生任务" }] : [];
-  };
+  f.client.listConversations = async () => [];
   f.client.activateConversation = async () => { throw new Error("不应切换其他任务"); };
   f.client.historyAvailability = async () => ({ conversationId: await f.client.conversationId!(), waiting: false });
   f.client.blankTaskToken = async () => "blank-token";

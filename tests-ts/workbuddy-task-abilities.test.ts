@@ -119,6 +119,7 @@ test("WorkBuddy 目标消失、身份变化和空白句柄失效均拒绝发送"
   try {
     await f.call("switch", { sessionId: "task-old" });
     f.sessions.splice(f.sessions.findIndex(item => item.id === "task-old"), 1);
+    f.setActive("task-current");
     await assert.rejects(f.call("run", { task: "目标消失" }), /不存在|可见/);
     assert.equal(f.sent.length, 0);
     await f.call("new");

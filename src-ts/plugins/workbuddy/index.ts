@@ -23,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.58", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.59", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -512,7 +512,7 @@ export class WorkbuddyPlugin {
       this.desktopSessionValid = true;
     } else {
       if (pending) throw new Error("WorkBuddy 当前空白任务已绑定其他任务，未发送消息");
-      if (!(await client.listConversations!()).some(item => item.id === selectedId)) throw new Error("WorkBuddy 目标任务不存在于当前可见目录，未新建任务");
+      if (!(this.nativeCollaborationAvailable() && await client.conversationId!(request) === selectedId) && !(await client.listConversations!()).some(item => item.id === selectedId)) throw new Error("WorkBuddy 目标任务不存在于当前可见目录，未新建任务");
       expectedNativeId = selectedId;
       if (await client.conversationId!(request) !== selectedId) this.desktopSessionValid = false;
       context.signal.throwIfAborted();

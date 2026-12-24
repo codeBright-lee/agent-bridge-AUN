@@ -94,9 +94,10 @@ const editorTextFunction = `(editor => {
 })`;
 // 历史消息视口的 aria-busy 表示加载记录，不能当作模型仍在生成。
 const generatingReplyScript = `Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]') || [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.matches?.('.cr-message-list-viewport') && !item.closest?.('.cr-message-list__hydration-skeleton-content')))`;
+// 原生当前会话可能尚未渲染在侧栏，旧版没有公开属性时才回退 DOM。
+const currentConversationIdScript = `(() => { const conversations = globalThis.wb?.conversations; if (conversations && 'currentId' in conversations) return conversations.currentId || null; return [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || null; })()`;
 const conversationStateFunction = `(id => {
-    const selectedElement = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
-    const selected = selectedElement?.getAttribute('data-conversation-id') || null;
+    const selected = ${currentConversationIdScript};
     const editor = document.querySelector(${JSON.stringify(editorSelector)});
     if (!editor) return 'unknown';
     const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
@@ -275,7 +276,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   async conversationId(request?: PreparationRequest): Promise<string | undefined> {
     return this.preparing("读取 WorkBuddy 会话标识", request, async recovery => {
-      const value = await this.evaluate(`([...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_')))?.getAttribute('data-conversation-id')`, recovery);
+      const value = await this.evaluate(currentConversationIdScript, recovery);
       return typeof value === "string" && value.trim() ? value : undefined;
     });
   }
@@ -338,8 +339,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   async readHistorySnapshot(): Promise<WorkbuddyHistorySnapshot> {
     return await this.evaluate(`(() => {
-      const selected = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
-      const conversationId = selected?.getAttribute('data-conversation-id') || undefined;
+      const conversationId = ${currentConversationIdScript} || undefined;
       const messages = [...document.querySelectorAll('.cr-agent[data-message-id]')].flatMap(element => {
         const id = element.getAttribute('data-message-id');
         const user = element.querySelector('[data-user-content]');
@@ -366,7 +366,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }> {
     const pending = this.pendingInteraction;
     const state = await this.evaluate(`(() => ({
-      conversationId: [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || undefined,
+      conversationId: ${currentConversationIdScript} || undefined,
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
       generating: ${generatingReplyScript},
       draft: Boolean(${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)}))),
@@ -375,7 +375,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     if (pending && messageId && state.conversationId && !state.waiting && !state.generating
       && (!pending.snapshot || pending.snapshot.sessionId === state.conversationId)) {
       const finished = await this.evaluate(`(() => {
-        const current = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id');
+        const current = ${currentConversationIdScript};
         if (current !== ${JSON.stringify(state.conversationId)}) return false;
         const message = [...document.querySelectorAll('.cr-agent[data-message-id]')].find(item => item.getAttribute('data-message-id') === ${JSON.stringify(messageId)});
         return Boolean(message?.querySelector('[data-testid="conversation-finished-footer"]'));
@@ -422,11 +422,12 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   async createCollaborationTask(name?: string, request?: PreparationRequest): Promise<string> {
     request?.signal?.throwIfAborted();
+    const recovery = { stage: "导航到 WorkBuddy 新协作会话", attempts: 0, request };
     const state = await this.historyAvailability();
     if (state.generating || state.waiting) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未创建协作会话");
     const conversationId = randomUUID();
     const created = await this.evaluate(`(async () => {
-      // 公开接口会把会话接入当前 renderer；直接 IPC 只创建存储记录，不刷新桌面目录。
+      // 公开接口接入 renderer，随后精确导航，不依赖空会话是否出现在侧栏。
       const item = await globalThis.wb?.conversations?.create(${JSON.stringify({ conversationId, origin: "desktop", kind: "task", transport: "local" })});
       if (item?.errorCode || item?.info?.id !== ${JSON.stringify(conversationId)}) throw new Error(item?.message || '原生会话创建未返回预期 ID');
       const snapshot = await globalThis.__wbInvoke('wb:conversations:get', {}, ${JSON.stringify(conversationId)});
@@ -434,8 +435,12 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     })()`, undefined, false) as any;
     if (created?.id !== conversationId || created.snapshot?.id !== conversationId || created.snapshot.transport !== "local" || typeof created.snapshot.sourceInstanceId !== "string" || !created.snapshot.sourceInstanceId) throw new Error("WorkBuddy 原生协作会话创建失败，未发送消息");
     request?.signal?.throwIfAborted();
-    await this.waitFor(`[...document.querySelectorAll('[data-conversation-id]')].some(item => item.getAttribute('data-conversation-id') === ${JSON.stringify(conversationId)})`, "WorkBuddy 新协作会话尚未出现在原生目录");
-    await this.activateConversation(conversationId, true, request);
+    await this.evaluate(`(async () => {
+      if (${generatingReplyScript} || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有待确认操作或正在生成回复，未切换会话');
+      if (typeof globalThis.wb?.navigation?.goto !== 'function') throw new Error('WorkBuddy 原生会话导航接口不可用，未发送消息');
+      await globalThis.wb.navigation.goto(${JSON.stringify(`/conversation/${encodeURIComponent(conversationId)}`)});
+    })()`, recovery, false);
+    await this.waitFor(`globalThis.wb?.conversations?.currentId === ${JSON.stringify(conversationId)} && ${this.layoutConversationMatches(conversationId)}`, "WorkBuddy 新协作会话与输入框身份尚未同步", recovery);
     if (await this.conversationId(request) !== conversationId) throw new Error("WorkBuddy 新协作会话激活身份校验失败");
     return conversationId;
   }
@@ -812,7 +817,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         }
         if (!submissionConfirmed && !await read(() => this.evaluate(`${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)})) === ''`))) continue;
         let current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(submittedText === undefined ? '.cr-agent[data-message-id]' : taskMessageSelector)})].map(element => {
-          const conversationId = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id');
+          const conversationId = ${currentConversationIdScript};
           const content = element.querySelector('[data-assistant-content]');
           let text = '';
           const hasTable = Boolean(content?.querySelector?.('table'));
