@@ -55,6 +55,57 @@ test("MSI 在线切换只替换后台与运行清单，运行时和工具保持�
   } finally { await f.close(); }
 });
 
+test("停止后台后首次移动旧载荷失败时重启原后台并保留文件", async () => {
+  const { switchNpmPayload } = require(modulePath), f = await fixture();
+  try {
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.107" });
+    const payload = join(f.root, "download");
+    await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+    await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+    let restored = 0;
+    const worker = {
+      async stop() {
+        const rollback = (await readdir(f.context.install)).find(name => name.startsWith(".npm-rollback-"));
+        assert.ok(rollback);
+        await saveJson(join(f.context.install, rollback, "app", "locked.json"), { locked: true });
+      },
+      async install() { assert.fail("切换失败后不得启动新后台"); },
+    };
+    const recovery = { async stop() {}, async install() { restored++; return {}; } };
+    await assert.rejects(
+      switchNpmPayload(f.context, payload, worker, false, recovery),
+      error => ["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? ""),
+    );
+    assert.equal(restored, 1);
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "bundle.json"), "utf8")), { version: "1.0.107" });
+  } finally { await f.close(); }
+});
+
+test("旧载荷目录短暂被占用时重试切换", async () => {
+  const fs = require("node:fs/promises"), originalRename = fs.rename;
+  const { switchNpmPayload } = require(modulePath), f = await fixture();
+  let attempts = 0;
+  try {
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    const payload = join(f.root, "download");
+    await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+    await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+    fs.rename = async (from: string, to: string) => {
+      if (from === join(f.context.install, "app") && attempts < 2) {
+        attempts++;
+        throw Object.assign(new Error("Windows 暂时占用目录"), { code: "EPERM" });
+      }
+      return originalRename(from, to);
+    };
+    const api = { healthy: true };
+    assert.equal(await switchNpmPayload(f.context, payload, { async stop() {}, async install() { return api; } }, false), api);
+    assert.equal(attempts, 2);
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { downloaded: true });
+  } finally { fs.rename = originalRename; await f.close(); }
+});
+
 test("预检在停止后台前拒绝改变原管理员 AID", async () => {
   const { checkNpmInstall } = require(modulePath);
   const f = await fixture();

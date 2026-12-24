@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
-import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
+import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 import { ensureDefaultPlugins, restoreBoundPlugins } from "./plugin-packages";
@@ -86,6 +86,16 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
   } catch (error) { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); throw error; }
 }
 
+async function movePayload(source: string, target: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { await rename(source, target); return; }
+    catch (error) {
+      if (attempt >= 11 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      await pause(250);
+    }
+  }
+}
+
 export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "install">, registerAutostart: boolean, recovery = worker, validate?: (api: Api) => Promise<void>): Promise<Api> {
   const backup = await mkdtemp(join(context.install, ".npm-rollback-"));
   const moved: string[] = [], installed: string[] = [];
@@ -96,18 +106,24 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
   try {
     await worker.stop(false, registerAutostart);
     for (const name of files) {
-      if (existsSync(join(context.install, name))) { await rename(join(context.install, name), join(backup, name)); moved.push(name); }
-      await rename(join(payload, name), join(context.install, name)); installed.push(name);
+      if (existsSync(join(context.install, name))) { await movePayload(join(context.install, name), join(backup, name)); moved.push(name); }
+      await movePayload(join(payload, name), join(context.install, name)); installed.push(name);
     }
     const api = await worker.install(registerAutostart);
     await validate?.(api);
     return api;
   } catch (error) {
-    if (!moved.length && !installed.length) throw error;
+    if (!moved.length && !installed.length) {
+      if (hadApp) {
+        try { await recovery.install(registerAutostart); }
+        catch (recoveryError) { throw new Error("后台切换尚未移动载荷，但原后台恢复启动失败。", { cause: new AggregateError([error, recoveryError]) }); }
+      }
+      throw error;
+    }
     try {
       await recovery.stop(false, registerAutostart);
       for (const name of installed.reverse()) await rm(join(context.install, name), { recursive: true, force: true, maxRetries: 3 });
-      for (const name of moved.reverse()) await rename(join(backup, name), join(context.install, name));
+      for (const name of moved.reverse()) await movePayload(join(backup, name), join(context.install, name));
     } catch (rollbackError) {
       keepBackup = true;
       throw new Error(`后台切换失败且回滚未完成，原载荷保存在 ${backup}。`, { cause: new AggregateError([error, rollbackError]) });
