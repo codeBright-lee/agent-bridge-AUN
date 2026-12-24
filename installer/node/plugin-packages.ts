@@ -46,13 +46,16 @@ export async function restoreBoundPlugins(api: PluginApi, progress: Progress, no
   const ids = [...new Set(Object.values(bindings) as string[])];
   if (!ids.length) return;
   const { plugins } = await api.request<any>("/api/plugins");
+  const pending: string[] = [];
   for (const id of ids) {
     const known = defaults.find(plugin => plugin.id === id) ?? (officeIds.includes(id) ? { id, packageName: `agent-bridge-${id}` } : undefined);
     if (known) await ensurePlugin(api, progress, known, "原关联插件", noDesktopRestart && officeIds.includes(id));
-    else if (!plugins.some((plugin: any) => plugin.id === id && ["ready", "degraded"].includes(plugin.status))) throw new Error(`原关联插件 ${id} 需要先恢复，未自动下载未知来源。`);
+    else if (!plugins.some((plugin: any) => plugin.id === id && ["ready", "degraded"].includes(plugin.status))) pending.push(id);
   }
-  // AUN 首次启动时会跳过尚未安装的目标插件，补齐后必须重新连接原身份。
-  progress.status("原关联插件已恢复，正在重新连接原 AID；身份和历史记录保留。");
+  // AUN 会跳过缺失目标并保留绑定，未知来源不能猜包下载，也不能阻断主安装。
+  progress.status(pending.length
+    ? `原关联插件 ${pending.join("、")} 未找到可核验来源，保留原 AID 关联并继续安装；该插件待恢复。`
+    : "原关联插件已恢复，正在重新连接原 AID；身份和历史记录保留。");
   await api.request("/api/plugins/aun/stop", "POST", undefined, 180_000);
   await api.request("/api/plugins/aun/start", "POST", undefined, 180_000);
 }

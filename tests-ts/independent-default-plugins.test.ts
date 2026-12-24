@@ -211,19 +211,23 @@ test("恢复关联插件失败或来源不符时停止维护，不重新注册�
   }
 });
 
-test("没有原关联时不重启 AUN，未知关联插件不按名称自动下载", async () => {
+test("没有原关联时不重启 AUN，未知关联插件保留绑定并继续安装", async () => {
   const { restoreBoundPlugins } = require("../installer/node/plugin-packages");
   const api = { async request(path: string) {
     assert.equal(path, "/api/plugins/aun/identities");
     return { bindings: {} };
   } };
   await restoreBoundPlugins(api, { status() {} });
+  const calls: string[] = [], messages: string[] = [];
   api.request = async path => {
-    if (path === "/api/plugins/aun/identities") return { bindings: { "custom.agentid.cn": "custom" } };
-    assert.equal(path, "/api/plugins");
-    return { plugins: [] } as any;
+    calls.push(path);
+    if (path === "/api/plugins/aun/identities") return { bindings: { "codex-cli.agentid.cn": "codex-cli" } };
+    if (path === "/api/plugins") return { plugins: [] } as any;
+    return {};
   };
-  await assert.rejects(restoreBoundPlugins(api, { status() {} }), /custom.*恢复/);
+  await restoreBoundPlugins(api, { status: (message: string) => messages.push(message) });
+  assert.deepEqual(calls, ["/api/plugins/aun/identities", "/api/plugins", "/api/plugins/aun/stop", "/api/plugins/aun/start"]);
+  assert.match(messages.join("\n"), /codex-cli.*保留.*继续/);
 });
 
 test("默认插件卸载先检查依赖，成功后保留配置且可重复执行", async () => {
