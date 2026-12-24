@@ -87,6 +87,7 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
 }
 
 async function movePayload(source: string, target: string): Promise<void> {
+  // shortcut: 最多重试约 3 秒，持续占用时恢复旧后台并终止切换。
   for (let attempt = 0; ; attempt++) {
     try { await rename(source, target); return; }
     catch (error) {
