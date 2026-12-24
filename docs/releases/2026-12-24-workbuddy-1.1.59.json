@@ -14,9 +14,23 @@
     "filesMatched": 23
   },
   "host193": {
-    "status": "pending",
+    "status": "passed",
     "previousVersion": "1.1.55",
-    "policy": "auto-install"
+    "version": "1.1.59",
+    "policy": "auto-install",
+    "automaticUpgradeAt": "2026-12-24T11:44:46.787Z",
+    "ready": true,
+    "filesMatched": 23,
+    "sourceIntegrity": "sha512-K1s4RUWjBAtthKWEYUrvlDbJSRcvIaWSbkp1Btkcw/81QaiJmUsNmCO1zR7weWPrbTQ6b892ssemB1G6nC+wgA==",
+    "threadId": "thread-1798112783033-09fb-0849",
+    "batchId": "784b3576-8f48-4092-8c0e-892a5c025731",
+    "requestId": "task-ee3ace75-48e0-414f-af03-da0846c6246a",
+    "nativeSessionId": "96ffc140-a06c-42ff-9065-ff559fe4af56",
+    "expected": "WB193-e5bf9d380b22 106",
+    "nativeUserMessages": 1,
+    "nativeAssistantMessages": 1,
+    "aunReplies": 1,
+    "rollbackBackup": "C:\\Users\\molian\\.agent-bridge\\verification\\2026-12-24-workbuddy-1.1.59\\previous-1.1.55"
   },
   "diff": {
     "previousVersion": "1.1.55",
@@ -82,5 +96,20 @@
       "test": "1.1.46-test.20261114.1",
       "latest": "1.1.59"
     }
+  },
+  "releaseTag": {
+    "name": "agent-bridge-workbuddy@1.1.59",
+    "sourceCommit": "a073e9280782641d7830fe7718e19d95c7b330a7",
+    "annotated": true,
+    "pushed": true,
+    "remoteVerified": true
+  },
+  "status": "发布、registry 复核、.246 与 .193 真实验收全部通过",
+  "completedAt": "2026-12-24T11:48:33.112732+00:00",
+  "tests": {
+    "focusedPassed": 323,
+    "fullPassed": 4004,
+    "fullFailed": 0,
+    "skipped": 46
   }
 }

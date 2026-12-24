@@ -53,3 +53,11 @@ AUN 原生话题先调用 `agent/task/new`，再为 `agent/task/run` 签发入�
 真实闭环证据分别为 `246-installed-1.1.59-verified.json`、`246-test-intent-1.1.59.json`、`246-chat-read-1.1.59-first.json`、`246-third-call-and-record-paths.json`、`246-third-bound-native-session.json`、`246-third-native-closure-normalized.json`。最初只读诊断把界面的“已完成 11s”一并取出而未通过精确正文断言；按现有生产读取规则排除过程提示后通过，没有改变成功标准或重发任务。
 
 发布前再次查询 registry，最高正式版本仍为 `1.1.55`。`.193` 也是 `1.1.55 ready`，其 `23` 个发布文件与 registry 旧包逐一匹配并已备份；策略为 `auto-install`，发布者 `m2lihui` 和 WorkBuddy 已获既有信任。上述状态只表示发布前准备完成，后续发布与 `.193` 验收另存发布记录。
+
+## 最终结果
+
+同一 `1.1.59` tarball 已发布 npm，registry 版本、`latest`、完整性及全新缓存的隔离安装加载通过。正式附注标签已指向准确源码 `a073e928` 并推送，详见 `docs/releases/2026-12-24-workbuddy-1.1.59.md` 与同名 JSON。
+
+`.193` 于北京时间 `19:44:46` 自动升级为 `1.1.59 ready`，全部 `23` 个包文件和 npm 隐式锁文件来源完整性匹配。新话题 `thread-1798112783033-09fb-0849` 一次首轮请求完成，原生会话 `96ffc140-a06c-42ff-9065-ff559fe4af56` 的正确回复一次回到 AuN；未手工重复升级或重发消息。取证最初按显式 `package-lock.json` 路径读取未命中，随后只读核对实际存在的 `node_modules/.package-lock.json` 并验证完整性，没有因此改变远端安装。
+
+本次用户明确重试的三轮修复、`.246` 验收、npm 发布和 `.193` 升级验收已完成。未重跑其它插件真机巡检或长时间稳定性测试，不接管或释放其它每日巡检批次的锁。
