@@ -61,7 +61,7 @@ test("MSI 等待窗口接收实时下载详情，不依赖另一个下载窗口"
 
 test("在线下载脚本使用 npm 最新桌面并保留失败恢复和来源校验", async () => {
   const source = await readFile("installer/online-bootstrap.ps1", "utf8");
-  assert.match(source, /agent-bridge-desktop-win32-x64@latest/);
+  assert.match(source, /agent-bridge-desktop-win32-x64@stable/);
   assert.match(source, /--registry=https:\/\/registry\.npmjs\.org/);
   assert.match(source, /--ignore-scripts/);
   assert.match(source, /setup-build\.json/);
@@ -93,7 +93,7 @@ test("MSI 复用 Node.js 22.16+ 与 .NET 10，并将 .NET 作为不随卸载删�
   assert.match(build, /--self-contained", "false"/);
   assert.doesNotMatch(build, /--self-contained", "true"/);
   const project = await readFile("desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", "utf8");
-  assert.match(project, /<AppHostRelativeDotNet>dotnet-runtime<\/AppHostRelativeDotNet>/);
+  assert.match(project, /<AppHostRelativeDotNet>\.\.\/dotnet-runtime<\/AppHostRelativeDotNet>/);
   assert.match(project, /<AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global<\/AppHostDotNetSearch>/);
   assert.match(await readFile("desktop/AgentBridge.Desktop/DesktopUpdateRuntime.cs", "utf8"), /start\.Environment\["DOTNET_ROOT_X64"\]/);
 });
@@ -112,7 +112,7 @@ test("桌面归档实时下载后必须先校验再离线交给 npm", async () =
   assert.match(source, /Get-BootstrapProgressText/);
   assert.match(source, /下载速度|速度/);
   assert.match(source, /ContentLength/);
-  assert.match(source, /\/agent-bridge-desktop-win32-x64\/latest/);
+  assert.match(source, /\/agent-bridge-desktop-win32-x64\/stable/);
   assert.match(source, /AllowAutoRedirect = \$false/);
   assert.match(source, /Test-BootstrapArchive \$archive \$release.dist.integrity/);
   assert.match(source, /'--offline'/);

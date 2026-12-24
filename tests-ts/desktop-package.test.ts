@@ -14,7 +14,6 @@ async function fixture() {
   const source = "desktop/AgentBridge.Desktop/Program.cs";
   await writeFile(join(project, source), "桌面源码");
   const files = Object.fromEntries(["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"].map(name => [name, hash(name)]));
-  for (const name of ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "dotnet-runtime/dotnet.exe", "dotnet-runtime/host/fxr/10.0.16/hostfxr.dll", "dotnet-runtime/shared/Microsoft.NETCore.App/10.0.16/Microsoft.NETCore.App.runtimeconfig.json"]) files[name] = hash(name);
   for (const name of Object.keys(files)) {
     await mkdir(join(payload, name, ".."), { recursive: true });
     await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name);
@@ -40,16 +39,13 @@ test("桌面载荷校验源码、.NET 10 框架配置及全部文件哈希", asy
   } finally { await f.close(); }
 });
 
-test("正式桌面包兼容156更新器，并自带无需系统安装的运行时", async () => {
+test("正式桌面包不包含 .NET，系统缺少运行时由安装器单独准备", async () => {
   const { verifyDesktopPayload } = await load(), f = await fixture();
   try {
     assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).version, f.manifest.version);
-    for (const name of ["coreclr.dll", "dotnet-runtime/dotnet.exe"]) {
-      const digest = f.manifest.files[name]; delete f.manifest.files[name];
-      await rm(join(f.payload, name)); await f.save();
-      await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /兼容|运行时/);
-      f.manifest.files[name] = digest; await writeFile(join(f.payload, name), name); await f.save();
-    }
+    assert.equal(Object.keys(f.manifest.files).some(name => name.startsWith("dotnet-runtime/") || ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll"].includes(name)), false);
+    await writeFile(join(f.payload, "dotnet-runtime.zip"), "不允许的捆绑运行时");
+    await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /清单/);
   } finally { await f.close(); }
 });
 

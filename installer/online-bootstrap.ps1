@@ -335,8 +335,8 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
         New-Item -ItemType Directory $download | Out-Null
         [IO.File]::WriteAllText(([IO.Path]::Combine($download, 'package.json')), '{"name":"agent-bridge-online-download","version":"1.0.0","private":true}')
         $releaseFile = [IO.Path]::Combine($stage, 'latest.json')
-        Write-BootstrapStatus '正在查询 agent-bridge-desktop-win32-x64@latest。'
-        Invoke-BootstrapDownload 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/latest' $releaseFile
+        Write-BootstrapStatus '正在查询 agent-bridge-desktop-win32-x64@stable。'
+        Invoke-BootstrapDownload 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/stable' $releaseFile
         $release = [IO.File]::ReadAllText($releaseFile) | ConvertFrom-Json
         if ($release.name -ne 'agent-bridge-desktop-win32-x64' -or $release.version -notmatch '^\d+\.\d+\.\d+$') { throw 'npm 最新桌面元数据名称或版本无效。' }
         $expectedUrl = 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/-/agent-bridge-desktop-win32-x64-' + $release.version + '.tgz'

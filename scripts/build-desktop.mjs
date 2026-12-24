@@ -12,26 +12,6 @@ const run = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = data => createHash("sha256").update(data).digest("hex");
 const required = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
-const runtimeVersion = "10.0.16";
-const legacyRuntimeFiles = ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll"];
-const runtimeRequired = ["dotnet-runtime/dotnet.exe", "dotnet-runtime/host/fxr/" + runtimeVersion + "/hostfxr.dll", "dotnet-runtime/shared/Microsoft.NETCore.App/" + runtimeVersion + "/Microsoft.NETCore.App.runtimeconfig.json"];
-async function bundleRuntime(destination) {
-  const temporary = await mkdtemp(join(tmpdir(), "bridge-desktop-dotnet-"));
-  try {
-    const response = await fetch("https://builds.dotnet.microsoft.com/dotnet/Runtime/" + runtimeVersion + "/dotnet-runtime-" + runtimeVersion + "-win-x64.zip", { signal: AbortSignal.timeout(180_000) });
-    if (!response.ok) throw new Error("下载桌面运行时失败：" + response.status);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (createHash("sha512").update(bytes).digest("hex") !== "49d59abed15d08c1369a9b8b4441dc472ef95a915d38c0c1090d0b2d6b5fa9e430cf4e6a410629afeab54dac4b3b0d102ebcdc07ae3930f5954dcf8fe0c30858") throw new Error("桌面运行时官方归档校验失败。");
-    const archive = join(temporary, "runtime.zip"), runtime = join(destination, "dotnet-runtime");
-    await writeFile(archive, bytes);
-    if (process.platform === "win32") {
-      const code = "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:BRIDGE_RUNTIME_ARCHIVE, $env:BRIDGE_RUNTIME_OUTPUT)";
-      await run(join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(code, "utf16le").toString("base64")], { timeout: 120_000, env: { ...process.env, BRIDGE_RUNTIME_ARCHIVE: archive, BRIDGE_RUNTIME_OUTPUT: runtime } });
-    } else await run("7z", ["x", "-y", "-o" + runtime, archive], { timeout: 120_000 });
-    // 已发布的旧更新器要求这四个根目录文件，完整运行时供新 apphost 独立启动。
-    for (const name of legacyRuntimeFiles) await cp(name === "hostfxr.dll" ? join(runtime, "host/fxr", runtimeVersion, name) : join(runtime, "shared/Microsoft.NETCore.App", runtimeVersion, name), join(destination, name));
-  } finally { await rm(temporary, { recursive: true, force: true }); }
-}
 function safePath(base, name) {
   if (typeof name !== "string" || !name || name.includes("\\") || isAbsolute(name) || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("桌面清单存在无效路径。");
   return join(base, name);
@@ -72,7 +52,6 @@ export async function verifyDesktopPayload(project, directory, sourceCommit) {
   for (const name of Object.keys(manifest.files)) safePath(directory, name);
   for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
   if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少桌面程序文件。");
-  if ([...legacyRuntimeFiles, ...runtimeRequired].some(name => !manifest.files[name])) throw new Error("桌面载荷缺少旧更新器兼容文件或独立运行时。");
   const runtimeConfig = JSON.parse(await readFile(join(directory, "agent-bridge-desktop.runtimeconfig.json"), "utf8"));
   const frameworks = [runtimeConfig.runtimeOptions?.framework, ...(runtimeConfig.runtimeOptions?.frameworks ?? [])].filter(Boolean);
   if (!frameworks.some(item => item.name === manifest.runtime.framework && item.version === manifest.runtime.minimumVersion)) throw new Error("桌面 .NET 运行时配置与清单不一致。");
@@ -97,7 +76,6 @@ async function main() {
   const dotnet = options.dotnet ?? "dotnet";
   const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "false", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
   if (result.stdout) process.stdout.write(result.stdout);
-  await bundleRuntime(destination);
   const maintenance = await mkdtemp(join(tmpdir(), "bridge-desktop-maintenance-"));
   try {
     await run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "--project", join(root, "tsconfig.installer.json"), "--outDir", maintenance], { cwd: root, timeout: 120_000 });

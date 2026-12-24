@@ -48,7 +48,7 @@ export async function buildDesktopNpm(project, desktop, output, sourceCommit, po
   }
   const metadata = {
     name: "agent-bridge-desktop-win32-x64", version: manifest.version,
-    description: "Agent Bridge Windows x64 桌面程序及配套维护命令；兼容旧版自动更新并包含 .NET 10。",
+    description: "Agent Bridge Windows x64 桌面程序及配套维护命令；.NET 10 Runtime 由安装器单独准备。",
     os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", ...(portableManifest ? ["setup.zip"] : []), "README.md"],
     publishConfig: { access: "public", registry: "https://registry.npmjs.org" },
     repository: { type: "git", url: "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
@@ -56,7 +56,7 @@ export async function buildDesktopNpm(project, desktop, output, sourceCommit, po
     agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", runtime: manifest.runtime, sourceCommit, ...(portableManifest ? { onlineSetup: "setup.zip" } : {}) }
   };
   await writeFile(join(output, "package.json"), JSON.stringify(metadata, null, 2) + "\n");
-  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包的 payload/ 包含桌面 EXE、应用 DLL、Avalonia 和同版本维护命令；包含经过微软官方 SHA-512 校验的私有 .NET 10 Runtime，以及旧更新器所需的兼容文件；未安装系统 .NET 的旧用户也可直接更新。setup.zip 提供在线首次安装所需的维护模块、手机共享、生产依赖和辅助程序。由在线 MSI 或桌面更新器下载、校验，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。Node.js 由在线安装器复用 22.16.0 及以上版本，缺少时才从官方网站下载。\n\n日常桌面更新仍只切换 payload/，沿用首次安装的 Node、共享配套、身份与后台目录，本过渡版在启动下一版本前，将已有运行时保留到独立目录；后续通过 stable 入口更新精简桌面，latest 保留给旧更新器。首次安装请使用本工程在线 Windows 安装包，安装时下载最新桌面后继续原安装向导；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
+  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包的 payload/ 包含桌面 EXE、应用 DLL、Avalonia 和同版本维护命令，不包含 .NET 10 Runtime。首次安装由在线 MSI 检测现有 .NET 10；缺少时单独下载并校验到安装目录，身份、后台目录和桌面更新均复用该独立运行时。setup.zip 提供在线首次安装所需的维护模块、手机共享、生产依赖和辅助程序。由在线 MSI 或桌面更新器下载、校验，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。Node.js 由在线安装器复用 22.16.0 及以上版本，缺少时才从官方网站下载。\n\n日常桌面更新仍只切换 payload/，沿用首次安装的 Node、共享配套、身份与后台目录，桌面更新沿用首次安装的 Node、共享配套、身份、后台目录和独立 .NET 运行时。首次安装请使用本工程在线 Windows 安装包，安装时下载稳定桌面后继续原安装向导；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
   return metadata;
 }
 
