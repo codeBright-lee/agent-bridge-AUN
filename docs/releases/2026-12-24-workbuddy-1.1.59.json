@@ -1,0 +1,86 @@
+{
+  "sourceCommit": "a073e9280782641d7830fe7718e19d95c7b330a7",
+  "package": "agent-bridge-workbuddy",
+  "previousVersion": "1.1.55",
+  "version": "1.1.59",
+  "integrity": "sha512-K1s4RUWjBAtthKWEYUrvlDbJSRcvIaWSbkp1Btkcw/81QaiJmUsNmCO1zR7weWPrbTQ6b892ssemB1G6nC+wgA==",
+  "sha256": "28a6636bcea5dc11a22fb724dc72247795ff3874f78c0fd2cbfabbda31dd6080",
+  "publication": "registry 与隔离安装复核通过",
+  "host246": {
+    "status": "passed",
+    "threadId": "thread-1798112057238-98de-2d2e",
+    "nativeSessionId": "972b9940-9488-4132-85e1-3687486bb865",
+    "requestId": "task-2556e83e-668b-4e56-8763-c1de749c8838",
+    "filesMatched": 23
+  },
+  "host193": {
+    "status": "pending",
+    "previousVersion": "1.1.55",
+    "policy": "auto-install"
+  },
+  "diff": {
+    "previousVersion": "1.1.55",
+    "version": "1.1.59",
+    "sourceCommit": "a073e9280782641d7830fe7718e19d95c7b330a7",
+    "previousReleaseTag": "agent-bridge-workbuddy@1.1.55",
+    "previousTagCommit": "9b2ff18f179438e0750cacde065f84bff5a22cbe",
+    "changed": [
+      {
+        "file": "README.md",
+        "change": "modified"
+      },
+      {
+        "file": "dist/src-ts/agent-interaction.js",
+        "change": "modified"
+      },
+      {
+        "file": "dist/src-ts/plugins/agent-task-ability.js",
+        "change": "modified"
+      },
+      {
+        "file": "dist/src-ts/plugins/desktop-runtime.js",
+        "change": "modified"
+      },
+      {
+        "file": "dist/src-ts/plugins/workbuddy/cdp-client.js",
+        "change": "modified"
+      },
+      {
+        "file": "dist/src-ts/plugins/workbuddy/index.js",
+        "change": "modified"
+      },
+      {
+        "file": "package.json",
+        "change": "modified"
+      },
+      {
+        "file": "plugin.json",
+        "change": "modified"
+      }
+    ],
+    "sourceDiff": [
+      "packages/workbuddy/README.md",
+      "packages/workbuddy/package.json",
+      "packages/workbuddy/plugin.json",
+      "plugins/workbuddy/plugin.json",
+      "src-ts/agent-interaction.ts",
+      "src-ts/plugins/agent-task-ability.ts",
+      "src-ts/plugins/desktop-runtime.ts",
+      "src-ts/plugins/workbuddy/cdp-client.ts",
+      "src-ts/plugins/workbuddy/index.ts"
+    ]
+  },
+  "registry": {
+    "verifiedAt": "2026-12-24T11:43:13.813714+00:00",
+    "version": "1.1.59",
+    "integrity": "sha512-K1s4RUWjBAtthKWEYUrvlDbJSRcvIaWSbkp1Btkcw/81QaiJmUsNmCO1zR7weWPrbTQ6b892ssemB1G6nC+wgA==",
+    "sha256": "28a6636bcea5dc11a22fb724dc72247795ff3874f78c0fd2cbfabbda31dd6080",
+    "allFilesMatch": true,
+    "files": 23,
+    "isolatedInstall": "/tmp/ab-wb-1224/registry-install-1.1.59-fresh",
+    "distTags": {
+      "test": "1.1.46-test.20261114.1",
+      "latest": "1.1.59"
+    }
+  }
+}
