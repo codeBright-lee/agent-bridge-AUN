@@ -276,6 +276,16 @@ test("DSH 初始页面探测超时后立即退出，不继续轮询失效连接"
   } finally { client.close(); }
 });
 
+test("DSH 等待会话标识超时时准确报告就绪状态", async () => {
+  const client = new DshCdpClient({ connectionTimeoutMs: 30,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => { const socket = new FakeWebSocket(); socket.state.sessionId = ""; return socket as unknown as WebSocket; } });
+  try {
+    await assert.rejects(client.connect(), /DSH 桌面会话标识未就绪/);
+    assert.equal(client.connected(), false);
+  } finally { client.close(); }
+});
+
 test("DSH 原生问题立即回传选项，保留原任务且不等待回复超时", async () => {
   class QuestionWebSocket extends FakeWebSocket {
     questionShown = false;

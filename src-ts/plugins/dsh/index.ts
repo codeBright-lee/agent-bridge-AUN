@@ -6,7 +6,7 @@ import { resolveDshPaths } from "../../dsh-paths";
 import type { ModelProviderRequest, PluginContext, PluginHealth, PluginDeactivateOptions } from "../../plugin";
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch, type DesktopRuntime } from "../desktop-runtime";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -71,7 +71,7 @@ export class DshPlugin {
   protected port = 9226;
   private queue: Promise<unknown> = Promise.resolve();
   private recovery?: Promise<void>;
-  private recoveryTimer?: NodeJS.Timeout;
+  private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
   private recoveryFailureLogged = false;
   protected context?: DshPluginContext;
   private readonly recoveryIntervalMs: number;
@@ -108,7 +108,7 @@ export class DshPlugin {
 
   constructor(private readonly options: DshPluginOptions = {}) {
     this.manifest = options.manifest ?? dshManifest;
-    this.recoveryIntervalMs = options.recoveryIntervalMs ?? 5_000;
+    this.recoveryIntervalMs = options.recoveryIntervalMs ?? 30_000;
   }
 
   async activate(context: DshPluginContext): Promise<void> {
@@ -186,10 +186,10 @@ export class DshPlugin {
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
-    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
-    this.recoveryTimer = undefined;
     this.status = "failed";
     this.message = "插件正在停止";
+    await this.recoveryWatch?.stop();
+    this.recoveryWatch = undefined;
     if (_reason !== "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     await this.queue;
     if (this.recovery) await this.recovery.catch(() => undefined);
@@ -347,17 +347,18 @@ export class DshPlugin {
   }
 
   private startRecoveryWatch(): void {
-    if (this.recoveryTimer) return;
-    this.recoveryTimer = setInterval(() => {
-      if (this.status === "failed" || !this.client || this.client.connected() || this.recovery || this.activeRequests) return;
-      // 用户关闭桌面后保持离线，消息处理仍通过 ensureConnected 按需启动。
-      this.status = "degraded";
-      this.message = this.message || "DSH CDP 已断开，收到消息后将按需连接或启动桌面";
-    }, this.recoveryIntervalMs);
-    this.recoveryTimer.unref();
+    if (this.recoveryWatch) return;
+    this.recoveryWatch = startDesktopRecoveryWatch({
+      eligible: () => this.manifest.id === "dsh" && process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client && this.status !== "failed" && !!this.client && !this.client.connected() && !this.recovery && !this.activeRequests && !this.pendingSessions.size,
+      executable: () => findWindowsExecutable("DeepSeek Harness.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined),
+      enqueue: work => this.enqueue(work),
+      recover: () => this.ensureConnected(true),
+      onError: error => this.context?.logger?.warn?.("DSH 桌面自动恢复检查失败", { error: errorDetails(error) }),
+      intervalMs: this.recoveryIntervalMs,
+    });
   }
 
-  private async ensureConnected(): Promise<void> {
+  private async ensureConnected(automatic = false): Promise<void> {
     if (!this.client || this.status === "failed") throw new Error(this.message || "DSH 插件未就绪");
     if (this.client.connected()) {
       try {
@@ -378,7 +379,7 @@ export class DshPlugin {
       this.recovery = (async () => {
         try {
           client.close();
-          await this.connectOrStart();
+          await this.connectOrStart(automatic);
           if (this.status === "failed") { client.close(); return; }
           this.status = "ready";
           this.message = "";
@@ -399,12 +400,13 @@ export class DshPlugin {
     if (this.status !== "ready" || !this.client.connected()) throw new Error(this.message || "DSH CDP 连接恢复失败");
   }
 
-  private async connectOrStart(): Promise<void> {
+  private async connectOrStart(automatic = false): Promise<void> {
     try { await this.client!.connect(); }
     catch (error) {
       const details = errorDetails(error);
+      if (automatic && !isDesktopCdpUnavailable(error)) throw error;
       const occupied = /DSH CDP \/json HTTP [45]\d{2}|未找到 DSH 桌面会话页/.test(details);
-      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !/ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET/.test(details) && !occupied) throw error;
+      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !/ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET/.test(details) && !occupied && !(automatic && isDesktopCdpUnavailable(error))) throw error;
       this.autoStartAttempted = true;
       try { await this.startDesktop(error); }
       finally { this.autoStartAttempted = false; }
@@ -420,8 +422,9 @@ export class DshPlugin {
     const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
     const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
     if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面"));
-    const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
+    const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 60_000;
     const preferredPort = this.preferredPort;
+    const startedAt = Date.now();
     await (this.context?.desktop ?? { recover: recoverDesktop }).recover({
       executable, preferredPort, ownedProcess: this.ownedProcess,
       args: port => ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
@@ -440,6 +443,7 @@ export class DshPlugin {
       onProcess: child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); },
       signal: this.context?.signal,
     });
+    this.context?.logger?.info?.("DSH 桌面 CDP 会话已就绪", { port: this.port, elapsedMs: Date.now() - startedAt });
   }
 
 }

@@ -229,7 +229,7 @@ export class DshCdpClient implements DshDesktopClient {
         socket.onmessage = event => this.onMessage(String(event.data));
       });
       await this.cdp("Runtime.enable");
-      await this.waitForState(state => Boolean(state.sessionId), "DSH 桌面会话输入框未就绪", this.connectionTimeoutMs);
+      await this.waitForState(state => Boolean(state.sessionId), "DSH 桌面会话标识未就绪", this.connectionTimeoutMs);
     } catch (error) {
       this.close();
       throw error;

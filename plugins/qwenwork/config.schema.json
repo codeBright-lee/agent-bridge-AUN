@@ -13,7 +13,7 @@
     "desktopChannel": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$", "default": "stable" },
     "language": { "type": "string", "pattern": "^[A-Za-z0-9-]+$", "default": "zh-CN" },
     "executablePath": { "type": "string", "description": "QwenWorkCN.exe 路径，失效时自动查找新版本" },
-    "autoStart": { "type": "boolean", "default": true, "description": "激活或收到消息时，CDP 未连接则启动千问办公；定时检查不启动桌面" },
+    "autoStart": { "type": "boolean", "default": true, "description": "收到消息时按需启动；已有桌面进程的 CDP 断开时空闲恢复" },
     "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 60000, "description": "等待千问冷启动及主窗口输入框就绪的超时毫秒数" },
     "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000 },
     "relayTarget": { "type": "string", "enum": ["dsh"], "description": "将文本原样中继到 DSH，不调用千问 CDP" }

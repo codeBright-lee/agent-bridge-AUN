@@ -1,4 +1,4 @@
-import { launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
+import { errorHasCode, isWindowsExecutableRunning, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -20,6 +20,44 @@ export interface DesktopRecoveryRequest<T> {
 export interface DesktopRuntime {
   recover<T>(request: DesktopRecoveryRequest<T>): Promise<T>;
   retain(executable: string, port: number): Promise<void>;
+}
+
+export function isDesktopCdpUnavailable(error: unknown): boolean {
+  if (["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"].some(code => errorHasCode(error, code) || String(error).includes(code))) return true;
+  const seen = new Set<object>();
+  let current = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if ((current as { name?: unknown }).name === "TimeoutError" || /无法连接千问办公 CDP .*TimeoutError/.test(String(current))) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+export function startDesktopRecoveryWatch(options: {
+  eligible(): boolean;
+  executable(): Promise<string | undefined>;
+  enqueue(work: () => Promise<void>): Promise<void>;
+  recover(): Promise<void>;
+  onError(error: unknown): void;
+  intervalMs?: number;
+}): { check(): Promise<void>; stop(): Promise<void> } {
+  let stopped = false;
+  let checking: Promise<void> | undefined;
+  const check = (): Promise<void> => {
+    if (stopped || !options.eligible()) return Promise.resolve();
+    if (checking) return checking;
+    checking = options.enqueue(async () => {
+      if (stopped || !options.eligible()) return;
+      const executable = await options.executable();
+      if (!executable || stopped || !options.eligible() || !await isWindowsExecutableRunning(executable)) return;
+      if (!stopped && options.eligible()) await options.recover();
+    }).catch(options.onError).finally(() => { checking = undefined; });
+    return checking;
+  };
+  const timer = setInterval(() => { void check(); }, options.intervalMs ?? 30_000);
+  timer.unref();
+  return { check, stop: async () => { stopped = true; clearInterval(timer); await checking; } };
 }
 
 /** 新后台和独立插件共用的恢复流程，旧后台也能通过插件更新获得修复。 */

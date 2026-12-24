@@ -12,7 +12,7 @@ import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { readQwenInstalledVersion } from "./installed-version";
-import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch, type DesktopRuntime } from "../desktop-runtime";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createQwenworkAbilities } from "./ability";
@@ -175,6 +175,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private readonly healthIntervalMs: number;
   private readonly restartDesktopHook?: () => Promise<void>;
   private healthTimer?: NodeJS.Timeout;
+  private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
   private recovery?: Promise<void>;
   private context?: PluginContext;
   private desktopLayouts?: DesktopLayoutsContext;
@@ -425,6 +426,13 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.state = startupError ? "degraded" : "ready";
       this.message = startupError;
       this.startHealthWatch();
+      this.recoveryWatch = startDesktopRecoveryWatch({
+        eligible: () => process.platform === "win32" && !this.injectedClient && !this.relayTarget && this.canStartDesktop() && !this.stopped && !this.busy && !this.recovery && !this.pendingAbilityTask && !!this.client && !this.client.connected() && !this.client.pendingInteractionSessionId?.(),
+        executable: () => findWindowsExecutable("QwenWorkCN.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined),
+        enqueue: work => this.enqueue(work),
+        recover: () => this.reconnect(true),
+        onError: error => this.context?.logger?.error(`千问桌面自动恢复检查失败：${error instanceof Error ? error.message : String(error)}`),
+      });
       void this.checkHealth();
     } catch (error) {
       this.state = "failed";
@@ -436,6 +444,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   async deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void> {
+    this.stopped = true;
+    await this.recoveryWatch?.stop();
+    this.recoveryWatch = undefined;
     const reloadDesktop = !options?.preserveDesktop && reason === "reload" && Boolean(this.client) && !this.relayTarget;
     if (reason !== "reload" && !options?.preserveDesktop) {
       await terminateOwnedProcess(this.ownedProcess);
@@ -781,7 +792,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.stopped) throw new Error("qwenwork 插件未就绪");
   }
 
-  private async reconnect(): Promise<void> {
+  private async reconnect(automatic = false): Promise<void> {
     if (this.recovery) return this.recovery;
     if (this.stopped) return;
     const client = this.client;
@@ -793,6 +804,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       try { await client.connect(); }
       catch (first) {
         if (this.stopped) { client.close(); return; }
+        if (automatic && !isDesktopCdpUnavailable(first)) throw first;
         if (!this.canStartDesktop()) throw first;
         this.context?.logger?.info("千问 CDP 重连失败，准备重启桌面", { error: first instanceof Error ? first.message : String(first) });
         try { await this.startDesktop(client); }
@@ -801,6 +813,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         }
       }
       await this.verifyConnection(client);
+      if (this.stopped) { client.close(); return; }
+      if (automatic && !this.busy) {
+        const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined);
+        if (executable && !this.stopped && !this.busy) await (this.context?.desktop ?? { retain: retainDesktop }).retain(executable, this.activeCdpPort!);
+      }
       if (this.stopped) { client.close(); return; }
       this.state = "ready";
       this.message = "";

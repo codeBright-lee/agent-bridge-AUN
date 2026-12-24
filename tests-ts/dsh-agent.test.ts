@@ -353,6 +353,46 @@ test("DSH autoStart=false 时 CDP 端口拒绝后不启动桌面", async () => {
   }
 });
 
+test("DSH 冷启动超过三十秒时仍等待同一次启动", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const readyAt = Date.now() + 35_000;
+  let launches = 0;
+  t.mock.method(desktopLaunch, "findWindowsExecutable", async () => "DSH.exe");
+  const plugin = new DshPlugin() as any;
+  plugin.client = { connect: async () => { if (Date.now() < readyAt) throw new Error("会话尚未就绪"); } };
+  plugin.context = { config: {}, desktop: { recover: async (request: any) => {
+    launches++;
+    return desktopLaunch.waitFor(request.connect, request.timeoutMs, 250);
+  } } };
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const started = plugin.startDesktop(new Error("ECONNREFUSED"));
+    void started.catch(() => undefined);
+    while (!launches) await new Promise<void>(resolve => setImmediate(resolve));
+    for (let second = 0; second < 40; second++) {
+      t.mock.timers.tick(1000);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    await started;
+    assert.equal(launches, 1);
+  } finally { Object.defineProperty(process, "platform", platform); }
+});
+
+test("DSH 显式配置启动等待时间时保留配置值", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  let timeoutMs = 0;
+  t.mock.method(desktopLaunch, "findWindowsExecutable", async () => "DSH.exe");
+  const plugin = new DshPlugin() as any;
+  plugin.client = { connect: async () => undefined };
+  plugin.context = { config: { startupTimeoutMs: 12_000 }, desktop: { recover: async (request: any) => { timeoutMs = request.timeoutMs; } } };
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await plugin.startDesktop(new Error("ECONNREFUSED"));
+    assert.equal(timeoutMs, 12_000);
+  } finally { Object.defineProperty(process, "platform", platform); }
+});
+
 test("DSH 已运行但未开放 CDP 时清理旧实例并同步实际端口", async t => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-existing-desktop-"));
   const executable = join(directory, "DeepSeek Harness.exe");

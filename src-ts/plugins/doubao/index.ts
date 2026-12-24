@@ -12,7 +12,7 @@ import { resolveRuntimePort, type ModelProviderRequest, type PluginAbility, type
 import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
-import { recoverDesktop, retainDesktop } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
 import { createDoubaoAbilities } from "./ability";
@@ -258,7 +258,8 @@ export class DoubaoPlugin {
   constructor(private readonly injectedClient?: DoubaoClient) {}
 
   private disposer?: () => void;
-  private reconnect?: () => Promise<void>;
+  private reconnect?: (automatic?: boolean) => Promise<void>;
+  private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
   private ownedProcess?: ManagedDesktopProcess;
   private preferredCdpPort = 9227;
   private activeCdpPort = 9227;
@@ -318,10 +319,11 @@ export class DoubaoPlugin {
       client: () => this.client,
     });
     this.sessionOperations = this.client.createSession && this.client.complete ? ["new"] : [];
-    this.reconnect = async () => {
+    this.reconnect = async (automatic = false) => {
       let executable: string | undefined;
       try { await this.client!.connect(); }
       catch (first) {
+        if (automatic && !isDesktopCdpUnavailable(first)) throw first;
         if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
           if (!isRecoverableCdpError(first) && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
@@ -360,12 +362,21 @@ export class DoubaoPlugin {
       } else await this.reconnect();
       if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
       this.state = "ready"; if (this.client.connected()) this.message = "";
+      this.recoveryWatch = startDesktopRecoveryWatch({
+        eligible: () => process.platform === "win32" && context.config.autoStart !== false && !this.injectedClient && this.state === "ready" && !this.pending && !this.pendingAbilityTask && !this.sandboxRecovery && !!this.client && !this.client.connected() && !this.client.pendingInteractionSessionId?.(),
+        executable: () => findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined),
+        enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
+        recover: () => this.reconnect!(true),
+        onError: error => context.logger?.warn?.(`豆包桌面自动恢复检查失败：${errorDetails(error)}`),
+      });
     } catch (error) {
       this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;
     }
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
+    await this.recoveryWatch?.stop();
+    this.recoveryWatch = undefined;
     if (_reason !== "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     await this.queue;
     this.taskAbilities.reset();

@@ -18,7 +18,7 @@ import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../se
 import { errorHasCode, terminateOwnedProcess, readWindowsExecutableVersion, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
-import { recoverDesktop, retainDesktop } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
@@ -125,7 +125,8 @@ export class WorkbuddyPlugin {
   private collaborationCallbacks?: import("./collaboration-tools").WorkbuddyCollaborationCallbacks;
   private collaborationSuppression = 0;
   private process?: ManagedDesktopProcess;
-  private reconnect?: () => Promise<void>;
+  private reconnect?: (automatic?: boolean) => Promise<void>;
+  private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
   private cliPath?: string;
   private model?: string;
   private transport: Transport = "auto";
@@ -266,10 +267,19 @@ export class WorkbuddyPlugin {
       if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) throw new Error("积分领取时间无效");
       this.scheduleDailyPoints(hour, minute);
     }
+    this.recoveryWatch = startDesktopRecoveryWatch({
+      eligible: () => process.platform === "win32" && config.autoStart !== false && !this.options.client && this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && !this.pending && !this.pendingAbilityTask && !!this.client && !this.client.connected() && !this.client.pendingInteractionSessionId?.(),
+      executable: async () => findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath),
+      enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
+      recover: () => this.reconnect!(true),
+      onError: error => context.logger.warn(`WorkBuddy 桌面自动恢复检查失败：${errorDetails(error)}`),
+    });
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.dailyPointsActive = false;
+    await this.recoveryWatch?.stop();
+    this.recoveryWatch = undefined;
     if (this.dailyPointsTimer) clearTimeout(this.dailyPointsTimer);
     this.dailyPointsTimer = undefined;
     await this.queue;
@@ -846,11 +856,11 @@ export class WorkbuddyPlugin {
       }
       if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await (this.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
     };
-    this.reconnect = async () => {
+    this.reconnect = async (automatic = false) => {
       try { await this.client!.connect(); }
       catch (error) {
-        // 只有调试端口拒绝连接才重新启动；页面或协议错误不得触碰桌面进程。
-        if (!errorHasCode(error, "ECONNREFUSED")) throw error;
+        // 页面或协议错误不得触碰桌面进程。
+        if (automatic ? !isDesktopCdpUnavailable(error) : !errorHasCode(error, "ECONNREFUSED")) throw error;
         await connectOrLaunch(process.platform === "win32");
       }
     };
