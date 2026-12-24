@@ -43,6 +43,26 @@ test("MSI 在卸载旧版之前使用本次源码的 Node 任务兼容入口", a
   assert.doesNotMatch(wxs, /Schedule="afterInstallExecute"|IgnoreRemoveFailure="yes"/);
 });
 
+test("Windows 构建的 MSI 保留兼容脚本原文，不将 XML 实体交给 Node", { skip: process.platform !== "win32" || !process.env.MAB_WIX_EXE, timeout: 120_000 }, async () => {
+  assert.ok(process.env.TMPDIR);
+  const root = await mkdtemp(join(process.env.TMPDIR, "msi-script-")), msi = join(root, "test.msi"), target = join(root, "target.txt");
+  const execute = promisify(execFile);
+  try {
+    await execute(process.execPath, ["scripts/build-installer.mjs", "--source-commit", "a".repeat(40), "--installer-version", "0.0.1", "--native-helper", process.env.MAB_INSTALLER_NATIVE_HELPER ?? resolve("installer/native/windows-host.exe"), "--wix", process.env.MAB_WIX_EXE!, "--output", msi], {
+      timeout: 90_000, windowsHide: true, env: { ...process.env, DOTNET_ROLL_FORWARD: "Major" }
+    });
+    const query = join(root, "read-target.js");
+    // 直接读取编译后的 MSI，覆盖 WiX 变量替换和 XML 解析之间的边界。
+    await writeFile(query, `var db=new ActiveXObject('WindowsInstaller.Installer').OpenDatabase(WScript.Arguments.Item(0),0);var view=db.OpenView("SELECT \`Target\` FROM \`CustomAction\` WHERE \`Action\`='PrepareLegacyStartup'");view.Execute();var row=view.Fetch();if(!row)WScript.Quit(1);var stream=new ActiveXObject('ADODB.Stream');stream.Type=2;stream.Charset='utf-8';stream.Open();stream.WriteText(row.StringData(1));stream.SaveToFile(WScript.Arguments.Item(1),2);stream.Close();`);
+    await execute(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cscript.exe"), ["//Nologo", query, msi, target], { windowsHide: true, timeout: 30_000 });
+    const actual = (await readFile(target, "utf8")).replace(/^\uFEFF/, "");
+    const { buildUpgradeTaskScript } = await load();
+    const script = await buildUpgradeTaskScript(resolve("."));
+    assert.doesNotMatch(actual, /&(?:apos|gt|lt|quot|amp);/, "Node 不能执行残留的 XML 实体");
+    assert.equal(actual, `run-hidden "[BRIDGE_ACTION_ROOT]runtime\\node.exe" -e "${script}" "[BRIDGE_ACTION_ROOT]."`);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 async function upgradeAction() {
   const wxs = await readFile("installer/Product.wxs", "utf8");
   const action = wxs.match(/<CustomAction Id="PreserveBridgePayload"[^>]*ExeCommand="([^"]*)"[^>]*\/>/);

@@ -85,7 +85,8 @@ async function main() {
     const fragmentPath = join(work, "NodePayload.wxs"); await writeFile(fragmentPath, fragment);
     const upgradeTaskScript = await buildUpgradeTaskScript(root);
     await mkdir(dirname(destination), { recursive: true });
-    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${resolve(options["native-helper"])}`, "-d", `MsiProgressPath=${msiProgress}`, "-d", `UpgradeTaskScript=${escape(upgradeTaskScript)}`, "-d", "DesktopEnabled=1", "-d", "OnlineDesktop=1", "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
+    // WiX 变量在 XML 解析后注入，实体编码会原样进入 MSI 命令。
+    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${resolve(options["native-helper"])}`, "-d", `MsiProgressPath=${msiProgress}`, "-d", `UpgradeTaskScript=${upgradeTaskScript}`, "-d", "DesktopEnabled=1", "-d", "OnlineDesktop=1", "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
     console.log(JSON.stringify({ file: destination, msiSha256: digest(await readFile(destination)), files, packaging: "msi-bootstrap", installerVersion: version, sourceCommit: options["source-commit"] }, null, 2));
   } finally { await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
 }
