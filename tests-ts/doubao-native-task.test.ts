@@ -325,12 +325,15 @@ test("豆包快速回复授权面板先返回题干选项，明确选择后复�
   assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
 });
 
-test("豆包 1016 沙箱初始化授权调用原生界面动作并继续原任务", async () => {
+for (const actionType of [1016, 1023, 1024]) test(`豆包 ${actionType} 授权调用原生界面动作并继续原任务`, async () => {
   const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
-    scene: 6, status: 1, decision_context: { title: "允许初始化虚拟桌面吗？" },
-    items: [{ text: "允许本次", action_type: 1016, schema_payload: JSON.stringify({ client_option: { scene: 6, params: { authorization_id: "authorization-1" } }, tool_call_id: "pip-call" }) }],
+    scene: actionType === 1016 ? 6 : 10, status: 1, decision_context: { title: "允许使用桌面吗？" },
+    items: (actionType === 1016 ? [1016] : [1024, 1023]).map(type => ({ text: type === 1024 ? "拒绝" : "允许", action_type: type, schema_payload: JSON.stringify({
+      client_option: { scene: 6, params: { authorization_id: "authorization-1" } }, tool_call_id: "pip-call",
+      server_option: { scene: 6, callback_id: "callback-1", params: { approve: type === 1023 } },
+    }) })),
   } } };
-  const nativeItem = { ...block.content.quick_reply_block.items[0] };
+  const nativeItems = block.content.quick_reply_block.items.map((item: any) => ({ ...item }));
   let submitted = 0, resolved = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -342,11 +345,11 @@ test("豆包 1016 沙箱初始化授权调用原生界面动作并继续原任�
   const button: any = {};
   let wrapped = 0;
   button["__reactFiber$native-action"] = {
-    memoizedProps: { items: [nativeItem], onAction: async () => { wrapped++; } },
+    memoizedProps: { items: nativeItems, onAction: async () => { wrapped++; } },
     return: {
-      memoizedProps: { items: [nativeItem], onAction: async (item: any) => {
+      memoizedProps: { items: nativeItems, onAction: async (item: any) => {
         submitted++;
-        assert.equal(item.action_type, 1016);
+        assert.equal(item.action_type, actionType);
         assert.equal(JSON.parse(item.schema_payload).client_option.params.authorization_id, "authorization-1");
         release();
         return { handled: true, settleCard: true };
@@ -361,7 +364,7 @@ test("豆包 1016 沙箱初始化授权调用原生界面动作并继续原任�
   const interaction = JSON.parse(page.window.__mab_doubao_result).interaction;
   start(page, "pip-chat", "确认", { mode: "task-bound", response: {
     requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
-    sessionId: interaction.sessionId, optionId: interaction.options[0].optionId, responseId: "choice-one",
+    sessionId: interaction.sessionId, optionId: interaction.options[block.content.quick_reply_block.items.findIndex((item: any) => item.action_type === actionType)].optionId, responseId: "choice-one",
   } });
   for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已初始化"); i++) await new Promise(setImmediate);
   assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "虚拟桌面已初始化，原任务继续");
@@ -371,10 +374,10 @@ test("豆包 1016 沙箱初始化授权调用原生界面动作并继续原任�
   assert.equal(page.sent.length, 1);
 });
 
-for (const receipt of [undefined, { handled: true, settleCard: false }, { handled: false, settleCard: true }]) test(`豆包 1016 原生授权回执 ${JSON.stringify(receipt)} 不被视作完成且不重复执行`, async () => {
+for (const actionType of [1016, 1023, 1024]) for (const receipt of [undefined, { handled: true, settleCard: false }, { handled: false, settleCard: true }]) test(`豆包 ${actionType} 原生授权回执 ${JSON.stringify(receipt)} 不被视作完成且不重复执行`, async () => {
   const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
     scene: 6, status: 1, decision_context: { title: "允许初始化虚拟桌面吗？" },
-    items: [{ text: "允许本次", action_type: 1016, schema_payload: '{"tool_call_id":"pip-call"}' }],
+    items: [{ text: "允许本次", action_type: actionType, schema_payload: '{"tool_call_id":"pip-call"}' }],
   } } };
   let submitted = 0;
   const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });

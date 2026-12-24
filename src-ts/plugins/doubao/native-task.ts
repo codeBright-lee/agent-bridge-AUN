@@ -290,7 +290,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         const index = /^[1-9]\d*$/.test(text) ? Number(text) - 1 : items.findIndex(item => item.text === text);
         const item = items[index];
         if (!item) { show(); return; }
-        const native = item.action_type === 1016 ? nativeAction(item) : undefined;
+        const native = [1016, 1023, 1024].includes(item.action_type) ? nativeAction(item) : undefined;
         const actions = native ? undefined : Object.values(load('cua_file_permission_elevation_action_submit_failed')).find(value => Array.isArray(value) && value.every(action => typeof action.type === 'number'));
         const action = actions?.find(action => action.type === item.action_type);
         if (!native && typeof action?.execute !== 'function') throw Error('DOUBAO_INTERACTION_DESKTOP_REQUIRED：选项“' + item.text + '”需要在豆包桌面完成文件选择或授权（动作 ' + item.action_type + '），原任务已保留，未自动选择');
