@@ -1,0 +1,154 @@
+{
+  "recordedAt": "2026-12-24T05:35:30.024533+00:00",
+  "scope": "用户手动追加的 WorkBuddy 桌面重启按钮修复；当天巡检批次此前已 blocked 收尾，本轮未重复领取批次、未重发巡检。",
+  "branch": "main",
+  "fixCommit": "059d4be5d9373032aa917fa37bb498e4872b48d9",
+  "versionConsistencyCommit": "5beee0f0d654e081e6bedbc0806c3b327356ae93",
+  "buildSourceCommit": "5beee0f0d654e081e6bedbc0806c3b327356ae93",
+  "originalTask": {
+    "task": {
+      "id": "df9481d7-0231-4533-afaf-ceff67c727c0",
+      "operation": "agent-connect",
+      "status": "failed",
+      "message": "任务进程已退出，已有后台与身份进度保留，可重新执行。",
+      "steps": [],
+      "error": "任务进程已退出，已有后台与身份进度保留，可重新执行。"
+    },
+    "operation": "agent-connect",
+    "createdAt": 1798080641411
+  },
+  "originalOutput": "Error: Cannot find module 'ws'\nRequire stack:\n- C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\maintenance\\desktop-network.js\n- C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\maintenance\\desktop.js\n- C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\maintenance\\desktop-tasks.js\n- C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-runs\\a949bd7d494326c1efe9aef5\\df9481d7-0231-4533-afaf-ceff67c727c0\\worker.cjs\n\u001b[90m    at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)\u001b[39m\n\u001b[90m    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)\u001b[39m\n\u001b[90m    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)\u001b[39m\n\u001b[90m    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)\u001b[39m\n\u001b[90m    at Module._load (node:internal/modules/cjs/loader:1343:5)\u001b[39m\n\u001b[90m    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\u001b[39m\n\u001b[90m    at Module.require (node:internal/modules/cjs/loader:1686:12)\u001b[39m\n\u001b[90m    at require (node:internal/modules/helpers:157:16)\u001b[39m\n    at Object.<anonymous> (C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.163\\maintenance\\desktop-network.js:16:23)\n\u001b[90m    at Module._compile (node:internal/modules/cjs/loader:1941:14)\u001b[39m {\n  code: \u001b[32m'MODULE_NOT_FOUND'\u001b[39m,\n  requireStack: [\n    \u001b[32m'C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\agent-bridge-aun\\\\desktop-update\\\\e7f4dee70cd08b2d97e14143\\\\versions\\\\1.0.163\\\\maintenance\\\\desktop-network.js'\u001b[39m,\n    \u001b[32m'C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\agent-bridge-aun\\\\desktop-update\\\\e7f4dee70cd08b2d97e14143\\\\versions\\\\1.0.163\\\\maintenance\\\\desktop.js'\u001b[39m,\n    \u001b[32m'C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\agent-bridge-aun\\\\desktop-update\\\\e7f4dee70cd08b2d97e14143\\\\versions\\\\1.0.163\\\\maintenance\\\\desktop-tasks.js'\u001b[39m,\n    \u001b[32m'C:\\\\Users\\\\molian\\\\AppData\\\\Local\\\\agent-bridge-aun\\\\desktop-runs\\\\a949bd7d494326c1efe9aef5\\\\df9481d7-0231-4533-afaf-ceff67c727c0\\\\worker.cjs'\u001b[39m\n  ]\n}\n",
+  "fixedTaskResult": {
+    "connected": [
+      {
+        "pluginId": "workbuddy",
+        "aid": "workbuddy246.agentid.cn",
+        "executable": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe",
+        "processIds": [
+          6980
+        ]
+      }
+    ],
+    "failures": [],
+    "partial": false,
+    "message": "重连成功：1 个桌面 Agent 已连接；连通性消息测试尚未执行。"
+  },
+  "liveButtonAcceptance": {
+    "ok": true,
+    "checks": [
+      "原后台正在运行",
+      "没有活动桌面维护任务",
+      "实际点击 WorkBuddy 行的重启并连接并打开确认框",
+      "按钮提交后取得独立维护任务编号",
+      "原按钮独立任务完成",
+      "WorkBuddy 实际重连成功一项，无部分失败"
+    ],
+    "task": {
+      "id": "e3eda324-2c41-4f71-a499-fb5b37f899ea",
+      "operation": "agent-connect",
+      "status": "completed",
+      "message": "重连成功：1 个桌面 Agent 已连接；连通性消息测试尚未执行。",
+      "steps": [
+        {
+          "id": "workbuddy",
+          "label": "WorkBuddy",
+          "status": "preserved",
+          "detail": "已保留关联 workbuddy246.agentid.cn；桌面连接已恢复。连通性消息测试尚未执行。"
+        }
+      ]
+    },
+    "entry": "C:\\Users\\molian\\AppData\\Local\\agent-bridge-aun\\desktop-update\\e7f4dee70cd08b2d97e14143\\versions\\1.0.164\\maintenance\\entry.js",
+    "assembly": "1.0.164.0"
+  },
+  "host246": {
+    "ok": true,
+    "version": "1.0.164",
+    "sourceCommit": "5beee0f0d654e081e6bedbc0806c3b327356ae93",
+    "verifiedFiles": 247,
+    "desktopPid": 12992,
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 54392
+      }
+    },
+    "cdpBrowser": "Chrome/138.0.7204.251",
+    "binding": "workbuddy246.agentid.cn -> workbuddy",
+    "processes": [
+      {
+        "pid": 19588,
+        "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe",
+        "command": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\versions\\5.13.2\\WorkBuddy-app.exe\" \"--remote-debugging-port=54392\" \"--lang=zh-CN\" \"--accept-lang=zh-CN,zh\"",
+        "session": 2
+      }
+    ],
+    "removedTasks": [
+      "AgentBridge-WorkBuddy-Reconnect-164-Apply",
+      "AgentBridge-WorkBuddy-Reconnect-164-Live"
+    ],
+    "taskLockAbsent": true,
+    "logs": [
+      "2026-12-24T05:32:47.585Z [准备] 桌面重启诊断：Agent=workbuddy；AID=workbuddy246.agentid.cn；程序=C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe；仅处理当前 Windows 用户的同路径主进程。",
+      "2026-12-24T05:32:47.595Z [准备] 桌面重启诊断：Agent=workbuddy；后台停止请求已返回。",
+      "2026-12-24T05:32:49.298Z [准备] 桌面重启诊断：Agent=workbuddy；AID=workbuddy246.agentid.cn；程序=C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe；当前登录用户范围；结束 PID=6980",
+      "2026-12-24T05:33:05.151Z [准备] 桌面重启诊断：Agent=workbuddy；后台启动请求已返回。",
+      "2026-12-24T05:33:05.155Z [准备] 桌面重启诊断：Agent=workbuddy；健康检查：status=ready；transport=cdp；message=无。"
+    ]
+  },
+  "package": {
+    "name": "agent-bridge-desktop-win32-x64",
+    "version": "1.0.164",
+    "kind": "仅桌面更新载荷的真机候选，未包含首次安装 setup.zip",
+    "tarball": "/tmp/ab-workbuddy-reconnect164/agent-bridge-desktop-win32-x64-1.0.164.tgz",
+    "bytes": 56221084,
+    "sha256": "29ecb62df37fab72cb3c2340ab56a31a3d0771cdc12f70da05e42cd73a156f34",
+    "integrity": "sha512-KUlcTXbkhTctQSo7zC79jYPCXN3P4u5yVoaE7e7lUpo3fySJ5g3/6VXh7Y1Jffwx1ubUR26F7FJxvgvyHOPHLg==",
+    "npmPublished": false
+  },
+  "checks": {
+    "focused": {
+      "total": 136,
+      "passed": 135,
+      "failed": 0,
+      "skipped": 1
+    },
+    "fullFrozen": {
+      "total": 4014,
+      "passed": 3968,
+      "failed": 0,
+      "skipped": 46
+    },
+    "desktopUiPassed": 220,
+    "desktopCliPassed": 26,
+    "buildPackages": true,
+    "desktopUpdateTests": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "host246FileHashes": 247,
+    "gitDiffCheck": true
+  },
+  "limitations": [
+    "未发布 npm，未创建正式发布标签。",
+    "未升级 .193，本轮仅只读核对其现有桌面 1.0.163。",
+    "按钮语义只负责重启连接，本轮未发送聊天消息或重新运行每日巡检。",
+    "其他桌面 Agent 未逐个进行真机重启验收。"
+  ],
+  "evidenceRoot": "/home/lihui/.agent-bridge/diagnostics/2026-12-24-workbuddy-ui-reconnect",
+  "evidenceFiles": {
+    "regression-red.log": "904d87d00649e503a705bc166b5a188dd99773f16df1e7568a65be4dc84d0b8f",
+    "regression-green.log": "7cacb349e761a38182f7049c28fbf011dc8cf3cc60c2f3283660c28b472d61b6",
+    "npm-test-workspace.log": "61c3bd56649c6752aad8dc11ce442deb033a0615d30aff70f9aa97968b0f4876",
+    "npm-test-frozen.log": "768c3b899df879355f6977ff104505151f1cd0b6a14bccbcec5a7303037521a6",
+    "npm-test-final.log": "7a1d5125607a84bb0cf77c121cb5b90cfc52cf88fadd79e35050ca3b44588625",
+    "build-desktop-final.log": "24b747138e0b368a2f5ff8299ea49fc2f3f24e44c67ee7e25bad75b0e79b2e39",
+    "desktop-ui-recheck.log": "d8fa24680d76022053f9639cb2c7766f8de3f20076ed055d300bdb742e0c3fcd",
+    "desktop-updates-test.log": "70e8e45a0749c3b04f3982f4d3cf768b66d807116025d46f628ef2a7f29d8adc",
+    "desktop-cli-test.log": "bbbed29632389fbe8394961db7f7850a654f0623cd0c5487e5305304b24d7627",
+    "desktop-pack.json": "e145d875f743d5b1ecc4eee08b338f6c36ec65af987fe313ccad4ce19b4452ed",
+    "desktop-pack-dry-run.json": "e145d875f743d5b1ecc4eee08b338f6c36ec65af987fe313ccad4ce19b4452ed",
+    "isolated-install.log": "5b46141d930ccfb7cf037f5447f1907eeb5558bf95acd06e32bc6b4390304bf4",
+    "final-check-cleanup.stdout": "f4c2796525b8bf416e994d80b166680741811fa85fcb80f3a47bcb674d576bc4",
+    "live-result.json": "913ebe927121f635efc0880a6610b6e36bc4bb8c80db92b9cb035013a0c22022"
+  }
+}
