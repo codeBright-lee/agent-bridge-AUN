@@ -126,13 +126,15 @@ export class WindowsBridge {
       if (content) { const legacy = this.assertTask(content, name); if (legacy) pending.push({ name, content, ...legacy }); }
     }
     if (!pending.length) return;
+    const node = this.context.node, cli = join(this.context.install, "node", "entry.js");
+    if (!statSync(node).isFile() || !statSync(cli).isFile()) throw new Error("原安装的 MSI 维护入口不完整，未修改启动任务。");
     await this.stop(false, true, true);
     await mkdir(this.context.temp, { recursive: true });
     for (const task of pending) {
       if (await this.taskXml(task.name) !== task.content) throw new Error(`${task.name} 任务已变化，未覆盖新的启动入口。`);
       // 原 CLI 入口兼容旧卸载器，安装失败后仍能启动原后台。
-      const content = task.content.replace(/<Command>[\s\S]*?<\/Command>/, () => `<Command>${xml(task.node)}</Command>`)
-        .replace(/<Arguments>[\s\S]*?<\/Arguments>/, () => `<Arguments>${xml(`"${task.cli}" start`)}</Arguments>`);
+      const content = task.content.replace(/<Command>[\s\S]*?<\/Command>/, () => `<Command>${xml(node)}</Command>`)
+        .replace(/<Arguments>[\s\S]*?<\/Arguments>/, () => `<Arguments>${xml(`"${cli}" daemon`)}</Arguments>`);
       const file = join(this.context.temp, `msi-startup-${randomUUID()}.xml`);
       try {
         await writeFile(file, "\uFEFF" + content, "utf16le");

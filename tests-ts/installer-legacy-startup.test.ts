@@ -85,7 +85,7 @@ for (const foreign of [false, true]) test(`MSI 升级前${foreign ? "保留非�
   t.after(() => rm(root, { recursive: true, force: true }));
   const context = paths(join(root, "原安装"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
   const node = join(root, "原 Node", "node.exe"), packageRoot = join(root, "node_modules", "agent-bridge-aun"), cli = join(packageRoot, "dist", "src-ts", "cli.js");
-  for (const file of [node, cli]) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "路径核验，不执行"); }
+  for (const file of [node, cli, context.node, join(context.install, "node", "entry.js")]) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "路径核验，不执行"); }
   await saveJson(join(packageRoot, "package.json"), { name: "agent-bridge-aun", version: "1.0.123" });
   await saveJson(join(context.user, "paths.json"), { node, cli });
   const legacy = `<Task><Triggers><LogonTrigger/></Triggers><Actions><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -ExecutionPolicy Bypass -File &quot;${join(root, "start-aba.ps1")}&quot; -Run</Arguments></Exec></Actions></Task>`;
@@ -113,9 +113,9 @@ for (const foreign of [false, true]) test(`MSI 升级前${foreign ? "保留非�
     assert.deepEqual(commands.map(value => value[2]), ["aba", "mab"]);
     for (const value of tasks.values()) {
       assert.match(value, /<Triggers><LogonTrigger\/><\/Triggers>/);
-      assert.ok(value.includes(`<Command>${node}</Command>`));
-      assert.ok(value.includes(`<Arguments>&quot;${cli}&quot; start</Arguments>`));
-      assert.doesNotMatch(value, /powershell|\.ps1| daemon/i);
+      assert.ok(value.includes(`<Command>${context.node}</Command>`));
+      assert.ok(value.includes(`<Arguments>&quot;${join(context.install, "node", "entry.js")}&quot; daemon</Arguments>`));
+      assert.doesNotMatch(value, /powershell|\.ps1/i);
       worker.assertTask(value);
     }
     await (worker as any).prepareMsiUpgrade();
