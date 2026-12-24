@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { paths, saveJson } from "../installer/node/common";
+import { Journal, paths, saveJson } from "../installer/node/common";
 import { WindowsBridge } from "../installer/node/windows";
 
 const modulePath = "../installer/node/npm-install";
@@ -152,6 +152,60 @@ for (const healthy of [true, false]) {
     else assert.equal(await readFile(join(directory, "obsolete.js"), "utf8"), "旧发布文件");
   });
 }
+
+test("旧宿主仍被安装任务使用时升级成功，后续保活只清理已完成备份", async t => {
+  const fs = require("node:fs/promises"), originalRm = fs.rm;
+  const { switchNpmPayload } = require(modulePath), f = await fixture();
+  try {
+    await writeFile(join(f.context.install, "windows-host.exe"), "旧宿主");
+    const payload = join(f.root, "download");
+    for (const name of ["app", "runtime", "node"]) await mkdir(join(payload, name), { recursive: true });
+    for (const name of ["windows-host.exe", "bundle.json"]) await writeFile(join(payload, name), "新版");
+    t.mock.method(fs, "rm", async (target: string, options: unknown) => {
+      if (/\.npm-(?:rollback|cleanup)-[^\\/]+$/.test(String(target))) throw Object.assign(new Error("旧宿主正在等待安装任务退出"), { code: "EPERM" });
+      return originalRm(target, options);
+    });
+    const api = { healthy: true }, worker = { async stop() {}, async start() { return api; }, async install() { return api; } };
+    assert.equal(await switchNpmPayload(f.context, payload, worker, false), api);
+    const pending = (await readdir(f.context.install)).find(name => name.startsWith(".npm-cleanup-"));
+    assert.ok(pending);
+    assert.equal(await readFile(join(f.context.install, pending, "windows-host.exe"), "utf8"), "旧宿主");
+    t.mock.restoreAll();
+    const recovery = join(f.context.install, ".npm-rollback-ABC123");
+    await saveJson(join(recovery, "keep.json"), { neededForRecovery: true });
+    class HealthyBridge extends WindowsBridge {
+      async taskXml() { return undefined; }
+      async backendStopped() { return false; }
+      async address() { return { pid: 1, port: 1234 }; }
+    }
+    assert.ok(await new HealthyBridge(f.context, new Journal(f.context)).ensureRunning());
+    assert.ok(!(await readdir(f.context.install)).includes(pending));
+    assert.equal(await readFile(join(f.context.install, "windows-host.exe"), "utf8"), "新版");
+    assert.deepEqual(JSON.parse(await readFile(join(recovery, "keep.json"), "utf8")), { neededForRecovery: true });
+  } finally { t.mock.restoreAll(); await f.close(); }
+});
+
+test("Windows 安装宿主仍在运行时完成升级，退出后清除旧宿主", { skip: process.platform !== "win32" }, async t => {
+  const { switchNpmPayload } = require(modulePath), { cleanupRetiredNpmPayloads } = require("../installer/node/common"), f = await fixture();
+  const host = join(f.context.install, "windows-host.exe");
+  await cp(process.execPath, host);
+  const child = spawn(host, ["-e", "process.stdout.write('ready');setInterval(()=>{},1000)"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const exited = new Promise<void>(done => child.once("exit", () => done()));
+  t.after(async () => { if (child.exitCode === null) child.kill(); await exited; await f.close(); });
+  await new Promise<void>((done, fail) => { child.stdout!.once("data", () => done()); child.once("error", fail); });
+  const payload = join(f.root, "download");
+  for (const name of ["app", "runtime", "node"]) await mkdir(join(payload, name), { recursive: true });
+  for (const name of ["windows-host.exe", "bundle.json"]) await writeFile(join(payload, name), "新版");
+  const api = {}, worker = { async stop() {}, async start() { return api; }, async install() { return api; } };
+  assert.equal(await switchNpmPayload(f.context, payload, worker, false), api);
+  assert.equal(child.exitCode, null);
+  const pending = (await readdir(f.context.install)).filter(name => name.startsWith(".npm-cleanup-"));
+  assert.equal(pending.length, 1);
+  child.kill(); await exited;
+  assert.deepEqual(await cleanupRetiredNpmPayloads(f.context), []);
+  assert.ok(!(await readdir(f.context.install)).some(name => name.startsWith(".npm-cleanup-")));
+  assert.equal(await readFile(host, "utf8"), "新版");
+});
 
 test("预检在停止后台前拒绝改变原管理员 AID", async () => {
   const { checkNpmInstall } = require(modulePath);

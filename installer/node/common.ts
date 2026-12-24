@@ -37,6 +37,23 @@ export function paths(install?: string, env = process.env): Paths {
   const temp = env.TMPDIR ?? join(local, "agent-bridge-aun", "temporary", randomUUID());
   return { install, home, local, temp, user: join(home, ".agent-bridge"), state: resolve(env.AGENT_BRIDGE_STATE_DIR ?? join(home, ".agent-bridge", "state")), node: join(install, "runtime", "node.exe"), cli: join(install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "cli.js"), host: join(install, "windows-host.exe") };
 }
+export async function cleanupRetiredNpmPayloads(context: Paths): Promise<string[]> {
+  const deferred: string[] = [];
+  const entries = await readdir(context.install, { withFileTypes: true }).catch(error => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^\.npm-cleanup-[A-Za-z0-9]{6}$/.test(entry.name)) continue;
+    const directory = join(context.install, entry.name);
+    try { await rm(directory, { recursive: true, force: true }); }
+    catch (error) {
+      if (!["EBUSY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      deferred.push(directory);
+    }
+  }
+  return deferred;
+}
 export async function migrateLegacyUserConfig(home: string): Promise<void> {
   const legacy = join(home, ".mab"), target = join(home, ".agent-bridge");
   let entries;

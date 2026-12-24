@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
-import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
+import { aidPattern, Api, cleanupRetiredNpmPayloads, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 import { ensureDefaultPlugins, restoreBoundPlugins } from "./plugin-packages";
@@ -153,7 +153,14 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
     }
     if (hadApp) await recovery.start();
     throw new Error("新后台切换失败，已恢复原载荷和启动入口。", { cause: error });
-  } finally { if (!keepBackup) await rm(backup, { recursive: true, force: true, maxRetries: 3 }); }
+  } finally {
+    if (!keepBackup) {
+      // 旧宿主可能仍在等待安装任务；只有已完成切换或恢复的备份才交给保活入口清理。
+      const retired = join(context.install, basename(backup).replace(".npm-rollback-", ".npm-cleanup-"));
+      await rename(backup, retired);
+      if ((await cleanupRetiredNpmPayloads(context)).includes(retired)) new Journal(context).write(`旧安装文件仍在使用，将在任务退出后由保活入口自动清理：${retired}`);
+    }
+  }
 }
 
 export async function resumeNpmBackend(context: Paths, worker: Pick<WindowsBridge, "address" | "install">, registerAutostart: boolean): Promise<void> {

@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, realpathSync, statSync, 
 import { cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { aidPattern, BridgeApi, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson, systemExe, verifyPayload } from "./common";
+import { aidPattern, BridgeApi, cleanupRetiredNpmPayloads, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson, systemExe, verifyPayload } from "./common";
 
 export interface WindowsProcess { pid: number; created: string; exe: string; command: string; }
 const packageNames = ["mu-agent-bridge", "mu-agent-daemon", "agent-bridge-auncore", ...["aun", "abweb", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes", "manager", "personal-assistant", "feishu", "codex-cli", "claude-cli"].map(id => `agent-bridge-${id}`)];
@@ -207,6 +207,7 @@ export class WindowsBridge {
   }
   async start(): Promise<BridgeApi> {
     this.signal?.throwIfAborted(); this.log.step = "启动包内后台";
+    await cleanupRetiredNpmPayloads(this.context);
     await this.syncMaintenance();
     const legacyState = process.env.APPDATA ? join(process.env.APPDATA, "agent-bridge", "state") : join(this.context.home, ".agent-bridge", "agent-bridge", "state");
     if (!process.env.AGENT_BRIDGE_STATE_DIR) {
@@ -244,6 +245,7 @@ export class WindowsBridge {
     throw new Error(`后台在 180 秒内未就绪，具体插件异常见：${output}`);
   }
   async ensureRunning(): Promise<BridgeApi | undefined> {
+    await cleanupRetiredNpmPayloads(this.context);
     await this.syncMaintenance();
     const task = await this.taskXml();
     if (task && (await readJson<any>(join(this.context.user, "paths.json"), {})).autostart !== false) {
