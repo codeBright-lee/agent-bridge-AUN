@@ -1,7 +1,7 @@
 // 独立发布 Avalonia 桌面程序，并为 MSI 保存可核对的源码及文件清单。
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -12,6 +12,25 @@ const run = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const hash = data => createHash("sha256").update(data).digest("hex");
 const required = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
+const runtimeVersion = "10.0.16";
+const legacyRuntimeFiles = ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll"];
+const runtimeRequired = ["dotnet-runtime/dotnet.exe", `dotnet-runtime/host/fxr/${runtimeVersion}/hostfxr.dll`, `dotnet-runtime/shared/Microsoft.NETCore.App/${runtimeVersion}/Microsoft.NETCore.App.runtimeconfig.json`];
+export async function bundleRuntime(destination) {
+  const temporary = await mkdtemp(join(tmpdir(), "bridge-desktop-dotnet-"));
+  try {
+    const response = await fetch(`https://builds.dotnet.microsoft.com/dotnet/Runtime/${runtimeVersion}/dotnet-runtime-${runtimeVersion}-win-x64.zip`, { signal: AbortSignal.timeout(180_000) });
+    if (!response.ok) throw new Error("下载桌面运行时失败：" + response.status);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (createHash("sha512").update(bytes).digest("hex") !== "49d59abed15d08c1369a9b8b4441dc472ef95a915d38c0c1090d0b2d6b5fa9e430cf4e6a410629afeab54dac4b3b0d102ebcdc07ae3930f5954dcf8fe0c30858") throw new Error("桌面运行时官方归档校验失败。");
+    const archive = join(temporary, "runtime.zip"), runtime = join(destination, "dotnet-runtime");
+    await writeFile(archive, bytes);
+    await mkdir(runtime, { recursive: true });
+    if (process.platform === "win32") await run("tar.exe", ["-xf", archive, "-C", runtime], { timeout: 120_000 });
+    else await run("7z", ["x", "-y", "-o" + runtime, archive], { timeout: 120_000 });
+    for (const name of legacyRuntimeFiles) await cp(name === "hostfxr.dll" ? join(runtime, "host/fxr", runtimeVersion, name) : join(runtime, "shared/Microsoft.NETCore.App", runtimeVersion, name), join(destination, name));
+    for (const name of runtimeRequired) if (!(await stat(join(destination, name))).isFile()) throw new Error("桌面独立运行时文件缺失：" + name);
+  } finally { await rm(temporary, { recursive: true, force: true }); }
+}
 function safePath(base, name) {
   if (typeof name !== "string" || !name || name.includes("\\") || isAbsolute(name) || name.split("/").some(part => !part || part === "." || part === "..")) throw new Error("桌面清单存在无效路径。");
   return join(base, name);
@@ -76,6 +95,7 @@ async function main() {
   const dotnet = options.dotnet ?? "dotnet";
   const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "false", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
   if (result.stdout) process.stdout.write(result.stdout);
+  if (options["compat-runtime"] === "true") await bundleRuntime(destination);
   const maintenance = await mkdtemp(join(tmpdir(), "bridge-desktop-maintenance-"));
   try {
     await run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "--project", join(root, "tsconfig.installer.json"), "--outDir", maintenance], { cwd: root, timeout: 120_000 });

@@ -48,7 +48,7 @@ export async function buildDesktopNpm(project, desktop, output, sourceCommit, po
   }
   const metadata = {
     name: "agent-bridge-desktop-win32-x64", version: manifest.version,
-    description: "Agent Bridge Windows x64 桌面程序及配套维护命令；.NET 10 Runtime 由安装器单独准备。",
+    description: "Agent Bridge Windows x64 桌面兼容过渡版，临时保留 .NET 10 以便旧更新器升级。",
     os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", ...(portableManifest ? ["setup.zip"] : []), "README.md"],
     publishConfig: { access: "public", registry: "https://registry.npmjs.org" },
     repository: { type: "git", url: "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
@@ -56,7 +56,7 @@ export async function buildDesktopNpm(project, desktop, output, sourceCommit, po
     agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", runtime: manifest.runtime, sourceCommit, ...(portableManifest ? { onlineSetup: "setup.zip" } : {}) }
   };
   await writeFile(join(output, "package.json"), JSON.stringify(metadata, null, 2) + "\n");
-  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n此包的 payload/ 包含桌面 EXE、应用 DLL、Avalonia 和同版本维护命令，不包含 .NET 10 Runtime。首次安装由在线 MSI 检测现有 .NET 10；缺少时单独下载并校验到安装目录，身份、后台目录和桌面更新均复用该独立运行时。setup.zip 提供在线首次安装所需的维护模块、手机共享、生产依赖和辅助程序。由在线 MSI 或桌面更新器下载、校验，不包含 MSI、后台或 Agent 插件，不运行 npm 安装脚本。Node.js 由在线安装器复用 22.16.0 及以上版本，缺少时才从官方网站下载。\n\n日常桌面更新仍只切换 payload/，沿用首次安装的 Node、共享配套、身份与后台目录，桌面更新沿用首次安装的 Node、共享配套、身份、后台目录和独立 .NET 运行时。首次安装请使用本工程在线 Windows 安装包，安装时下载稳定桌面后继续原安装向导；已安装用户在桌面“关于”中检查更新，托盘运行时自动更新。独立运行请传入 --install-root 指定既有维护目录。\n`);
+  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n这是供旧桌面更新器升级使用的兼容过渡版。payload/ 临时保留 .NET 10 Runtime 和旧更新器要求的兼容文件，帮助未经过渡的旧版桌面完成首次升级。已安装的兼容版会在启动下一稳定版前，将正在使用的完整运行时迁到安装目录下的独立 dotnet-runtime/，再从 stable 通道升级到不带 .NET 的精简桌面。迁移时保留旧桌面文件，切换成功后按更新器规则清理。\n\n首次安装应使用本工程在线 Windows 安装包；MSI 检测系统 .NET 10，缺少时单独下载并保留。setup.zip 提供首次安装所需维护模块、手机共享、生产依赖和辅助程序。桌面和配套经 SHA 校验，不含后台或 Agent 插件，也不运行 npm 安装脚本。Node.js 由在线安装器复用 22.16.0 及以上版本，缺少时从官方网站下载。\n`);
   return metadata;
 }
 

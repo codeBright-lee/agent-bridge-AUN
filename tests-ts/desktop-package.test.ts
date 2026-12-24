@@ -39,13 +39,36 @@ test("桌面载荷校验源码、.NET 10 框架配置及全部文件哈希", asy
   } finally { await f.close(); }
 });
 
-test("正式桌面包不包含 .NET，系统缺少运行时由安装器单独准备", async () => {
+test("精简桌面包不包含 .NET，系统缺少运行时由安装器单独准备", async () => {
   const { verifyDesktopPayload } = await load(), f = await fixture();
   try {
     assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).version, f.manifest.version);
     assert.equal(Object.keys(f.manifest.files).some(name => name.startsWith("dotnet-runtime/") || ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll"].includes(name)), false);
     await writeFile(join(f.payload, "dotnet-runtime.zip"), "不允许的捆绑运行时");
     await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /清单/);
+  } finally { await f.close(); }
+});
+
+test("旧更新器兼容过渡包可携带独立运行时和旧版必需文件", async () => {
+  const { verifyDesktopPayload } = await load(), f = await fixture();
+  try {
+    for (const name of ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "dotnet-runtime/dotnet.exe"]) {
+      await mkdir(join(f.payload, name, ".."), { recursive: true }); await writeFile(join(f.payload, name), name);
+      f.manifest.files[name] = hash(name);
+    }
+    await f.save();
+    assert.equal((await verifyDesktopPayload(f.project, f.payload, "a".repeat(40))).version, f.manifest.version);
+  } finally { await f.close(); }
+});
+
+test("过渡运行时下载失败或官方摘要不符时不写入桌面载荷", async t => {
+  const { bundleRuntime } = await load(), f = await fixture();
+  try {
+    const fetchMock = t.mock.method(globalThis, "fetch", async () => new Response("下载失败", { status: 503 }));
+    await assert.rejects(bundleRuntime(f.payload), /下载桌面运行时失败/);
+    fetchMock.mock.mockImplementation(async () => new Response("错误的运行时归档"));
+    await assert.rejects(bundleRuntime(f.payload), /官方归档校验失败/);
+    await assert.rejects(readFile(join(f.payload, "dotnet-runtime/dotnet.exe")), { code: "ENOENT" });
   } finally { await f.close(); }
 });
 
