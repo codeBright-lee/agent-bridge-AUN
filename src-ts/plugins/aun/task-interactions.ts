@@ -15,6 +15,13 @@ interface PendingInteraction { scope: AunTaskInteractionScope; snapshot: AgentIn
 interface Receipt { scope: AunTaskInteractionScope; snapshot: AgentInteraction; response: AgentInteractionResponse; consumedAt: number; }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const same = isDeepStrictEqual;
+export function normalizeAunInteractionResponse(value: unknown): AgentInteractionResponse | undefined {
+  if (isInteractionResponse(value)) return value;
+  if (!object(value) || Object.hasOwn(value, "input") || !Object.hasOwn(value, "text")) return undefined;
+  const { text, ...rest } = value;
+  const response = { ...rest, input: text };
+  return isInteractionResponse(response) ? response : undefined;
+}
 const validScope = (value: AunTaskInteractionScope) => [value.selfAid, value.peerAid].every(item => typeof item === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/.test(item))
   && [value.threadId, value.requestId].every(item => typeof item === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$/.test(item))
   && typeof value.association === "string" && value.association.length <= 512 && !/[\u0000-\u001f\u007f]/.test(value.association);
@@ -55,8 +62,9 @@ export class AunTaskInteractions {
     return { result, close };
   }
 
-  async respond(scope: AunTaskInteractionScope, response: AgentInteractionResponse): Promise<"accepted" | "consumed"> {
-    if (!validScope(scope) || !isInteractionResponse(response) || response.requestId !== scope.requestId) throw new Error("AUN 交互响应字段或原任务请求不一致");
+  async respond(scope: AunTaskInteractionScope, value: unknown): Promise<"accepted" | "consumed"> {
+    const response = normalizeAunInteractionResponse(value);
+    if (!validScope(scope) || !response || response.requestId !== scope.requestId) throw new Error("AUN 交互响应字段或原任务请求不一致");
     await this.ensureLoaded();
     return this.serial(async () => {
       const key = this.key(scope);

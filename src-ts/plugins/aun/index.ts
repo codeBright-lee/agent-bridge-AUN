@@ -1,5 +1,5 @@
-import { AunTaskInteractions } from "./task-interactions";
-import { isInteractionResponse, type AgentInteractionResponse } from "../../agent-interaction";
+import { AunTaskInteractions, normalizeAunInteractionResponse } from "./task-interactions";
+import type { AgentInteractionResponse } from "../../agent-interaction";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -3241,10 +3241,10 @@ export class AunPlugin implements Plugin {
     if (body && Object.hasOwn(body, "interaction_response")) {
       let consumed = false;
       try {
+        const response = normalizeAunInteractionResponse(body.interaction_response);
         if (!raw || !sender || !agentPlugin || !currentBinding() || !this.directThreadMessage(raw, aid, sender)
           || !await this.menu?.allowsChat(aid, sender) || body.type !== "text" || body.text !== "" || typeof body.thread_id !== "string"
-          || !isInteractionResponse(body.interaction_response) || body.request_id !== body.interaction_response.responseId || !this.taskInteractions) throw new Error("交互响应身份、话题或字段无效");
-        const response = body.interaction_response;
+          || !response || body.request_id !== response.responseId || !this.taskInteractions) throw new Error("交互响应身份、话题或字段无效");
         const status = await this.taskInteractions.respond({ selfAid: aid, peerAid: sender, threadId: body.thread_id,
           requestId: response.requestId, association: association ?? "" }, response);
         consumed = true;

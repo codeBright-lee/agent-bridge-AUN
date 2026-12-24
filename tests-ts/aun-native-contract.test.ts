@@ -2219,3 +2219,36 @@ test("AUN 结构化确认沿原请求续传，错误与重复响应不进入普�
     assert.ok(f.sent.some(item => item.payload.request_id === "original-video" && item.payload.reply_state === "completed"));
   } finally { await f.close(); await running; }
 });
+
+for (const pluginId of ["workbuddy", "doubao"]) test(`AUN ${pluginId} 将用户输入响应回传为原任务的 input`, async () => {
+  const interaction = { interactionId: "interaction-input", revision: "revision-one", sessionId: "native-a", prompt: "如何处理？", options: [
+    { optionId: "custom", label: "按用户输入处理", input: true as const },
+  ] };
+  let continued = 0, announced!: () => void;
+  const displayed = new Promise<void>(resolve => { announced = resolve; });
+  const f = await fixture({ pluginId, available: [...abilityPaths, "agent/session/interaction/respond"], interaction,
+    interactionResponse: async params => {
+      continued++;
+      assert.equal(params.input, "保留红字并按原段落打印");
+      assert.equal(Object.hasOwn(params, "text"), false);
+      return { sessionId: params.sessionId, text: "原任务已继续" };
+    } });
+  const originalCall = (f.plugin as any).callAunWithRecovery.bind(f.plugin);
+  (f.plugin as any).callAunWithRecovery = async (...args: any[]) => { const result = await originalCall(...args); if (args[1].payload.interaction) announced(); return result; };
+  let running: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    running = f.raw({ type: "text", text: "处理文档", thread_id: topic, request_id: "original-input", interaction_mode: "task-bound" });
+    await displayed;
+    const snapshot = f.sent.find(item => item.payload.interaction)!.payload.interaction;
+    await f.raw({ type: "text", text: "", thread_id: topic, request_id: "response-input", interaction_response: {
+      requestId: "original-input", interactionId: snapshot.interactionId, revision: snapshot.revision, sessionId: snapshot.sessionId,
+      optionId: "custom", responseId: "response-input", text: "保留红字并按原段落打印",
+    } });
+    assert.ok(f.sent.some(item => item.payload.text === "原任务确认已接收。"), "AUN 应接收并绑定用户输入响应");
+    await running;
+    assert.equal(continued, 1);
+    assert.equal(f.ingressCalls.length, 0);
+    assert.ok(f.sent.some(item => item.payload.request_id === "original-input" && item.payload.text === "原任务已继续"));
+  } finally { await f.close(); await running?.catch(() => undefined); }
+});
