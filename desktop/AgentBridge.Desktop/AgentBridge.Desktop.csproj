@@ -10,6 +10,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
     <AppHostRelativeDotNet>../dotnet-runtime</AppHostRelativeDotNet>
+    <AppHostRelativeDotNet Condition="'$(BundleCompatibilityRuntime)' == 'true'">dotnet-runtime</AppHostRelativeDotNet>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>

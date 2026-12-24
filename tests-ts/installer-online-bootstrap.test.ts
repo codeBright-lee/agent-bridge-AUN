@@ -94,6 +94,7 @@ test("MSI 复用 Node.js 22.16+ 与 .NET 10，并将 .NET 作为不随卸载删�
   assert.doesNotMatch(build, /--self-contained", "true"/);
   const project = await readFile("desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj", "utf8");
   assert.match(project, /<AppHostRelativeDotNet>\.\.\/dotnet-runtime<\/AppHostRelativeDotNet>/);
+  assert.match(project, /<AppHostRelativeDotNet Condition="'\$\(BundleCompatibilityRuntime\)' == 'true'">dotnet-runtime<\/AppHostRelativeDotNet>/);
   assert.match(project, /<AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global<\/AppHostDotNetSearch>/);
   assert.match(await readFile("desktop/AgentBridge.Desktop/DesktopUpdateRuntime.cs", "utf8"), /start\.Environment\["DOTNET_ROOT_X64"\]/);
 });
