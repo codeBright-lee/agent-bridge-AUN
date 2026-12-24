@@ -1,7 +1,16 @@
 // shortcut: 依赖桌面端原生模块导出，豆包升级接口后需重新校验；接口缺失时拒绝发送。
 export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getRequestUrl) => {
   const response = body.bridge_interaction?.response;
-  const failInteraction = reason => { window.__mab_doubao_result = JSON.stringify({ failed: true, requestId: body.option.unique_key, reason }); };
+  const failedResult = (requestId, error) => {
+    const reason = error?.message || String(error);
+    const errorCode = /^DOUBAO_INTERACTION_[A-Z0-9_]+/.exec(reason)?.[0];
+    return { failed: true, requestId, reason, ...(errorCode ? { errorCode } : {}) };
+  };
+  const failInteraction = error => {
+    const result = failedResult(body.option.unique_key, error);
+    result.errorCode ||= 'DOUBAO_INTERACTION_INVALID';
+    window.__mab_doubao_result = JSON.stringify(result);
+  };
   const waiting = window.__mab_doubao_question;
   if (waiting && !window.__mab_doubao_controller?.signal.aborted) {
     const snapshot = waiting.snapshot;
@@ -16,9 +25,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     }
     window.__mab_doubao_result = null;
     window.__mab_doubao_request_id = body.option.unique_key;
-    waiting.resume(body).catch(error => {
-      window.__mab_doubao_result = JSON.stringify({ failed: true, requestId: body.option.unique_key, reason: error?.message || String(error) });
-    });
+    waiting.resume(body).catch(failInteraction);
     return;
   }
   if (response) { failInteraction('豆包授权已处理或原任务不存在，未发送新任务'); return; }
@@ -236,6 +243,36 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       if (!quick || ![2, 6, 7, 8, 9, 10, 12].includes(Number(quick.scene)) || Number(quick.status) === 2 || !quick.items?.length || !block.block_id || submittedQuestions.has(block.block_id) || window.__mab_doubao_question?.controller === controller) return;
       const context = quick.decision_context ?? quick.decisionContext;
       const items = quick.items.map(item => ({ ...item, action_type: Number(item.action_type ?? item.actionType), schema_payload: item.schema_payload ?? item.schemaPayload, extra_params: item.extra_params ?? item.extraParams }));
+      const nativeAction = item => {
+        const matches = new Map();
+        for (const button of document.querySelectorAll('button')) {
+          const key = Object.keys(button).find(name => name.startsWith('__reactFiber$'));
+          let match;
+          for (let fiber = key && button[key]; fiber; fiber = fiber.return) {
+            const props = fiber.memoizedProps;
+            if (!Array.isArray(props?.items) || typeof props.onAction !== 'function' || typeof props.onResolved !== 'function') continue;
+            let owner = fiber;
+            while (owner && !owner.memoizedProps?.block?.block_id && !owner.memoizedProps?.block_id) owner = owner.return;
+            if ((owner?.memoizedProps?.block?.block_id ?? owner?.memoizedProps?.block_id) !== block.block_id || props.items.length !== items.length) continue;
+            const sourceMessage = owner.memoizedProps.message;
+            if (sourceMessage && (sourceMessage.message_id !== message.message_id || (sourceMessage.conversation_id || sourceMessage.local_conversation_id) !== conversationId)) continue;
+            const matchesBlockItems = props.items.every((candidate, index) => {
+              const source = items[index];
+              return candidate?.text === source.text && Number(candidate.action_type ?? candidate.actionType) === source.action_type
+                && (candidate.schema_payload ?? candidate.schemaPayload) === source.schema_payload;
+            });
+            if (!matchesBlockItems) continue;
+            const selected = props.items.find(candidate => candidate?.text === item.text
+              && Number(candidate.action_type ?? candidate.actionType) === item.action_type
+              && (candidate.schema_payload ?? candidate.schemaPayload) === item.schema_payload);
+            // 按钮包装器会吞掉回执，使用上层完整动作及卡片收起回调。
+            if (selected) match = { onAction: props.onAction, onResolved: props.onResolved, item: selected };
+          }
+          if (match) matches.set(match.onAction, match);
+        }
+        if (matches.size !== 1) throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：未能唯一定位豆包原生授权界面动作，未提交，原任务仍在等待');
+        return [...matches.values()][0];
+      };
       let unknownSubmission = false;
       const show = () => {
         const prompt = [context?.title, context?.content, quick.guide_text ?? quick.guideText].filter(Boolean).join('\n');
@@ -253,9 +290,10 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         const index = /^[1-9]\d*$/.test(text) ? Number(text) - 1 : items.findIndex(item => item.text === text);
         const item = items[index];
         if (!item) { show(); return; }
-        const actions = Object.values(load('cua_file_permission_elevation_action_submit_failed')).find(value => Array.isArray(value) && value.every(action => typeof action.type === 'number'));
+        const native = item.action_type === 1016 ? nativeAction(item) : undefined;
+        const actions = native ? undefined : Object.values(load('cua_file_permission_elevation_action_submit_failed')).find(value => Array.isArray(value) && value.every(action => typeof action.type === 'number'));
         const action = actions?.find(action => action.type === item.action_type);
-        if (typeof action?.execute !== 'function') throw Error('DOUBAO_INTERACTION_DESKTOP_REQUIRED：选项“' + item.text + '”需要在豆包桌面完成文件选择或授权（动作 ' + item.action_type + '），原任务已保留，未自动选择');
+        if (!native && typeof action?.execute !== 'function') throw Error('DOUBAO_INTERACTION_DESKTOP_REQUIRED：选项“' + item.text + '”需要在豆包桌面完成文件选择或授权（动作 ' + item.action_type + '），原任务已保留，未自动选择');
         const raw = item.schema_payload;
         let parsed;
         try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw; }
@@ -263,7 +301,11 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         let rejected = false;
         unknownSubmission = true;
         let result;
-        try { result = await action.execute({ item, itemIndex: index, block, message, conversationId, messageId: message.message_id, extraParams: item.extra_params, schemaPayload: { raw, parsed }, onLocalSubmitRejected: () => { rejected = true; } }); }
+        try {
+          result = native ? await native.onAction(native.item) : await action.execute({ item, itemIndex: index, block, message, conversationId, messageId: message.message_id, extraParams: item.extra_params, schemaPayload: { raw, parsed }, onLocalSubmitRejected: () => { rejected = true; } });
+          if (native && (result?.handled !== true || result?.settleCard !== true)) throw Error('豆包原生初始化动作未返回完成回执');
+          if (native) native.onResolved();
+        }
         catch (error) { throw Error('DOUBAO_INTERACTION_SUBMIT_UNKNOWN：向豆包提交选项“' + item.text + '”失败（交互 ' + block.block_id + '，动作 ' + item.action_type + '），提交状态未知，未重复执行：' + (error?.message || String(error))); }
         if (rejected || result === false || result?.accepted === false) { unknownSubmission = false; throw Error('DOUBAO_INTERACTION_REJECTED：豆包未接受本次选择，原任务仍在等待'); }
         submittedQuestions.add(block.block_id);
@@ -342,5 +384,5 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const reply = visibleReply();
     if (!reply && !media.artifacts.length && !media.pending) throw Error('豆包本地电脑任务未返回结果');
     finish({ ok: true, reply, conversationId, ...media, requestId: body.option.unique_key, questionIds: [...questionIds], messageIds: [...messageIds] });
-  })().catch(error => { finish({ failed: true, requestId: body.option.unique_key, reason: error?.message || String(error) }); });
+  })().catch(error => { finish(failedResult(body.option.unique_key, error)); });
 }`;

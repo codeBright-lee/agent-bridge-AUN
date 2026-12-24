@@ -49,7 +49,8 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   const chunks: any = [[[], factories]];
   chunks.push = (chunk: any) => { chunk[2](requireNative); return 1; };
   const window: any = { [options.runtime === "new" ? "chunk_@flow-web/desktop" : "@flow-web/desktop:stable"]: chunks };
-  return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, modules, factories, requireNative };
+  const document: any = { querySelector: () => ({ innerText: "" }), querySelectorAll: () => [] };
+  return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, document, modules, factories, requireNative };
 }
 
 test("豆包原生中断核对当前请求，保留已生成正文和真实会话，且不再次取消", async () => {
@@ -129,7 +130,7 @@ test("豆包本地电脑生成图片持续输出时可跨过三分钟等待并�
 function start(page: ReturnType<typeof nativePage>, conversationId: string, text = "请执行命令", interaction?: unknown) {
   const body = JSON.parse(requestBody(text, conversationId, "bot", ["feishu"], [], "local-computer"));
   if (interaction) body.bridge_interaction = interaction;
-  runInNewContext(buildLocalComputerInjection(JSON.stringify(body)), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  runInNewContext(buildLocalComputerInjection(JSON.stringify(body)), { window: page.window, document: page.document, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
 }
 
 test("豆包授权以结构化选项回传，拒绝正文、过期凭证和重复确认且只恢复原任务", async () => {
@@ -200,6 +201,28 @@ test("豆包客户端保持授权等待并校验凭证，确认后的正文继�
   await assert.rejects(client.respondInteraction(response), /失效|不存在|已处理/);
   assert.equal(page.sent.length, 1);
   assert.equal(page.interactions.length, 1);
+});
+
+test("豆包原生授权提交失败按交互错误回传，不误报为流断开", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "ask", conversation_id: "123", content_blocks_v2: [{ block_id: "sandbox-auth", content: { quick_reply_block: {
+      scene: 6, status: 1, decision_context: { title: "允许本次操作吗？" }, items: [{ text: "允许本次", action_type: 1010, schema_payload: '{"tool_call_id":"sandbox-call"}' }],
+    } } }] };
+  } });
+  page.modules.actions.actions[0].execute = async () => { throw new Error("本地交互回执未收到"); };
+  const client: any = new DoubaoCdpClient();
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, document: page.document, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const first = client.complete("原任务", undefined, undefined, "123", undefined, undefined, { mode: "task-bound" });
+  await new Promise(setImmediate); t.mock.timers.tick(1000);
+  const waiting = await first;
+  const response = { requestId: "original", ...Object.fromEntries(["interactionId", "revision", "sessionId"].map(key => [key, waiting.interaction[key]])), optionId: waiting.interaction.options[0].optionId, responseId: "choice-one" };
+  const resumed = client.respondInteraction(response);
+  const rejected = assert.rejects(resumed, (error: any) => error.code === "DOUBAO_INTERACTION_SUBMIT_UNKNOWN" && error.stage === "处理豆包原生授权" && !error.message.includes("DOUBAO_STREAM_FAILED"));
+  await new Promise(setImmediate); t.mock.timers.tick(1000);
+  await rejected;
+  assert.equal(page.sent.length, 1);
 });
 
 test("豆包多题授权逐项生成新快照，旧答案不能越过下一题", async () => {
@@ -300,6 +323,104 @@ test("豆包快速回复授权面板先返回题干选项，明确选择后复�
   assert.equal(page.interactions[0].message.message_id, "quick-ask");
   assert.equal(page.sent.length, 1);
   assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+});
+
+test("豆包 1016 沙箱初始化授权调用原生界面动作并继续原任务", async () => {
+  const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
+    scene: 6, status: 1, decision_context: { title: "允许初始化虚拟桌面吗？" },
+    items: [{ text: "允许本次", action_type: 1016, schema_payload: JSON.stringify({ client_option: { scene: 6, params: { authorization_id: "authorization-1" } }, tool_call_id: "pip-call" }) }],
+  } } };
+  const nativeItem = { ...block.content.quick_reply_block.items[0] };
+  let submitted = 0, resolved = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] };
+    await gate;
+    yield { message_id: "pip-done", conversation_id: "pip-chat", content_blocks_v2: [{ content: { text_block: { text: "虚拟桌面已初始化，原任务继续" } } }] };
+  } });
+  const button: any = {};
+  let wrapped = 0;
+  button["__reactFiber$native-action"] = {
+    memoizedProps: { items: [nativeItem], onAction: async () => { wrapped++; } },
+    return: {
+      memoizedProps: { items: [nativeItem], onAction: async (item: any) => {
+        submitted++;
+        assert.equal(item.action_type, 1016);
+        assert.equal(JSON.parse(item.schema_payload).client_option.params.authorization_id, "authorization-1");
+        release();
+        return { handled: true, settleCard: true };
+      }, onResolved: () => { resolved++; } },
+      return: { memoizedProps: { block }, return: null },
+    },
+  };
+  page.document.querySelectorAll = (selector: string) => { assert.equal(selector, "button"); return [button]; };
+  start(page, "pip-chat", "原任务", { mode: "task-bound" });
+  for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.waitingForInput; i++) await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).waitingForInput, true);
+  const interaction = JSON.parse(page.window.__mab_doubao_result).interaction;
+  start(page, "pip-chat", "确认", { mode: "task-bound", response: {
+    requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
+    sessionId: interaction.sessionId, optionId: interaction.options[0].optionId, responseId: "choice-one",
+  } });
+  for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已初始化"); i++) await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "虚拟桌面已初始化，原任务继续");
+  assert.equal(submitted, 1);
+  assert.equal(resolved, 1);
+  assert.equal(wrapped, 0, "选择返回原生处理回执的上层动作，不调用吞掉回执的按钮包装器");
+  assert.equal(page.sent.length, 1);
+});
+
+for (const receipt of [undefined, { handled: true, settleCard: false }, { handled: false, settleCard: true }]) test(`豆包 1016 原生授权回执 ${JSON.stringify(receipt)} 不被视作完成且不重复执行`, async () => {
+  const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
+    scene: 6, status: 1, decision_context: { title: "允许初始化虚拟桌面吗？" },
+    items: [{ text: "允许本次", action_type: 1016, schema_payload: '{"tool_call_id":"pip-call"}' }],
+  } } };
+  let submitted = 0;
+  const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });
+  const button: any = {};
+  button["__reactFiber$native-action"] = {
+    memoizedProps: { items: block.content.quick_reply_block.items, onAction: async () => { submitted++; return receipt; }, onResolved: () => {} },
+    return: { memoizedProps: { block }, return: null },
+  };
+  page.document.querySelectorAll = () => [button];
+  start(page, "pip-chat"); await new Promise(setImmediate);
+  start(page, "pip-chat", "1"); await new Promise(setImmediate);
+  const result = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(result.errorCode, "DOUBAO_INTERACTION_SUBMIT_UNKNOWN");
+  assert.equal(result.failed, true);
+  assert.ok(page.window.__mab_doubao_question);
+  start(page, "pip-chat", "1"); await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).errorCode, "DOUBAO_INTERACTION_RESULT_UNKNOWN");
+  assert.equal(submitted, 1);
+  assert.equal(page.sent.length, 1);
+});
+
+for (const [name, blockIds] of [["卡片不匹配", ["other-block"]], ["候选不唯一", ["pip-init", "pip-init"]]] as const) test(`豆包 1016 授权${name}时不调用原生动作并返回明确错误`, async () => {
+  const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
+    scene: 6, status: 1, decision_context: { title: "允许初始化虚拟桌面吗？" },
+    items: [{ text: "允许本次", action_type: 1016, schema_payload: '{"tool_call_id":"pip-call"}' }],
+  } } };
+  let submitted = 0;
+  const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });
+  page.document.querySelectorAll = () => blockIds.map(id => {
+    const button: any = {};
+    button["__reactFiber$native-action"] = {
+      memoizedProps: { items: block.content.quick_reply_block.items, onAction: async () => { submitted++; }, onResolved: () => {} },
+      return: { memoizedProps: { block: { ...block, block_id: id } }, return: null },
+    };
+    return button;
+  });
+  start(page, "pip-chat"); await new Promise(setImmediate);
+  const interaction = JSON.parse(page.window.__mab_doubao_result).interaction;
+  const response = { requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
+    sessionId: interaction.sessionId, optionId: interaction.options[0].optionId, responseId: "choice-one" };
+  start(page, "pip-chat", "确认", { mode: "task-bound", response }); await new Promise(setImmediate);
+  const result = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(result.errorCode, "DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE");
+  assert.match(result.reason, /未能唯一定位/);
+  assert.equal(submitted, 0);
+  assert.equal(page.sent.length, 1);
 });
 
 test("豆包隐藏快速回复与普通推荐选项不会被误认为待答交互", async () => {

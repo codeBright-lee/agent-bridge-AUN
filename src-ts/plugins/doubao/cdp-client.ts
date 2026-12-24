@@ -820,7 +820,10 @@ export class DoubaoCdpClient implements DoubaoClient {
           await submit();
           continue;
         }
-        throw new AgentOperationError(parsed.errorCode ? "DOUBAO_PLATFORM_ERROR" : "DOUBAO_STREAM_FAILED", "等待豆包平台流式响应（CDP 提交已完成）", new Error(`${failure}${retryable ? `；已尝试 ${attempts} 次，保留原会话` : ""}`));
+        const interactionError = parsed.errorCode?.startsWith("DOUBAO_INTERACTION_") === true;
+        throw new AgentOperationError(interactionError ? parsed.errorCode! : parsed.errorCode ? "DOUBAO_PLATFORM_ERROR" : "DOUBAO_STREAM_FAILED",
+          interactionError ? "处理豆包原生授权" : "等待豆包平台流式响应（CDP 提交已完成）",
+          new Error(`${failure}${retryable ? `；已尝试 ${attempts} 次，保留原会话` : ""}`));
       }
       if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`);
       if (parsed.waitingForInput) {
