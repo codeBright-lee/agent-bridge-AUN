@@ -5,8 +5,7 @@
     <AssemblyName>agent-bridge-desktop</AssemblyName>
     <RootNamespace>AgentBridge.Desktop</RootNamespace>
     <Product>Agent Bridge 桌面</Product>
-    <Version>1.0.170</Version>
-    <BundleCompatibilityRuntime>true</BundleCompatibilityRuntime>
+    <Version>1.0.171</Version>
     <TargetFramework>net10.0</TargetFramework>
     <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
     <AppHostRelativeDotNet>../dotnet-runtime</AppHostRelativeDotNet>
