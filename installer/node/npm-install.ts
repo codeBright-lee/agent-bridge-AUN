@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
 import { aidPattern, Api, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
@@ -97,6 +97,15 @@ async function movePayload(source: string, target: string): Promise<void> {
   }
 }
 
+async function removeAppPayload(target: string): Promise<void> {
+  try { await rm(target, { recursive: true, force: true }); }
+  catch (error) {
+    if (!["EBUSY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "") || !(await lstat(target)).isDirectory()) throw error;
+    // 沿用核心升级的处理：保留客户端占用的工作目录，清除其中全部旧发布文件。
+    for (const name of await readdir(target)) await removeAppPayload(join(target, name));
+  }
+}
+
 export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "start" | "install">, registerAutostart: boolean, recovery = worker, validate?: (api: Api) => Promise<void>): Promise<Api> {
   const backup = await mkdtemp(join(context.install, ".npm-rollback-"));
   const moved: string[] = [], installed: string[] = [];
@@ -107,6 +116,13 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
   try {
     await worker.stop(false, registerAutostart);
     for (const name of files) {
+      if (name === "app") {
+        if (hadApp) { await cp(join(context.install, name), join(backup, name), { recursive: true, verbatimSymlinks: true }); moved.push(name); }
+        installed.push(name);
+        await removeAppPayload(join(context.install, name));
+        await cp(join(payload, name), join(context.install, name), { recursive: true, verbatimSymlinks: true });
+        continue;
+      }
       if (existsSync(join(context.install, name))) { await movePayload(join(context.install, name), join(backup, name)); moved.push(name); }
       await movePayload(join(payload, name), join(context.install, name)); installed.push(name);
     }
@@ -123,8 +139,14 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
     }
     try {
       await recovery.stop(false, registerAutostart);
-      for (const name of installed.reverse()) await rm(join(context.install, name), { recursive: true, force: true, maxRetries: 3 });
-      for (const name of moved.reverse()) await movePayload(join(backup, name), join(context.install, name));
+      for (const name of installed.reverse()) {
+        if (name === "app") await removeAppPayload(join(context.install, name));
+        else await rm(join(context.install, name), { recursive: true, force: true, maxRetries: 3 });
+      }
+      for (const name of moved.reverse()) {
+        if (name === "app") await cp(join(backup, name), join(context.install, name), { recursive: true, verbatimSymlinks: true });
+        else await movePayload(join(backup, name), join(context.install, name));
+      }
     } catch (rollbackError) {
       keepBackup = true;
       throw new Error(`后台切换失败且回滚未完成，原载荷保存在 ${backup}。`, { cause: new AggregateError([error, rollbackError]) });

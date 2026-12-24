@@ -223,7 +223,7 @@ export class WindowsBridge {
     const descriptor = openSync(nativeOutput, "a", 0o600);
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: dirname(this.context.cli), detached: true, windowsHide: true, stdio: ["ignore", descriptor, descriptor] });
+      child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: this.context.install, detached: true, windowsHide: true, stdio: ["ignore", descriptor, descriptor] });
     } finally { closeSync(descriptor); }
     let failure: unknown; child.once("error", error => { failure = error; }); child.unref();
     const deadline = Date.now() + 180_000;

@@ -40,13 +40,15 @@ test("后台控制 API 健康后即可返回安装器，不等待 AUN 插件", a
   await saveJson(join(install, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.0" });
   await saveJson(join(install, "bundle.json"), { version: "1.0.0" });
   await writeFile(host, "fixture");
-  await writeFile(cli, `const http=require('node:http');const fs=require('node:fs');const path=require('node:path');const server=http.createServer((req,res)=>{if(req.url==='/api/health'){res.setHeader('content-type','application/json');res.end(JSON.stringify({status:'ok',plugins:0}));}else{res.statusCode=404;res.end('{}');}});server.listen(0,'127.0.0.1',()=>{fs.mkdirSync(process.env.AGENT_BRIDGE_STATE_DIR,{recursive:true});fs.writeFileSync(path.join(process.env.AGENT_BRIDGE_STATE_DIR,'daemon-address.json'),JSON.stringify({pid:process.pid,port:server.address().port}));});setInterval(()=>{},1000);`);
+  await writeFile(cli, `const http=require('node:http');const fs=require('node:fs');const path=require('node:path');const server=http.createServer((req,res)=>{if(req.url==='/api/health'){res.setHeader('content-type','application/json');res.end(JSON.stringify({status:'ok',plugins:0,cwd:process.cwd()}));}else{res.statusCode=404;res.end('{}');}});server.listen(0,'127.0.0.1',()=>{fs.mkdirSync(process.env.AGENT_BRIDGE_STATE_DIR,{recursive:true});fs.writeFileSync(path.join(process.env.AGENT_BRIDGE_STATE_DIR,'daemon-address.json'),JSON.stringify({pid:process.pid,port:server.address().port}));});setInterval(()=>{},1000);`);
   let pid: number | undefined;
   try {
     const bridge = new WindowsBridge(context, new Journal(context), AbortSignal.timeout(5000));
     const api = await bridge.start();
     pid = (await readJson<any>(join(state, "daemon-address.json"))).pid;
-    assert.equal((await api.request<any>("/api/health")).plugins, 0);
+    const health = await api.request<any>("/api/health");
+    assert.equal(health.plugins, 0);
+    assert.equal(health.cwd, install);
   } finally {
     if (pid) {
       process.kill(pid);

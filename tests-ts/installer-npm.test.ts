@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -55,57 +55,103 @@ test("MSI 在线切换只替换后台与运行清单，运行时和工具保持�
   } finally { await f.close(); }
 });
 
-test("停止后台后首次移动旧载荷失败时重启原后台并保留文件", async () => {
+test("备份旧载荷失败时恢复后台且不改原文件", async t => {
+  const fs = require("node:fs/promises"), originalCp = fs.cp;
   const { switchNpmPayload } = require(modulePath), f = await fixture();
   try {
     await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
-    await saveJson(join(f.context.install, "bundle.json"), { version: "1.0.107" });
     const payload = join(f.root, "download");
     await saveJson(join(payload, "app", "package.json"), { downloaded: true });
     await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+    t.mock.method(fs, "cp", async (from: string, to: string, options: unknown) => {
+      if (from === join(f.context.install, "app")) throw new Error("备份磁盘空间不足");
+      return originalCp(from, to, options);
+    });
     let restored = 0;
-    const worker = {
-      async stop() {
-        const rollback = (await readdir(f.context.install)).find(name => name.startsWith(".npm-rollback-"));
-        assert.ok(rollback);
-        await saveJson(join(f.context.install, rollback, "app", "locked.json"), { locked: true });
-      },
-      async start() { assert.fail("切换失败且未移动载荷时只恢复启动后台"); },
-      async install() { assert.fail("切换失败后不得启动新后台"); },
-    };
-    const recovery = { async stop() {}, async start() { restored++; return {}; }, async install() { assert.fail("旧后台恢复不能重新登记全局命令"); } };
-    await assert.rejects(
-      switchNpmPayload(f.context, payload, worker, false, recovery),
-      error => ["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? ""),
-    );
+    const worker = { async stop() {}, async start() { restored++; return {}; }, async install() { assert.fail("备份失败不得启动新后台"); } };
+    await assert.rejects(switchNpmPayload(f.context, payload, worker, false), /备份磁盘空间不足/);
     assert.equal(restored, 1);
     assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
-    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "bundle.json"), "utf8")), { version: "1.0.107" });
-  } finally { await f.close(); }
+  } finally { t.mock.restoreAll(); await f.close(); }
 });
 
-test("旧载荷目录占用超过原重试窗口后仍重试切换", async () => {
-  const fs = require("node:fs/promises"), originalRename = fs.rename;
+test("新后台复制中途失败时清除部分文件并恢复完整旧载荷", async t => {
+  const fs = require("node:fs/promises"), originalCp = fs.cp;
   const { switchNpmPayload } = require(modulePath), f = await fixture();
-  let attempts = 0;
   try {
     await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
     const payload = join(f.root, "download");
     await saveJson(join(payload, "app", "package.json"), { downloaded: true });
     await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
-    fs.rename = async (from: string, to: string) => {
-      if (from === join(f.context.install, "app") && attempts < 14) {
-        attempts++;
-        throw Object.assign(new Error("Windows 暂时占用目录"), { code: "EPERM" });
+    t.mock.method(fs, "cp", async (from: string, to: string, options: unknown) => {
+      if (from === join(payload, "app")) {
+        await saveJson(join(to, "partial.json"), { partial: true });
+        throw new Error("复制中断");
       }
-      return originalRename(from, to);
-    };
-    const api = { healthy: true };
-    assert.equal(await switchNpmPayload(f.context, payload, { async stop() {}, async install() { return api; } }, false), api);
-    assert.equal(attempts, 14);
-    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { downloaded: true });
-  } finally { fs.rename = originalRename; await f.close(); }
+      return originalCp(from, to, options);
+    });
+    let recoveries = 0;
+    const worker = { async stop() {}, async start() { recoveries++; return {}; }, async install() { assert.fail("不完整载荷不能启动"); } };
+    await assert.rejects(switchNpmPayload(f.context, payload, worker, false), /已恢复原载荷/);
+    assert.equal(recoveries, 1);
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
+    await assert.rejects(readFile(join(f.context.install, "app", "partial.json")), { code: "ENOENT" });
+  } finally { t.mock.restoreAll(); await f.close(); }
 });
+
+for (const code of ["EBUSY", "EPERM"]) for (const healthy of [true, false]) {
+  test(`在线安装发布目录持续占用（${code}）时仍可${healthy ? "升级" : "回滚"}`, async t => {
+    const fs = require("node:fs/promises"), originalRm = fs.rm;
+    const { switchNpmPayload } = require(modulePath), f = await fixture();
+    const directory = join(f.context.install, "app", "dist", "src-ts");
+    try {
+      await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+      await mkdir(directory, { recursive: true }); await writeFile(join(directory, "obsolete.js"), "旧发布文件");
+      const payload = join(f.root, "download");
+      await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+      await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+      let locks = 0, recoveries = 0;
+      t.mock.method(fs, "rm", async (target: string, options: unknown) => {
+        if ([join(f.context.install, "app"), directory].includes(String(target))) {
+          locks++; throw Object.assign(new Error("办公客户端持续持有工作目录"), { code });
+        }
+        return originalRm(target, options);
+      });
+      const api = { healthy: true };
+      const worker = { async stop() {}, async start() { recoveries++; return api; }, async install() { return api; } };
+      const update = switchNpmPayload(f.context, payload, worker, false, worker, async () => { if (!healthy) throw new Error("健康检查失败"); });
+      if (healthy) assert.equal(await update, api);
+      else await assert.rejects(update, /已恢复原载荷/);
+      assert.ok(locks > 0, "必须走持续目录占用分支");
+      assert.equal(recoveries, healthy ? 0 : 1);
+      assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), healthy ? { downloaded: true } : { preserved: true });
+      if (healthy) await assert.rejects(readFile(join(directory, "obsolete.js")), { code: "ENOENT" });
+      else assert.equal(await readFile(join(directory, "obsolete.js"), "utf8"), "旧发布文件");
+    } finally { t.mock.restoreAll(); await f.close(); }
+  });
+}
+
+for (const healthy of [true, false]) {
+  test(`Windows 在线安装在子进程持续持有工作目录时${healthy ? "升级" : "回滚"}`, { skip: process.platform !== "win32" }, async t => {
+    const { switchNpmPayload } = require(modulePath), f = await fixture();
+    const directory = join(f.context.install, "app", "dist", "src-ts");
+    await mkdir(directory, { recursive: true }); await writeFile(join(directory, "obsolete.js"), "旧发布文件");
+    const child = spawn(process.execPath, ["-e", "process.stdout.write('ready');setInterval(()=>{},1000)"], { cwd: directory, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    t.after(async () => { const exited = new Promise<void>(done => child.once("exit", () => done())); child.kill(); await exited; await f.close(); });
+    await new Promise<void>((done, fail) => { child.stdout!.once("data", () => done()); child.once("error", fail); });
+    await saveJson(join(f.context.install, "install-source.json"), { packaging: "msi-online" });
+    const payload = join(f.root, "download");
+    await saveJson(join(payload, "app", "package.json"), { downloaded: true });
+    await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
+    const worker = { async stop() {}, async start() { return {}; }, async install() { return {}; } };
+    const update = switchNpmPayload(f.context, payload, worker, false, worker, async () => { if (!healthy) throw new Error("健康检查失败"); });
+    if (healthy) await update; else await assert.rejects(update, /已恢复原载荷/);
+    assert.equal(child.exitCode, null, "不能结束持有工作目录的客户端");
+    assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), healthy ? { downloaded: true } : { preserved: true });
+    if (healthy) await assert.rejects(readFile(join(directory, "obsolete.js")), { code: "ENOENT" });
+    else assert.equal(await readFile(join(directory, "obsolete.js"), "utf8"), "旧发布文件");
+  });
+}
 
 test("预检在停止后台前拒绝改变原管理员 AID", async () => {
   const { checkNpmInstall } = require(modulePath);
