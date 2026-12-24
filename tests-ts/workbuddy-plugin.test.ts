@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2166,6 +2167,7 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
   }
   let connected = true;
   let launches = 0;
+  const diagnostics: Array<{ message: string; fields?: Record<string, unknown> }> = [];
   let pageError = false;
   const plugin = new WorkbuddyPlugin();
   (plugin as any).client = {
@@ -2180,17 +2182,26 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     assert.ok(Number.isSafeInteger(port) && port > 0 && port <= 65535);
     assert.ok(args.includes(`--remote-debugging-port=${port}`));
     connected = true;
-    return { unref() {}, exitCode: 0 } as any;
+    const child = new EventEmitter() as any;
+    child.unref = () => {};
+    child.pid = undefined;
+    child.exitCode = null;
+    child.signalCode = null;
+    queueMicrotask(() => { child.emit("spawn"); child.emit("exit", 0, null); });
+    return child;
   }); } catch {
     t.skip("当前测试加载器不支持替换桌面启动模块");
     return;
   }
   try {
-    await (plugin as any).connectOrStart({ executablePath: process.execPath }, { info() {}, warn() {}, error() {} }, 9229);
+    const logger = { info(message: string, fields?: Record<string, unknown>) { diagnostics.push({ message, fields }); }, warn(message: string, fields?: Record<string, unknown>) { diagnostics.push({ message, fields }); }, error(message: string, fields?: Record<string, unknown>) { diagnostics.push({ message, fields }); } };
+    await (plugin as any).connectOrStart({ executablePath: process.execPath }, logger, 9229);
     assert.equal(launches, 0);
     connected = false;
     assert.equal((await plugin.handle({ task: "恢复测试" })).text, "恢复成功");
     assert.equal(launches, 1);
+    assert.ok(diagnostics.some(item => item.message.includes("WorkBuddy 客户端进程已启动")));
+    assert.ok(diagnostics.some(item => item.message.includes("WorkBuddy 客户端进程已退出") && item.fields?.code === 0));
     connected = false;
     assert.equal((await plugin.handle({ task: "再次恢复" })).text, "恢复成功");
     assert.equal(launches, 2);
@@ -2202,6 +2213,26 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     await assert.rejects(plugin.handle({ task: "禁止自动启动" }), /ECONNREFUSED/);
     assert.equal(launches, 2);
   } finally { stub.mock.restore(); await plugin.deactivate("stop"); }
+});
+
+test("WorkBuddy CDP 恢复仅记录首次失败并在结束时汇总重试次数", async () => {
+  const plugin = new WorkbuddyPlugin();
+  const diagnostics: Array<{ message: string; fields?: Record<string, unknown> }> = [];
+  let attempts = 0;
+  (plugin as any).client = { connect: async () => { attempts++; throw new Error("ECONNREFUSED"); }, connected: () => false, close() {} };
+  (plugin as any).desktop = { recover: async (request: any) => {
+    for (let index = 0; index < 20; index++) await assert.rejects(request.connect(), /ECONNREFUSED/);
+    throw new Error("模拟 CDP 超时");
+  } };
+  const logger = {
+    info(message: string, fields?: Record<string, unknown>) { diagnostics.push({ message, fields }); },
+    warn(message: string, fields?: Record<string, unknown>) { diagnostics.push({ message, fields }); },
+    error(message: string, fields?: Record<string, unknown>) { diagnostics.push({ message, fields }); },
+  };
+  await assert.rejects((plugin as any).connectOrStart({ executablePath: process.execPath }, logger, 9229), /模拟 CDP 超时/);
+  assert.equal(attempts, 21);
+  assert.equal(diagnostics.filter(item => item.message === "WorkBuddy CDP 连接尝试失败").length, 1);
+  assert.equal(diagnostics.find(item => item.message === "WorkBuddy 桌面恢复失败")?.fields?.connectionAttempts, 20);
 });
 
 test("WorkBuddy 升级后 CDP 端口未监听时提示现有桌面恢复操作", async () => {

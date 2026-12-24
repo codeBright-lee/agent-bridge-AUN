@@ -3,6 +3,7 @@ import { interactionResponseSchema, interactionSchema, isInteractionResponse } f
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import type { ChildProcess } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findExecutable } from "./executable";
@@ -796,33 +797,53 @@ export class WorkbuddyPlugin {
     let activePort = port;
     const launch = (file: string, args: string[]) => {
       const child = launchWorkbuddyDesktop(file, args, activePort);
+      const events = child as ChildProcess;
+      if (typeof events.once === "function") {
+        events.once("spawn", () => logger.info("WorkBuddy 客户端进程已启动，等待 CDP", { pid: child.pid, executable: file, port: activePort }));
+        events.once("error", error => logger.error("WorkBuddy 客户端进程启动失败", { pid: child.pid, executable: file, port: activePort, error: error instanceof Error ? error.message : String(error) }));
+        events.once("exit", (code, signal) => logger.warn("WorkBuddy 客户端进程已退出", { pid: child.pid, executable: file, port: activePort, code, signal }));
+      }
       this.registerDesktopProcess?.(child);
       return child;
     };
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     const connectOrLaunch = async (forceNewPort = false) => {
+      let connectionAttempts = 0;
       try { await this.client!.connect(); }
       catch (first) {
+        logger.warn("WorkBuddy CDP 初始连接失败，准备恢复桌面", { port: activePort, error: first instanceof Error ? first.message : String(first) });
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
-        await (this.desktop ?? { recover: recoverDesktop }).recover({
-          executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process,
-          args: port => [`--remote-debugging-port=${port}`],
-          beforeLaunch: async port => {
-            activePort = port;
-            this.activeCdpPort = port;
-            if (process.platform === "win32") (this.client as WorkbuddyCdpClient).setPort(port);
-            if (dataDir) {
-              await mkdir(dataDir, { recursive: true });
-              const path = join(dataDir, "desktop-cdp.json");
-              await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
-              await rename(`${path}.tmp`, path);
-            }
-            logger.info(`使用 WorkBuddy 原有用户目录启动客户端，等待 CDP ${port}`);
-          },
-          connect: () => this.client!.connect(), timeoutMs, launch,
-          onProcess: child => { this.process = child; }, signal: this.startupSignal,
-        });
+        try {
+          await (this.desktop ?? { recover: recoverDesktop }).recover({
+            executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process,
+            args: port => [`--remote-debugging-port=${port}`],
+            beforeLaunch: async port => {
+              activePort = port;
+              this.activeCdpPort = port;
+              if (process.platform === "win32") (this.client as WorkbuddyCdpClient).setPort(port);
+              if (dataDir) {
+                await mkdir(dataDir, { recursive: true });
+                const path = join(dataDir, "desktop-cdp.json");
+                await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
+                await rename(`${path}.tmp`, path);
+              }
+              logger.info(`使用 WorkBuddy 原有用户目录启动客户端，等待 CDP ${port}`);
+            },
+            connect: async () => {
+              try { return await this.client!.connect(); }
+              catch (error) {
+                connectionAttempts++;
+                if (connectionAttempts === 1) logger.warn("WorkBuddy CDP 连接尝试失败", { port: activePort, error: error instanceof Error ? error.message : String(error) });
+                throw error;
+              }
+            }, timeoutMs, launch,
+            onProcess: child => { this.process = child; }, signal: this.startupSignal,
+          });
+        } catch (error) {
+          logger.error("WorkBuddy 桌面恢复失败", { executable, port: activePort, connectionAttempts, error: error instanceof Error ? error.message : String(error) });
+          throw error;
+        }
       }
       if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await (this.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
     };

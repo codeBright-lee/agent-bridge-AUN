@@ -370,6 +370,9 @@ test("桌面页重连只处理已关联 Agent，并在启动后核验实时连�
     assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/stop" && method === "POST"));
     assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/start" && method === "POST"));
     assert.match(await readFile(f.log.file, "utf8"), /PID=4321/);
+    assert.match(await readFile(f.log.file, "utf8"), /停止请求已返回/);
+    assert.match(await readFile(f.log.file, "utf8"), /启动请求已返回/);
+    assert.match(await readFile(f.log.file, "utf8"), /健康检查/);
     assert.equal(api.bindings[aid], "qwenwork");
   } finally { await f.close(); }
 });

@@ -330,6 +330,7 @@ export class AutomaticSetup {
     this.ui.signal.throwIfAborted();
     this.log.write(`桌面重启诊断：Agent=${id}；AID=${aid}；程序=${executable}；仅处理当前 Windows 用户的同路径主进程。`);
     await this.api.request(`/api/plugins/${id}/stop`, "POST");
+    this.log.write(`桌面重启诊断：Agent=${id}；后台停止请求已返回。`);
     this.ui.signal.throwIfAborted();
     const stopped = await this.stopDesktop(executable);
     const processIds = Array.isArray(stopped) ? stopped.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
@@ -339,9 +340,12 @@ export class AutomaticSetup {
       await this.api.request(`/api/plugins/${id}/config`, "PATCH", { transport: "cdp", executablePath: executable });
     } else if (executable.toLowerCase() !== String(config.executablePath ?? "").toLowerCase()) {
       await this.api.request(`/api/plugins/${id}/config`, "PATCH", { executablePath: executable });
+      this.log.write(`桌面重启诊断：Agent=${id}；程序路径配置已更新。`);
     }
     await this.api.request(`/api/plugins/${id}/start`, "POST");
+    this.log.write(`桌面重启诊断：Agent=${id}；后台启动请求已返回。`);
     const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+    this.log.write(`桌面重启诊断：Agent=${id}；健康检查：status=${health.status ?? "未知"}；transport=${health.details?.transport ?? "未知"}；message=${health.message ?? "无"}。`);
     if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
       throw new Error(`${id} 重启后 CDP 仍未就绪：${health.message ?? health.details?.transport ?? health.status ?? "后台未返回状态"}；已保留 AID ${aid}，可查看维护日志中的 PID 与权限诊断后重试。`);
     const current = await this.identities(`重启 ${id} 后核验关联`);
