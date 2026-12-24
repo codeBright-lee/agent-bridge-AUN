@@ -10,6 +10,9 @@
     <MediaTemplate EmbedCab="yes" />
     <!-- 直接从 MSI 提取无控制台宿主，修复和卸载不依赖待替换的辅助程序。 -->
     <Binary Id="WindowsHost" SourceFile="$(var.NativeHelperPath)" />
+    <?ifdef UpgradeTaskScript?>
+    <CustomAction Id="PrepareLegacyStartup" BinaryRef="WindowsHost" ExeCommand="run-hidden &quot;[BRIDGE_ACTION_ROOT]runtime\node.exe&quot; -e &quot;$(var.UpgradeTaskScript)&quot; &quot;[BRIDGE_ACTION_ROOT].&quot;" Return="check" />
+    <?endif?>
     <?ifdef OnlineDesktop?>
     <Binary Id="MsiProgress" SourceFile="$(var.MsiProgressPath)" />
     <CustomAction Id="PrepareDownloadDesktop" Property="DownloadDesktop" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]online-bootstrap.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot; -InstallerVersion &quot;[ProductVersion]&quot; -UiLevel [UILevel] -MsiProgress -Transactional" />
@@ -287,6 +290,9 @@
       <?endif?>
       <Custom Action="ReleaseMobileFiles" Before="ReleaseBridgeFiles" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
       <Custom Action="ReleaseBridgeFiles" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <?ifdef UpgradeTaskScript?>
+      <Custom Action="PrepareLegacyStartup" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED" />
+      <?endif?>
       <Custom Action="PreserveBridgePayload" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND REINSTALL AND NOT REMOVE" />
       <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />

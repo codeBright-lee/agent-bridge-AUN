@@ -6,6 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { gzipSync } from "node:zlib";
+import ts from "typescript";
 
 const run = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -13,6 +15,18 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 const escape = value => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 const id = (prefix, name) => prefix + createHash("sha256").update(name.replace(/\\/g, "/").toLowerCase()).digest("hex").slice(0, 28);
 const guid = name => { const h = createHash("md5").update("agent-bridge-aun-msi-node:" + name.replace(/\\/g, "/").toLowerCase()).digest("hex"); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
+
+export async function buildUpgradeTaskScript(projectRoot) {
+  const sources = {};
+  for (const name of ["common", "windows"]) sources["./" + name] = ts.transpileModule(await readFile(join(projectRoot, "installer/node", name + ".ts"), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  const payload = gzipSync(JSON.stringify(sources)).toString("base64");
+  // 压缩内嵌本次源码，避免在旧 MSI 卸载前调用尚未更新的已安装 JS。
+  const script = `const s=new Map(Object.entries(JSON.parse(require('node:zlib').gunzipSync(Buffer.from('${payload}','base64'))))),m=new Map;function load(n){if(!s.has(n))return require(n);if(m.has(n))return m.get(n).exports;const v={exports:{}};m.set(n,v);new Function('require','exports','module','__dirname',s.get(n))(load,v.exports,v,require('node:path').join(process.argv.at(1),'node'));return v.exports;}const c=load('./common'),w=load('./windows'),p=c.paths(process.argv.at(1)),log=new c.Journal(p);new w.WindowsBridge(p,log).prepareMsiUpgrade().catch(e=>{log.error(e);process.exitCode=1;});`;
+  if (script.length >= 28_000 || /[\[\]"]/.test(script)) throw new Error("MSI 升级兼容入口超出命令行限制或含格式化保留字符。");
+  return script;
+}
 
 export function validateInstallerOptions(options) {
   if (!/^[a-f0-9]{40}$/.test(options["source-commit"] ?? "") || !/^\d+\.\d+\.\d+$/.test(options["installer-version"] ?? "") || !options["native-helper"]) throw new Error("请提供 --source-commit、--installer-version 和 --native-helper。");
@@ -69,8 +83,9 @@ async function main() {
     await prepareBootstrapPayload(root, staging);
     const { fragment, files } = await payloadFragment(staging);
     const fragmentPath = join(work, "NodePayload.wxs"); await writeFile(fragmentPath, fragment);
+    const upgradeTaskScript = await buildUpgradeTaskScript(root);
     await mkdir(dirname(destination), { recursive: true });
-    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${resolve(options["native-helper"])}`, "-d", `MsiProgressPath=${msiProgress}`, "-d", "DesktopEnabled=1", "-d", "OnlineDesktop=1", "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
+    await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-d", `NativeHelperPath=${resolve(options["native-helper"])}`, "-d", `MsiProgressPath=${msiProgress}`, "-d", `UpgradeTaskScript=${escape(upgradeTaskScript)}`, "-d", "DesktopEnabled=1", "-d", "OnlineDesktop=1", "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
     console.log(JSON.stringify({ file: destination, msiSha256: digest(await readFile(destination)), files, packaging: "msi-bootstrap", installerVersion: version, sourceCommit: options["source-commit"] }, null, 2));
   } finally { await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
 }

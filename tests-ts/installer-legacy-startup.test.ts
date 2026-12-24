@@ -79,3 +79,47 @@ test("旧 PowerShell 任务迁移后只用原生宿主和 Node 启动维护入�
   assert.equal(tasks.has("mab"), false);
   assert.deepEqual(JSON.parse(await readFile(join(context.user, "paths.json"), "utf8")), { node: context.node, cli: context.cli });
 });
+
+for (const foreign of [false, true]) test(`MSI 升级前${foreign ? "保留非本工程任务并中止" : "将旧脚本任务迁为旧卸载器可识别的 Node 入口"}`, async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-msi-startup-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const context = paths(join(root, "原安装"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+  const node = join(root, "原 Node", "node.exe"), packageRoot = join(root, "node_modules", "agent-bridge-aun"), cli = join(packageRoot, "dist", "src-ts", "cli.js");
+  for (const file of [node, cli]) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "路径核验，不执行"); }
+  await saveJson(join(packageRoot, "package.json"), { name: "agent-bridge-aun", version: "1.0.123" });
+  await saveJson(join(context.user, "paths.json"), { node, cli });
+  const legacy = `<Task><Triggers><LogonTrigger/></Triggers><Actions><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -ExecutionPolicy Bypass -File &quot;${join(root, "start-aba.ps1")}&quot; -Run</Arguments></Exec></Actions></Task>`;
+  const tasks = new Map([["aba", legacy], ["mab", foreign ? legacy.replace("start-aba.ps1", "其它程序.ps1") : legacy]]);
+  const commands: string[][] = [];
+  let stopped = false;
+  class UpgradeBridge extends WindowsBridge {
+    async taskXml(name = "aba") { return tasks.get(name); }
+    async stop() { stopped = true; }
+    async changeTasks(values: string[][]) {
+      assert.equal(stopped, true, "迁移前先停止已核验的原后台");
+      for (const value of values) {
+        commands.push(value);
+        assert.equal(value[0], "/Create");
+        tasks.set(value[2], (await readFile(value[value.indexOf("/XML") + 1], "utf16le")).replace(/^\uFEFF/, ""));
+      }
+    }
+  }
+  const worker = new UpgradeBridge(context, new Journal(context));
+  if (foreign) {
+    await assert.rejects((worker as any).prepareMsiUpgrade(), /未修改或删除/);
+    assert.deepEqual(commands, []); assert.equal(stopped, false); assert.equal(tasks.get("aba"), legacy);
+  } else {
+    await (worker as any).prepareMsiUpgrade();
+    assert.deepEqual(commands.map(value => value[2]), ["aba", "mab"]);
+    for (const value of tasks.values()) {
+      assert.match(value, /<Triggers><LogonTrigger\/><\/Triggers>/);
+      assert.ok(value.includes(`<Command>${node}</Command>`));
+      assert.ok(value.includes(`<Arguments>&quot;${cli}&quot; start</Arguments>`));
+      assert.doesNotMatch(value, /powershell|\.ps1| daemon/i);
+      worker.assertTask(value);
+    }
+    await (worker as any).prepareMsiUpgrade();
+    assert.equal(commands.length, 2, "重试不重复迁移已兼容的任务");
+    assert.deepEqual(JSON.parse(await readFile(join(context.user, "paths.json"), "utf8")), { node, cli }, "安装失败时仍保留原后台路径");
+  }
+});

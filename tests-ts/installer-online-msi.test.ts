@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
 import { paths, restoreMsiUpgrade } from "../installer/node/common";
+import { gunzipSync } from "node:zlib";
+import { runInNewContext } from "node:vm";
 
 test("桌面 MSI 完成页可上一步只读回看初始化记录", async () => {
   const wxs = await readFile("installer/Product.wxs", "utf8");
@@ -18,6 +20,28 @@ test("桌面 MSI 完成页可上一步只读回看初始化记录", async () => 
 
 const load = () => (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-installer.mjs")).href);
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+
+test("MSI 在卸载旧版之前使用本次源码的 Node 任务兼容入口", async () => {
+  const { buildUpgradeTaskScript } = await load();
+  const script = await buildUpgradeTaskScript(resolve("."));
+  assert.ok(script.length < 28_000, "保留 Windows CreateProcess 命令行空间");
+  assert.doesNotMatch(script, /[\[\]"]/, "脚本不得触发 MSI 属性展开或打断外层引号");
+  let install: string | undefined, prepared = false;
+  await runInNewContext(script, { Buffer, process: { argv: ["node", "中文 原目录"], env: process.env, exitCode: 0 }, require(name: string) {
+    if (name === "node:zlib") return { gunzipSync(data: Buffer) {
+      const source = JSON.parse(gunzipSync(data).toString("utf8"));
+      assert.match(source["./windows"], /prepareMsiUpgrade/);
+      source["./windows"] = "exports.WindowsBridge=class { constructor(context) { capture(context.install); } async prepareMsiUpgrade() { prepared(); } };";
+      return Buffer.from(JSON.stringify(source));
+    } };
+    return require(name);
+  }, capture: (value: string) => { install = value; }, prepared: () => { prepared = true; } });
+  assert.equal(install, resolve("中文 原目录")); assert.equal(prepared, true);
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  assert.match(wxs, /Id="PrepareLegacyStartup"[^>]*\[BRIDGE_ACTION_ROOT\]runtime\\node.exe[^>]*UpgradeTaskScript[^>]*Return="check"/);
+  assert.match(wxs, /Action="PrepareLegacyStartup" Before="PreserveBridgePayload" Condition="WIX_UPGRADE_DETECTED"/);
+  assert.doesNotMatch(wxs, /Schedule="afterInstallExecute"|IgnoreRemoveFailure="yes"/);
+});
 
 async function upgradeAction() {
   const wxs = await readFile("installer/Product.wxs", "utf8");
@@ -118,7 +142,7 @@ test("MSI 的 Node 维护动作由包内无控制台宿主执行，升级前不�
   const wxs = await readFile("installer/Product.wxs", "utf8");
   const actions = [...wxs.matchAll(/<CustomAction\s[^>]*ExeCommand="([^"]*)"[^>]*\/>/g)]
     .filter(action => action[1].includes("runtime\\node.exe"));
-  assert.equal(actions.length, 10);
+  assert.equal(actions.length, 11);
   for (const action of actions) {
     assert.match(action[0], /BinaryRef="WindowsHost"/, "MSI 应从自身提取宿主，避免修复或升级时入口缺失");
     assert.ok(action[1].startsWith("run-hidden &quot;"), "MSI 不应直接创建 Node 控制台");

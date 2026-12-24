@@ -88,7 +88,7 @@ export class WindowsBridge {
       return undefined;
     }
   }
-  assertTask(content: string, name = "aba"): void {
+  assertTask(content: string, name = "aba"): void | { node: string; cli: string } {
     const command = unxml(content.match(/<Command>([\s\S]*?)<\/Command>/)?.[1] ?? "");
     const args = unxml(content.match(/<Arguments>([\s\S]*?)<\/Arguments>/)?.[1] ?? "");
     const entry = `"${join(this.context.install, "node", "entry.js")}" daemon`;
@@ -100,7 +100,7 @@ export class WindowsBridge {
       const expected = `$ErrorActionPreference="Stop";$env:AGENT_BRIDGE_HOST="0.0.0.0";$env:AGENT_BRIDGE_PORT="26107";$env:AGENT_BRIDGE_CORE_UPDATE_CHILD="1";$env:AGENT_BRIDGE_TOKEN=([IO.File]::ReadAllText((Join-Path $env:USERPROFILE ".agent-bridge\\token.txt"))).Trim(); & "${this.context.node}" "${join(this.context.install, "node", "entry.js")}" daemon;exit $LASTEXITCODE`;
       wrappedRecovery = script === expected;
     }
-    let legacyPowerShell = false;
+    let legacyPowerShell: { node: string; cli: string } | undefined;
     if ((command.toLowerCase() === "powershell.exe" || normalize(command) === normalize(systemExe("WindowsPowerShell\\v1.0\\powershell.exe")))
       && values.length === 6 && values[0].toLowerCase() === "-noprofile" && values[1].toLowerCase() === "-executionpolicy" && values[2].toLowerCase() === "bypass" && values[3].toLowerCase() === "-file" && values[5].toLowerCase() === "-run"
       && ["start-aba.ps1", "start-mab.ps1"].some(file => normalize(values[4]) === normalize(join(this.context.home, file)))) {
@@ -111,12 +111,38 @@ export class WindowsBridge {
           const saved = JSON.parse(readFileSync(join(savedRoot, "paths.json"), "utf8").replace(/^\uFEFF/, ""));
           if (typeof saved.node === "string" && typeof saved.cli === "string" && bridgeCli(`"${saved.node}" "${saved.cli}" start`) && statSync(saved.node).isFile() && statSync(saved.cli).isFile()) {
             const metadata = JSON.parse(readFileSync(resolve(saved.cli, "..", "..", "..", "package.json"), "utf8").replace(/^\uFEFF/, ""));
-            legacyPowerShell = ["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name);
+            if (["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name)) legacyPowerShell = { node: saved.node, cli: saved.cli };
           }
         }
       } catch { /* 旧入口归属无法确认时保留任务，等待用户检查。 */ }
     }
     if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(wrappedRecovery || legacyPowerShell || bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
+    return legacyPowerShell;
+  }
+  async prepareMsiUpgrade(): Promise<void> {
+    const pending: Array<{ name: string; content: string; node: string; cli: string }> = [];
+    for (const name of ["aba", "mab"]) {
+      const content = await this.taskXml(name);
+      if (content) { const legacy = this.assertTask(content, name); if (legacy) pending.push({ name, content, ...legacy }); }
+    }
+    if (!pending.length) return;
+    await this.stop(false, true, true);
+    await mkdir(this.context.temp, { recursive: true });
+    for (const task of pending) {
+      if (await this.taskXml(task.name) !== task.content) throw new Error(`${task.name} 任务已变化，未覆盖新的启动入口。`);
+      // 原 CLI 入口兼容旧卸载器，安装失败后仍能启动原后台。
+      const content = task.content.replace(/<Command>[\s\S]*?<\/Command>/, () => `<Command>${xml(task.node)}</Command>`)
+        .replace(/<Arguments>[\s\S]*?<\/Arguments>/, () => `<Arguments>${xml(`"${task.cli}" start`)}</Arguments>`);
+      const file = join(this.context.temp, `msi-startup-${randomUUID()}.xml`);
+      try {
+        await writeFile(file, "\uFEFF" + content, "utf16le");
+        await this.changeTasks([["/Create", "/TN", task.name, "/XML", file, "/F"]]);
+        const actual = await this.taskXml(task.name);
+        if (!actual) throw new Error(`${task.name} 任务迁移后无法回读。`);
+        this.assertTask(actual, task.name);
+        this.log.write(`${task.name} 旧脚本任务已迁移为原 Node.js 后台入口，继续 MSI 升级。`);
+      } finally { await rm(file, { force: true }); }
+    }
   }
   async changeTask(argv: string[]): Promise<void> {
     await this.changeTasks([argv]);
