@@ -18,6 +18,23 @@ function Get-MabCli {
     param([string]$CommandLine)
     $tokens = @([regex]::Matches($CommandLine, '"([^"]*)"|(\S+)') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
     if ($tokens.Count -lt 3) { return }
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if ($tokens.Count -eq 7 -and ($tokens[0] -ieq 'powershell.exe' -or $tokens[0] -ieq $powershell) -and
+        $tokens[1] -ieq '-NoProfile' -and $tokens[2] -ieq '-ExecutionPolicy' -and $tokens[3] -ieq 'Bypass' -and $tokens[4] -ieq '-File' -and $tokens[6] -ieq '-Run' -and
+        $tokens[5] -iin @((Join-Path $env:USERPROFILE 'start-aba.ps1'), (Join-Path $env:USERPROFILE 'start-mab.ps1'))) {
+        try {
+            # 只核验旧任务参数和后台归属，不读取或执行旧 PowerShell 脚本。
+            $pathsFile = @((Join-Path $env:USERPROFILE '.agent-bridge\paths.json'), (Join-Path $env:USERPROFILE '.mab\paths.json')) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $pathsFile) { return }
+            $saved = Read-UninstallJson $pathsFile
+            if (-not $saved.node -or -not $saved.cli -or -not (Test-Path -LiteralPath $saved.node -PathType Leaf) -or -not (Test-Path -LiteralPath $saved.cli -PathType Leaf)) { return }
+            $cli = Get-MabCli ('"{0}" "{1}" start' -f $saved.node, $saved.cli)
+            if (-not $cli) { return }
+            $package = Read-UninstallJson (Join-Path (Split-Path (Split-Path (Split-Path $cli -Parent) -Parent) -Parent) 'package.json')
+            if ($package.name -in @('agent-bridge-aun', 'mu-agent-daemon', 'mu-agent-bridge')) { return $cli }
+        } catch { return }
+        return
+    }
     if ($tokens.Count -eq 5 -and $tokens[1] -eq 'run-hidden' -and [IO.Path]::GetFullPath($tokens[0]) -iin @((Join-Path $env:LOCALAPPDATA 'agent-bridge-aun\windows-host.exe'), (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\windows-host.exe'))) { $tokens = @($tokens[2..4]) }
     if ([IO.Path]::GetFileName($tokens[0]) -ine 'node.exe') { return }
     if ($tokens[2] -eq 'daemon') {

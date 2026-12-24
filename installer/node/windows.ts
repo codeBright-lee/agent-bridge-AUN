@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -100,7 +100,23 @@ export class WindowsBridge {
       const expected = `$ErrorActionPreference="Stop";$env:AGENT_BRIDGE_HOST="0.0.0.0";$env:AGENT_BRIDGE_PORT="26107";$env:AGENT_BRIDGE_CORE_UPDATE_CHILD="1";$env:AGENT_BRIDGE_TOKEN=([IO.File]::ReadAllText((Join-Path $env:USERPROFILE ".agent-bridge\\token.txt"))).Trim(); & "${this.context.node}" "${join(this.context.install, "node", "entry.js")}" daemon;exit $LASTEXITCODE`;
       wrappedRecovery = script === expected;
     }
-    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(wrappedRecovery || bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
+    let legacyPowerShell = false;
+    if ((command.toLowerCase() === "powershell.exe" || normalize(command) === normalize(systemExe("WindowsPowerShell\\v1.0\\powershell.exe")))
+      && values.length === 6 && values[0].toLowerCase() === "-noprofile" && values[1].toLowerCase() === "-executionpolicy" && values[2].toLowerCase() === "bypass" && values[3].toLowerCase() === "-file" && values[5].toLowerCase() === "-run"
+      && ["start-aba.ps1", "start-mab.ps1"].some(file => normalize(values[4]) === normalize(join(this.context.home, file)))) {
+      try {
+        // 旧任务只按固定入口和实际后台归属迁移，不读取或执行 PowerShell 脚本。
+        const savedRoot = [this.context.user, join(this.context.home, ".mab")].find(root => existsSync(join(root, "paths.json")));
+        if (savedRoot) {
+          const saved = JSON.parse(readFileSync(join(savedRoot, "paths.json"), "utf8").replace(/^\uFEFF/, ""));
+          if (typeof saved.node === "string" && typeof saved.cli === "string" && bridgeCli(`"${saved.node}" "${saved.cli}" start`) && statSync(saved.node).isFile() && statSync(saved.cli).isFile()) {
+            const metadata = JSON.parse(readFileSync(resolve(saved.cli, "..", "..", "..", "package.json"), "utf8").replace(/^\uFEFF/, ""));
+            legacyPowerShell = ["agent-bridge-aun", "mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name);
+          }
+        }
+      } catch { /* 旧入口归属无法确认时保留任务，等待用户检查。 */ }
+    }
+    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(wrappedRecovery || legacyPowerShell || bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === entry || normalize(command) === normalize(this.context.host) && args === `run-hidden "${this.context.node}" ${entry}`)) throw new Error(`${name} 任务不属于已核验的 Bridge 启动入口，未修改或删除。`);
   }
   async changeTask(argv: string[]): Promise<void> {
     await this.changeTasks([argv]);
