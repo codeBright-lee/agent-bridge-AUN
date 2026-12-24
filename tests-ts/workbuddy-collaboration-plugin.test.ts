@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRequest, AunExecutionContext } from "../src-ts/agent";
+import type { PluginAbilityInvocation } from "../src-ts/plugin";
 import type { WorkbuddyClient } from "../src-ts/plugins/workbuddy/cdp-client";
 import type { WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
 import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
@@ -51,6 +52,36 @@ test("WorkBuddy 新协作任务先取得真实会话，再绑定原始入站上�
   assert.ok(f.events.indexOf(binding!) < f.events.findIndex(item => item.name === "send"));
   assert.equal(f.events.some(item => item.name === "create"), false);
   await f.plugin.deactivate("reload");
+});
+
+test("WorkBuddy 原生话题先 new 后 run 时，新建阶段没有入站执行上下文也取得真实会话", async () => {
+  const f = await fixture();
+  f.client.listConversations = async () => {
+    const id = await f.client.conversationId!();
+    return id ? [{ id, title: "原生任务" }] : [];
+  };
+  f.client.activateConversation = async () => { throw new Error("不应切换其他任务"); };
+  f.client.historyAvailability = async () => ({ conversationId: await f.client.conversationId!(), waiting: false });
+  f.client.blankTaskToken = async () => "blank-token";
+  const context: PluginAbilityInvocation = { providerAid: "workbuddy.agentid.cn", callerAid: "bridge.agentid.cn", path: "agent/task/new", signal: new AbortController().signal };
+  const execution = { providerAid: context.providerAid, callerAid: context.callerAid!, requestId: "request-first-run" } as AunExecutionContext;
+  try {
+    const created = await f.plugin.abilities.find(item => item.definition.path === context.path)!.handler({}, context) as { sessionId: string };
+    assert.equal(f.events.some(item => item.name === "send"), false, "新建任务不能发送正文");
+    assert.equal(f.events.some(item => item.name === "bind"), false, "新建阶段不提前授予入站执行上下文");
+    const result = await f.plugin.abilities.find(item => item.definition.path === "agent/task/run")!.handler({ task: "首轮消息" }, { ...context, path: "agent/task/run", aunExecution: execution }) as { sessionId: string; text: string };
+    assert.equal(created.sessionId, "native-created");
+    assert.equal(result.sessionId, created.sessionId);
+    assert.equal(result.text, "结果");
+    assert.equal(f.events.filter(item => item.name === "native-create").length, 1);
+    assert.equal(f.events.some(item => item.name === "create"), false, "原生协作可用时不留下空白临时任务");
+    const bound = f.events.findIndex(item => item.name === "bind" && item.execution === execution);
+    const sent = f.events.filter(item => item.name === "send");
+    assert.ok(bound >= 0 && bound < f.events.indexOf(sent[0]), "首轮发送前绑定本轮真实入站上下文");
+    assert.equal(sent.length, 1, "首轮仅发送一次");
+    assert.equal(sent[0].id, created.sessionId);
+    assert.equal(sent[0].execution, execution);
+  } finally { await f.plugin.deactivate("reload"); }
 });
 
 test("WorkBuddy 原生桥不可用时旧无链任务保留入口且撤下工具，带链任务拒绝发送", async () => {

@@ -23,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.56", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.57", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -739,10 +739,11 @@ export class WorkbuddyPlugin {
     await this.persistKnownSessions();
     try {
       request?.signal?.throwIfAborted();
-      if (request?.aunExecution && this.nativeCollaborationAvailable()) {
+      // 话题 new 早于首轮入站上下文，原生桥可用时仍须先取得真实会话。
+      if (this.nativeCollaborationAvailable()) {
         const nativeId = await this.client!.createCollaborationTask!(name, request);
         if (!nativeId || await this.client!.conversationId?.(request) !== nativeId) throw new Error("WorkBuddy 新协作会话身份校验失败");
-        await this.collaboration!.bind(nativeId, request.aunExecution);
+        if (request?.aunExecution) await this.collaboration!.bind(nativeId, request.aunExecution);
         this.activeDesktopConversationId = nativeId;
       } else await this.client!.createTask!(name, request);
     } catch (error) {
