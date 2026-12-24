@@ -5,7 +5,7 @@
     <AssemblyName>agent-bridge-desktop</AssemblyName>
     <RootNamespace>AgentBridge.Desktop</RootNamespace>
     <Product>Agent Bridge 桌面</Product>
-    <Version>1.0.165</Version>
+    <Version>1.0.166</Version>
     <TargetFramework>net10.0</TargetFramework>
     <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
     <AppHostRelativeDotNet>dotnet-runtime</AppHostRelativeDotNet>
@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
+    <InternalsVisibleTo Include="AgentBridge.Desktop.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />

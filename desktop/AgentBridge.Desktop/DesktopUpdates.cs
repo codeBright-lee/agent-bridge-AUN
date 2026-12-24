@@ -36,7 +36,8 @@ public sealed class DesktopUpdates
 
     public async Task<DesktopRelease?> CheckAsync(string currentVersion, CancellationToken cancellationToken = default)
     {
-        using var response = await http.GetAsync($"https://registry.npmjs.org/{PackageName}/latest", cancellationToken);
+        // latest 保留旧更新器能接收的过渡版，迁移后的桌面从 stable 获取精简版。
+        using var response = await http.GetAsync($"https://registry.npmjs.org/{PackageName}/stable", cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));

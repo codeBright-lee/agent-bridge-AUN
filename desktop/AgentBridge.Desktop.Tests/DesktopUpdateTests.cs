@@ -10,6 +10,7 @@ internal static class DesktopUpdateTests
 {
     public static async Task RunAsync()
     {
+        RuntimeMigration();
         var root = Path.Combine(Path.GetTempPath(), "bridge-update-" + Guid.NewGuid());
         Directory.CreateDirectory(root);
         try
@@ -97,6 +98,43 @@ internal static class DesktopUpdateTests
         finally { Directory.Delete(root, true); }
     }
 
+    private static void RuntimeMigration()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "bridge-runtime-" + Guid.NewGuid());
+        var install = Path.Combine(root, "install");
+        var bundled = Path.Combine(install, "desktop", "dotnet-runtime");
+        var independent = Path.Combine(install, "dotnet-runtime");
+        var system = Path.Combine(root, "system-dotnet");
+        void Runtime(string directory)
+        {
+            foreach (var name in new[] { "dotnet.exe", "host/fxr/10.0.16/hostfxr.dll", "shared/Microsoft.NETCore.App/10.0.16/coreclr.dll", "shared/Microsoft.NETCore.App/10.0.16/System.Private.CoreLib.dll" })
+            {
+                var file = Path.Combine(directory, name); Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, name);
+            }
+        }
+        try
+        {
+            Runtime(bundled);
+            Check(DesktopUpdateRuntime.PrepareRuntime(install, bundled) == independent, "旧桌面自带运行时迁出桌面版本目录");
+            Check(File.Exists(Path.Combine(bundled, "dotnet.exe")), "迁移保留旧运行时，允许原进程和回滚继续使用");
+            Directory.Delete(Path.Combine(install, "desktop"), true);
+            Check(File.Exists(Path.Combine(independent, "dotnet.exe")), "清理旧桌面后独立运行时仍可用");
+            Check(DesktopUpdateRuntime.PrepareRuntime(install, independent) == independent, "再次更新复用独立运行时");
+            Runtime(system);
+            File.WriteAllText(Path.Combine(install, "dotnet-root.txt"), system);
+            Check(DesktopUpdateRuntime.PrepareRuntime(install, system) == system, "系统运行时直接复用，无需再次打包或复制");
+            File.WriteAllText(Path.Combine(install, "dotnet-root.txt"), Path.Combine(root, "missing"));
+            Check(DesktopUpdateRuntime.PrepareRuntime(install, system) == system, "运行时路径标记失效时用当前真实运行时修复");
+            File.WriteAllText(Path.Combine(install, "dotnet-root.txt"), bundled);
+            Check(DesktopUpdateRuntime.PrepareRuntime(install, Path.Combine(root, "incomplete")) == independent, "当前运行时不完整时仍可复用已保留的完整运行时");
+            Directory.Delete(independent, true);
+            try { DesktopUpdateRuntime.PrepareRuntime(install, Path.Combine(root, "incomplete")); throw new Exception("不应接受缺失的运行时"); }
+            catch (IOException) { }
+            Check(File.ReadAllText(Path.Combine(install, "dotnet-root.txt")) == independent, "无法迁移时保留上次路径，不写入无效候选");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     private static async Task Fails(Func<Task> action, string expected)
     {
@@ -107,6 +145,8 @@ internal static class DesktopUpdateTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (!request.RequestUri!.AbsolutePath.EndsWith(".tgz"))
+                Check(request.RequestUri.AbsolutePath == "/" + DesktopUpdates.PackageName + "/stable", "完成兼容过渡的桌面应查询精简稳定版入口");
             var content = request.RequestUri!.AbsolutePath.EndsWith(".tgz")
                 ? archive
                 : Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = DesktopUpdates.PackageName, version = "1.0.145", dist = new { tarball = "https://registry.npmjs.org/desktop.tgz", integrity } }));

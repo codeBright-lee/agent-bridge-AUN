@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace AgentBridge.Desktop;
@@ -9,14 +10,57 @@ internal static class DesktopUpdateRuntime
     public static string StableExecutable(BridgeLocation location) => Path.Combine(location.InstallRoot, "desktop", "agent-bridge-desktop.exe");
     private static string? Option(string[] args, string name) { var index = Array.IndexOf(args, name); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
 
+    internal static string PrepareRuntime(string installRoot, string activeRoot)
+    {
+        var independent = Path.Combine(installRoot, "dotnet-runtime");
+        var marker = Path.Combine(installRoot, "dotnet-root.txt");
+        bool Within(string path, string parent) => Path.GetRelativePath(parent, path) is var relative && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar) && !Path.IsPathRooted(relative);
+        bool Temporary(string path) => Within(path, Path.Combine(installRoot, "desktop")) || Within(path, new DesktopUpdates(installRoot).Root);
+        bool Complete(string path)
+        {
+            if (!Path.IsPathFullyQualified(path) || !File.Exists(Path.Combine(path, "dotnet.exe"))) return false;
+            var hosts = Path.Combine(path, "host", "fxr");
+            var shared = Path.Combine(path, "shared", "Microsoft.NETCore.App");
+            return Directory.Exists(hosts) && Directory.Exists(shared)
+                && Directory.EnumerateDirectories(hosts, "10.*").Any(directory => File.Exists(Path.Combine(directory, "hostfxr.dll")))
+                && Directory.EnumerateDirectories(shared, "10.*").Any(directory => File.Exists(Path.Combine(directory, "coreclr.dll")) && File.Exists(Path.Combine(directory, "System.Private.CoreLib.dll")));
+        }
+        Directory.CreateDirectory(installRoot);
+        using var runtimeLock = new FileStream(Path.Combine(installRoot, ".dotnet-runtime.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var previous = File.Exists(marker) ? File.ReadAllText(marker).Trim() : "";
+        var runtime = Complete(previous) && !Temporary(previous) ? previous
+            : Complete(activeRoot) && !Temporary(activeRoot) ? activeRoot
+            : Complete(independent) ? independent : null;
+        if (runtime is null)
+        {
+            if (!Complete(activeRoot)) throw new IOException("无法定位正在使用的完整 .NET 10 运行时，请通过安装包修复独立依赖。");
+            var staging = independent + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(activeRoot, "*", SearchOption.AllDirectories))
+                {
+                    var destination = Path.Combine(staging, Path.GetRelativePath(activeRoot, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!); File.Copy(file, destination);
+                }
+                if (!Complete(staging)) throw new IOException("迁移后的 .NET 10 运行时不完整，保留原桌面运行时。");
+                Directory.Move(staging, independent);
+            }
+            finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+            runtime = independent;
+        }
+        var temporary = marker + "." + Guid.NewGuid().ToString("N");
+        try { File.WriteAllText(temporary, runtime); File.Move(temporary, marker, true); }
+        finally { File.Delete(temporary); }
+        return runtime;
+    }
+
     public static Process Start(string executable, BridgeLocation location, params string[] args)
     {
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = location.InstallRoot };
-        var runtimeFile = Path.Combine(location.InstallRoot, "dotnet-root.txt");
-        if (File.Exists(runtimeFile))
+        if (OperatingSystem.IsWindows())
         {
-            var runtime = File.ReadAllText(runtimeFile).Trim();
-            if (!Path.IsPathFullyQualified(runtime) || !File.Exists(Path.Combine(runtime, "dotnet.exe"))) throw new IOException("桌面 .NET 运行时路径无效。");
+            var activeRoot = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+            var runtime = PrepareRuntime(location.InstallRoot, activeRoot);
             start.Environment["DOTNET_ROOT_X64"] = runtime;
             start.Environment["DOTNET_ROOT"] = runtime;
         }
