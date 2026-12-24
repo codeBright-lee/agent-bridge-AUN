@@ -15,6 +15,14 @@ const maintenanceEvidence = { page: "/chat/:conversation", inputs: [{ tag: "div"
   actions: [{ tag: "button", attributes: { role: "button", "data-testid": "create_conversation_button" }, inert: false,
     ancestors: [{ tag: "div", attributes: { "data-testid": "chat-route-layout" } }] }] };
 
+test("豆包插件运行时版本与发布清单一致", async () => {
+  const packageManifest = JSON.parse(await readFile(join(process.cwd(), "packages/doubao/package.json"), "utf8"));
+  const pluginManifest = JSON.parse(await readFile(join(process.cwd(), "packages/doubao/plugin.json"), "utf8"));
+  const runtimeVersion = new DoubaoPlugin().manifest.version;
+  assert.equal(runtimeVersion, packageManifest.version);
+  assert.equal(runtimeVersion, pluginManifest.version);
+});
+
 import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/doubao/attachments";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 import { recoverDesktop, retainDesktop } from "../src-ts/plugins/desktop-runtime";
