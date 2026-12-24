@@ -325,7 +325,7 @@ test("豆包快速回复授权面板先返回题干选项，明确选择后复�
   assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
 });
 
-for (const actionType of [1015, 1016, 1023, 1024]) test(`豆包 ${actionType} 授权调用原生界面动作并继续原任务`, async () => {
+for (const [portal, actionType] of [[false, 1015], [false, 1016], [false, 1023], [false, 1024], [true, 1015], [true, 1023], [true, 1024]] as const) test(`豆包 ${actionType} 授权通过${portal ? "浮层" : "消息卡片"}继续原任务`, async () => {
   const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
     scene: actionType === 1016 ? 6 : 10, status: 1, decision_context: { title: "允许使用桌面吗？" },
     items: (actionType === 1016 ? [1016] : actionType === 1015 ? [1009, 1015] : [1024, 1023]).map(type => ({ text: type === 1009 ? "跳过" : type === 1024 ? "拒绝" : "允许", action_type: type, schema_payload: JSON.stringify({
@@ -360,7 +360,7 @@ for (const actionType of [1015, 1016, 1023, 1024]) test(`豆包 ${actionType} �
         return true;
       }, onResolved: () => { resolved++; } },
       return: { memoizedProps: actionType === 1015 ? { items: nativeItems, onAction: async () => { wrapped++; return true; }, onResolved: () => { wrapped++; } } : {},
-        return: { memoizedProps: actionType === 1015 ? { snapshot: { target: { chatId: "pip-chat" } } } : { block }, return: null } },
+        return: { memoizedProps: portal ? { snapshot: { target: { chatId: "pip-chat" } } } : { block }, return: null } },
     },
   };
   page.document.querySelectorAll = (selector: string) => { assert.equal(selector, "button"); return [button]; };
@@ -399,7 +399,7 @@ for (const actionType of [1015, 1016, 1023, 1024]) test(`豆包 ${actionType} �
 for (const actionType of [1016, 1023, 1024]) for (const receipt of [undefined, { handled: true, settleCard: false }, { handled: false, settleCard: true }]) test(`豆包 ${actionType} 原生授权回执 ${JSON.stringify(receipt)} 不被视作完成且不重复执行`, async () => {
   const block: any = { block_type: 10080, block_id: "pip-init", content: { quick_reply_block: {
     scene: 6, status: 1, decision_context: { title: "允许初始化虚拟桌面吗？" },
-    items: [{ text: "允许本次", action_type: actionType, schema_payload: '{"tool_call_id":"pip-call"}' }],
+    items: [{ text: "允许本次", action_type: actionType, schema_payload: '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}' }],
   } } };
   let submitted = 0;
   const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });
@@ -491,13 +491,13 @@ for (const begin of [true, false, undefined, "throw"] as const) test(`豆包接�
   assert.equal(page.sent.length, 1);
 });
 
-for (const [name, chatId, schema, count] of [
+for (const actionType of [1015, 1023, 1024]) for (const [name, chatId, schema, count] of [
   ["会话不同", "other-chat", '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}', 1],
   ["凭证不同", "pip-chat", '{"tool_call_id":"other-call","client_option":{"params":{"authorization_id":"auth-1"}}}', 1],
   ["缺少授权凭证", "pip-chat", '{"tool_call_id":"pip-call"}', 1],
   ["浮层候选不唯一", "pip-chat", '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}', 2],
-] as const) test(`豆包接管浮层${name}不执行动作`, async () => {
-  const item = { text: "去接管", action_type: 1015, schema_payload: schema };
+] as const) test(`豆包 ${actionType} 授权浮层${name}不执行动作`, async () => {
+  const item = { text: "允许", action_type: actionType, schema_payload: schema };
   const sourceItem = { ...item, schema_payload: name === "缺少授权凭证" ? schema : '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}' };
   const block = { block_id: "pip-operation", content: { quick_reply_block: { scene: 10, status: 1, decision_context: { title: "请接管" }, items: [sourceItem] } } };
   let called = 0;

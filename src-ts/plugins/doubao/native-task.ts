@@ -244,12 +244,13 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       const context = quick.decision_context ?? quick.decisionContext;
       const items = quick.items.map(item => ({ ...item, action_type: Number(item.action_type ?? item.actionType), schema_payload: item.schema_payload ?? item.schemaPayload, extra_params: item.extra_params ?? item.extraParams }));
       const operation = items.some(item => item.action_type === 1015);
+      const windowsAuthorization = items.some(item => [1015, 1023, 1024].includes(item.action_type));
       const nativeAction = item => {
         const matches = new Map();
-        if (operation) {
+        if (windowsAuthorization) {
           let parsed;
           try { parsed = JSON.parse(item.schema_payload); } catch {}
-          if (!parsed?.tool_call_id || !parsed?.client_option?.params?.authorization_id) throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：接管授权缺少原任务凭证，未提交，原任务仍在等待');
+          if (!parsed?.tool_call_id || !parsed?.client_option?.params?.authorization_id) throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：豆包授权缺少原任务凭证，未提交，原任务仍在等待');
         }
         for (const button of document.querySelectorAll('button')) {
           const key = Object.keys(button).find(name => name.startsWith('__reactFiber$'));
@@ -265,7 +266,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
               owner = owner.return;
             }
             const blockId = owner?.memoizedProps?.block?.block_id ?? owner?.memoizedProps?.block_id;
-            const portal = operation && !blockId && portalOwner?.memoizedProps?.snapshot?.target?.chatId === conversationId;
+            const portal = windowsAuthorization && !blockId && portalOwner?.memoizedProps?.snapshot?.target?.chatId === conversationId;
             if ((blockId !== block.block_id && !portal) || props.items.length !== items.length) continue;
             const sourceMessage = (owner || portalOwner)?.memoizedProps?.message;
             if (sourceMessage && (sourceMessage.message_id !== message.message_id || (sourceMessage.conversation_id || sourceMessage.local_conversation_id) !== conversationId)) continue;
