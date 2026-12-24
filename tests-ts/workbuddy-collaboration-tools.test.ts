@@ -673,20 +673,21 @@ test("WorkBuddy 未配置协作身份时注销工具并允许普通本地发送"
 
 test("WorkBuddy 原生创建协作会话核对调用方 ID 与本地快照后精确激活", async () => {
   const client = new WorkbuddyCdpClient() as any;
-  const invokes: Array<{ command: string; input: any }> = [];
+  const invokes: Array<{ command: string; input: any }> = [], creates: any[] = [];
   let activeId = "old-session", expectedId = "";
   client.historyAvailability = async () => ({ generating: false, waiting: false });
-  client.evaluate = async (expression: string) => runInContext(expression, createContext({ globalThis: { __wbInvoke: async (command: string, _metadata: unknown, input: any) => {
+  client.evaluate = async (expression: string) => runInContext(expression, createContext({ globalThis: { wb: { conversations: { create: async (input: any) => {
+    creates.push(input); expectedId = input.conversationId; return { info: { id: expectedId } };
+  } } }, __wbInvoke: async (command: string, _metadata: unknown, input: any) => {
     invokes.push({ command, input });
-    if (command === "wb:conversations:create") { expectedId = input.conversationId; return { info: { id: expectedId } }; }
     return { info: { id: input, transport: "local" }, sourceInstanceId: "instance-a" };
   } } }));
   client.waitFor = async (expression: string) => { assert.match(expression, new RegExp(expectedId)); return true; };
   client.activateConversation = async (id: string, checkBusy: boolean) => { assert.equal(checkBusy, true); assert.equal(id, expectedId); activeId = id; };
   client.conversationId = async () => activeId;
   assert.equal(await client.createCollaborationTask(), expectedId);
-  assert.deepEqual(invokes.map(item => item.command), ["wb:conversations:create", "wb:conversations:get"]);
-  assert.deepEqual(JSON.parse(JSON.stringify(invokes[0].input)), { conversationId: expectedId, origin: "desktop", kind: "task", transport: "local" });
+  assert.deepEqual(invokes.map(item => item.command), ["wb:conversations:get"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(creates[0])), { conversationId: expectedId, origin: "desktop", kind: "task", transport: "local" });
 });
 
 test("WorkBuddy 原生创建返回其他 ID 或当前忙碌时不会激活及发送", async () => {

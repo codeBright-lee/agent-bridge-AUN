@@ -426,10 +426,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     if (state.generating || state.waiting) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未创建协作会话");
     const conversationId = randomUUID();
     const created = await this.evaluate(`(async () => {
-      const invoke = globalThis.__wbInvoke;
-      const item = await invoke('wb:conversations:create', {}, ${JSON.stringify({ conversationId, origin: "desktop", kind: "task", transport: "local" })});
+      // 公开接口会把会话接入当前 renderer；直接 IPC 只创建存储记录，不刷新桌面目录。
+      const item = await globalThis.wb?.conversations?.create(${JSON.stringify({ conversationId, origin: "desktop", kind: "task", transport: "local" })});
       if (item?.errorCode || item?.info?.id !== ${JSON.stringify(conversationId)}) throw new Error(item?.message || '原生会话创建未返回预期 ID');
-      const snapshot = await invoke('wb:conversations:get', {}, ${JSON.stringify(conversationId)});
+      const snapshot = await globalThis.__wbInvoke('wb:conversations:get', {}, ${JSON.stringify(conversationId)});
       return { id: item.info.id, snapshot: { id: snapshot?.info?.id, transport: snapshot?.info?.transport, sourceInstanceId: snapshot?.sourceInstanceId } };
     })()`, undefined, false) as any;
     if (created?.id !== conversationId || created.snapshot?.id !== conversationId || created.snapshot.transport !== "local" || typeof created.snapshot.sourceInstanceId !== "string" || !created.snapshot.sourceInstanceId) throw new Error("WorkBuddy 原生协作会话创建失败，未发送消息");
