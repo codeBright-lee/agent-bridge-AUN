@@ -61,6 +61,15 @@ test("旧更新器兼容过渡包可携带独立运行时和旧版必需文件",
   } finally { await f.close(); }
 });
 
+test("声明旧更新器兼容运行时的桌面清单必须包含完整运行时入口", async () => {
+  const { verifyDesktopPayload } = await load(), f = await fixture();
+  try {
+    f.manifest.runtimeBundled = true;
+    await f.save();
+    await assert.rejects(verifyDesktopPayload(f.project, f.payload, "a".repeat(40)), /兼容运行时/);
+  } finally { await f.close(); }
+});
+
 test("过渡运行时下载失败或官方摘要不符时不写入桌面载荷", async t => {
   const { bundleRuntime } = await load(), f = await fixture();
   try {

@@ -49,6 +49,7 @@ test("桌面 npm 包只分发完整桌面文件，并验证源码与版本", asy
     const metadata = JSON.parse(await readFile(join(output, "package.json"), "utf8"));
     assert.equal(metadata.name, "agent-bridge-desktop-win32-x64"); assert.equal(metadata.version, manifest.version);
     assert.deepEqual(metadata.files, ["payload/", "README.md"]); assert.equal(metadata.scripts, undefined); assert.equal(metadata.dependencies, undefined);
+    assert.equal(metadata.publishConfig.tag, "stable");
     assert.equal(metadata.agentBridge.runtime.framework, "Microsoft.NETCore.App");
     assert.doesNotMatch(await readFile(join(output, "README.md"), "utf8"), /包含经过微软官方 SHA-512 校验的私有 \.NET/);
     assert.equal(await readFile(join(output, "payload/agent-bridge-desktop.dll"), "utf8"), "agent-bridge-desktop.dll");
@@ -56,6 +57,26 @@ test("桌面 npm 包只分发完整桌面文件，并验证源码与版本", asy
     await assert.rejects(buildDesktopNpm(project, payload, output, manifest.sourceCommit), /空目录/);
     await writeFile(join(payload, "agent-bridge-desktop.dll"), "未重新构建的 DLL");
     await assert.rejects(buildDesktopNpm(project, payload, join(root, "invalid"), manifest.sourceCommit), /校验/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("兼容过渡包完整携带运行时并默认发布到旧更新器使用的 latest", async () => {
+  const { buildDesktopNpm } = await (new Function("url", "return import(url)") as (url: string) => Promise<any>)(pathToFileURL(resolve("scripts/build-desktop-npm.mjs")).href);
+  const root = await mkdtemp(join(tmpdir(), "desktop-npm-transition-"));
+  try {
+    const project = join(root, "project"), payload = join(root, "payload"), output = join(root, "output");
+    const folder = join(project, "desktop/AgentBridge.Desktop"); await mkdir(folder, { recursive: true }); await mkdir(payload);
+    const source = "<Project><Version>1.0.168</Version></Project>";
+    await writeFile(join(folder, "AgentBridge.Desktop.csproj"), source);
+    const digest = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+    const names = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll", "dotnet-runtime/dotnet.exe", "dotnet-runtime/host/fxr/10.0.16/hostfxr.dll", "dotnet-runtime/shared/Microsoft.NETCore.App/10.0.16/Microsoft.NETCore.App.runtimeconfig.json", "dotnet-runtime/shared/Microsoft.NETCore.App/10.0.16/coreclr.dll", "dotnet-runtime/shared/Microsoft.NETCore.App/10.0.16/System.Private.CoreLib.dll"];
+    for (const name of names) { await mkdir(join(payload, name, ".."), { recursive: true }); await writeFile(join(payload, name), name === "agent-bridge-desktop.runtimeconfig.json" ? JSON.stringify({ runtimeOptions: { framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } } }) : name); }
+    const manifest = { protocolVersion: 1, version: "1.0.168", rid: "win-x64", sourceCommit: "a".repeat(40), runtimeBundled: true, runtime: { framework: "Microsoft.NETCore.App", minimumVersion: "10.0.0" }, sourceFiles: { "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj": digest(source) }, files: Object.fromEntries(await Promise.all(names.map(async name => [name, digest(await readFile(join(payload, name)))]))) };
+    await writeFile(join(payload, "desktop-build.json"), JSON.stringify(manifest));
+    await buildDesktopNpm(project, payload, output, manifest.sourceCommit);
+    const metadata = JSON.parse(await readFile(join(output, "package.json"), "utf8"));
+    assert.equal(metadata.publishConfig.tag, "latest");
+    assert.equal(metadata.agentBridge.runtimeBundled, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

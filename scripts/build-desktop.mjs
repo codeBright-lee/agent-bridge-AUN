@@ -14,7 +14,7 @@ const hash = data => createHash("sha256").update(data).digest("hex");
 const required = ["agent-bridge-desktop.exe", "agent-bridge-desktop.dll", "agent-bridge-desktop.deps.json", "agent-bridge-desktop.runtimeconfig.json", "Avalonia.Controls.dll", "Avalonia.Base.dll", "libSkiaSharp.dll"];
 const runtimeVersion = "10.0.16";
 const legacyRuntimeFiles = ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "System.Private.CoreLib.dll"];
-const runtimeRequired = ["dotnet-runtime/dotnet.exe", `dotnet-runtime/host/fxr/${runtimeVersion}/hostfxr.dll`, `dotnet-runtime/shared/Microsoft.NETCore.App/${runtimeVersion}/Microsoft.NETCore.App.runtimeconfig.json`];
+const runtimeRequired = ["dotnet-runtime/dotnet.exe", `dotnet-runtime/host/fxr/${runtimeVersion}/hostfxr.dll`, ...["Microsoft.NETCore.App.runtimeconfig.json", "coreclr.dll", "System.Private.CoreLib.dll"].map(name => `dotnet-runtime/shared/Microsoft.NETCore.App/${runtimeVersion}/${name}`)];
 export async function bundleRuntime(destination) {
   const temporary = await mkdtemp(join(tmpdir(), "bridge-desktop-dotnet-"));
   try {
@@ -68,6 +68,9 @@ export async function verifyDesktopPayload(project, directory, sourceCommit) {
   if (manifest.sourceCommit !== sourceCommit) throw new Error("桌面载荷与本次源码提交不一致。");
   if (manifest.runtime?.framework !== "Microsoft.NETCore.App" || manifest.runtime?.minimumVersion !== "10.0.0") throw new Error("桌面运行时要求清单无效。");
   if (!manifest.files || !manifest.sourceFiles) throw new Error("桌面构建清单缺失。");
+  const projectText = await readFile(join(project, "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"), "utf8");
+  if (/<BundleCompatibilityRuntime>true<\/BundleCompatibilityRuntime>/.test(projectText) && !manifest.runtimeBundled) throw new Error("过渡版清单未声明兼容运行时。");
+  if (manifest.runtimeBundled && [...legacyRuntimeFiles, ...runtimeRequired].some(name => !manifest.files[name])) throw new Error("桌面载荷缺少完整兼容运行时。");
   for (const name of Object.keys(manifest.files)) safePath(directory, name);
   for (const name of Object.keys(manifest.sourceFiles)) safePath(project, name);
   if (required.some(name => !manifest.files[name])) throw new Error("桌面载荷缺少桌面程序文件。");
@@ -95,7 +98,8 @@ async function main() {
   const dotnet = options.dotnet ?? "dotnet";
   const result = await run(dotnet, ["publish", join(root, "desktop", "AgentBridge.Desktop", "AgentBridge.Desktop.csproj"), "-c", "Release", "-r", rid, "--self-contained", "false", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:DebugType=None", `-p:SourceRevisionId=${commit}`, "-o", destination], { cwd: root, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 });
   if (result.stdout) process.stdout.write(result.stdout);
-  if (options["compat-runtime"] === "true") await bundleRuntime(destination);
+  const runtimeBundled = /<BundleCompatibilityRuntime>true<\/BundleCompatibilityRuntime>/.test(await readFile(join(root, "desktop/AgentBridge.Desktop/AgentBridge.Desktop.csproj"), "utf8"));
+  if (runtimeBundled) await bundleRuntime(destination);
   const maintenance = await mkdtemp(join(tmpdir(), "bridge-desktop-maintenance-"));
   try {
     await run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "--project", join(root, "tsconfig.installer.json"), "--outDir", maintenance], { cwd: root, timeout: 120_000 });
@@ -103,7 +107,7 @@ async function main() {
   } finally { await rm(maintenance, { recursive: true, force: true }); }
   const files = await filesAt(destination);
   const sizes = await Promise.all(Object.keys(files).map(async name => (await lstat(join(destination, name))).size));
-  const manifest = { protocolVersion: 1, rid, version: await desktopVersion(root), sourceCommit: commit, runtime: { framework: "Microsoft.NETCore.App", minimumVersion: "10.0.0" }, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
+  const manifest = { protocolVersion: 1, rid, version: await desktopVersion(root), sourceCommit: commit, runtimeBundled, runtime: { framework: "Microsoft.NETCore.App", minimumVersion: "10.0.0" }, sourceFiles: await sourceSnapshot(root), files, bytes: sizes.reduce((a, b) => a + b, 0) };
   await writeFile(join(destination, "desktop-build.json"), JSON.stringify(manifest, null, 2));
   await verifyDesktopPayload(root, destination, commit);
   console.log(JSON.stringify({ directory: destination, files: Object.keys(files).length, bytes: manifest.bytes, sourceCommit: commit }));
