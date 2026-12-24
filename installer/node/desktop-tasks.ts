@@ -156,6 +156,8 @@ export class DesktopTasks {
     const script = [
       "const fs = require('node:fs');",
       "Object.assign(process.env, " + JSON.stringify(environment) + ");",
+      // 计划任务启动时未继承 NODE_PATH，恢复环境后还须刷新 Node 的依赖搜索路径。
+      "require('node:module').Module._initPaths();",
       "const output = fs.openSync(" + JSON.stringify(output) + ", 'a');",
       "process.stdout.write = process.stderr.write = chunk => { fs.writeSync(output, chunk); return true; };",
       "require(" + JSON.stringify(modulePath) + ").desktopWorker(" + JSON.stringify(this.context) + ", " + JSON.stringify(id) + ").catch(error => { console.error(error); process.exitCode = 1; }).finally(() => {",
