@@ -2219,9 +2219,11 @@ test("WorkBuddy CDP 恢复仅记录首次失败并在结束时汇总重试次数
   const plugin = new WorkbuddyPlugin();
   const diagnostics: Array<{ message: string; fields?: Record<string, unknown> }> = [];
   let attempts = 0;
-  (plugin as any).client = { connect: async () => { attempts++; throw new Error("ECONNREFUSED"); }, connected: () => false, close() {} };
+  const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9229"), { code: "ECONNREFUSED" });
+  const cdpError = new Error("WorkBuddy CDP 连接失败（端口 9229）", { cause: new Error("fetch failed", { cause: refused }) });
+  (plugin as any).client = { connect: async () => { attempts++; throw cdpError; }, connected: () => false, close() {} };
   (plugin as any).desktop = { recover: async (request: any) => {
-    for (let index = 0; index < 20; index++) await assert.rejects(request.connect(), /ECONNREFUSED/);
+    for (let index = 0; index < 20; index++) await assert.rejects(request.connect(), /WorkBuddy CDP 连接失败/);
     throw new Error("模拟 CDP 超时");
   } };
   const logger = {
@@ -2232,6 +2234,7 @@ test("WorkBuddy CDP 恢复仅记录首次失败并在结束时汇总重试次数
   await assert.rejects((plugin as any).connectOrStart({ executablePath: process.execPath }, logger, 9229), /模拟 CDP 超时/);
   assert.equal(attempts, 21);
   assert.equal(diagnostics.filter(item => item.message === "WorkBuddy CDP 连接尝试失败").length, 1);
+  assert.match(String(diagnostics.find(item => item.message === "WorkBuddy CDP 连接尝试失败")?.fields?.error), /ECONNREFUSED/);
   assert.equal(diagnostics.find(item => item.message === "WorkBuddy 桌面恢复失败")?.fields?.connectionAttempts, 20);
 });
 

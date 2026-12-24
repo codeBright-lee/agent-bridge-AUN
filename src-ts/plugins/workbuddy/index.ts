@@ -8,8 +8,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findExecutable } from "./executable";
 export { findExecutable } from "./executable";
-import { abortable, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
-import { AgentOperationError } from "../../agent";
+import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginAbility, type PluginAbilityInvocation, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from "./cdp-client";
@@ -24,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.55", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.56", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -800,7 +799,7 @@ export class WorkbuddyPlugin {
       const events = child as ChildProcess;
       if (typeof events.once === "function") {
         events.once("spawn", () => logger.info("WorkBuddy 客户端进程已启动，等待 CDP", { pid: child.pid, executable: file, port: activePort }));
-        events.once("error", error => logger.error("WorkBuddy 客户端进程启动失败", { pid: child.pid, executable: file, port: activePort, error: error instanceof Error ? error.message : String(error) }));
+        events.once("error", error => logger.error("WorkBuddy 客户端进程启动失败", { pid: child.pid, executable: file, port: activePort, error: errorDetails(error) }));
         events.once("exit", (code, signal) => logger.warn("WorkBuddy 客户端进程已退出", { pid: child.pid, executable: file, port: activePort, code, signal }));
       }
       this.registerDesktopProcess?.(child);
@@ -811,7 +810,7 @@ export class WorkbuddyPlugin {
       let connectionAttempts = 0;
       try { await this.client!.connect(); }
       catch (first) {
-        logger.warn("WorkBuddy CDP 初始连接失败，准备恢复桌面", { port: activePort, error: first instanceof Error ? first.message : String(first) });
+        logger.warn("WorkBuddy CDP 初始连接失败，准备恢复桌面", { port: activePort, error: errorDetails(first) });
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
         try {
@@ -834,14 +833,14 @@ export class WorkbuddyPlugin {
               try { return await this.client!.connect(); }
               catch (error) {
                 connectionAttempts++;
-                if (connectionAttempts === 1) logger.warn("WorkBuddy CDP 连接尝试失败", { port: activePort, error: error instanceof Error ? error.message : String(error) });
+                if (connectionAttempts === 1) logger.warn("WorkBuddy CDP 连接尝试失败", { port: activePort, error: errorDetails(error) });
                 throw error;
               }
             }, timeoutMs, launch,
             onProcess: child => { this.process = child; }, signal: this.startupSignal,
           });
         } catch (error) {
-          logger.error("WorkBuddy 桌面恢复失败", { executable, port: activePort, connectionAttempts, error: error instanceof Error ? error.message : String(error) });
+          logger.error("WorkBuddy 桌面恢复失败", { executable, port: activePort, connectionAttempts, error: errorDetails(error) });
           throw error;
         }
       }
