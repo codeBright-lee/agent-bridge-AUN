@@ -70,9 +70,10 @@ test("停止后台后首次移动旧载荷失败时重启原后台并保留文�
         assert.ok(rollback);
         await saveJson(join(f.context.install, rollback, "app", "locked.json"), { locked: true });
       },
+      async start() { assert.fail("切换失败且未移动载荷时只恢复启动后台"); },
       async install() { assert.fail("切换失败后不得启动新后台"); },
     };
-    const recovery = { async stop() {}, async install() { restored++; return {}; } };
+    const recovery = { async stop() {}, async start() { restored++; return {}; }, async install() { assert.fail("旧后台恢复不能重新登记全局命令"); } };
     await assert.rejects(
       switchNpmPayload(f.context, payload, worker, false, recovery),
       error => ["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? ""),
@@ -83,7 +84,7 @@ test("停止后台后首次移动旧载荷失败时重启原后台并保留文�
   } finally { await f.close(); }
 });
 
-test("旧载荷目录短暂被占用时重试切换", async () => {
+test("旧载荷目录占用超过原重试窗口后仍重试切换", async () => {
   const fs = require("node:fs/promises"), originalRename = fs.rename;
   const { switchNpmPayload } = require(modulePath), f = await fixture();
   let attempts = 0;
@@ -93,7 +94,7 @@ test("旧载荷目录短暂被占用时重试切换", async () => {
     await saveJson(join(payload, "app", "package.json"), { downloaded: true });
     await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
     fs.rename = async (from: string, to: string) => {
-      if (from === join(f.context.install, "app") && attempts < 2) {
+      if (from === join(f.context.install, "app") && attempts < 14) {
         attempts++;
         throw Object.assign(new Error("Windows 暂时占用目录"), { code: "EPERM" });
       }
@@ -101,7 +102,7 @@ test("旧载荷目录短暂被占用时重试切换", async () => {
     };
     const api = { healthy: true };
     assert.equal(await switchNpmPayload(f.context, payload, { async stop() {}, async install() { return api; } }, false), api);
-    assert.equal(attempts, 2);
+    assert.equal(attempts, 14);
     assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { downloaded: true });
   } finally { fs.rename = originalRename; await f.close(); }
 });
@@ -172,8 +173,8 @@ test("取消新版本启动后，回滚使用不受取消信号影响的恢复�
     await saveJson(join(payload, "app", "package.json"), { downloaded: true });
     await saveJson(join(payload, "bundle.json"), { version: "1.0.108" });
     let resumed = 0;
-    const worker = { async stop() {}, async install() { throw new Error("用户取消启动"); } };
-    const recovery = { async stop() {}, async install() { resumed++; return {}; } };
+    const worker = { async stop() {}, async start() { assert.fail("新后台启动失败时不能启动原后台入口"); }, async install() { throw new Error("用户取消启动"); } };
+    const recovery = { async stop() {}, async start() { resumed++; return {}; }, async install() { assert.fail("回滚不能重新登记全局命令"); } };
     await assert.rejects(switchNpmPayload(f.context, payload, worker, false, recovery), /已恢复/);
     assert.equal(resumed, 1);
     assert.equal(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")).preserved, true);
@@ -333,10 +334,11 @@ test("默认插件验证失败时后台切换恢复原载荷", async () => {
     const payload = join(f.root, "download");
     await saveJson(join(payload, "app", "package.json"), { downloaded: true });
     await saveJson(join(payload, "bundle.json"), { version: "1.0.101" });
-    let starts = 0;
-    const worker = { async stop() {}, async install() { starts++; return {}; } };
+    let installs = 0, recoveries = 0;
+    const worker = { async stop() {}, async start() { recoveries++; return {}; }, async install() { installs++; return {}; } };
     await assert.rejects(switchNpmPayload(f.context, payload, worker, false, worker, async () => { throw new Error("AUN 下载失败"); }), /已恢复原载荷/);
-    assert.equal(starts, 2);
+    assert.equal(installs, 1);
+    assert.equal(recoveries, 1);
     assert.deepEqual(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")), { preserved: true });
   } finally { await f.close(); }
 });
@@ -359,11 +361,12 @@ test("npm 切换健康失败恢复旧载荷并尝试重启原后台", async () =
     const payload = join(f.root, "payload");
     for (const name of ["app", "runtime", "node"]) await mkdir(join(payload, name), { recursive: true });
     for (const name of ["windows-host.exe", "bundle.json"]) await writeFile(join(payload, name), "新版");
-    let installs = 0;
-    const worker = { async stop() {}, async install() { installs++; throw new Error(installs === 1 ? "新版本健康失败" : "恢复启动失败"); } };
+    let installs = 0, recoveries = 0;
+    const worker = { async stop() {}, async start() { recoveries++; throw new Error("恢复启动失败"); }, async install() { installs++; throw new Error("新版本健康失败"); } };
     await assert.rejects(switchNpmPayload(f.context, payload, worker, false), /恢复启动失败/);
     assert.equal(JSON.parse(await readFile(join(f.context.install, "app", "package.json"), "utf8")).preserved, true);
-    assert.equal(installs, 2);
+    assert.equal(installs, 1);
+    assert.equal(recoveries, 1);
   } finally { await f.close(); }
 });
 
@@ -375,7 +378,7 @@ test("回滚前无法停止失败后台时保留旧载荷备份", async () => {
     for (const name of ["app", "runtime", "node"]) await mkdir(join(payload, name), { recursive: true });
     for (const name of ["windows-host.exe", "bundle.json"]) await writeFile(join(payload, name), "新版");
     let stops = 0;
-    const worker = { async stop() { if (++stops > 1) throw new Error("后台未退出"); }, async install() { throw new Error("健康失败"); } };
+    const worker = { async stop() { if (++stops > 1) throw new Error("后台未退出"); }, async start() { assert.fail("回滚未能停止新后台时不得恢复启动"); }, async install() { throw new Error("健康失败"); } };
     await assert.rejects(switchNpmPayload(f.context, payload, worker, false), /回滚未完成/);
     const backup = (await readdir(f.context.install)).find(name => name.startsWith(".npm-rollback-"));
     assert.ok(backup);

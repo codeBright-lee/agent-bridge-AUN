@@ -87,17 +87,17 @@ export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) =>
 }
 
 async function movePayload(source: string, target: string): Promise<void> {
-  // shortcut: 最多重试约 3 秒，持续占用时恢复旧后台并终止切换。
+  // shortcut: 仅重试 30 秒的文件占用，真机仍超时再接入 Windows Restart Manager。
   for (let attempt = 0; ; attempt++) {
     try { await rename(source, target); return; }
     catch (error) {
-      if (attempt >= 11 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (attempt >= 119 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
       await pause(250);
     }
   }
 }
 
-export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "install">, registerAutostart: boolean, recovery = worker, validate?: (api: Api) => Promise<void>): Promise<Api> {
+export async function switchNpmPayload(context: Paths, payload: string, worker: Pick<WindowsBridge, "stop" | "start" | "install">, registerAutostart: boolean, recovery = worker, validate?: (api: Api) => Promise<void>): Promise<Api> {
   const backup = await mkdtemp(join(context.install, ".npm-rollback-"));
   const moved: string[] = [], installed: string[] = [];
   const hadApp = existsSync(join(context.install, "app"));
@@ -116,7 +116,7 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
   } catch (error) {
     if (!moved.length && !installed.length) {
       if (hadApp) {
-        try { await recovery.install(registerAutostart); }
+        try { await recovery.start(); }
         catch (recoveryError) { throw new Error("后台切换尚未移动载荷，但原后台恢复启动失败。", { cause: new AggregateError([error, recoveryError]) }); }
       }
       throw error;
@@ -129,7 +129,7 @@ export async function switchNpmPayload(context: Paths, payload: string, worker: 
       keepBackup = true;
       throw new Error(`后台切换失败且回滚未完成，原载荷保存在 ${backup}。`, { cause: new AggregateError([error, rollbackError]) });
     }
-    if (hadApp) await recovery.install(registerAutostart);
+    if (hadApp) await recovery.start();
     throw new Error("新后台切换失败，已恢复原载荷和启动入口。", { cause: error });
   } finally { if (!keepBackup) await rm(backup, { recursive: true, force: true, maxRetries: 3 }); }
 }
