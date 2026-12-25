@@ -176,7 +176,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const localIds = new Set(body.messages.map(item => item.local_message_id)), replies = new Map();
     const questionIds = new Set(), messageIds = new Set();
     const submittedQuestions = new Set();
-    let expectVideo = false, conversationId = body.client_meta.conversation_id, replyPrefix = '';
+    let expectVideo = false, conversationId = body.client_meta.conversation_id, replyPrefix = '', displayedConversationId;
     const holdQuestion = pending => {
       pending.taskBound = taskBound;
       pending.answered = new Promise(resolve => {
@@ -379,7 +379,17 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     for await (const message of handle.subscribe()) {
       if (controller.signal.aborted) break;
       if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: activeRequestId, sequence: ++progressSequence };
-      if (message.conversation_id) conversationId = message.conversation_id;
+      if (message.conversation_id) {
+        conversationId = message.conversation_id;
+        if (!displayedConversationId) {
+          const navigation = await getService('chatNavigateService');
+          controller.signal.throwIfAborted();
+          if (typeof navigation?.navigateToChatDetailPage !== 'function') throw Error('豆包原生会话展示接口不可用，无法接收授权动作');
+          // 后台发送不会自动跳转，授权浮层只能在对应原生会话渲染。
+          navigation.navigateToChatDetailPage({ conversationId });
+          displayedConversationId = conversationId;
+        }
+      }
       if (localIds.has(message.local_message_id) || localIds.has(message.unique_id)) {
         if (message.error_details?.has_error) throw Error('豆包本地电脑任务发送失败');
         if (message.message_id) questionIds.add(message.message_id);

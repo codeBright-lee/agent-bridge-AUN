@@ -6,6 +6,7 @@ import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 
 function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; runtime?: "old" | "new"; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; cancel?: () => void | Promise<void>; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
+  const navigations: string[] = [];
   const interactions: any[] = [];
   let onInteraction: (() => void) | undefined;
   const modules: Record<string, any> = {
@@ -21,7 +22,8 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     interaction: { submit: async (value: any) => { interactions.push(value); onInteraction?.(); return { accepted: true }; } },
     interactionApi: { officeToolLocalhubFacadeApiService: { AGWUploadAskHumanResult: async () => {} } },
     actions: { actions: [{ type: 1010, execute: async (context: any) => { interactions.push(context); onInteraction?.(); return { completed: true }; } }, { type: 1011, execute: async () => false }, { type: 1013, Content: () => undefined }] },
-    service: { get: async function get() {
+    service: { get: async function get(name: string) {
+      if (name === "chatNavigateService") return { navigateToChatDetailPage: ({ conversationId }: { conversationId: string }) => { navigations.push(conversationId); } };
       return { getMessageService: async () => ({ sendMessage(value: any) {
         sent.push(value);
         return { cancel: () => options.cancel?.(), subscribe: () => options.messages ? options.messages(value) : (async function* () {
@@ -50,8 +52,41 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   chunks.push = (chunk: any) => { chunk[2](requireNative); return 1; };
   const window: any = { [options.runtime === "new" ? "chunk_@flow-web/desktop" : "@flow-web/desktop:stable"]: chunks };
   const document: any = { querySelector: () => ({ innerText: "" }), querySelectorAll: () => [] };
-  return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, document, modules, factories, requireNative };
+  return { sent, navigations, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, document, modules, factories, requireNative };
 }
+
+for (const selected of [0, 1]) test(`豆包新任务先展示原生会话，再提交${selected ? "允许" : "拒绝"}动作`, async () => {
+  const items = [1024, 1023].map((action_type, index) => ({ text: index ? "允许" : "拒绝", action_type,
+    schema_payload: JSON.stringify({ tool_call_id: "new-task-call", client_option: { params: { authorization_id: "new-task-auth" } } }) }));
+  const block = { block_id: "new-task-permission", content: { quick_reply_block: { scene: 10, status: 1, decision_context: { title: "允许使用当前桌面吗？" }, items } } };
+  const submitted: number[] = [];
+  const page = nativePage({ messages: async function* (value) {
+    yield { ...value.messages[0], message_id: "question", conversation_id: "new-chat" };
+    yield { message_id: "permission", conversation_id: "new-chat", content_blocks_v2: [block] };
+    yield { message_id: "done", conversation_id: "new-chat", content_blocks_v2: [{ content: { text_block: { text: "已处理选择" } } }] };
+  } });
+  const onAction = async (item: typeof items[number]) => { submitted.push(item.action_type); return { handled: true, settleCard: true }; };
+  page.document.querySelectorAll = () => page.navigations.includes("new-chat") ? items.map(item => ({ innerText: item.text,
+    "__reactFiber$permission": { memoizedProps: { items, onAction, onResolved: () => {} },
+      return: { memoizedProps: { snapshot: { target: { chatId: "new-chat" } } }, return: null } },
+  })) : [];
+  start(page, "", "读取任务栏时间", { mode: "task-bound" });
+  await new Promise(setImmediate);
+  const waiting = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(waiting.waitingForInput, true);
+  assert.deepEqual(page.navigations, ["new-chat"], "后台发送也必须让原生授权组件渲染在正确会话");
+  const interaction = waiting.interaction;
+  start(page, "new-chat", "授权回答", { mode: "task-bound", response: {
+    requestId: "original", interactionId: interaction.interactionId, revision: interaction.revision,
+    sessionId: interaction.sessionId, optionId: interaction.options[selected].optionId, responseId: "choice-one",
+  } });
+  await new Promise(setImmediate);
+  assert.deepEqual(submitted, [items[selected].action_type]);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "已处理选择");
+  assert.equal(page.window.__mab_doubao_question, undefined);
+  assert.equal(page.sent.length, 1);
+  assert.deepEqual(page.navigations, ["new-chat"]);
+});
 
 test("豆包原生中断核对当前请求，保留已生成正文和真实会话，且不再次取消", async () => {
   let markStarted!: () => void, release!: () => void;
