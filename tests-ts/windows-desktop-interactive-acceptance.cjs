@@ -57,7 +57,8 @@ async function main() {
   let activePort;
   const manager = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
   await manager.recover({ executable: original.executable, preferredPort: blockedPort, args: value => ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${value}`],
-    beforeLaunch: value => { activePort = value; client.setPort(value); }, connect: () => client.connect(), timeoutMs: 30000, onProcess() {} });
+    beforeLaunch: value => { activePort = value; client.setPort(value); }, connect: async () => { const response = await fetch(`http://127.0.0.1:${activePort}/json/version`, { signal: AbortSignal.timeout(5000) }); assert.equal(response.ok, true); return response.json(); }, timeoutMs: 30000, onProcess() {} });
+  client = new DshCdpClient({ port: activePort, connectionTimeoutMs: 10000 }); await client.connect();
   assert.notEqual(activePort, blockedPort); assert.equal(blocker.listening, true);
   assert.equal(await idle(), original.session, '必须保留原生会话');
   const after = await processes(), main = after.filter(item => item.ExecutablePath === original.executable && item.CommandLine.includes(`--remote-debugging-port=${activePort}`) && !item.CommandLine.includes('--type='));
