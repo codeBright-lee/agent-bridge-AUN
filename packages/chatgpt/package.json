@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-chatgpt",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "description": "agent-bridge 的 ChatGPT Codex CDP 插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

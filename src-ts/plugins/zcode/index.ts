@@ -13,7 +13,7 @@ import type { DesktopLayoutAdapter } from "../../desktop-layouts/service";
 import type { LayoutIdentity } from "../../desktop-layouts/profile";
 
 export const zcodeManifest = {
-  id: "zcode", version: "1.0.26", displayName: "ZCode", type: "agent" as const,
+  id: "zcode", version: "1.0.27", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "desktop-layouts"], configSchema: "config.schema.json",
 };
