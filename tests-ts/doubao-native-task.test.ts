@@ -515,6 +515,41 @@ for (const actionType of [1015, 1023, 1024]) for (const [name, chatId, schema, c
   assert.equal(page.sent.length, 1);
 });
 
+test("豆包重复渲染授权卡片时优先使用完整原生动作入口", async () => {
+  const items = [
+    { text: "跳过", action_type: 1009, schema_payload: '{"tool_call_id":"pip-call"}' },
+    { text: "去接管", action_type: 1015, schema_payload: '{"tool_call_id":"pip-call","client_option":{"params":{"authorization_id":"auth-1"}}}' },
+  ];
+  const block: any = { block_id: "pip-operation", content: { quick_reply_block: { scene: 10, status: 1, decision_context: { title: "请确认" }, items } } };
+  const page = nativePage({ messages: async function* () { yield { message_id: "pip-question", conversation_id: "pip-chat", content_blocks_v2: [block] }; } });
+  let began = 0;
+  page.document.querySelectorAll = () => items.map(item => {
+    const onAction = async () => ({ handled: true, settleCard: true });
+    const button: any = { innerText: item.text };
+    button["__reactFiber$native-action"] = {
+      memoizedProps: { items, onAction, onBeginOperation: async () => { began++; return true; }, onResolved: () => {} },
+      return: { memoizedProps: { items, onAction }, return: { memoizedProps: { snapshot: { target: { chatId: "pip-chat" } } }, return: null } },
+    };
+    return button;
+  });
+  start(page, "pip-chat", "原任务", { mode: "task-bound" });
+  for (let i = 0; i < 20 && !JSON.parse(page.window.__mab_doubao_result || "null")?.waitingForInput; i++) await new Promise(setImmediate);
+  const waiting = JSON.parse(page.window.__mab_doubao_result || "null");
+  assert.equal(waiting?.waitingForInput, true, JSON.stringify(waiting));
+  assert.ok(waiting.interaction, JSON.stringify(waiting));
+  const first = waiting.interaction;
+  start(page, "pip-chat", "授权回答", { mode: "task-bound", response: {
+    requestId: "original", interactionId: first.interactionId, revision: first.revision,
+    sessionId: first.sessionId, optionId: first.options[1].optionId, responseId: "choice-one",
+  } });
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  const result = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(result.failed, undefined, JSON.stringify(result));
+  assert.equal(result.waitingForInput, true, JSON.stringify(result));
+  assert.equal(began, 1);
+  assert.equal(result.interaction.options[0].label, "已操作完成");
+});
+
 test("豆包隐藏快速回复与普通推荐选项不会被误认为待答交互", async () => {
   const page = nativePage({ messages: async function* () {
     for (const [scene, status] of [[6, 2], [3, 1]]) yield { message_id: "suggestion", conversation_id: "question-chat", content_blocks_v2: [{ content: { quick_reply_block: { scene, status, items: [{ text: "旧选项", action_type: 1010 }] } } }] };

@@ -253,6 +253,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
           if (!parsed?.tool_call_id || !parsed?.client_option?.params?.authorization_id) throw Error('DOUBAO_INTERACTION_NATIVE_ACTION_UNAVAILABLE：豆包授权缺少原任务凭证，未提交，原任务仍在等待');
         }
         for (const button of document.querySelectorAll('button')) {
+          const label = String(button.innerText || '').trim().replace(/\s+esc$/i, '').replace(/\s+/g, ' ');
+          if (label && label !== item.text.trim().replace(/\s+/g, ' ')) continue;
           const key = Object.keys(button).find(name => name.startsWith('__reactFiber$'));
           let match;
           for (let fiber = key && button[key]; fiber; fiber = fiber.return) {
