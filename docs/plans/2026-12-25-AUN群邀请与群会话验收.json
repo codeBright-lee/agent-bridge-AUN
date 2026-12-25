@@ -1,0 +1,167 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "79401bb9a8aa0b4f220ada6fced46f12ba2e9e54",
+  "featureCommit": "60f0f5e34a4f68373dae6a9f8d70475318e86d9d",
+  "candidateVersion": "1.0.105-test.20261225.1",
+  "npmPublished": false,
+  "local": {
+    "fullTest": {
+      "command": "TMPDIR=/tmp npm test",
+      "tests": 4156,
+      "pass": 4105,
+      "fail": 0,
+      "skip": 51,
+      "skipReason": "已有 Windows 平台、工具链和可选驱动条件；未新增跳过规则"
+    },
+    "groupFocused": {
+      "tests": 28,
+      "pass": 28,
+      "fail": 0,
+      "skip": 0
+    },
+    "buildPackages": true,
+    "packagePreflight": true,
+    "isolatedInstallLoadSchema": true,
+    "packageFileHashesVerified": 62
+  },
+  "artifacts": {
+    "sourceCommit": "79401bb9a8aa0b4f220ada6fced46f12ba2e9e54",
+    "archive": "/tmp/aun-group-79401bb9-candidate.tar.gz",
+    "archiveSha256": "821aeb0280b339d3e1dea8897cd571db800c3695b4bf10a73397bba49cfd7f4d",
+    "scriptSha256": "ed2bce80a33f83fe825ff0486dc30473641f61eef46dafc5d3cb0aa63605a586",
+    "entrySha256": "e8496d3eb44ae1f4813da70c0d66e48af0a34be681166ed3f50c12fb9a938a64",
+    "package": {
+      "path": "/tmp/agent-bridge-auncore-1.0.105-test.20261225.1.tgz",
+      "sha256": "9957a015908795949f5ab190bab927744b0a97f8c1d615ce8e54a3e4103d3952",
+      "integrity": "sha512-yrHjzQ7B1gL9BFBakQZgMZzokrpi2Cc8UYy2phEU+Mhb4iwpYgsYcqY+ScbU0gmgATpRvUsVEJ8rxZvT3lpnzQ==",
+      "files": 62
+    }
+  },
+  "host246": {
+    "realLoop": {
+      "sourceCommit": "79401bb9a8aa0b4f220ada6fced46f12ba2e9e54",
+      "self": "group-self-5b8fc3586cc0.agentid.cn",
+      "peer1": "group-peer1-5b8fc3586cc0.agentid.cn",
+      "peer2": "group-peer2-5b8fc3586cc0.agentid.cn",
+      "mocked": false,
+      "responder": "测试 ChannelIngress，固定回复",
+      "checks": [
+        "在线插件收到真实群邀请并自动入群，双方成员查询确认",
+        "第二个独立 AID 通过真实 SDK 接受邀请并成为同群成员",
+        "self 离线时收到第二群邀请，插件重新激活后自动补收并入群",
+        "真实群消息确认同群同话题跨发言人共享来源，跨群和跨话题来源隔离；每条回复带原群、话题、role 和 ref_message_id",
+        "ChannelSessions 落盘后重建实例，插件重新激活仍恢复同群话题原会话",
+        "所有专用测试群均已解散，已调用测试连接和身份存储关闭接口"
+      ],
+      "passed": true,
+      "startedAt": "2026-12-25T11:34:27.888Z",
+      "sdkVersion": "0.5.47",
+      "group1": "10185.agentid.cn",
+      "onlineInviteIds": [
+        "invite-102-1798193602661025347-5"
+      ],
+      "group2": "10186.agentid.cn",
+      "messages": [
+        {
+          "incomingId": "m-d4e8199768644f0caa805da13eb88dc2",
+          "replyId": "m-fba9c8b293824822a58d62aaf0e6a24d",
+          "sourceKey": "[\"aun\",\"group-self-5b8fc3586cc0.agentid.cn\",\"group:10185.agentid.cn\",\"10185.agentid.cn\",\"group-topic-5b8fc3586cc0\"]",
+          "logicalSessionId": "9345b38a-307f-440f-84fe-ab4d60a54ef2",
+          "sessionId": "4644456d-3e32-42ad-bfbe-b6226d01e244"
+        },
+        {
+          "incomingId": "m-fb57e5e8b2cb4ce8a12108426b4764c1",
+          "replyId": "m-5dd5b0c6ebe248b7bc10d068072edd56",
+          "sourceKey": "[\"aun\",\"group-self-5b8fc3586cc0.agentid.cn\",\"group:10185.agentid.cn\",\"10185.agentid.cn\",\"group-topic-5b8fc3586cc0\"]",
+          "logicalSessionId": "9345b38a-307f-440f-84fe-ab4d60a54ef2",
+          "sessionId": "4644456d-3e32-42ad-bfbe-b6226d01e244"
+        },
+        {
+          "incomingId": "m-4f803e2bf1444735a9c6f1ca54279b5f",
+          "replyId": "m-0505f2bdd36544c4b7a65330ef0cd6a3",
+          "sourceKey": "[\"aun\",\"group-self-5b8fc3586cc0.agentid.cn\",\"group:10186.agentid.cn\",\"10186.agentid.cn\",\"group-topic-5b8fc3586cc0\"]",
+          "logicalSessionId": "8ed95e78-7335-4ac1-a2bf-ca4b6bdaf60a",
+          "sessionId": "cd4def7c-ea10-46a8-9e59-d9e292691676"
+        },
+        {
+          "incomingId": "m-48f0e0d3e7e34686a9dc2af03a5b65f6",
+          "replyId": "m-9f6501181b4849e4a29a1268e7463acb",
+          "sourceKey": "[\"aun\",\"group-self-5b8fc3586cc0.agentid.cn\",\"group:10185.agentid.cn\",\"10185.agentid.cn\",\"group-topic-5b8fc3586cc0-other\"]",
+          "logicalSessionId": "60f020d1-6ccf-411e-bb1f-59670ed1bf9d",
+          "sessionId": "39f91396-b326-4216-ae4b-d0551a945fc5"
+        }
+      ],
+      "restartSession": {
+        "logicalSessionId": "9345b38a-307f-440f-84fe-ab4d60a54ef2",
+        "sessionId": "4644456d-3e32-42ad-bfbe-b6226d01e244"
+      },
+      "finishedAt": "2026-12-25T11:34:40.108Z"
+    },
+    "cleanup": {
+      "isolatedStorageRemoved": true,
+      "processExited": true,
+      "sourceCommit": "79401bb9a8aa0b4f220ada6fced46f12ba2e9e54",
+      "checkedAt": "2026-12-25T11:34:40.4383286Z"
+    },
+    "online": {
+      "sourceCommit": "79401bb9a8aa0b4f220ada6fced46f12ba2e9e54",
+      "otherPluginVersionOrPathChanges": [],
+      "capturedAt": "2026-12-25T11:38:20.2268139Z",
+      "packageFilesVerified": 62,
+      "configHashBefore": "1de2b9ea7ce3deb02261da5333fe3b52aa437909603c63ca4aefcf0ed91e2500",
+      "backup": "C:\\Users\\molian\\.agent-bridge\\verification\\aun-group-44d3669c\\previous-prefix-1.0.104",
+      "npmPublished": false,
+      "version": "1.0.105-test.20261225.1",
+      "healthStatus": "ready",
+      "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+      "status": "ready",
+      "configHashAfter": "1de2b9ea7ce3deb02261da5333fe3b52aa437909603c63ca4aefcf0ed91e2500",
+      "manualBindings": [
+        {
+          "plugin": "personal-assistant",
+          "aid": "pa246.agentid.cn"
+        },
+        {
+          "plugin": "workbuddy",
+          "aid": "workbuddy246.agentid.cn"
+        },
+        {
+          "plugin": "doubao",
+          "aid": "doubao246.agentid.cn"
+        }
+      ]
+    },
+    "health": {
+      "workbuddyDisabled": false,
+      "core": "ok",
+      "connected": true,
+      "manualConnections": {
+        "pa246.agentid.cn": "ready",
+        "doubao246.agentid.cn": "ready"
+      },
+      "status": "ready",
+      "bridgeBindings": "ready"
+    },
+    "rollback": {
+      "version": "1.0.104",
+      "cache": "C:\\Users\\molian\\.agent-bridge\\state\\downloads\\agent-bridge-auncore\\1.0.104",
+      "filesVerified": 2873,
+      "executed": false
+    }
+  },
+  "previousAttempt": {
+    "sourceCommit": "44d3669c82f01eede1e1496e057ac98df87f74eb",
+    "businessChecksPassed": true,
+    "passed": false,
+    "error": "EBUSY: SQLite 句柄仍在测试进程内，无法删除 identities/AIDs 下的 aun.db",
+    "resolution": "79401bb9 将删除移到验收进程退出后；最终重新执行闭环和清理均通过"
+  },
+  "limits": [
+    "固定 ChannelIngress 回复验证通道与会话持久化，未调用真实桌面模型",
+    "APP 界面、桌面模型跨群上下文效果和群附件尚待人工验收",
+    "群停止竞态通过本地回归，未对真实运行中的桌面任务执行停止",
+    "WorkBuddy 保存的绑定存在，但未出现在本轮在线连接表；未启用或改绑",
+    "有效定向邀请默认接受，受邀身份可能被陌生群成员看见",
+    "未发布 npm、未升级 daemon 或其它主机、未运行线上回滚"
+  ]
+}
