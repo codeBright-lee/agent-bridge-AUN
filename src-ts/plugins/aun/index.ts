@@ -59,8 +59,11 @@ import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunne
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 import { AunFriends, FriendError, type FriendBinding } from "./friends";
+import { AunGroupInvites } from "./group-invites";
+import { parseAunGroupMessage, aunGroupConversationKey } from "./group-messages";
 
 export interface AunSdk {
+  normalizeGroupAid?: (raw: unknown) => string;
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
   AIDStore: new (options: Record<string, unknown>) => {
     register(aid: string, options: { type: "agent"; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
@@ -79,7 +82,7 @@ export interface AunSdk {
     call(method: string, params: Record<string, unknown>): Promise<unknown>;
     notify?(method: string, params: Record<string, unknown>, options: Record<string, unknown>): Promise<void>;
     storage?: AunStorage & AunFsClient["storage"];
-    group?: AunFsClient["group"];
+    group?: AunFsClient["group"] & { acceptInvite?(params: Record<string, unknown>): Promise<unknown> };
   };
   E2EEError?: new (...args: never[]) => Error;
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
@@ -90,6 +93,8 @@ type AunConnection = {
   subscription?: { unsubscribe(): void };
   ownedSubscription?: { unsubscribe(): void };
   stateSubscription?: { unsubscribe(): void };
+  groupSubscriptions?: Array<{ unsubscribe(): void }>;
+  groupInvites?: AunGroupInvites;
   recoveryTimer?: ReturnType<typeof setTimeout>;
   recoveryDelay?: number;
   recoveryRequired?: boolean;
@@ -789,8 +794,8 @@ export class AunPlugin implements Plugin {
         if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
         this.bindings = { ...this.bindings, [aid]: pluginId };
         this.bindingTimes = { ...this.bindingTimes, [aid]: new Date().toISOString() };
-        this.subscribeAid(aid);
         await this.persist();
+        this.subscribeAid(aid);
       } catch (error) {
         this.bindings = { ...this.bindings }; this.bindingTimes = { ...this.bindingTimes };
         if (previous[aid] === undefined) delete this.bindings[aid]; else this.bindings[aid] = previous[aid];
@@ -818,7 +823,11 @@ export class AunPlugin implements Plugin {
       this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
       if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
       if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
-    } finally { this.bindingAids.delete(aid); }
+    } finally {
+      this.bindingAids.delete(aid);
+      const connection = this.clients.get(aid);
+      if (connection) this.refreshGroupInvites(aid, connection);
+    }
   }
 
   private async unbindIdentity(pluginId: string, aid: string, force = false): Promise<void> {
@@ -1502,8 +1511,125 @@ export class AunPlugin implements Plugin {
 
   private subscribeAid(aid: string): void {
     const connection = this.clients.get(aid);
-    if (!connection || connection.subscription || !this.bindings[aid]) return;
-    connection.subscription = connection.client.on("message.received", (payload) => this.enqueueMessage(payload, aid));
+    if (!connection || !this.bindings[aid]) return;
+    connection.subscription ??= connection.client.on("message.received", (payload) => this.enqueueMessage(payload, aid));
+    this.subscribeGroups(aid, connection);
+  }
+
+  private groupBindingCurrent(aid: string, connection: AunConnection): boolean {
+    return this.acceptingMessages && this.clients.get(aid) === connection && Boolean(this.bindings[aid])
+      && !this.bindingAids.has(aid) && !this.unbindingAids.has(aid) && !this.disabledAids.has(aid);
+  }
+
+  private trackGroupWork(aid: string, work: Promise<void>): void {
+    this.inboundMessages.add(work);
+    void work.catch(error => this.context?.logger.warn("AUN 群处理失败", { aid, error: safeError(errorDetails(error)) }))
+      .finally(() => this.inboundMessages.delete(work));
+  }
+
+  private subscribeGroups(aid: string, connection: AunConnection): void {
+    if (connection.groupSubscriptions || !this.bindings[aid] || !this.sdk?.normalizeGroupAid) return;
+    connection.groupInvites = new AunGroupInvites({ aid, client: connection.client,
+      current: () => this.groupBindingCurrent(aid, connection), normalizeGroupAid: this.sdk.normalizeGroupAid,
+      log: (message, fields) => this.context?.logger.info(message, fields),
+    });
+    connection.groupSubscriptions = [
+      connection.client.on("group.invite_received", () => { this.refreshGroupInvites(aid, connection); }),
+      connection.client.on("group.message_created", payload => { this.trackGroupWork(aid, this.receiveGroupMessage(payload, aid, connection)); }),
+    ];
+    this.refreshGroupInvites(aid, connection);
+  }
+
+  private refreshGroupInvites(aid: string, connection: AunConnection): void {
+    if (!this.groupBindingCurrent(aid, connection) || connection.client.state !== undefined && connection.client.state !== "ready") return;
+    if (connection.groupInvites) this.trackGroupWork(aid, connection.groupInvites.refresh());
+  }
+
+  private async receiveGroupMessage(payload: unknown, aid: string, connection: AunConnection): Promise<void> {
+    if (!this.groupBindingCurrent(aid, connection) || !this.sdk?.normalizeGroupAid) return;
+    const message = parseAunGroupMessage(payload, aid, this.sdk.normalizeGroupAid);
+    if (!message) return;
+    const agentPlugin = this.bindings[aid], association = this.bindingTimes[aid];
+    const current = () => this.groupBindingCurrent(aid, connection) && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association;
+    const allowed = async () => current() && (!this.menu || await this.menu.allowsChat(aid, message.senderAid)) && current();
+    const normalized = normalizeAunMessage({ from: message.senderAid, message_id: message.messageId, payload: message.payload }, aid,
+      typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
+    if (!normalized) return;
+    // 管理通道只接受原有私聊授权，不能把群成员身份提升为 Bridge 管理权限。
+    if (agentPlugin === "manager") return;
+    const sourceKey = aunGroupConversationKey(aid, message);
+    const personal = agentPlugin === "personal-assistant";
+    const cancelPending = () => {
+      const controller = this.queueCancellations.get(sourceKey);
+      const busy = this.pendingMessages.has(sourceKey);
+      controller?.abort(new Error("群任务已停止"));
+      this.queueCancellations.delete(sourceKey);
+      this.pendingMessages.delete(sourceKey);
+      return busy;
+    };
+    const control = /^\/(?:stop|cancel|new|list|switch|name|rename|current|status|history|delete|help|session|sessions)(?:\s|$)/.test(normalized.text.trim());
+    const immediate = personal && /^\/(?:stop|cancel|list|current|status|history|help)(?:\s|$)/.test(normalized.text.trim());
+    const controller = immediate ? undefined : this.queueCancellations.get(sourceKey) ?? new AbortController();
+    if (controller) this.queueCancellations.set(sourceKey, controller);
+    const signal = controller?.signal;
+    const guard = async (replySignal?: AbortSignal) => {
+      signal?.throwIfAborted(); replySignal?.throwIfAborted();
+      if (!await allowed()) throw new Error("群消息原绑定或发言人准入已失效");
+      signal?.throwIfAborted(); replySignal?.throwIfAborted();
+    };
+    const send = async (body: Record<string, unknown>, replySignal?: AbortSignal) => {
+      await guard(replySignal);
+      const result = await connection.client.call("group.send", { group_id: message.groupAid, payload: {
+        ...body, role: "reply", ref_message_id: message.messageId, ...(message.threadId ? { thread_id: message.threadId } : {}),
+      } }) as { status?: unknown } | undefined;
+      if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error("群回复发送状态未确认");
+    };
+    const execute = async () => {
+      await guard();
+      if (normalized.attachmentError) { await send({ type: "text", text: `群附件处理失败：${normalized.attachmentError}` }); return; }
+      let attachments: import("../../agent").AgentAttachment[] = [];
+      let text = normalized.text;
+      if (normalized.attachments?.length) {
+        if (!connection.client.storage) throw new Error("AUN SDK 不支持群附件存储接口");
+        attachments = await downloadAunAttachments({ storage: connection.client.storage }, normalized.attachments);
+        if (this.context) {
+          const prepared = await prepareAunModelInput(text, attachments, join(this.context.dataDir, "received-images", createHash("sha256").update(sourceKey).digest("hex")), signal);
+          text = prepared.text; attachments = prepared.attachments;
+        }
+      }
+      await guard();
+      await this.ingress!.publish({ channel: "aun", recipientId: aid, chatId: `group:${message.groupAid}`, peerId: message.groupAid,
+        threadId: message.threadId, messageId: message.messageId, traceId: message.messageId, agentPlugin,
+        text: control ? text : `群 ${message.groupAid}，发言人 ${message.senderAid}：\n${text}`,
+        ...(attachments.length ? { attachments } : {}), signal, ...(personal ? { cancelPending } : {}),
+        reply: async (text, replySignal) => { if (text.trim()) await send({ type: "text", text, format: "markdown" }, replySignal); },
+        replyAttachments: async (items, text, replySignal) => {
+          await guard(replySignal);
+          if (!connection.client.storage) throw new Error("AUN SDK 不支持群附件存储接口");
+          const refs = await uploadAunAttachments({ storage: connection.client.storage }, aid, message.groupAid, items);
+          for (const [index, item] of items.entries()) await send({ type: item.kind, attachments: [refs[index]], ...(text ? { text } : {}) }, replySignal);
+        },
+      });
+    };
+    if (immediate) {
+      if (await allowed() && this.seen.add(JSON.stringify(["group", aid, message.groupAid, message.messageId]))) await execute();
+      return;
+    }
+    const previous = this.pendingMessages.get(sourceKey);
+    const pending = abortable((previous ?? Promise.resolve()).catch(() => undefined), signal).then(async () => {
+      if (!await allowed()) return;
+      signal?.throwIfAborted();
+      if (this.seen.add(JSON.stringify(["group", aid, message.groupAid, message.messageId]))) await execute();
+    });
+    this.pendingMessages.set(sourceKey, pending);
+    try { await pending; }
+    catch (error) { if (!signal?.aborted) throw error; }
+    finally {
+      if (this.pendingMessages.get(sourceKey) === pending) {
+        this.pendingMessages.delete(sourceKey);
+        if (this.queueCancellations.get(sourceKey) === controller) this.queueCancellations.delete(sourceKey);
+      }
+    }
   }
 
   private enqueueMessage(payload: unknown, aid: string): void | Promise<void> {
@@ -1517,6 +1643,9 @@ export class AunPlugin implements Plugin {
   }
 
   private stopConnectionRecovery(connection?: AunConnection): void {
+    connection?.groupInvites?.close();
+    for (const subscription of connection?.groupSubscriptions ?? []) subscription.unsubscribe();
+    if (connection) { connection.groupInvites = undefined; connection.groupSubscriptions = undefined; }
     connection?.stateSubscription?.unsubscribe();
     if (connection?.recoveryTimer) clearTimeout(connection.recoveryTimer);
     if (connection) { connection.stateSubscription = undefined; connection.recoveryTimer = undefined; connection.recoveryRequired = false; }
@@ -1532,6 +1661,7 @@ export class AunPlugin implements Plugin {
         connection.recoveryTimer = undefined;
         connection.recoveryRequired = false;
         connection.recoveryDelay = 30_000;
+        this.refreshGroupInvites(aid, connection);
       } else if (event?.state === "connection_failed" && isTransientAunConnectionFailure(event.error)) {
         connection.recoveryRequired = true;
         this.scheduleConnectionRecovery(aid, connection);
@@ -1592,6 +1722,7 @@ export class AunPlugin implements Plugin {
       this.watchConnection(aid, connection);
       try { await client.connect(); }
       catch (error) { this.clients.delete(aid); this.stopConnectionRecovery(connection); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
+      if (this.bindings[aid] && !this.bindingAids.has(aid)) this.subscribeGroups(aid, connection);
       this.status = "ready";
       this.healthMessage = "已连接";
     } catch (error) {
