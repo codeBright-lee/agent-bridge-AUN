@@ -266,6 +266,29 @@ test("自动安装完成后新增拒绝不会启动插件", { skip: process.plat
   });
 });
 
+test("插件安装与更新下载均记录实际 npm 命令和目标目录", { skip: process.platform === "win32" }, async () => {
+  await withMappedNpmPackage(async root => {
+    const stateDir = join(root, "有空格的 state");
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir, publisherResolver: async () => "m2lihui" });
+    try {
+      await manager.downloadPackage("agent-bridge-pa", "1.0.1");
+      await manager.installPackage("agent-bridge-pa@1.0.1");
+      const { logs } = await manager.logs.page(1, 100);
+      const commands = logs.map(entry => entry.fields?.command).filter((value): value is string => typeof value === "string");
+      assert.equal(commands.length, 2);
+      for (const directory of [join(stateDir, "downloads", "agent-bridge-pa", "1.0.1"), join(stateDir, "npm", "agent-bridge-pa")]) {
+        assert.ok(commands.some(command => command.includes(`--prefix "${directory}"`)), directory);
+      }
+      for (const command of commands) {
+        assert.match(command, /^npm install /);
+        assert.match(command, /--registry=https:\/\/registry.npmjs.org/);
+        assert.match(command, /agent-bridge-pa@1\.0\.1/);
+        assert.doesNotMatch(command, / install -g /);
+      }
+    } finally { await manager.logs.flush(); manager.desktopLayouts.close(); }
+  });
+});
+
 test("npm 显式 ID 支持下载、安装和默认升级且配置归属不变", { skip: process.platform === "win32" }, async () => {
   await withMappedNpmPackage(async (root) => {
     const stateDir = join(root, "state");

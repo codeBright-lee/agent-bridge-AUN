@@ -176,8 +176,7 @@ export class PluginManager {
     this.log("info", `开始下载插件：${packageName}`, { version }, "插件升级");
     try {
       const spec = version ? `${packageName}@${version}` : packageName;
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec], { shell: true, windowsHide: true });
-      else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec]);
+      await this.runNpmInstall(target, spec);
       const candidate = join(target, "node_modules", packageName);
       const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version) || !meta.agentBridge?.plugin) throw new AgentError("npm 包声明无效");
@@ -186,6 +185,12 @@ export class PluginManager {
       this.validateCandidate(manifest, meta.agentBridge);
       this.log("info", `插件下载完成：${manifest.id}`, { packageName, version: meta.version }, "插件升级"); return target;
     } catch (error) { await rm(target, { recursive: true, force: true }); this.log("error", `插件下载失败：${packageName}`, { error: error instanceof Error ? error.message : String(error) }, "插件升级"); throw error; }
+  }
+  private async runNpmInstall(prefix: string, spec: string): Promise<void> {
+    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+    const argv = ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec];
+    this.log("info", "执行 npm 下载", { packageName: spec.replace(/@.*$/, ""), command: [npm, ...argv].map(arg => /\s/.test(arg) ? `"${arg}"` : arg).join(" ") }, "npm 下载");
+    await execFileAsync(npm, argv, process.platform === "win32" ? { shell: true, windowsHide: true } : {});
   }
   async cachedPackage(packageName: string, version?: string): Promise<string | undefined> { const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest"); return existsSync(join(target, "node_modules", packageName)) ? target : undefined; }
   async discover(): Promise<PluginRecord[]> {
@@ -424,8 +429,7 @@ export class PluginManager {
     await mkdir(prefix, { recursive: true });
     this.log("info", `开始安装插件：${packageName}`, undefined, "插件安装");
     try {
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", packageName], { shell: true, windowsHide: true });
-      else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", packageName]);
+      await this.runNpmInstall(prefix, packageName);
       const directory = join(prefix, "node_modules", name);
       const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string; "agent-bridge-aun"?: string } } };
       if (meta.name !== name || !meta.version || !meta.agentBridge?.plugin) throw new AgentError("npm 包名称或插件声明无效");

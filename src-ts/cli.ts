@@ -542,6 +542,16 @@ async function main(): Promise<number> {
     pendingDataMigration = Boolean(migration.deferred.length) || !process.env.AGENT_BRIDGE_STATE_DIR && stateDirectory() !== resolve(homedir(), ".agent-bridge", "state");
   }
   if (args[0] === "pair") return pair();
+  if (args[0] === "address") {
+    if (args.length > 2 || args.length === 2 && args[1] !== "--json") throw new Error("用法：aba address [--json]");
+    const address = await daemonAddress();
+    const url = controlUrl(address.host, address.port);
+    const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1000) });
+    if (!response.ok || (await response.json() as { status?: string }).status !== "ok") throw new Error("后台健康检查未通过，地址不可用");
+    if (args[1] === "--json") console.log(JSON.stringify({ host: resolveLocalControlHost(address.host), port: address.port, pid: address.pid ?? null, url }));
+    else console.log(url);
+    return 0;
+  }
   if (args[0] === "status") return status();
   if (args[0] === "stop") return stop();
   if (args[0] === "restart") return restart();

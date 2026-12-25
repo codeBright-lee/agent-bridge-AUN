@@ -121,4 +121,4 @@ Windows 真机设置 `MAB_INSTALLER_NATIVE_HELPER` 为辅助程序的绝对路�
 
 本轮指定真机为 `.193`。验收须覆盖在线下载、管理员与桌面身份选择、续装、默认保留数据卸载、明确清除数据卸载以及 MSI 文件归属。`installer-uninstall-script.test.ts` 在 Windows PowerShell 中运行隔离目录验证；其它环境可通过 `MAB_INSTALLER_POWERSHELL` 指定可用 PowerShell，仅验证扫描与参数传递，不替代真机 MSI 验收。
 
-MSI 在线安装器从 npm 安装 `agent-bridge-aun@latest`，拒绝携带插件副本的主包，再通过后台版本接口更新已安装插件至 registry 最新版本。插件包与主包分别发布；安装器不固定历史版本号，也不覆盖已下载的插件载荷。
+MSI 在线安装器从 npm 安装 `agent-bridge-aun@latest`，拒绝携带插件副本的主包，再通过后台版本接口更新已安装插件至 registry 最新版本。插件包与主包分别发布；安装器不固定历史版本号，也不覆盖已下载的插件载荷。安装日志显示 npm 执行入口、实际下载命令（包含 `--prefix` 目录、包名、目标版本、registry 和安装选项），插件下载期间同步显示后台命令及 npm 错误；界面中的具体版本号表示本轮查询到的 `latest` 结果。

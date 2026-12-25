@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { aidPattern, BridgeApi, officeIds, readJson, type Api } from "./common";
+import { aidPattern, BridgeApi, officeIds, readJson, requestPluginPackage, type Api } from "./common";
 
 const defaults = [
   { id: "aun", packageName: "agent-bridge-auncore" },
@@ -20,10 +20,10 @@ async function ensurePlugin(api: PluginApi, progress: Progress, { id, packageNam
   if (plugin && plugin.packageName !== packageName) throw new Error(`${label} ${id} 的 npm 来源不符，未覆盖。`);
   if (!plugin) {
     progress.status(`从 npm 安装${label} ${packageName}。`);
-    await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
+    await requestPluginPackage(api, progress, "/api/plugins/install", { packageName });
   } else if (plugin.managed === false) {
     progress.status(`将${label} ${id}@${plugin.version} 迁入独立包目录。`);
-    await api.request("/api/plugins/install", "POST", { packageName }, 600_000);
+    await requestPluginPackage(api, progress, "/api/plugins/install", { packageName });
   }
   ({ plugins } = await api.request<any>("/api/plugins"));
   plugin = plugins.find((item: any) => item.id === id);

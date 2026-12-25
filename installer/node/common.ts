@@ -148,6 +148,25 @@ export async function run(file: string, argv: string[], timeout = 120_000): Prom
 export function systemExe(name: string): string { return join(process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows", "System32", name); }
 export async function open(context: Paths, value: string): Promise<void> { await run(context.host, ["open", value]); }
 export interface Api { request<T = any>(path: string, method?: string, body?: unknown, timeout?: number): Promise<T>; command<T = any>(argv: string[]): Promise<T>; }
+export async function requestPluginPackage<T = any>(api: Pick<Api, "request">, progress: { status(message: string): void }, path: string, body: { packageName: string; version?: string }): Promise<T> {
+  const query = new URLSearchParams({ q: body.packageName, since: new Date().toISOString(), pageSize: "20" });
+  const seen = new Set<string>();
+  let reading: Promise<void> | undefined;
+  const readLogs = (): Promise<void> => reading ??= (async () => {
+    try {
+      const { logs = [] } = await api.request<any>(`/api/logs?${query}`, "GET", undefined, 3000);
+      for (const entry of [...logs].reverse()) {
+        const message = typeof entry.fields?.command === "string" ? `执行下载命令：${entry.fields.command}`
+          : entry.level === "error" && typeof entry.fields?.error === "string" ? `npm 下载错误：${entry.fields.error}` : undefined;
+        if (message && !seen.has(message)) { seen.add(message); progress.status(message); }
+      }
+    } catch { /* 旧后台或日志暂不可读时，下载结果仍以原请求为准。 */ }
+  })().finally(() => { reading = undefined; });
+  const timer = setInterval(() => { void readLogs(); }, 1000);
+  try { return await api.request<T>(path, "POST", body, 600_000); }
+  catch (error) { progress.status(`插件下载失败：${body.packageName}\n${inspect(error, { depth: 4, colors: false })}`); throw error; }
+  finally { clearInterval(timer); await reading; await readLogs(); }
+}
 export class BridgeApiError extends Error {
   readonly retryable: boolean;
   constructor(message: string, readonly data: any, options?: ErrorOptions & { retryable?: boolean }) {

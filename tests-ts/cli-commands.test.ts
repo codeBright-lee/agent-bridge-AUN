@@ -208,6 +208,8 @@ test("核心帮助可附加动态插件，后台不可达时保留静态帮助",
     assert.match(help.stdout, /demo：示例插件（ready）/);
     assert.match(help.stdout, /offline：示例插件（stopped）/);
     assert.doesNotMatch(help.stdout, /web：/);
+    assert.match(help.stdout, /address \[--json\]/);
+    assert.equal((await runPluginCommand("address", [], server.port)).exitCode, 2);
     const offline = await runCoreHelp(1, { timeoutMs: 20 });
     assert.match(offline.stdout, /aba start/);
     assert.doesNotMatch(offline.stdout, /demo：/);
@@ -224,6 +226,68 @@ test("核心动态帮助使用 daemon 地址中的 IPv6 host", async () => {
     const help = await runCoreHelp(server.port, { host: "::1" });
     assert.match(help.stdout, /demo：示例插件（ready）/);
   } finally { await server.close(); }
+});
+
+test("aba address 输出已验证的本机地址，JSON 包含 daemon 字段", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-cli-address-"));
+  const paths: string[] = [];
+  const server = await listen((request, response) => {
+    paths.push(request.url ?? "");
+    if (request.url === "/api/health") return json(response, { status: "ok" });
+    response.statusCode = 404;
+    response.end();
+  });
+  try {
+    const stateDir = join(root, "state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "daemon-address.json"), JSON.stringify({ host: "0.0.0.0", port: server.port, pid: 123 }));
+    const plain = await runCli(stateDir, ["address"]);
+    assert.equal(plain.code, 0);
+    assert.equal(plain.stdout, `http://127.0.0.1:${server.port}\n`);
+    const structured = await runCli(stateDir, ["address", "--json"]);
+    assert.equal(structured.code, 0);
+    assert.deepEqual(JSON.parse(structured.stdout), { host: "127.0.0.1", port: server.port, pid: 123, url: `http://127.0.0.1:${server.port}` });
+    await writeFile(join(stateDir, "daemon-address.json"), JSON.stringify({ host: "0.0.0.0", port: server.port }));
+    const withoutPid = await runCli(stateDir, ["address", "--json"]);
+    assert.equal(withoutPid.code, 0);
+    assert.deepEqual(JSON.parse(withoutPid.stdout), { host: "127.0.0.1", port: server.port, pid: null, url: `http://127.0.0.1:${server.port}` });
+    assert.deepEqual(paths, ["/api/health", "/api/health", "/api/health"]);
+  } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("aba address 拒绝陈旧地址和非健康响应", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-cli-address-stale-"));
+  const paths: string[] = [];
+  let respond = true;
+  let httpStatus = 200;
+  let healthStatus = "starting";
+  const server = await listen((request, response) => {
+    paths.push(request.url ?? "");
+    if (respond) json(response, { status: healthStatus }, httpStatus);
+  });
+  try {
+    const stateDir = join(root, "state");
+    await mkdir(stateDir, { recursive: true });
+    const addressFile = join(stateDir, "daemon-address.json");
+    await writeFile(addressFile, JSON.stringify({ host: "127.0.0.1", port: server.port, pid: 123 }));
+    const unhealthy = await runCli(stateDir, ["address", "--json"]);
+    assert.notEqual(unhealthy.code, 0);
+    assert.doesNotMatch(unhealthy.stdout, /"url"/);
+    httpStatus = 503;
+    healthStatus = "ok";
+    const unavailable = await runCli(stateDir, ["address", "--json"]);
+    assert.notEqual(unavailable.code, 0);
+    assert.doesNotMatch(unavailable.stdout, /"url"/);
+    respond = false;
+    const stalled = await runCli(stateDir, ["address", "--json"]);
+    assert.notEqual(stalled.code, 0);
+    assert.doesNotMatch(stalled.stdout, /"url"/);
+    assert.deepEqual(paths, ["/api/health", "/api/health", "/api/health"]);
+    await writeFile(addressFile, JSON.stringify({ host: "127.0.0.1", port: 1, pid: 123 }));
+    const stale = await runCli(stateDir, ["address", "--json"]);
+    assert.notEqual(stale.code, 0);
+    assert.doesNotMatch(stale.stdout, /"url"/);
+  } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("CLI 只按首个参数分派内置命令", async () => {
@@ -251,6 +315,20 @@ test("CLI 只按首个参数分派内置命令", async () => {
     assert.equal(stdout, `${JSON.stringify(commandResponse)}\n`);
   } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+function runCli(stateDir: string, args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), ...args], {
+    env: { ...process.env, AGENT_BRIDGE_STATE_DIR: stateDir },
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => stdout += chunk);
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => stderr += chunk);
+  return new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
 
 test("aba fs 与 aba aun fs 通过同一控制 API 转发", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-cli-fs-"));

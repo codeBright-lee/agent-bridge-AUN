@@ -3,8 +3,9 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { inspect } from "node:util";
 import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
-import { aidPattern, Api, cleanupRetiredNpmPayloads, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson } from "./common";
+import { aidPattern, Api, cleanupRetiredNpmPayloads, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, requestPluginPackage, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 import { ensureDefaultPlugins, restoreBoundPlugins } from "./plugin-packages";
@@ -66,13 +67,15 @@ export async function checkNpmInstall(context: Paths, source: string, ownerAid?:
   return metadata;
 }
 
-export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) => Promise<string>) {
+export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) => Promise<string>, progress?: Pick<ConsoleWizard, "status">) {
   await mkdir(context.install, { recursive: true });
   const directory = await mkdtemp(join(context.install, ".npm-download-"));
   try {
     const app = join(directory, "app");
     await saveJson(join(app, "package.json"), { name: "bridge-npm-install", version: "1.0.0", private: true });
-    await npm(["install", "--prefix", app, "agent-bridge-aun@latest", "--registry=https://registry.npmjs.org", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", "--install-strategy=nested"]);
+    const argv = ["install", "--prefix", app, "agent-bridge-aun@latest", "--registry=https://registry.npmjs.org", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", "--install-strategy=nested"];
+    progress?.status(`执行下载命令：npm ${argv.map(arg => /\s/.test(arg) ? `"${arg}"` : arg).join(" ")}`);
+    await npm(argv);
     const root = join(app, "node_modules", "agent-bridge-aun");
     const metadata = await readJson<any>(join(root, "package.json"));
     if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
@@ -188,9 +191,9 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
     }
     if (version.state === "error") { failures.push(`${plugin.id}：无法确认 npm 版本：${version.error}`); wizard.status(`插件 ${plugin.id} 版本检查失败，本次继续安装其它桌面 Agent。`); continue; }
     if (version.state !== "update-available") continue;
-    wizard.status(`从 npm 更新插件 ${plugin.id} 至 ${version.latestVersion}。`);
-    try { await api.request(`/api/plugins/${plugin.id}/update`, "POST", { packageName: version.packageName, version: version.latestVersion }, 600_000); }
-    catch (error) { failures.push(`${plugin.id}：${error instanceof Error ? error.message : String(error)}`); wizard.status(`插件 ${plugin.id} 更新失败，本次继续安装其它桌面 Agent。`); }
+    wizard.status(`npm latest 查询结果：${version.packageName}@${version.latestVersion}；正在更新插件 ${plugin.id}。`);
+    try { await requestPluginPackage(api, wizard, `/api/plugins/${plugin.id}/update`, { packageName: version.packageName, version: version.latestVersion }); }
+    catch (error) { failures.push(`${plugin.id}：${inspect(error, { depth: 4, colors: false })}`); wizard.status(`插件 ${plugin.id} 更新失败，本次继续安装其它桌面 Agent。`); }
   }
   return failures;
 }
@@ -207,6 +210,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
   let switching = false;
   try {
     const npm = await npmCli();
+    wizard.status(`npm 执行入口："${process.execPath}" "${npm}"`);
     wizard.signal.throwIfAborted();
     download = await prepareNpmPackage(context, argv => new Promise<string>((resolveCommand, reject) => {
       const child = spawn(process.execPath, [npm, ...argv], { windowsHide: true, signal: wizard.signal, timeout: 15 * 60_000, env: { ...process.env, PATH: [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter) }, stdio: ["ignore", "pipe", "pipe"] });
@@ -215,7 +219,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
       child.stdout.on("data", collect); child.stderr.on("data", collect);
       child.once("error", reject);
       child.once("exit", code => code === 0 ? resolveCommand(output) : reject(new Error(`npm 下载失败，退出码 ${code}：${output}`)));
-    }));
+    }), wizard);
     wizard.signal.throwIfAborted();
     const current = await readJson<any>(resolve(context.cli, "..", "..", "..", "package.json"), undefined);
     if (current?.name === "agent-bridge-aun") {

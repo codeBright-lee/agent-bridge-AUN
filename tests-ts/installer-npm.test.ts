@@ -350,11 +350,76 @@ test("npm 下载失败不停止旧后台、不覆盖安装文件，并清除暂�
   } finally { await f.close(); }
 });
 
+test("后台下载前显示实际 npm 参数，包含暂存目录和 latest", async () => {
+  const { prepareNpmPackage } = require(modulePath), f = await fixture();
+  const messages: string[] = [];
+  try {
+    await assert.rejects(prepareNpmPackage(f.context, async (argv: string[]) => {
+      assert.equal(messages.length, 1, "启动下载前应显示命令");
+      assert.ok(messages[0].startsWith("执行下载命令：npm install --prefix "));
+      assert.ok(messages[0].includes(argv[argv.indexOf("--prefix") + 1]));
+      for (const arg of argv.filter(value => value.startsWith("--") || value.includes("@"))) assert.ok(messages[0].includes(arg), arg);
+      assert.doesNotMatch(messages[0], / install -g /);
+      throw new Error("模拟下载失败");
+    }, { status: (message: string) => messages.push(message) }), /模拟下载失败/);
+  } finally { await f.close(); }
+});
+
+test("插件下载安装在等待期间显示后台实际命令，失败时显示 npm 原因", async () => {
+  const { requestPluginPackage } = require("../installer/node/common");
+  const messages: string[] = [];
+  const command = 'npm install --prefix "C:\\用户目录\\下载目录" --no-save --ignore-scripts --registry=https://registry.npmjs.org agent-bridge-doubao@1.0.71';
+  let downloaded = false;
+  const api = { async request(path: string, method?: string, _body?: unknown, timeout?: number) {
+    if (path.startsWith("/api/logs?")) return { logs: [{ level: "info", fields: { command } }] };
+    downloaded = true;
+    assert.equal(method, "POST");
+    assert.equal(timeout, 600_000);
+    throw new Error("npm error 404 Not Found");
+  } };
+  await assert.rejects(requestPluginPackage(api, { status: (message: string) => messages.push(message) }, "/api/plugins/doubao/update", { packageName: "agent-bridge-doubao", version: "1.0.71" }), /404/);
+  assert.equal(downloaded, true);
+  assert.ok(messages.includes(`执行下载命令：${command}`));
+  assert.ok(messages.some(message => message.includes("404 Not Found")));
+});
+
+test("后台日志接口不可用时不阻断插件下载安装", async () => {
+  const { requestPluginPackage } = require("../installer/node/common");
+  const api = { async request(path: string) {
+    if (path.startsWith("/api/logs?")) throw new Error("旧后台日志接口不可用");
+    return { ok: true };
+  } };
+  assert.deepEqual(await requestPluginPackage(api, { status() {} }, "/api/plugins/install", { packageName: "agent-bridge-doubao" }), { ok: true });
+});
+
+test("插件下载未结束时持续展示命令，结束后停止轮询且不重复输出", async () => {
+  const { requestPluginPackage } = require("../installer/node/common");
+  const messages: string[] = [];
+  let finish!: (value: unknown) => void, observed!: () => void, reads = 0;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const displayed = new Promise<void>(resolve => { observed = resolve; });
+  const command = "npm install --prefix C:\\download agent-bridge-doubao@1.0.71";
+  const api = { async request(path: string) {
+    if (!path.startsWith("/api/logs?")) return pending;
+    reads++;
+    return { logs: [{ fields: { command } }] };
+  } };
+  const task = requestPluginPackage(api, { status(message: string) { messages.push(message); observed(); } }, "/api/plugins/doubao/update", { packageName: "agent-bridge-doubao", version: "1.0.71" });
+  try {
+    await Promise.race([displayed, new Promise((_resolve, reject) => { const timer = setTimeout(() => reject(new Error("下载未完成时没有展示命令")), 3000); timer.unref(); })]);
+    assert.equal(reads, 1);
+    assert.deepEqual(messages, [`执行下载命令：${command}`]);
+  } finally { finish({ ok: true }); await task; }
+  assert.equal(reads, 2);
+  assert.equal(messages.length, 1);
+});
+
 test("已有插件查询或升级失败仍继续其它更新，并返回失败清单", async () => {
   const { updatePlugins } = require(modulePath);
   const updated: string[] = [];
   const updateRequests: Array<{ path: string; body: any }> = [];
   const api = { async request(path: string, _method?: string, body?: any) {
+    if (path.startsWith("/api/logs?")) return { logs: [] };
     if (path === "/api/versions/check") return { versions: [
       { packageName: "agent-bridge-zcode", state: "error", error: "版本查询失败" },
       ...["qwenwork", "workbuddy"].map(id => ({ packageName: "agent-bridge-" + id, state: "update-available", latestVersion: "1.0.2" })),

@@ -92,6 +92,7 @@ node "$(npm root -g)/agent-bridge-aun/dist/agent-bridge-install/plugins.cjs" ins
 
 可用 `aba status` 查看后台、插件以及 AUN 已连接 AID 和关联 Agent 的状态。AUN 插件自己加载本地
 `~/.agent-bridge/aun/AIDs` 并建立连接，由 AUN 插件自身管理身份与连接。
+可用 `aba address` 查看后台已通过健康检查的本机 URL，添加 `--json` 可获取 host、port、pid 和 url。
 
 插件更新策略可在 ABWeb 的“版本管理”中选择：默认“自动下载并安装”；“自动下载，手动安装”会把新版本缓存到状态目录并等待页面操作；“手动下载和安装”只检查版本。策略保存在 `state/update-policy.json`，插件下载缓存位于 `state/downloads`。
 

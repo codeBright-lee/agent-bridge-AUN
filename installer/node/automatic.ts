@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { aidPattern, Api, BridgeApi, BridgeApiError, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, saveJson } from "./common";
+import { aidPattern, Api, BridgeApi, BridgeApiError, isValidOnboardingProgress, Journal, officeIds, Paths, pause, readJson, requestPluginPackage, saveJson } from "./common";
 
 export interface IdentitySelection { bridgeAid: string; ownerAid: string; }
 export interface IdentityInput extends IdentitySelection { locked: boolean; }
@@ -544,7 +544,7 @@ export class AutomaticSetup {
         if (!available.find(a => a.id === id)?.available && !executable && !(id === "hermes" && hasHermesBackend(this.context, config))) continue;
         if (!plugin) {
           this.ui.status(`检测到 ${id}，正在下载对应插件。`);
-          plugin = await this.api.request<any>("/api/plugins/install", "POST", { packageName: `agent-bridge-${id}` }, 600_000);
+          plugin = await requestPluginPackage(this.api, this.ui, "/api/plugins/install", { packageName: `agent-bridge-${id}` });
           if (plugin?.id !== id) throw new Error("安装返回的插件 ID 与请求不一致。");
         }
         detected.push(plugin);

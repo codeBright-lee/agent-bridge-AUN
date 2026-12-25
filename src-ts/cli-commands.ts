@@ -10,8 +10,8 @@ interface PluginEntry { id: string; version: string; displayName: string; status
 interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; readSecret?: (prompt: string) => Promise<string>; }
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
-const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "migrate", "ability", "fs", "directory", "help"]);
-export const CORE_HELP = "用法：aba --help\n      aba start | stop | restart | update | migrate | status | pair\n      aba ability add <plugin> <path> --name <名称>\n      aba fs <命令> [参数...] [--as <aid>] [--json]\n      aba directory list|show [参数...] [--self <aid>] [--format json]\n      aba --self-test <任务> | --serve\n      aba <插件 ID> help [命令]\n      aba <插件 ID> <命令> [参数...] [--json]\n";
+const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "address", "pair", "update", "migrate", "ability", "fs", "directory", "help"]);
+export const CORE_HELP = "用法：aba --help\n      aba start | stop | restart | update | migrate | status | address [--json] | pair\n      aba ability add <plugin> <path> --name <名称>\n      aba fs <命令> [参数...] [--as <aid>] [--json]\n      aba directory list|show [参数...] [--self <aid>] [--format json]\n      aba --self-test <任务> | --serve\n      aba <插件 ID> help [命令]\n      aba <插件 ID> <命令> [参数...] [--json]\n";
 
 class CliError extends Error {
   constructor(message: string, readonly exitCode = 1) { super(message); }
