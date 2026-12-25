@@ -218,12 +218,8 @@ async function main() {
     catch { report.cleanupError = "隔离客户端关闭失败"; report.passed = false; process.exitCode = 1; }
     try { await store?.close(); }
     catch { report.cleanupError = "隔离身份存储关闭失败"; report.passed = false; process.exitCode = 1; }
-    if (report.passed) report.checks.push("所有专用测试群均已解散，测试连接与身份存储已关闭");
-    // 验收失败时保留隔离身份，便于核对和清理残留测试群。
-    for (const directory of report.passed ? [path.join(root, "identities"), path.join(root, "state"), sessionDirectory] : []) {
-      try { await fs.rm(directory, { recursive: true, force: true }); }
-      catch (error) { report.cleanupError = `隔离存储清理失败：${error.message}`; report.passed = false; process.exitCode = 1; }
-    }
+    if (report.passed) report.checks.push("所有专用测试群均已解散，已调用测试连接和身份存储关闭接口");
+    // SDK 仍可能持有 SQLite 句柄；由调用方在本进程退出后清理隔离存储。
     report.finishedAt = new Date().toISOString();
     await fs.writeFile(path.join(root, "result.json"), JSON.stringify(report, null, 2));
     print(JSON.stringify(report));
