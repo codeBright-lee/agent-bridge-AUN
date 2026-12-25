@@ -229,6 +229,10 @@ export async function launchManagedAndWait<T>(executable: string, args: string[]
   const isAsync = typeof (launched as PromiseLike<ManagedDesktopProcess>)?.then === "function";
   // 同步 ChildProcess 必须当场订阅事件；异步启动器返回的已经是启动回执。
   const child = isAsync ? await launched : launched as ManagedDesktopProcess;
+  if (signal?.aborted) {
+    await terminateOwnedProcess(child);
+    throw signal.reason;
+  }
   // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。
   const events = child as ChildProcess;
   const started = !isAsync && typeof events.once === "function" ? new Promise<void>((resolve, reject) => {
