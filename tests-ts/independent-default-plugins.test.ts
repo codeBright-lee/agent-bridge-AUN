@@ -130,6 +130,7 @@ test("默认插件从旧路径接管时保留版本，不覆盖不同 npm 来源
   const calls: unknown[] = [];
   const api = { async request(path: string, method?: string, body?: any) {
     if (path === "/api/plugins") return { plugins };
+    if (path.startsWith("/api/logs?")) { assert.equal(method, "GET"); return { logs: [] }; }
     calls.push([path, method, body]);
     if (path === "/api/plugins/install") plugins[0].managed = true;
     return {};
