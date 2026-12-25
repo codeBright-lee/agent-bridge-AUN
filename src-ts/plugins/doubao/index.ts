@@ -26,7 +26,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.69-test.20261224.4",
+  version: "1.0.69-test.20261225.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
