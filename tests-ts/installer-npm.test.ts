@@ -437,6 +437,42 @@ test("已有插件查询或升级失败仍继续其它更新，并返回失败�
   assert.deepEqual(updateRequests, [{ path: "/api/plugins/workbuddy/update", body: { packageName: "agent-bridge-workbuddy", version: "1.0.2" } }], "安装后按后台查询到的 registry 最新版本更新插件");
 });
 
+test("插件单项重试重新查询最新版本，只更新选中失败插件", async () => {
+  const { updatePlugins } = require(modulePath), updates: any[] = [], steps: any[] = [];
+  const api = { async request(path: string, _method?: string, body?: any) {
+    if (path === "/api/versions/check") return { versions: ["doubao", "workbuddy"].map(id => ({ packageName: `agent-bridge-${id}`, state: "update-available", latestVersion: "1.0.99" })) };
+    if (path === "/api/plugins") return { plugins: ["doubao", "workbuddy"].map(id => ({ id, packageName: `agent-bridge-${id}`, status: id === "doubao" ? "failed" : "ready" })) };
+    if (path.endsWith("/update")) updates.push({ path, body });
+    return {};
+  } };
+  const failures = await updatePlugins(api, { status() {}, progress(step: any) { steps.push(step); } }, "doubao");
+  assert.deepEqual(failures, []);
+  assert.deepEqual(updates, [{ path: "/api/plugins/doubao/update", body: { packageName: "agent-bridge-doubao", version: "1.0.99" } }]);
+  assert.equal(steps.at(-1).id, "plugin-update:doubao"); assert.equal(steps.at(-1).status, "done");
+});
+
+test("插件单项重试的版本缺失不能误报成功", async () => {
+  const { updatePlugins } = require(modulePath), steps: any[] = [];
+  const api = { async request(path: string) { return path === "/api/versions/check" ? { versions: [] } : { plugins: [{ id: "doubao", packageName: "agent-bridge-doubao", status: "ready" }] }; } };
+  const failures = await updatePlugins(api, { status() {}, progress(step: any) { steps.push(step); } }, "doubao");
+  assert.equal(failures.length, 1); assert.equal(steps.at(-1).status, "failed");
+});
+
+test("插件未发布不能被单项重试或批量更新误报为 latest", async () => {
+  const { updatePlugins } = require(modulePath);
+  for (const onlyId of [undefined, "aun"]) {
+    const steps: any[] = [];
+    const api = { async request(path: string) {
+      return path === "/api/versions/check" ? { versions: [{ packageName: "agent-bridge-auncore", state: "unpublished" }] }
+        : { plugins: [{ id: "aun", packageName: "agent-bridge-auncore", status: "ready" }] };
+    } };
+    const failures = await updatePlugins(api, { status() {}, progress(step: any) { steps.push(step); } }, onlyId);
+    assert.equal(failures.length, 1); assert.equal(steps.at(-1).status, "failed");
+    assert.match(steps.at(-1).error, /未发布|无法访问/);
+  }
+});
+
+
 test("安装进度或 Agent 清单异常时预检拒绝且不改写原进度", async () => {
   const { checkNpmInstall } = require(modulePath);
   const f = await fixture();

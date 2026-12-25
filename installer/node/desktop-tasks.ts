@@ -7,7 +7,7 @@ import { Journal, Paths, readJson, run, saveJson, systemExe } from "./common";
 import { WindowsBridge } from "./windows";
 
 export interface Task { id: string; operation?: DesktopOperation; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; }
-const operations = ["setup", "onboard", "owner-repair", "agent-connect", "agent-test"] as const;
+const operations = ["setup", "setup-agent", "plugin-update", "onboard", "owner-repair", "agent-connect", "agent-test"] as const;
 export type DesktopOperation = typeof operations[number];
 interface RecordFile { task: Task; operation: DesktopOperation; pid?: number; createdAt: number; processCreated?: string; processCommand?: string; }
 interface Lock { taskId: string; ownerId: string; pid: number; createdAt: number; processCreated?: string; processCommand?: string; }

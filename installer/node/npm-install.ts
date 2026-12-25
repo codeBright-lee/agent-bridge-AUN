@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { inspect } from "node:util";
-import { AutomaticSetup, type SetupOptions, type Wizard } from "./automatic";
+import { AutomaticSetup, type SetupOptions, type SetupStep, type Wizard } from "./automatic";
 import { aidPattern, Api, cleanupRetiredNpmPayloads, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, requestPluginPackage, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
@@ -178,22 +178,53 @@ async function npmCli(): Promise<string> {
   throw new Error("未找到 npm。请先安装官方 Node.js LTS（包含 npm），再重试同一 Skill。");
 }
 
-export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status">): Promise<string[]> {
+export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status"> & Partial<Pick<Wizard, "progress">>, onlyId?: string): Promise<string[]> {
   const { versions } = await api.request<any>("/api/versions/check", "POST");
   const { plugins } = await api.request<any>("/api/plugins");
   const failures: string[] = [];
-  for (const version of versions) {
-    const plugin = plugins.find((item: any) => item.packageName === version.packageName);
-    if (!plugin) continue;
-    if (!["ready", "degraded"].includes(plugin.status)) {
+  const selectedPlugin = onlyId ? plugins.find((item: any) => item.id === onlyId) : undefined;
+  if (onlyId && !selectedPlugin) {
+    const detail = "后台中未找到该插件，无法重试更新。";
+    wizard.progress?.({ id: `plugin-update:${onlyId}`, label: onlyId, status: "failed", detail, error: "插件未安装或已卸载。" });
+    return [`${onlyId}：${detail}`];
+  }
+  const candidates = onlyId ? [selectedPlugin!] : plugins;
+  for (const plugin of candidates) {
+    const version = versions.find((item: any) => item.packageName === plugin.packageName);
+    const retryId = `plugin-update:${plugin.id}`;
+    const report = (status: SetupStep["status"], detail: string, error?: string) => wizard.progress?.({ id: retryId, label: `${plugin.displayName ?? plugin.id} 插件更新`, status, detail, error });
+    if (!version) {
+      if (onlyId) { const detail = "版本检查结果中没有该插件，无法确认 npm latest。"; failures.push(`${plugin.id}：${detail}`); report("failed", detail, detail); }
+      continue;
+    }
+    if (!onlyId && !["ready", "degraded"].includes(plugin.status)) {
       wizard.status(`插件 ${plugin.id} 原本未就绪，本次保留现状，继续其它插件和办公关联。`);
       continue;
     }
-    if (version.state === "error") { failures.push(`${plugin.id}：无法确认 npm 版本：${version.error}`); wizard.status(`插件 ${plugin.id} 版本检查失败，本次继续安装其它桌面 Agent。`); continue; }
-    if (version.state !== "update-available") continue;
+    if (version.state === "error") {
+      const detail = `无法确认 npm 版本：${version.error}`;
+      failures.push(`${plugin.id}：${detail}`); report("failed", "插件版本检查失败，其它项目继续安装。", detail);
+
+      wizard.status(`插件 ${plugin.id} 版本检查失败，本次继续安装其它桌面 Agent。`); continue;
+    }
+    if (version.state !== "update-available") {
+      if (version.state !== "latest") {
+        const detail = version.state === "unpublished" ? "npm 尚未发布该插件，无法确认可安装版本。" : `无法确认 npm 版本状态：${version.state}`;
+        failures.push(`${plugin.id}：${detail}`); report("failed", detail, detail);
+      } else if (onlyId) report("done", `${version.packageName} 已是 npm latest，无需更新。`);
+      continue;
+    }
     wizard.status(`npm latest 查询结果：${version.packageName}@${version.latestVersion}；正在更新插件 ${plugin.id}。`);
-    try { await requestPluginPackage(api, wizard, `/api/plugins/${plugin.id}/update`, { packageName: version.packageName, version: version.latestVersion }); }
-    catch (error) { failures.push(`${plugin.id}：${inspect(error, { depth: 4, colors: false })}`); wizard.status(`插件 ${plugin.id} 更新失败，本次继续安装其它桌面 Agent。`); }
+    report("running", `正在从 npm 更新 ${version.packageName}@${version.latestVersion}。`);
+    try {
+      await requestPluginPackage(api, wizard, `/api/plugins/${plugin.id}/update`, { packageName: version.packageName, version: version.latestVersion });
+      report("done", `已更新到 ${version.packageName}@${version.latestVersion}。`);
+    } catch (error) {
+      const detail = inspect(error, { depth: 4, colors: false });
+      failures.push(`${plugin.id}：${detail}`); report("failed", "插件更新失败，其它项目继续安装。", detail);
+
+      wizard.status(`插件 ${plugin.id} 更新失败，本次继续安装其它桌面 Agent。`);
+    }
   }
   return failures;
 }

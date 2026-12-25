@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { AutomaticSetup, DesktopProcessStop, DesktopSelection, hasHermesBackend, SetupOptions } from "./automatic";
 import { aidPattern, Api, BridgeApi, isValidOnboardingProgress, Journal, officeIds, Paths, readJson, saveJson } from "./common";
-import { installNpmBackend, npmInstallOptions } from "./npm-install";
+import { installNpmBackend, npmInstallOptions, updatePlugins } from "./npm-install";
 import { WindowsBridge } from "./windows";
 import { DesktopOperation, DesktopTasks, Task } from "./desktop-tasks";
 import { DesktopChat, validateChatInput } from "./desktop-chat";
@@ -15,7 +15,7 @@ import { DesktopFriends, validateFriendsInput } from "./desktop-friends";
 export interface DesktopAgent { id: string; label: string; detected: boolean; bound: boolean; identityPrepared?: boolean; autoBindEligible?: boolean; aids?: string[]; executablePath?: string; aid?: string; status?: string; existingAids?: string[]; connectionStatus?: "ready" | "unavailable" | "unknown"; connectionError?: string; testPassed?: boolean; error?: string; }
 export interface DesktopInput extends SetupOptions { pluginId?: string; pluginIds?: string[]; noAutostart?: boolean; autoDiscover?: boolean; agents?: Record<string, DesktopSelection & { executablePath?: string }>; }
 const labels: Record<string, string> = { workbuddy: "WorkBuddy", qwenwork: "千问", doubao: "豆包", dsh: "DeepSeek Harness", chatgpt: "ChatGPT（Codex）", zcode: "ZCode", hermes: "Hermes", "dsh-chrome": "DSH Chrome", "feishu-desktop": "飞书桌面" };
-const operations = ["status", "scan", "start", "stop", "restart", "ensure-running", "setup", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test", "calls-list", "calls-read"];
+const operations = ["status", "scan", "start", "stop", "restart", "ensure-running", "setup", "setup-agent", "plugin-update", "onboard", "task", "cancel", "autostart", "agent-unbind", "agent-connect", "agent-test", "calls-list", "calls-read"];
 const reconnectableAgentIds = ["qwenwork", "doubao", "workbuddy", "dsh", "chatgpt", "zcode"];
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 export function validateDesktopInput(operation: string, value: unknown): Record<string, any> {
@@ -36,6 +36,12 @@ export function validateDesktopInput(operation: string, value: unknown): Record<
       || typeof value.pluginId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.pluginId) || value.pluginId === "manager"
       || !Array.isArray(value.aids) || value.aids.length === 0 || value.aids.length > 100 || new Set(value.aids).size !== value.aids.length
       || value.aids.some((aid: unknown) => typeof aid !== "string" || !aidPattern.test(aid))) throw new Error("解除关联参数无效。");
+    return value;
+  }
+  if (["setup-agent", "plugin-update"].includes(operation)) {
+    if (!object(value) || Object.keys(value).some(key => key !== "pluginId") || typeof value.pluginId !== "string"
+      || operation === "setup-agent" && (!officeIds.includes(value.pluginId) || value.pluginId === "dsh-chrome")
+      || operation === "plugin-update" && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(value.pluginId)) throw new Error("安装单项重试参数无效。");
     return value;
   }
   if (["agent-connect", "agent-test"].includes(operation)) {
@@ -274,7 +280,7 @@ export class DesktopMaintenance {
       return { pluginId: input.pluginId, aids: input.aids };
     });
     if (operation === "cancel") return { task: await this.tasks.cancel(input.taskId) };
-    if (["setup", "onboard", "owner-repair", "agent-connect", "agent-test"].includes(operation)) {
+    if (["setup", "setup-agent", "plugin-update", "onboard", "owner-repair", "agent-connect", "agent-test"].includes(operation)) {
       if (operation !== "setup" && !await this.api()) throw new Error("后台未运行，请先安装或启动后台。");
       return { task: await this.tasks.start(operation as DesktopOperation, input) };
     }
@@ -302,14 +308,22 @@ export class DesktopMaintenance {
     if (operation === "setup") {
       const options = { ...npmInstallOptions([]), noAutostart: input.noAutostart ?? false, noDesktopRestart: true };
       const result = await installNpmBackend(this.context, this.context.install, options, this.log, wizard);
-      if (result.pluginFailures.length) throw new Error("后台已准备，部分插件更新失败：" + result.pluginFailures.join("；"));
       await new AutomaticSetup(result.api, this.context, this.log, wizard, async () => undefined).renewLegacyAids();
       await new DesktopNetwork(result.api, this.context).renewLegacyIdentity(wizard);
       const state = await this.automaticSetup(result.api, wizard, { identitiesOnly: true, noDesktopRestart: true, deferDesktopConnection: true }).run();
-      return { ...state, version: result.version, partial: !state.completed,
-        message: `后台与身份准备已完成${state.failures?.length ? "；部分身份创建未完成，请核对后重试" : ""}。请选择现在关联的桌面 Agent；未选择的 AID 保留，客户端不会重启。` };
+      const failures = [...result.pluginFailures, ...(state.failures ?? [])];
+      return { ...state, failures, version: result.version, partial: failures.length > 0,
+        message: `后台与身份准备已完成${failures.length ? "；部分插件更新或身份准备未完成，可逐项重试或跳过" : ""}。请选择现在关联的桌面 Agent；未选择的 AID 保留，客户端不会重启。` };
     }
     const api = await this.api(wizard.signal); if (!api) throw new Error("后台未运行，未创建身份。");
+    if (operation === "plugin-update") {
+      const failures = await updatePlugins(api, wizard, input.pluginId);
+      return { failures, partial: failures.length > 0, message: failures.length ? `插件更新未完成：${failures.join("；")}` : `${input.pluginId} 插件更新已完成。` };
+    }
+    if (operation === "setup-agent") {
+      const result = await this.automaticSetup(api, wizard, { selectedAgentIds: [input.pluginId!], identitiesOnly: true, noDesktopRestart: true, deferDesktopConnection: true }).run();
+      return { ...result, partial: !result.completed, message: `${input.pluginId} 身份准备已处理；原有 AID、关联和其它客户端保留。` };
+    }
     if (operation === "owner-repair") return new DesktopOwner(api, this.context, this.log).repair(input.ownerAid!, wizard);
     if (operation === "agent-connect") {
       const connected: unknown[] = [], failures: string[] = [];

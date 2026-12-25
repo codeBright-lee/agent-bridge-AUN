@@ -207,6 +207,46 @@ test("安装预创建已发现 Agent 的 AID，未选择时不关联或重启，
   } finally { module.installNpmBackend = original; await f.close(); }
 });
 
+test("安装插件更新失败仍准备其它客户端身份，单项重试不重跑成功项", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const module = require("../installer/node/npm-install"), original = module.installNpmBackend;
+  let downloads = 0;
+  module.installNpmBackend = async () => { downloads++; return { api, version: "1.0.123", pluginFailures: ["doubao：npm 下载失败"] }; };
+  f.ui.identity = async initial => initial;
+  try {
+    const service = desktopService(f, api);
+    const result: any = await service.work("setup", {}, f.ui);
+    assert.equal(result.partial, true);
+    assert.match(result.failures.join("；"), /doubao.*npm 下载失败/);
+    const file = join(f.context.state, "installer-onboarding.json"), prepared: any = await readJson(file);
+    assert.ok(prepared.agents.workbuddy.aid); assert.ok(prepared.agents.qwenwork.aid);
+    const creates = api.created.filter(args => !args[1].startsWith("bridge-")).length;
+    api.calls.length = 0;
+    await service.work("setup-agent", { pluginId: "qwenwork" }, f.ui);
+    assert.equal(downloads, 1, "单项重试不得重新安装后台");
+    assert.equal(api.created.filter(args => !args[1].startsWith("bridge-")).length, creates, "单项重试保留已准备身份");
+    assert.equal(api.calls.some(([path]) => path.includes("/workbuddy/")), false, "不读取或启动成功的客户端");
+    assert.equal(api.messages.length, 0);
+  } finally { module.installNpmBackend = original; await f.close(); }
+});
+
+test("桌面插件单项更新只请求选中插件，失效选择拒绝进入任务", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const module = require("../installer/node/npm-install"), original = module.updatePlugins;
+  const calls: string[] = [];
+  module.updatePlugins = async (_api: unknown, _wizard: unknown, id: string) => { calls.push(id); return []; };
+  try {
+    const service = desktopService(f, api);
+    const result: any = await service.work("plugin-update", { pluginId: "doubao" }, f.ui);
+    assert.deepEqual(calls, ["doubao"]); assert.equal(result.partial, false);
+    for (const operation of ["plugin-update", "setup-agent"]) {
+      for (const input of [{}, { pluginId: "../doubao" }, { pluginId: "" }, { pluginId: "doubao", agents: {} }]) assert.throws(() => validateDesktopInput(operation, input));
+    }
+    assert.throws(() => validateDesktopInput("setup-agent", { pluginId: "manager" }));
+    for (const pluginId of ["aun", "abweb", "manager"]) assert.equal(validateDesktopInput("plugin-update", { pluginId }).pluginId, pluginId);
+  } finally { module.updatePlugins = original; await f.close(); }
+});
+
 test("旧安装跳过项仍预创建身份，既有关联未选时不检查连接或重启", async () => {
   const f = await fixture(), api = new FakeApi();
   const bridgeAid = "bridge-abc123.agentid.cn", aid = "workbuddy-def456.agentid.cn";

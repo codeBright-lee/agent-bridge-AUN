@@ -19,6 +19,8 @@ public sealed class InstallerWindow : Window
     private readonly Button copyProgress = new() { Content = "复制全部记录" };
     private readonly StringBuilder history = new();
     private readonly Dictionary<string, string> previousSteps = new();
+    private readonly Dictionary<string, JsonObject> itemResults = new();
+    private readonly StackPanel resultRows = new() { Spacing = 6 };
     private string? previousMessage;
     private int attempts;
     private readonly TextBlock heading = new() { Text = "正在准备安装初始化", FontSize = 22 };
@@ -30,6 +32,11 @@ public sealed class InstallerWindow : Window
     private readonly Dictionary<string, (CheckBox selected, string aid)> agentChoices = new();
     private bool selectionReady;
     private bool connecting;
+    private bool selectionFinished;
+    private bool backendFailed;
+    private bool retryRescan;
+    private string? retryItemKey;
+    private string? completionMessage;
     private bool busy;
     public bool Succeeded { get; private set; }
 
@@ -68,10 +75,12 @@ public sealed class InstallerWindow : Window
         selectionPanel.Children.Add(new ScrollViewer { Content = agentRows, MaxHeight = 220 });
         selectionPanel.Margin = new Avalonia.Thickness(0, 0, 0, 14);
         DockPanel.SetDock(selectionPanel, Dock.Top); panel.Children.Add(selectionPanel);
+        var resultsScroll = new ScrollViewer { Content = resultRows, MaxHeight = 180, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        DockPanel.SetDock(resultsScroll, Dock.Top); panel.Children.Add(resultsScroll);
         progressScroll.Content = progress; panel.Children.Add(progressScroll);
         Content = panel;
         Opened += async (_, _) => await InitializeAsync();
-        retry.Click += async (_, _) => { if (connecting) await ContinueAsync(); else await InitializeAsync(); };
+        retry.Click += async (_, _) => { if (retryItemKey is { } key) await RetryItemAsync(key); else if (connecting) await ContinueAsync(); else await InitializeAsync(retryRescan); };
         associate.Click += async (_, _) => await ContinueAsync();
         copyProgress.Click += async (_, _) => { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(history.ToString()); };
         finish.Click += async (_, _) => { if (selectionReady && !Succeeded) await RunSelectionAsync(skip: true); else Close(); };
@@ -82,7 +91,8 @@ public sealed class InstallerWindow : Window
     {
         if (historyOnly) { ShowHistory(); return; }
         if (busy) return;
-        busy = true; Succeeded = false; retry.IsVisible = false; finish.IsEnabled = false;
+        SetBusy(true); Succeeded = false; retry.IsVisible = false; retryItemKey = null; retryRescan = rescan;
+        selectionFinished = false; completionMessage = null;
         connecting = false; selectionReady = false; selectionPanel.IsVisible = false; associate.IsVisible = false;
         finish.Content = "关闭";
         heading.Text = rescan ? "正在重新扫描并准备身份" : "正在下载后台并初始化，请保持联网";
@@ -93,14 +103,14 @@ public sealed class InstallerWindow : Window
             await RunTaskAsync(rescan ? "onboard" : "setup", rescan ? new JsonObject { ["agents"] = new JsonObject(), ["autoDiscover"] = true, ["identitiesOnly"] = true, ["noDesktopRestart"] = true } : new JsonObject());
             await LoadChoicesAsync();
             selectionReady = true; selectionPanel.IsVisible = true; associate.IsVisible = true;
-            heading.Text = "身份已准备，请选择现在关联的 Agent";
             finish.Content = "暂不关联，继续";
+            UpdateCompletionState();
         }
         catch (Exception error) { Failed(error); }
-        finally { busy = false; finish.IsEnabled = true; }
+        finally { await SaveHistoryAsync(); SetBusy(false); }
     }
 
-    private async Task<string?> RunTaskAsync(string operation, JsonObject input)
+    private async Task<JsonObject> RunTaskAsync(string operation, JsonObject input)
     {
         previousMessage = null; previousSteps.Clear();
         var result = await client.RunAsync(operation, input);
@@ -118,11 +128,18 @@ public sealed class InstallerWindow : Window
                 {
                     AppendProgress(detail, Text(step, "status") == "failed"); previousSteps[key] = detail;
                 }
+                RecordItem(operation, input, step);
             }
+            RenderItemResults();
             var state = Text(task, "status");
             if (state == "completed")
             {
-                return message;
+                var unfinished = (task["steps"] as JsonArray ?? []).OfType<JsonObject>().FirstOrDefault(step => Text(step, "status") is "pending" or "running");
+                var fatal = (task["steps"] as JsonArray ?? []).OfType<JsonObject>().FirstOrDefault(step => Text(step, "status") == "failed" && !IsItemStep(Text(step, "id")));
+                if (fatal is not null) throw new InvalidOperationException(Text(fatal, "error") ?? Text(fatal, "detail") ?? "后台初始化失败。");
+                if (unfinished is not null) throw new InvalidOperationException("任务已结束，但部分步骤尚未完成，请重试后台操作。");
+                backendFailed = false; retry.IsVisible = false; retryItemKey = null;
+                return task;
             }
             if (state != "running") throw new InvalidOperationException(Text(task, "error") ?? Text(task, "message") ?? "初始化未完成。");
             var id = Text(task, "id") ?? throw new InvalidOperationException("安装任务编号缺失。");
@@ -131,22 +148,45 @@ public sealed class InstallerWindow : Window
         }
     }
 
+    private static bool IsItemStep(string? id) => !string.IsNullOrEmpty(id) && id is not ("backend" or "bridge" or "discovery" or "aid-renewal" or "mobile-aid-renewal");
+
+    private void RecordItem(string operation, JsonObject input, JsonObject step)
+    {
+        var id = step["id"]?.GetValue<string>();
+        if (!IsItemStep(id)) return;
+        var pluginUpdate = id!.StartsWith("plugin-update:", StringComparison.Ordinal);
+        var pluginId = pluginUpdate ? id["plugin-update:".Length..] : id;
+        var association = operation == "onboard" && input["autoDiscover"]?.GetValue<bool>() != true && input["identitiesOnly"]?.GetValue<bool>() != true;
+        var choice = association ? input["agents"]?[pluginId] as JsonObject : null;
+        if (association && !pluginUpdate && choice is null) return;
+        var action = pluginUpdate ? "plugin-update" : association ? "onboard" : "setup-agent";
+        var key = action + ":" + pluginId;
+        var item = (JsonObject)step.DeepClone();
+        item["operation"] = action; item["pluginId"] = pluginId;
+        item["input"] = association && !pluginUpdate
+            ? new JsonObject { ["agents"] = new JsonObject { [pluginId] = choice!.DeepClone() }, ["noDesktopRestart"] = false }
+            : new JsonObject { ["pluginId"] = pluginId };
+        itemResults[key] = item;
+    }
+
 
     private async Task LoadChoicesAsync()
     {
         var data = await client.RunAsync("scan", timeout: TimeSpan.FromMinutes(3));
+        var selectedIds = agentChoices.Where(item => item.Value.selected.IsChecked == true).Select(item => item.Key).ToHashSet();
         agentRows.Children.Clear(); agentChoices.Clear();
         foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>().Where(item => item["detected"]?.GetValue<bool>() == true || item["bound"]?.GetValue<bool>() == true))
         {
             var id = agent["id"]?.GetValue<string>(); var aid = agent["aid"]?.GetValue<string>();
             var bound = agent["bound"]?.GetValue<bool>() == true;
             var ready = bound || agent["identityPrepared"]?.GetValue<bool>() == true;
-            var selected = new CheckBox { IsChecked = false, IsEnabled = ready && !string.IsNullOrEmpty(aid) };
+            var skipped = id is not null && itemResults.GetValueOrDefault("setup-agent:" + id)?["status"]?.GetValue<string>() == "skipped";
+            var selected = new CheckBox { IsChecked = !skipped && id is not null && selectedIds.Contains(id), IsEnabled = ready && !string.IsNullOrEmpty(aid) && !skipped };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("40,150,*"), ColumnSpacing = 8, MinHeight = 56 };
             row.Children.Add(selected);
             var label = new TextBlock { Text = agent["label"]?.GetValue<string>() ?? id, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(label, 1); row.Children.Add(label);
-            var identity = new SelectableTextBlock { Text = $"{aid ?? "身份尚未准备，请重试初始化"}\n{(bound ? "已有关联；勾选检查连接并允许必要重启" : ready ? "AID 已创建，待关联" : agent["error"]?.GetValue<string>())}", TextWrapping = TextWrapping.Wrap };
+            var identity = new SelectableTextBlock { Text = $"{aid ?? "身份尚未准备，可在逐项结果中重试或跳过"}\n{(bound ? "已有关联；勾选检查连接并允许必要重启" : ready ? "AID 已创建，待关联" : agent["error"]?.GetValue<string>())}", TextWrapping = TextWrapping.Wrap };
             Grid.SetColumn(identity, 2); row.Children.Add(identity); agentRows.Children.Add(row);
             if (id is not null && ready && aid is not null) agentChoices[id] = (selected, aid);
         }
@@ -157,33 +197,133 @@ public sealed class InstallerWindow : Window
     private async Task RunSelectionAsync(bool skip)
     {
         if (busy || !selectionReady) return;
-        busy = true; connecting = true; retry.IsVisible = false; finish.IsEnabled = false; associate.IsEnabled = false; selectionPanel.IsEnabled = false;
+        var retryBackend = backendFailed && connecting;
+        SetBusy(true); connecting = true; retry.IsVisible = false;
         try
         {
             var agents = new JsonObject();
-            if (!skip) foreach (var (id, choice) in agentChoices.Where(item => item.Value.selected.IsChecked == true))
-                agents[id] = new JsonObject { ["mode"] = "bind", ["aid"] = choice.aid };
-            string? message = null;
-            if (agents.Count > 0)
+            if (!skip) foreach (var (id, choice) in agentChoices.Where(item => item.Value.selected.IsChecked == true && item.Value.selected.IsEnabled))
+                if (itemResults.GetValueOrDefault("onboard:" + id)?["status"]?.GetValue<string>() is not ("done" or "preserved" or "skipped"))
+                    agents[id] = new JsonObject { ["mode"] = "bind", ["aid"] = choice.aid };
+            if (agents.Count > 0 || retryBackend)
             {
                 heading.Text = "正在关联所选 Agent 并恢复连接";
                 AppendProgress("已确认关联并按需重启：" + string.Join("、", agents.Select(item => item.Key)));
-                message = await RunTaskAsync("onboard", new JsonObject { ["agents"] = agents, ["noDesktopRestart"] = false });
+                var task = await RunTaskAsync("onboard", new JsonObject { ["agents"] = agents, ["noDesktopRestart"] = false });
+                completionMessage = task["message"]?.GetValue<string>();
             }
             else AppendProgress("已选择暂不关联；预创建 AID 保留，未启动或重启桌面 Agent。以后可在桌面 Agent 页选择“关联并连接”。");
+            selectionFinished = true; selectionReady = false; connecting = false;
+            selectionPanel.IsVisible = false; associate.IsVisible = false;
+            UpdateCompletionState();
+        }
+        catch (Exception error) { Failed(error); }
+        finally { await SaveHistoryAsync(); SetBusy(false); }
+    }
+
+    private async Task RetryItemAsync(string key)
+    {
+        if (busy || backendFailed && retryItemKey != key || !itemResults.TryGetValue(key, out var item) || item["status"]?.GetValue<string>() != "failed") return;
+        SetBusy(true); retry.IsVisible = false;
+        try
+        {
+            var operation = item["operation"]!.GetValue<string>();
+            AppendProgress($"只重试此项：{ItemLabel(item)}（{key}）；其它成功项保持不变。");
+            var task = await RunTaskAsync(operation, (JsonObject)item["input"]!.DeepClone());
+            if (operation == "onboard") completionMessage = task["message"]?.GetValue<string>();
+            if (!selectionFinished && selectionReady && operation != "onboard") await LoadChoicesAsync();
+            UpdateCompletionState();
+        }
+        catch (Exception error)
+        {
+            item = itemResults[key];
+            item["status"] = "failed"; item["detail"] = "单项重试未完成；其它项目仍可单独处理。"; item["error"] = error.Message;
+            retryItemKey = null; AppendProgress($"{ItemLabel(item)}重试失败：{error.Message}", true); UpdateCompletionState();
+        }
+        finally { await SaveHistoryAsync(); SetBusy(false); }
+    }
+
+    private async Task SkipItemAsync(string key)
+    {
+        if (busy || backendFailed || !itemResults.TryGetValue(key, out var item) || item["status"]?.GetValue<string>() != "failed") return;
+        SetBusy(true);
+        try
+        {
+            item["status"] = "skipped";
+            AppendProgress($"跳过此项：{ItemLabel(item)}（{key}）；原失败详情：{item["detail"]?.GetValue<string>()}\n{item["error"]?.GetValue<string>()}");
+            if (item["operation"]?.GetValue<string>() == "setup-agent" && agentChoices.TryGetValue(item["pluginId"]!.GetValue<string>(), out var choice))
+            {
+                choice.selected.IsChecked = false; choice.selected.IsEnabled = false;
+            }
+            UpdateCompletionState();
+        }
+        catch (Exception error) { Failed(error); }
+        finally { await SaveHistoryAsync(); SetBusy(false); }
+    }
+
+    private void RenderItemResults()
+    {
+        resultRows.Children.Clear();
+        foreach (var (key, item) in itemResults)
+        {
+            var row = new StackPanel { Spacing = 4 };
+            row.Children.Add(new SelectableTextBlock { Text = $"{ItemLabel(item)}：{StateLabel(item["status"]?.GetValue<string>())}\n{item["detail"]?.GetValue<string>()}\n{item["error"]?.GetValue<string>()}", TextWrapping = TextWrapping.Wrap });
+            if (item["status"]?.GetValue<string>() == "failed")
+            {
+                var retryItem = new Button { Content = "只重试此项" }; retryItem.Click += async (_, _) => await RetryItemAsync(key);
+                var skipItem = new Button { Content = "跳过此项" }; skipItem.Click += async (_, _) => await SkipItemAsync(key);
+                row.Children.Add(retryItem); row.Children.Add(skipItem);
+            }
+            resultRows.Children.Add(row);
+        }
+        resultRows.IsVisible = resultRows.Children.Count > 0;
+    }
+
+    private void SetBusy(bool value)
+    {
+        busy = value; copyProgress.IsEnabled = !value;
+        finish.IsEnabled = !value; associate.IsEnabled = !value; selectionPanel.IsEnabled = !value;
+        retry.IsEnabled = !value; resultRows.IsEnabled = !value && !backendFailed;
+    }
+
+    private async Task SaveHistoryAsync()
+    {
+        var report = new StringBuilder();
+        foreach (var (label, states) in new[] { ("成功", new[] { "done", "preserved" }), ("失败", new[] { "failed" }), ("跳过", new[] { "skipped" }) })
+        {
+            var items = itemResults.Where(pair => states.Contains(pair.Value["status"]?.GetValue<string>()));
+            report.Append(label).Append("：").AppendLine(items.Any() ? string.Join("；", items.Select(pair => $"{ItemLabel(pair.Value)}（{pair.Key}） {pair.Value["detail"]?.GetValue<string>()} {pair.Value["error"]?.GetValue<string>()}")) : "无");
+        }
+        AppendProgress(report.ToString());
+        try
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(historyPath)!);
             await File.WriteAllTextAsync(historyPath + ".tmp", history.ToString());
             File.Move(historyPath + ".tmp", historyPath, true);
-            Succeeded = true; connecting = false; selectionPanel.IsVisible = false; associate.IsVisible = false;
-            heading.Text = message?.Contains("连接待处理", StringComparison.Ordinal) == true ? "安装已完成；部分桌面连接待处理" : "安装与身份初始化已完成";
-            finish.Content = "下一步";
         }
-        catch (Exception error) { Failed(error); }
-        finally { busy = false; finish.IsEnabled = true; associate.IsEnabled = true; selectionPanel.IsEnabled = true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Failed(new IOException("未能保存安装报告：" + error.Message, error)); }
     }
+
+    private void UpdateCompletionState()
+    {
+        RenderItemResults();
+        var unresolved = itemResults.Values.Any(item => item["status"]?.GetValue<string>() is not ("done" or "preserved" or "skipped"));
+        Succeeded = selectionFinished && !backendFailed && !unresolved;
+        if (!selectionFinished)
+        {
+            heading.Text = unresolved ? "部分身份准备失败；可逐项处理，并选择其它可用 Agent" : "身份已准备，请选择现在关联的 Agent";
+            return;
+        }
+        heading.Text = !Succeeded ? "仍有失败项目；请逐项重试或跳过" : itemResults.Values.Any(item => item["status"]?.GetValue<string>() == "skipped")
+            ? "安装已完成；部分项目已跳过，失败详情已保存" : completionMessage?.Contains("连接待处理", StringComparison.Ordinal) == true ? "安装已完成；部分桌面连接待处理" : "安装与身份初始化已完成";
+        finish.Content = Succeeded ? "下一步" : "关闭（返回失败）";
+    }
+
+    private static string ItemLabel(JsonObject item) => $"{item["label"]?.GetValue<string>() ?? item["pluginId"]?.GetValue<string>()}（{item["operation"]?.GetValue<string>() switch { "plugin-update" => "插件更新", "onboard" => "关联", _ => "身份准备" }}）";
 
     private void Failed(Exception error)
     {
+        Succeeded = false; backendFailed = true;
         heading.Text = "安装初始化未完成";
         AppendProgress(error.Message + "\n已有进度保留，修正问题后可重试；关闭将向安装程序返回失败。", true);
         retry.IsVisible = true;
@@ -219,6 +359,6 @@ public sealed class InstallerWindow : Window
 
     private static string? StateLabel(string? state) => state switch
     {
-        "running" => "执行中", "completed" => "完成", "failed" => "失败", "skipped" => "跳过", _ => state
+        "pending" => "等待", "running" => "执行中", "completed" or "done" => "完成", "preserved" => "保留", "failed" => "失败", "skipped" => "跳过", _ => state
     };
 }
