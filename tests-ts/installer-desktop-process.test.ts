@@ -68,3 +68,17 @@ test("非 Windows 启动同一诊断 runner，缺失程序的错误不会被忽�
   spec.id = randomUUID(); spec.executable = join(context.home, "不存在的程序");
   await assert.rejects(launchDesktopProcess(context, spec, { platform: "linux", timeoutMs: 3000 }), /启动|ENOENT/);
 }));
+
+test("交互启动显式移除 Electron 和旧隔离目录变量，保留官方 CDP 环境", async () => fixture(async (context, spec, _commands, dependencies) => {
+  const previous = process.env.WORKBUDDY_USER_DATA_DIR;
+  process.env.WORKBUDDY_USER_DATA_DIR = "旧的隔离目录";
+  try {
+    spec.unsetEnv = ["WORKBUDDY_USER_DATA_DIR", "ELECTRON_RUN_AS_NODE"];
+    spec.env = { WORKBUDDY_REMOTE_DEBUGGING_PORT: "19329", ELECTRON_RUN_AS_NODE: "1" };
+    spec.args = ["-e", "console.error(JSON.stringify({legacy:process.env.WORKBUDDY_USER_DATA_DIR,electron:process.env.ELECTRON_RUN_AS_NODE,port:process.env.WORKBUDDY_REMOTE_DEBUGGING_PORT}));"];
+    const result = await load().launchDesktopProcess(context, spec, dependencies);
+    assert.equal((await exit(result.exitPath)).code, 0);
+    assert.deepEqual(JSON.parse((await readFile(result.logPath, "utf8")).trim()), { port: "19329" });
+    assert.equal(process.env.WORKBUDDY_USER_DATA_DIR, "旧的隔离目录");
+  } finally { if (previous === undefined) delete process.env.WORKBUDDY_USER_DATA_DIR; else process.env.WORKBUDDY_USER_DATA_DIR = previous; }
+}));

@@ -6,7 +6,7 @@ import { resolveRuntimePort, type PluginAbility, type PluginContext, type Plugin
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
-import { errorHasCode, findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { errorHasCode, findWindowsExecutable, launchWindowsDesktopInteractive, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { readDesktopPort, recoverDesktop, retainDesktop, writeDesktopPort } from "../desktop-runtime";
 import { createZcodeAbilities } from "./ability";
 import type { DesktopLayoutAdapter } from "../../desktop-layouts/service";
@@ -92,7 +92,9 @@ export class ZcodePlugin {
               beforeLaunch: async port => { activePort = port; client.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); }, connect,
               timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000,
               onProcess: child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
-              launch: (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal: context.signal,
+              launch: (file, argv) => process.platform === "win32"
+                ? launchWindowsDesktopInteractive(file, argv, {}, ["ELECTRON_RUN_AS_NODE"])
+                : spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal: context.signal,
             });
           } catch (cause) {
             if (cause instanceof Error && cause.message.startsWith("桌面恢复前")) throw cause;

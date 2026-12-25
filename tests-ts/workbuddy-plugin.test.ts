@@ -2001,6 +2001,22 @@ test("WorkBuddy 沿用原用户目录和官方 CDP 环境变量且不修改父�
   } finally { stub.mock.restore(); if (inherited === undefined) delete process.env.WORKBUDDY_USER_DATA_DIR; else process.env.WORKBUDDY_USER_DATA_DIR = inherited; }
 });
 
+test("Windows WorkBuddy 通过交互启动器传递中文参数和官方 CDP 环境，不创建独立用户目录", async t => {
+  const desktop = await import("../src-ts/plugins/desktop-launch");
+  const { launchWorkbuddyDesktop } = await import("../src-ts/plugins/workbuddy/desktop-launch");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const calls: any[] = [];
+  t.mock.method(desktop, "launchWindowsDesktopInteractive", async (...args: any[]) => {
+    calls.push(args); return { pid: 1234, exitCode: null, signalCode: null, unref() {} };
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const child = await launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], 19329);
+    assert.equal(child.pid, 1234);
+    assert.deepEqual(calls, [["WorkBuddy.exe", ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"], { WORKBUDDY_REMOTE_DEBUGGING_PORT: "19329" }, ["ELECTRON_RUN_AS_NODE", "WORKBUDDY_USER_DATA_DIR"]]]);
+  } finally { Object.defineProperty(process, "platform", platform); }
+});
+
 test("WorkBuddy 读取产物失败明确区别于生成超时", async () => {
   const client = new WorkbuddyCdpClient() as any;
   client.evaluate = async () => JSON.stringify([{ id: "final", text: "PDF 已完成", finished: true }]);

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
-import childProcess = require("node:child_process");
 import * as desktop from "../src-ts/plugins/desktop-launch";
 import { ZcodeCdpClient } from "../src-ts/plugins/zcode/cdp-client";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
@@ -19,8 +18,10 @@ function startupFixture(error = new TypeError("fetch failed", { cause: Object.as
   const cleanup = mock.method(desktop, "terminateWindowsDesktop", async () => []);
   mock.method(ZcodeCdpClient.prototype, "connect", async () => { connections++; if (!online) throw error; });
   mock.method(ZcodeCdpClient.prototype, "connected", () => online);
-  mock.method(childProcess, "spawn", (file: string, args: readonly string[], options: any) => {
-    launches.push({ file, args, env: options.env }); online = true;
+  mock.method(desktop, "launchWindowsDesktopInteractive", async (file: string, args: string[], env: NodeJS.ProcessEnv = {}, unsetEnv: string[] = []) => {
+    const childEnv = { ...process.env, ...env };
+    for (const name of unsetEnv) delete childEnv[name];
+    launches.push({ file, args, env: childEnv }); online = true;
     return { unref() {}, exitCode: null, signalCode: null };
   });
   return { launches, discovery, cleanup, connections: () => connections, online(value: boolean) { online = value; }, restore() { mock.restoreAll(); Object.defineProperty(process, "platform", platform); } };

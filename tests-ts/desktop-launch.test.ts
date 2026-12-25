@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,7 +7,85 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import * as desktop from "../src-ts/plugins/desktop-launch";
 import { recoverDesktop } from "../src-ts/plugins/desktop-runtime";
-import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+
+test("Windows 桌面恢复经安装器交互任务启动器拉起程序并读取真实退出状态", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-interactive-launch-"));
+  const previous = process.env.AGENT_BRIDGE_INSTALL_ROOT, state = join(root, "state"), capture = join(root, "capture.json"), exitPath = join(root, "exit.json");
+  try {
+    await mkdir(join(root, "node"), { recursive: true }); await mkdir(join(root, "runtime"), { recursive: true });
+    await writeFile(join(root, "windows-host.exe"), "fixture");
+    await writeFile(join(root, "node", "common.js"), `exports.paths = (install, env) => ({ install, state: ${JSON.stringify(state)}, home: env.USERPROFILE || install, local: env.LOCALAPPDATA || install, temp: install, user: install, node: process.execPath, cli: '', host: install + '/windows-host.exe' });`);
+    await writeFile(join(root, "node", "desktop-process.js"), `const fs = require('node:fs'); exports.launchDesktopProcess = async (context, spec) => { fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ context, spec })); return { pid: 43210, exitPath: ${JSON.stringify(exitPath)} }; };`);
+    process.env.AGENT_BRIDGE_INSTALL_ROOT = root;
+    const executable = "C:\\Program Files\\Doubao\\app\\Doubao.exe", args = ["--remote-debugging-port=58496"];
+    const child = await launchWindowsDesktopInteractive(executable, args);
+    const invoked = JSON.parse(await readFile(capture, "utf8"));
+    assert.equal(invoked.spec.executable, executable); assert.deepEqual(invoked.spec.args, args);
+    assert.equal(invoked.spec.cwd, dirname(executable)); assert.equal(invoked.context.install, root);
+    assert.equal(child.pid, 43210); assert.equal(child.exitCode, null); assert.equal(child.signalCode, null);
+    child.unref();
+    await writeFile(exitPath, JSON.stringify({ code: 23, signal: null }));
+    assert.equal(child.exitCode, 23); assert.equal(child.signalCode, null);
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_INSTALL_ROOT; else process.env.AGENT_BRIDGE_INSTALL_ROOT = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("独立 npm 包可从主包 dist 定位随包交互启动工具", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-interactive-npm-tools-"));
+  const tools = join(root, "agent-bridge-aun", "dist", "agent-bridge-install"), previousArgv = process.argv[1], previousRoot = process.env.AGENT_BRIDGE_INSTALL_ROOT;
+  const state = join(root, "state"), capture = join(root, "capture.json");
+  try {
+    await mkdir(join(tools, "node"), { recursive: true }); await writeFile(join(tools, "windows-host.exe"), "fixture");
+    await writeFile(join(tools, "node", "common.js"), `exports.paths = (install, env) => ({ install, state: ${JSON.stringify(state)}, node: process.execPath, host: install + '/windows-host.exe' });`);
+    await writeFile(join(tools, "node", "desktop-process.js"), `const fs = require('node:fs'); exports.launchDesktopProcess = async (context, spec) => { fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({context, spec})); return {pid: 43211, exitPath: ${JSON.stringify(join(root, "exit.json"))}}; };`);
+    process.argv[1] = join(root, "agent-bridge-aun", "dist", "src-ts", "cli.js");
+    delete process.env.AGENT_BRIDGE_INSTALL_ROOT;
+    const child = await launchWindowsDesktopInteractive("C:\\Program Files\\ZCode\\ZCode.exe", ["--remote-debugging-port=19400"]);
+    const invoked = JSON.parse(await readFile(capture, "utf8"));
+    assert.equal(invoked.context.host, join(tools, "windows-host.exe"));
+    assert.equal(invoked.context.install, join(root, "agent-bridge-aun", "dist"));
+    assert.equal(invoked.spec.executable, "C:\\Program Files\\ZCode\\ZCode.exe");
+    assert.equal(child.pid, 43211);
+  } finally {
+    process.argv[1] = previousArgv;
+    if (previousRoot === undefined) delete process.env.AGENT_BRIDGE_INSTALL_ROOT; else process.env.AGENT_BRIDGE_INSTALL_ROOT = previousRoot;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Windows 桌面恢复选交互会话启动器并保留 CDP 参数", async t => {
+  const previousPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const launches: Array<{ executable: string; args: string[] }> = [], owned: number[] = [];
+  t.mock.method(desktop, "prepareDesktopPort", async () => 19399);
+  t.mock.method(desktop, "launchWindowsDesktopInteractive", async (executable: string, args: string[]) => {
+    launches.push({ executable, args }); return { pid: 7234, exitCode: null, signalCode: null, unref() {} };
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const result = await recoverDesktop({ executable: "C:\\Program Files\\Doubao\\app\\Doubao.exe", preferredPort: 9227,
+      args: port => [`--remote-debugging-port=${port}`], connect: async () => "CDP 已连接", timeoutMs: 1000,
+      onProcess: child => { if (child) owned.push(child.pid!); } });
+    assert.equal(result, "CDP 已连接");
+    assert.deepEqual(launches, [{ executable: "C:\\Program Files\\Doubao\\app\\Doubao.exe", args: ["--remote-debugging-port=19399"] }]);
+    assert.deepEqual(owned, [7234]);
+  } finally { Object.defineProperty(process, "platform", previousPlatform); }
+});
+
+test("Windows 缺少交互启动组件时，在终止原客户端前拒绝恢复", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  t.mock.method(desktop, "assertWindowsDesktopInteractiveAvailable", () => { throw new Error("交互启动组件不存在"); });
+  const terminate = t.mock.method(desktop, "terminateOwnedProcess", async () => {});
+  const prepare = t.mock.method(desktop, "prepareDesktopPort", async () => 9227);
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await assert.rejects(recoverDesktop({ executable: "Doubao.exe", preferredPort: 9227, args: () => [], connect: async () => {}, timeoutMs: 1000,
+      ownedProcess: { pid: 7234, exitCode: null, signalCode: null, unref() {} }, onProcess() {} }), /交互启动组件不存在/);
+    assert.equal(terminate.mock.callCount(), 0); assert.equal(prepare.mock.callCount(), 0);
+  } finally { Object.defineProperty(process, "platform", platform); }
+});
 
 test("DSH 检测兼容 NEXT 新名称、旧配置失效和旧版安装", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-next-discovery-"));
@@ -412,6 +490,21 @@ test("管理式启动沿用客户端默认用户目录并记录本次启动进�
   assert.deepEqual(launchArgs, ["--remote-debugging-port=9229"]);
 });
 
+test("同步启动器在微任务中发出 spawn 时仍先安装事件监听", { timeout: 1000 }, async () => {
+  const { EventEmitter } = await import("node:events");
+  const child = new EventEmitter() as any;
+  Object.assign(child, { pid: 4568, exitCode: null, signalCode: null, unref() {} });
+  let connected = false;
+  const result = await desktop.launchManagedAndWait("client.exe", [], async () => {
+    assert.equal(connected, true, "必须先观察到 spawn 再开始 CDP 连接");
+    return "connected";
+  }, 1000, () => {}, () => {
+    queueMicrotask(() => { connected = true; child.emit("spawn"); });
+    return child;
+  });
+  assert.equal(result, "connected");
+});
+
 test("管理式启动把 spawn 异步错误转成可捕获异常并清理归属", async () => {
   let owned: number | undefined;
   await assert.rejects(
@@ -441,6 +534,20 @@ test("取消桌面启动会结束刚创建的子进程并停止 CDP 重试", asy
     setTimeout(() => reject(new Error("桌面启动子进程没有退出")), 2_000).unref();
   });
   assert.deepEqual(tracked, [child.pid, undefined]);
+});
+
+test("等待异步启动回执期间取消，回执到达后清理进程且不执行 CDP 连接", async () => {
+  const controller = new AbortController(), owned: Array<number | undefined> = [];
+  let child: ReturnType<typeof spawn> | undefined, connects = 0;
+  const launching = desktop.launchManagedAndWait("unused", [], async () => { connects++; }, 1000, process => { owned.push(process?.pid); }, async () => {
+    controller.abort(new Error("启动回执前取消"));
+    child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => { child!.once("spawn", resolve); child!.once("error", reject); });
+    return child;
+  }, controller.signal);
+  await assert.rejects(launching, /启动回执前取消/);
+  assert.equal(connects, 0); assert.deepEqual(owned, [child!.pid, undefined]);
+  await new Promise<void>(resolve => { if (child!.exitCode !== null || child!.signalCode !== null) resolve(); else child!.once("exit", () => resolve()); });
 });
 
 test("预先取消的桌面启动不会创建进程或执行连接", async () => {

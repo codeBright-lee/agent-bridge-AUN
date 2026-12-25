@@ -806,15 +806,18 @@ export class WorkbuddyPlugin {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
     let activePort = port;
     const launch = (file: string, args: string[]) => {
+      const observe = (child: ManagedDesktopProcess) => {
+        const events = child as ChildProcess;
+        if (typeof events.once === "function") {
+          events.once("spawn", () => logger.info("WorkBuddy 客户端进程已启动，等待 CDP", { pid: child.pid, executable: file, port: activePort }));
+          events.once("error", error => logger.error("WorkBuddy 客户端进程启动失败", { pid: child.pid, executable: file, port: activePort, error: errorDetails(error) }));
+          events.once("exit", (code, signal) => logger.warn("WorkBuddy 客户端进程已退出", { pid: child.pid, executable: file, port: activePort, code, signal }));
+        } else logger.info("WorkBuddy 客户端已在交互会话启动，等待 CDP", { pid: child.pid, executable: file, port: activePort });
+        this.registerDesktopProcess?.(child);
+        return child;
+      };
       const child = launchWorkbuddyDesktop(file, args, activePort);
-      const events = child as ChildProcess;
-      if (typeof events.once === "function") {
-        events.once("spawn", () => logger.info("WorkBuddy 客户端进程已启动，等待 CDP", { pid: child.pid, executable: file, port: activePort }));
-        events.once("error", error => logger.error("WorkBuddy 客户端进程启动失败", { pid: child.pid, executable: file, port: activePort, error: errorDetails(error) }));
-        events.once("exit", (code, signal) => logger.warn("WorkBuddy 客户端进程已退出", { pid: child.pid, executable: file, port: activePort, code, signal }));
-      }
-      this.registerDesktopProcess?.(child);
-      return child;
+      return typeof (child as PromiseLike<ManagedDesktopProcess>)?.then === "function" ? (child as Promise<ManagedDesktopProcess>).then(observe) : observe(child as ManagedDesktopProcess);
     };
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     const connectOrLaunch = async (forceNewPort = false) => {

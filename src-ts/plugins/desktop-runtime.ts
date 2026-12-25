@@ -1,4 +1,4 @@
-import { errorHasCode, isWindowsExecutableRunning, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
+import { assertWindowsDesktopInteractiveAvailable, errorHasCode, isWindowsExecutableRunning, launchManagedAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -14,7 +14,7 @@ export interface DesktopRecoveryRequest<T> {
   connect(): Promise<T>;
   timeoutMs: number;
   onProcess(child: ManagedDesktopProcess | undefined): void;
-  launch?: (file: string, args: string[]) => ManagedDesktopProcess;
+  launch?: (file: string, args: string[]) => ManagedDesktopProcess | Promise<ManagedDesktopProcess>;
   signal?: AbortSignal;
 }
 export interface DesktopRuntime {
@@ -64,6 +64,7 @@ export function startDesktopRecoveryWatch(options: {
 export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Promise<T> {
   const { signal } = request;
   signal?.throwIfAborted();
+  if (process.platform === "win32") assertWindowsDesktopInteractiveAvailable();
   if (request.ownedProcess) {
     await terminateOwnedProcess(request.ownedProcess);
     request.onProcess(undefined);
@@ -75,7 +76,8 @@ export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Pro
   signal?.throwIfAborted();
   await request.beforeLaunch?.(port);
   signal?.throwIfAborted();
-  return launchManagedAndWait(request.executable, request.args(port), request.connect, request.timeoutMs, request.onProcess, request.launch, signal);
+  const launch = request.launch ?? (process.platform === "win32" ? launchWindowsDesktopInteractive : undefined);
+  return launchManagedAndWait(request.executable, request.args(port), request.connect, request.timeoutMs, request.onProcess, launch, signal);
 }
 
 export async function retainDesktop(executable: string, port: number): Promise<void> {

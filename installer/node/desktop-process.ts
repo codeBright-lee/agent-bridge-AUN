@@ -7,7 +7,7 @@ import { DesktopTasks } from "./desktop-tasks";
 import { WindowsBridge } from "./windows";
 
 export interface DesktopProcessSpec {
-  id: string; directory: string; executable: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; logPath: string;
+  id: string; directory: string; executable: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; logPath: string; unsetEnv?: string[];
 }
 export interface DesktopProcessLaunch { pid: number; logPath: string; taskName?: string; receiptPath: string; exitPath: string; }
 interface ProcessIO {
@@ -21,7 +21,8 @@ const xml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;"
 export async function launchDesktopProcess(context: Paths, spec: DesktopProcessSpec, io: ProcessIO = {}): Promise<DesktopProcessLaunch> {
   DesktopTasks.assertId(spec.id);
   if ([spec.directory, spec.executable, spec.cwd, spec.logPath].some(path => typeof path !== "string" || !isAbsolute(path) || path.includes("\0"))
-    || !Array.isArray(spec.args) || spec.args.some(argument => typeof argument !== "string" || argument.includes("\0"))) throw new Error("独立进程路径或参数无效。");
+    || !Array.isArray(spec.args) || spec.args.some(argument => typeof argument !== "string" || argument.includes("\0"))
+    || (spec.unsetEnv !== undefined && (!Array.isArray(spec.unsetEnv) || spec.unsetEnv.some(name => typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))))) throw new Error("独立进程路径或参数无效。");
   const execute = io.execute ?? run, platform = io.platform ?? process.platform, timeoutMs = io.timeoutMs ?? 30_000;
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) throw new Error("独立进程启动期限无效。");
   const directory = join(spec.directory, "desktop-process-" + spec.id);
@@ -39,7 +40,8 @@ export async function launchDesktopProcess(context: Paths, spec: DesktopProcessS
     "const finish = (code, signal, error) => { if(ended)return; ended=true; save(result, {id:spec.id,pid:child?.pid,code,signal,error,finishedAt:Date.now()});",
     ...(taskName ? ["cp.spawnSync(" + JSON.stringify(systemExe("schtasks.exe")) + ", ['/Delete','/TN'," + JSON.stringify(taskName) + ",'/F'], {windowsHide:true,stdio:'ignore'});"] : []),
     "};",
-    "try { child = cp.spawn(spec.executable, spec.args, {cwd:spec.cwd,env:{...process.env,...spec.env},windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});",
+    "const childEnv = {...process.env,...spec.env}; for (const name of (spec.unsetEnv || [])) delete childEnv[name];",
+    "try { child = cp.spawn(spec.executable, spec.args, {cwd:spec.cwd,env:childEnv,windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});",
     "child.stderr.on('data', log); child.once('spawn', () => save(receipt, {id:spec.id,pid:child.pid,startedAt:Date.now()}));",
     "child.once('error', error => {log(String(error));finish(null,null,String(error));}); child.once('close', (code,signal) => finish(code,signal));",
     "} catch(error) { log(String(error)); finish(null,null,String(error)); }",
