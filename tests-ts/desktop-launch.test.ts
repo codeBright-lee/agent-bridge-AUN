@@ -6,20 +6,28 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import * as desktop from "../src-ts/plugins/desktop-launch";
-import { recoverDesktop } from "../src-ts/plugins/desktop-runtime";
-import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { recoverDesktop, recoverDesktopForPlugin } from "../src-ts/plugins/desktop-runtime";
+import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+
+async function isolatedDesktopTools(root: string): Promise<typeof desktop> {
+  const file = join(root, "isolated", "plugins", "desktop-launch.js");
+  await mkdir(dirname(file), { recursive: true });
+  await copyFile(join(__dirname, "../src-ts/plugins/desktop-launch.js"), file);
+  return require(file);
+}
 
 test("Windows 桌面恢复经安装器交互任务启动器拉起程序并读取真实退出状态", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-interactive-launch-"));
-  const previous = process.env.AGENT_BRIDGE_INSTALL_ROOT, state = join(root, "state"), capture = join(root, "capture.json"), exitPath = join(root, "exit.json");
+  const previous = process.env.AGENT_BRIDGE_INSTALL_ROOT, previousArgv = process.argv[1], tools = join(root, "agent-bridge-install"), state = join(root, "state"), capture = join(root, "capture.json"), exitPath = join(root, "exit.json");
   try {
-    await mkdir(join(root, "node"), { recursive: true }); await mkdir(join(root, "runtime"), { recursive: true });
-    await writeFile(join(root, "windows-host.exe"), "fixture");
-    await writeFile(join(root, "node", "common.js"), `exports.paths = (install, env) => ({ install, state: ${JSON.stringify(state)}, home: env.USERPROFILE || install, local: env.LOCALAPPDATA || install, temp: install, user: install, node: process.execPath, cli: '', host: install + '/windows-host.exe' });`);
-    await writeFile(join(root, "node", "desktop-process.js"), `const fs = require('node:fs'); exports.launchDesktopProcess = async (context, spec) => { fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ context, spec })); return { pid: 43210, exitPath: ${JSON.stringify(exitPath)} }; };`);
+    await mkdir(join(tools, "node"), { recursive: true }); await mkdir(join(root, "runtime"), { recursive: true });
+    await writeFile(join(tools, "windows-host.exe"), "fixture");
+    await writeFile(join(tools, "node", "common.js"), `exports.paths = (install, env) => ({ install, state: ${JSON.stringify(state)}, home: env.USERPROFILE || install, local: env.LOCALAPPDATA || install, temp: install, user: install, node: process.execPath, cli: '', host: install + '/windows-host.exe' });`);
+    await writeFile(join(tools, "node", "desktop-process.js"), `const fs = require('node:fs'); exports.launchDesktopProcess = async (context, spec) => { fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ context, spec })); return { pid: 43210, exitPath: ${JSON.stringify(exitPath)} }; };`);
+    process.argv[1] = join(root, "src", "cli.js");
     process.env.AGENT_BRIDGE_INSTALL_ROOT = root;
     const executable = "C:\\Program Files\\Doubao\\app\\Doubao.exe", args = ["--remote-debugging-port=58496"];
-    const child = await launchWindowsDesktopInteractive(executable, args);
+    const child = await (await isolatedDesktopTools(root)).launchWindowsDesktopInteractive(executable, args);
     const invoked = JSON.parse(await readFile(capture, "utf8"));
     assert.equal(invoked.spec.executable, executable); assert.deepEqual(invoked.spec.args, args);
     assert.equal(invoked.spec.cwd, dirname(executable)); assert.equal(invoked.context.install, root);
@@ -28,6 +36,7 @@ test("Windows 桌面恢复经安装器交互任务启动器拉起程序并读取
     await writeFile(exitPath, JSON.stringify({ code: 23, signal: null }));
     assert.equal(child.exitCode, 23); assert.equal(child.signalCode, null);
   } finally {
+    process.argv[1] = previousArgv;
     if (previous === undefined) delete process.env.AGENT_BRIDGE_INSTALL_ROOT; else process.env.AGENT_BRIDGE_INSTALL_ROOT = previous;
     await rm(root, { recursive: true, force: true });
   }
@@ -43,12 +52,55 @@ test("独立 npm 包可从主包 dist 定位随包交互启动工具", async () 
     await writeFile(join(tools, "node", "desktop-process.js"), `const fs = require('node:fs'); exports.launchDesktopProcess = async (context, spec) => { fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({context, spec})); return {pid: 43211, exitPath: ${JSON.stringify(join(root, "exit.json"))}}; };`);
     process.argv[1] = join(root, "agent-bridge-aun", "dist", "src-ts", "cli.js");
     delete process.env.AGENT_BRIDGE_INSTALL_ROOT;
-    const child = await launchWindowsDesktopInteractive("C:\\Program Files\\ZCode\\ZCode.exe", ["--remote-debugging-port=19400"]);
+    const child = await (await isolatedDesktopTools(root)).launchWindowsDesktopInteractive("C:\\Program Files\\ZCode\\ZCode.exe", ["--remote-debugging-port=19400"]);
     const invoked = JSON.parse(await readFile(capture, "utf8"));
     assert.equal(invoked.context.host, join(tools, "windows-host.exe"));
     assert.equal(invoked.context.install, join(root, "agent-bridge-aun", "dist"));
     assert.equal(invoked.spec.executable, "C:\\Program Files\\ZCode\\ZCode.exe");
     assert.equal(child.pid, 43211);
+  } finally {
+    process.argv[1] = previousArgv;
+    if (previousRoot === undefined) delete process.env.AGENT_BRIDGE_INSTALL_ROOT; else process.env.AGENT_BRIDGE_INSTALL_ROOT = previousRoot;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Windows 插件不把异步交互启动请求交给旧宿主", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const recover = t.mock.method(desktop, "launchWindowsDesktopInteractive", async () => ({ pid: 43212, exitCode: null, signalCode: null, unref() {} }));
+  const oldHost = { recover: t.mock.fn(async () => { throw new Error("旧宿主收到异步启动器"); }), retain: async () => {} };
+  t.mock.method(desktop, "prepareDesktopPort", async () => 19401);
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await recoverDesktopForPlugin(oldHost, { executable: "C:\\Program Files\\ZCode\\ZCode.exe", preferredPort: 19401,
+      args: port => [`--remote-debugging-port=${port}`], connect: async () => "ready", timeoutMs: 1000, onProcess() {} });
+    assert.equal(oldHost.recover.mock.callCount(), 0);
+    assert.equal(recover.mock.callCount(), 1);
+  } finally { Object.defineProperty(process, "platform", platform); }
+});
+
+test("旧安装器路径存在时优先使用当前 npm 包随附的交互工具", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-interactive-current-tools-"));
+  const old = join(root, "install"), current = join(root, "agent-bridge-aun", "dist", "agent-bridge-install"), previousArgv = process.argv[1], previousRoot = process.env.AGENT_BRIDGE_INSTALL_ROOT;
+  const captured = join(root, "selected.json");
+  try {
+    for (const [tools, pid] of [[old, 43213], [current, 43214]] as const) {
+      await mkdir(join(tools, "node"), { recursive: true });
+      await writeFile(join(tools, "windows-host.exe"), "fixture");
+      await writeFile(join(tools, "node", "common.js"), `exports.paths = install => ({install,state:${JSON.stringify(root)},node:process.execPath,host:install+'/windows-host.exe'});`);
+      await writeFile(join(tools, "node", "desktop-process.js"), `exports.launchDesktopProcess = async (context, spec) => { require('node:fs').writeFileSync(${JSON.stringify(captured)}, JSON.stringify({context,spec})); return {pid:${pid},exitPath:${JSON.stringify(join(root, "exit.json"))}}; }`);
+    }
+    await mkdir(join(old, "runtime"), { recursive: true }); await writeFile(join(old, "runtime", "node.exe"), "runtime");
+    process.argv[1] = join(root, "agent-bridge-aun", "dist", "src-ts", "cli.js");
+    process.env.AGENT_BRIDGE_INSTALL_ROOT = old;
+    const child = await (await isolatedDesktopTools(root)).launchWindowsDesktopInteractive("C:\\Program Files\\WorkBuddy\\WorkBuddy.exe", [], {}, ["WORKBUDDY_USER_DATA_DIR"]);
+    const selected = JSON.parse(await readFile(captured, "utf8"));
+    assert.deepEqual(selected.spec.unsetEnv, ["WORKBUDDY_USER_DATA_DIR"]);
+    assert.equal(selected.spec.executable, "C:\\Program Files\\WorkBuddy\\WorkBuddy.exe");
+    assert.equal(selected.context.install, old);
+    assert.equal(selected.context.node, join(old, "runtime", "node.exe"));
+    assert.equal(selected.context.host, join(current, "windows-host.exe"));
+    assert.equal(child.pid, 43214);
   } finally {
     process.argv[1] = previousArgv;
     if (previousRoot === undefined) delete process.env.AGENT_BRIDGE_INSTALL_ROOT; else process.env.AGENT_BRIDGE_INSTALL_ROOT = previousRoot;
@@ -539,7 +591,7 @@ test("取消桌面启动会结束刚创建的子进程并停止 CDP 重试", asy
 test("等待异步启动回执期间取消，回执到达后清理进程且不执行 CDP 连接", async () => {
   const controller = new AbortController(), owned: Array<number | undefined> = [];
   let child: ReturnType<typeof spawn> | undefined, connects = 0;
-  const launching = desktop.launchManagedAndWait("unused", [], async () => { connects++; }, 1000, process => { owned.push(process?.pid); }, async () => {
+  const launching = desktop.launchManagedAndWait("unused", [], async () => { connects++; }, 1000, process => { owned.push(process?.pid); if (process?.pid) child!.ref(); }, async () => {
     controller.abort(new Error("启动回执前取消"));
     child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
     await new Promise<void>((resolve, reject) => { child!.once("spawn", resolve); child!.once("error", reject); });

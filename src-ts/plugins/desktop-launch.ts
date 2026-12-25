@@ -13,11 +13,11 @@ type WindowsDiscoveryRunner = (file: string, args: string[], options?: { timeout
 function interactiveDesktopTools(): { install: string; node: string; host: string; common: string; process: string } | undefined {
   const configured = process.env.AGENT_BRIDGE_INSTALL_ROOT?.trim();
   const candidates = [
-    ...(configured ? [resolve(configured)] : []),
-    resolve(dirname(process.execPath), ".."),
-    ...(process.argv[1] ? [resolve(dirname(process.argv[1]), "..", "agent-bridge-install"), resolve(dirname(process.argv[1]), "..", "skills", "agent-bridge-install", "scripts")] : []),
     resolve(__dirname, "../..", "agent-bridge-install"),
     resolve(__dirname, "../..", "skills", "agent-bridge-install", "scripts"),
+    ...(process.argv[1] ? [resolve(dirname(process.argv[1]), "..", "agent-bridge-install"), resolve(dirname(process.argv[1]), "..", "skills", "agent-bridge-install", "scripts")] : []),
+    ...(configured ? [resolve(configured)] : []),
+    resolve(dirname(process.execPath), ".."),
   ];
   for (const tools of [...new Set(candidates)]) {
     const common = join(tools, "node", "common.js"), processScript = join(tools, "node", "desktop-process.js"), host = join(tools, "windows-host.exe");
@@ -35,13 +35,13 @@ export function assertWindowsDesktopInteractiveAvailable(): void {
 }
 
 /** 复用安装器的 InteractiveToken 任务启动器，避免服务会话直接拉起桌面 GUI。 */
-export async function launchWindowsDesktopInteractive(executable: string, args: string[], env: NodeJS.ProcessEnv = {}, unsetEnv: string[] = []): Promise<ManagedDesktopProcess> {
+export async function launchWindowsDesktopInteractive(executable: string, args: string[], env: NodeJS.ProcessEnv = {}, unsetEnv: string[] = [], signal?: AbortSignal): Promise<ManagedDesktopProcess> {
   const tools = interactiveDesktopTools();
   if (!tools) throw new Error("Windows 桌面交互启动组件不存在；未从后台会话直接启动客户端。");
   const { paths } = require(tools.common) as { paths(install: string, env: NodeJS.ProcessEnv): { state: string; node: string; host: string; [key: string]: unknown } };
-  const { launchDesktopProcess } = require(tools.process) as { launchDesktopProcess(context: unknown, spec: unknown): Promise<{ pid: number; exitPath: string }> };
+  const { launchDesktopProcess } = require(tools.process) as { launchDesktopProcess(context: unknown, spec: unknown, io?: { signal?: AbortSignal }): Promise<{ pid: number; exitPath: string }> };
   const context = { ...paths(tools.install, process.env), node: tools.node, host: tools.host }, id = randomUUID(), directory = join(context.state, "desktop-processes");
-  const result = await launchDesktopProcess(context, { id, directory, executable, args, cwd: dirname(executable), env, unsetEnv, logPath: join(directory, `${id}.stderr.log`) });
+  const result = await launchDesktopProcess(context, { id, directory, executable, args, cwd: dirname(executable), env, unsetEnv, logPath: join(directory, `${id}.stderr.log`) }, { signal });
   if (!Number.isSafeInteger(result.pid) || result.pid < 1 || typeof result.exitPath !== "string") throw new Error("Windows 桌面交互启动未返回有效进程回执。");
   const exit = () => { try { return JSON.parse(readFileSync(result.exitPath, "utf8")) as { code?: number | null; signal?: string | null }; } catch { return undefined; } };
   return {
@@ -223,16 +223,12 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
   return waitFor(connect, timeoutMs, 250);
 }
 
-export async function launchManagedAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess | Promise<ManagedDesktopProcess> = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
+export async function launchManagedAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[], signal?: AbortSignal) => ManagedDesktopProcess | Promise<ManagedDesktopProcess> = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
-  const launched = launch(executable, args);
+  const launched = launch(executable, args, signal);
   const isAsync = typeof (launched as PromiseLike<ManagedDesktopProcess>)?.then === "function";
   // 同步 ChildProcess 必须当场订阅事件；异步启动器返回的已经是启动回执。
   const child = isAsync ? await launched : launched as ManagedDesktopProcess;
-  if (signal?.aborted) {
-    await terminateOwnedProcess(child);
-    throw signal.reason;
-  }
   // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。
   const events = child as ChildProcess;
   const started = !isAsync && typeof events.once === "function" ? new Promise<void>((resolve, reject) => {

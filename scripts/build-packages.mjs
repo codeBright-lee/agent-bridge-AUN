@@ -85,6 +85,17 @@ await cp(helper, join(installScripts, "windows-host.exe"));
 const source = JSON.parse(await readFile(join(compiled, "build-source.json"), "utf8"));
 await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.114", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
 
+// 独立桌面插件也必须自带当前交互启动器，不能回退到旧宿主的临时任务实现。
+const desktopHelperFiles = ["common.js", "automatic.js", "desktop-tasks.js", "windows.js", "desktop-process.js"];
+for (const id of ["qwenwork", "workbuddy", "zcode", "doubao", "dsh", "dsh-chrome", "chatgpt"]) {
+  const target = join(root, "packages", id, "dist", "agent-bridge-install");
+  await rm(target, { recursive: true, force: true });
+  await mkdir(join(target, "node"), { recursive: true });
+  for (const file of desktopHelperFiles) await cp(join(root, "dist", "installer", "node", file), join(target, "node", file));
+  await cp(helper, join(target, "windows-host.exe"));
+  await cp(target, join(root, "plugins", id, "dist", "agent-bridge-install"), { recursive: true });
+}
+
 // 独立交付安装与卸载工具，运行时不依赖总包目录。
 const tools = join(root, "dist", "agent-bridge-install");
 await rm(tools, { recursive: true, force: true });

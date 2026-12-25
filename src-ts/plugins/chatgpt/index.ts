@@ -6,7 +6,7 @@ import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, P
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 import { findChatgptExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { readDesktopPort, recoverDesktop, retainDesktop, writeDesktopPort } from "../desktop-runtime";
+import { readDesktopPort, recoverDesktopForPlugin, retainDesktop, writeDesktopPort } from "../desktop-runtime";
 import { createChatgptAbilities } from "./ability";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
@@ -179,7 +179,7 @@ export class ChatgptPlugin {
       try { await this.client!.connect(); }
       catch (first) {
         if (!desktopExecutable) throw first;
-        await (desktop ?? { recover: recoverDesktop }).recover({
+        await recoverDesktopForPlugin(desktop, {
           executable: desktopExecutable, preferredPort: activePort, ownedProcess: this.ownedProcess,
           args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
           connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
@@ -199,7 +199,7 @@ export class ChatgptPlugin {
         : error;
       if (desktopExecutable && context.desktopStartup !== "connect-only") {
         try {
-          await (desktop ?? { recover: recoverDesktop }).recover({
+          await recoverDesktopForPlugin(desktop, {
             executable: desktopExecutable, preferredPort: activePort,
             args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
             connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,

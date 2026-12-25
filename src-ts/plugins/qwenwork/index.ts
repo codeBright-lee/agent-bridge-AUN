@@ -12,7 +12,7 @@ import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { readQwenInstalledVersion } from "./installed-version";
-import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch, type DesktopRuntime } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktopForPlugin, retainDesktop, startDesktopRecoveryWatch, type DesktopRuntime } from "../desktop-runtime";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createQwenworkAbilities } from "./ability";
@@ -849,7 +849,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config?.executablePath === "string" ? config.executablePath : undefined);
     if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 QwenWorkCN.exe，请配置 executablePath"));
     if (this.stopped) return;
-    try { await (this.context?.desktop ?? { recover: recoverDesktop }).recover({
+    try { await recoverDesktopForPlugin(this.context?.desktop, {
       executable, preferredPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, ownedProcess: this.ownedProcess,
       args: port => [`--remote-debugging-port=${port}`],
       beforeLaunch: async port => {

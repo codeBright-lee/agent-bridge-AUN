@@ -7,7 +7,7 @@ import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
 import { errorHasCode, findWindowsExecutable, launchWindowsDesktopInteractive, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { readDesktopPort, recoverDesktop, retainDesktop, writeDesktopPort } from "../desktop-runtime";
+import { readDesktopPort, recoverDesktopForPlugin, retainDesktop, writeDesktopPort } from "../desktop-runtime";
 import { createZcodeAbilities } from "./ability";
 import type { DesktopLayoutAdapter } from "../../desktop-layouts/service";
 import type { LayoutIdentity } from "../../desktop-layouts/profile";
@@ -86,14 +86,14 @@ export class ZcodePlugin {
           const env = { ...process.env };
           delete env.ELECTRON_RUN_AS_NODE;
           try {
-            await (context.desktop ?? { recover: recoverDesktop }).recover({
+            await recoverDesktopForPlugin(context.desktop, {
               executable, preferredPort: activePort,
               args: port => [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
               beforeLaunch: async port => { activePort = port; client.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); }, connect,
               timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000,
               onProcess: child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
-              launch: (file, argv) => process.platform === "win32"
-                ? launchWindowsDesktopInteractive(file, argv, {}, ["ELECTRON_RUN_AS_NODE"])
+              launch: (file, argv, signal) => process.platform === "win32"
+                ? launchWindowsDesktopInteractive(file, argv, {}, ["ELECTRON_RUN_AS_NODE"], signal)
                 : spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal: context.signal,
             });
           } catch (cause) {

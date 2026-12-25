@@ -58,6 +58,7 @@ for (const id of ["dsh", "qwenwork", "doubao", "workbuddy"] as const) {
     const logger = { info() {}, warn() {}, error() {} };
     const config = { transport: "cdp", dailyPoints: false, autoStart: true };
     await plugin.activate({ config, logger, desktopStartup: "connect-only", desktop: {
+      supportsAsyncLaunch: true,
       recover: async (request: any) => { recoveries++; await request.beforeLaunch?.(9226); connected = true; await request.connect(); },
       retain: async () => { retains++; },
     } });

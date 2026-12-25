@@ -18,7 +18,7 @@ import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../se
 import { errorHasCode, terminateOwnedProcess, readWindowsExecutableVersion, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
-import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktopForPlugin, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
@@ -805,7 +805,7 @@ export class WorkbuddyPlugin {
   private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string, preferredPort = port, connectOnly = false): Promise<void> {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
     let activePort = port;
-    const launch = (file: string, args: string[]) => {
+    const launch = (file: string, args: string[], signal?: AbortSignal) => {
       const observe = (child: ManagedDesktopProcess) => {
         const events = child as ChildProcess;
         if (typeof events.once === "function") {
@@ -816,7 +816,7 @@ export class WorkbuddyPlugin {
         this.registerDesktopProcess?.(child);
         return child;
       };
-      const child = launchWorkbuddyDesktop(file, args, activePort);
+      const child = launchWorkbuddyDesktop(file, args, activePort, signal);
       return typeof (child as PromiseLike<ManagedDesktopProcess>)?.then === "function" ? (child as Promise<ManagedDesktopProcess>).then(observe) : observe(child as ManagedDesktopProcess);
     };
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
@@ -828,7 +828,7 @@ export class WorkbuddyPlugin {
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
         try {
-          await (this.desktop ?? { recover: recoverDesktop }).recover({
+          await recoverDesktopForPlugin(this.desktop, {
             executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process,
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {

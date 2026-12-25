@@ -2011,9 +2011,10 @@ test("Windows WorkBuddy 通过交互启动器传递中文参数和官方 CDP 环
   });
   Object.defineProperty(process, "platform", { value: "win32" });
   try {
-    const child = await launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], 19329);
+    const signal = new AbortController().signal;
+    const child = await launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], 19329, signal);
     assert.equal(child.pid, 1234);
-    assert.deepEqual(calls, [["WorkBuddy.exe", ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"], { WORKBUDDY_REMOTE_DEBUGGING_PORT: "19329" }, ["ELECTRON_RUN_AS_NODE", "WORKBUDDY_USER_DATA_DIR"]]]);
+    assert.deepEqual(calls, [["WorkBuddy.exe", ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"], { WORKBUDDY_REMOTE_DEBUGGING_PORT: "19329" }, ["ELECTRON_RUN_AS_NODE", "WORKBUDDY_USER_DATA_DIR"], signal]]);
   } finally { Object.defineProperty(process, "platform", platform); }
 });
 

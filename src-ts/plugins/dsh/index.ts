@@ -6,7 +6,7 @@ import { resolveDshPaths } from "../../dsh-paths";
 import type { ModelProviderRequest, PluginContext, PluginHealth, PluginDeactivateOptions } from "../../plugin";
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch, type DesktopRuntime } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktopForPlugin, retainDesktop, startDesktopRecoveryWatch, type DesktopRuntime } from "../desktop-runtime";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -425,7 +425,7 @@ export class DshPlugin {
     const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 60_000;
     const preferredPort = this.preferredPort;
     const startedAt = Date.now();
-    await (this.context?.desktop ?? { recover: recoverDesktop }).recover({
+    await recoverDesktopForPlugin(this.context?.desktop, {
       executable, preferredPort, ownedProcess: this.ownedProcess,
       args: port => ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
       beforeLaunch: async port => {

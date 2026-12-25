@@ -1605,6 +1605,7 @@ test("豆包 CDP 超时后由 daemon 分配并持久化新端口", async t => {
   });
   Object.defineProperty(process, "platform", { value: "win32" });
   const context = { config: { executablePath: executable }, dataDir, runtime: { ports: { doubao: 9227 } }, desktop: {
+    supportsAsyncLaunch: true,
     retain: async () => {},
     recover: async (request: any) => {
       recoveries++;

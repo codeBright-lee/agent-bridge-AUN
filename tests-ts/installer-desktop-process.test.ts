@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
@@ -20,6 +20,8 @@ async function fixture(work: (context: any, spec: any, commands: any[], dependen
       execute: async (file: string, args: string[]) => {
         commands.push([file, ...args]);
         if (file === context.host) { assert.deepEqual(args, ["sid"]); return "S-1-5-21-1-2-3-1001"; }
+        if (args[0] === "/Delete") return "";
+        if (args[0] === "/Query") throw new Error("The specified task name does not exist in the system.");
         assert.equal(args[0], "/Run");
         const definition = commands.find(item => item[0] === "/Create"); assert.ok(definition);
         const xml = (await readFile(definition[definition.indexOf("/XML") + 1])).toString("utf16le");
@@ -67,6 +69,165 @@ test("非 Windows 启动同一诊断 runner，缺失程序的错误不会被忽�
   assert.equal((await exit(result.exitPath)).code, 0);
   spec.id = randomUUID(); spec.executable = join(context.home, "不存在的程序");
   await assert.rejects(launchDesktopProcess(context, spec, { platform: "linux", timeoutMs: 3000 }), /启动|ENOENT/);
+}));
+
+test("Windows 启动回执超时先持久取消并以普通权限删除临时计划任务", async () => fixture(async (context, spec, commands, dependencies) => {
+  const { launchDesktopProcess } = load();
+  const timeoutDependencies = {
+    ...dependencies,
+    timeoutMs: 1,
+    execute: async (file: string, args: string[]) => {
+      commands.push([file, ...args]);
+      if (file === context.host) return "S-1-5-21-1-2-3-1001";
+      return "";
+    },
+  };
+  await assert.rejects(launchDesktopProcess(context, spec, timeoutDependencies), /结果未知/);
+  assert.ok(!commands.some(item => item[0] === "/End" || item[1] === "/End"));
+  assert.ok(commands.some(item => item[1] === "/Delete" && item[3] === `AgentBridge-Process-${spec.id}`));
+  await readFile(join(spec.directory, "desktop-process-" + spec.id, "cancelled"));
+}));
+
+test("结束任务失败后迟到 750ms 的 runner 不得再启动子进程", async () => fixture(async (context, spec, commands, dependencies) => {
+  let lateRunner: Promise<string> | undefined;
+  const execute = async (file: string, args: string[]) => {
+    if (file === context.host) return dependencies.execute(file, args);
+    if (args[0] === "/Run") { lateRunner = delay(750).then(() => dependencies.execute(file, args)); return ""; }
+    commands.push([file, ...args]);
+    return "";
+  };
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies, timeoutMs: 1, execute,
+  }), /结果未知/);
+  await lateRunner;
+  const directory = join(spec.directory, "desktop-process-" + spec.id);
+  const ended = await exit(join(directory, "exit.json"));
+  assert.match(ended.error ?? "", /取消/);
+  await assert.rejects(readFile(join(directory, "started.json")), { code: "ENOENT" });
+}));
+
+test("持久取消标志会终止已经启动的子进程", async () => fixture(async (context, spec, _commands, dependencies) => {
+  spec.args = ["-e", "setTimeout(()=>{},5000)"];
+  const result = await load().launchDesktopProcess(context, spec, dependencies);
+  try {
+    await writeFile(join(spec.directory, "desktop-process-" + spec.id, "cancelled"), "");
+    const ended = await exit(result.exitPath);
+    assert.match(ended.error ?? "", /取消/);
+    assert.match(await readFile(join(spec.directory, "desktop-process-" + spec.id, "runner.cjs"), "utf8"), /writeFileSync\(cleanupError,cancellationError\)/);
+    assert.throws(() => process.kill(result.pid, 0), { code: "ESRCH" });
+  } finally {
+    try { process.kill(result.pid, "SIGKILL"); } catch {}
+    await exit(result.exitPath);
+  }
+}));
+
+test("临时任务清理不使用提权路径，真实失败保留原始错误和清理诊断", async () => fixture(async (context, spec, commands, dependencies) => {
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies,
+    execute: async (file: string, args: string[]) => {
+      commands.push([file, ...args]);
+      if (file === context.host) return "S-1-5-21-1-2-3-1001";
+      if (args[0] === "/Run") throw new Error("原始启动失败");
+      if (args[0] === "/Query") return '"\\AgentBridge-Process-' + spec.id + '"';
+      throw new Error("清理拒绝访问");
+    },
+  }), /原始启动失败[\s\S]*清理失败[\s\S]*拒绝访问/);
+  assert.ok(commands.some(item => item[1] === "/Delete"));
+}));
+
+test("已不存在的临时任务凭查询证据清理，不请求 UAC", async () => fixture(async (context, spec, commands, dependencies) => {
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies,
+    execute: async (file: string, args: string[]) => {
+      commands.push([file, ...args]);
+      if (file === context.host) return "S-1-5-21-1-2-3-1001";
+      if (args[0] === "/Run") throw new Error("原始启动失败");
+      if (args[0] === "/Query") throw new Error("The specified task name does not exist in the system.");
+      throw new Error("不应尝试删除不存在的任务");
+    },
+  }), /原始启动失败/);
+  assert.ok(!commands.some(item => item[1] === "/Delete" || item[1] === "/End"));
+  assert.equal(commands.filter(item => item[0] === "/Create").length, 1);
+}));
+
+test("taskkill 失败与原始启动失败一起报告", async () => fixture(async (context, spec, commands, dependencies) => {
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies,
+    execute: async (file: string, args: string[]) => {
+      commands.push([file, ...args]);
+      if (file === context.host) return "S-1-5-21-1-2-3-1001";
+      if (args[0] === "/Run") {
+        const directory = join(spec.directory, "desktop-process-" + spec.id);
+        await writeFile(join(directory, "started.json"), JSON.stringify({ id: spec.id, pid: 54321 }));
+        throw new Error("原始启动失败");
+      }
+      if (args[0] === "/Delete") return "";
+      if (args[0] === "/Query") throw new Error("任务不存在");
+      if (file.endsWith("taskkill.exe")) throw new Error("taskkill 拒绝访问");
+      return "";
+    },
+  }), /原始启动失败[\s\S]*taskkill 拒绝访问/);
+  assert.ok(commands.some(item => item[0].endsWith("taskkill.exe")));
+}));
+
+test("计划任务创建实际成功但返回异常时仍持久取消并删除任务", async () => fixture(async (context, spec, commands, dependencies) => {
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies,
+    changeTasks: async (args: string[][]) => { commands.push(...args); throw new Error("Create 返回异常"); },
+    execute: async (file: string, args: string[]) => {
+      commands.push([file, ...args]);
+      if (file === context.host) return "S-1-5-21-1-2-3-1001";
+      if (args[0] === "/Query") return '"\\AgentBridge-Process-' + spec.id + '"';
+      if (args[0] === "/Delete") return "";
+      throw new Error("不应启动 runner");
+    },
+  }), /Create 返回异常/);
+  const directory = join(spec.directory, "desktop-process-" + spec.id);
+  await readFile(join(directory, "cancelled"));
+  assert.ok(commands.some(item => item[1] === "/Delete"));
+  assert.ok(!commands.some(item => item[1] === "/Run" || item[1] === "/End"));
+}));
+
+test("预先取消不会注册任务或启动 runner", async () => fixture(async (context, spec, commands, dependencies) => {
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies, signal: controller.signal }), /取消|aborted/i);
+  assert.deepEqual(commands, []);
+  await assert.rejects(readFile(join(spec.directory, "desktop-process-" + spec.id, "runner.cjs")), { code: "ENOENT" });
+}));
+
+test("等待回执时取消会持久化取消标志并阻止迟到 runner", async () => fixture(async (context, spec, commands, dependencies) => {
+  const controller = new AbortController();
+  let lateRunner: Promise<string> | undefined;
+  let failure: unknown;
+  try {
+    await load().launchDesktopProcess(context, spec, { ...dependencies, signal: controller.signal,
+      execute: async (file: string, args: string[]) => {
+        if (file === context.host) return dependencies.execute(file, args);
+        commands.push([file, ...args]);
+        if (args[0] === "/Run") {
+          lateRunner = delay(750).then(() => dependencies.execute(file, args));
+          setTimeout(() => controller.abort(), 40);
+        }
+        return "";
+      },
+    });
+  } catch (error) { failure = error; }
+  await lateRunner;
+  const directory = join(spec.directory, "desktop-process-" + spec.id);
+  await exit(join(directory, "exit.json"));
+  assert.match(String(failure), /取消|aborted/i);
+  await readFile(join(directory, "cancelled"));
+  await assert.rejects(readFile(join(directory, "started.json")), { code: "ENOENT" });
+}));
+
+test("runner 已进入启动但尚无子进程回执时清理不能先结束监督进程", async () => fixture(async (context, spec, commands, dependencies) => {
+  const directory = join(spec.directory, "desktop-process-" + spec.id);
+  await assert.rejects(load().launchDesktopProcess(context, spec, { ...dependencies, timeoutMs: 1,
+    execute: async (file: string, args: string[]) => {
+      commands.push([file, ...args]);
+      if (file === context.host) return "S-1-5-21-1-2-3-1001";
+      if (args[0] === "/Run") await writeFile(join(directory, "running"), "true");
+      return "";
+    },
+  }), /结果未知/);
+  assert.ok(!commands.some(item => item[0] === "/End" || item[1] === "/End"));
+  assert.ok(commands.some(item => item[1] === "/Delete"));
+  await readFile(join(directory, "cancelled"));
 }));
 
 test("交互启动显式移除 Electron 和旧隔离目录变量，保留官方 CDP 环境", async () => fixture(async (context, spec, _commands, dependencies) => {

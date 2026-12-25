@@ -9,6 +9,7 @@ export class DesktopProcessManager {
 
   forPlugin(signal: AbortSignal, onProcess: (child: ManagedDesktopProcess | undefined) => void, onRecovered?: () => void): DesktopRuntime {
     return {
+      supportsAsyncLaunch: true,
       recover: async request => {
         const result = await this.run(request, signal, onProcess);
         signal.throwIfAborted();

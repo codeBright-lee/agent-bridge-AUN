@@ -12,7 +12,7 @@ import { resolveRuntimePort, type ModelProviderRequest, type PluginAbility, type
 import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
-import { isDesktopCdpUnavailable, recoverDesktop, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, recoverDesktopForPlugin, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
 import { createDoubaoAbilities } from "./ability";
@@ -328,7 +328,7 @@ export class DoubaoPlugin {
           if (!isRecoverableCdpError(first) && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
-          await (context.desktop ?? { recover: recoverDesktop }).recover({
+          await recoverDesktopForPlugin(context.desktop, {
             executable, preferredPort: this.activeCdpPort, forceNewPort: true, forceRestart: true, ownedProcess: this.ownedProcess,
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {
@@ -448,7 +448,7 @@ export class DoubaoPlugin {
       if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "恢复沙盒运行时", new Error("未找到 Doubao.exe，无法恢复沙盒运行时"));
       const port = resolveRuntimePort(this.sandboxRecoveryConfig ?? {}, { ports: this.sandboxRecoveryPorts }, "doubao", "DOUBAO_CDP_PORT", 9227);
       const runtimeRoot = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data");
-      await (this.desktop ?? { recover: recoverDesktop }).recover({
+      await recoverDesktopForPlugin(this.desktop, {
         executable, preferredPort: port, ownedProcess: this.ownedProcess, forceRestart: true,
         args: port => [`--remote-debugging-port=${port}`],
         beforeLaunch: async port => {

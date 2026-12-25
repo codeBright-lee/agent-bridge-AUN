@@ -14,10 +14,12 @@ export interface DesktopRecoveryRequest<T> {
   connect(): Promise<T>;
   timeoutMs: number;
   onProcess(child: ManagedDesktopProcess | undefined): void;
-  launch?: (file: string, args: string[]) => ManagedDesktopProcess | Promise<ManagedDesktopProcess>;
+  launch?: (file: string, args: string[], signal?: AbortSignal) => ManagedDesktopProcess | Promise<ManagedDesktopProcess>;
   signal?: AbortSignal;
 }
 export interface DesktopRuntime {
+  /** 当前宿主能正确等待异步交互会话启动回执。旧宿主缺少此能力。 */
+  supportsAsyncLaunch?: true;
   recover<T>(request: DesktopRecoveryRequest<T>): Promise<T>;
   retain(executable: string, port: number): Promise<void>;
 }
@@ -76,8 +78,13 @@ export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Pro
   signal?.throwIfAborted();
   await request.beforeLaunch?.(port);
   signal?.throwIfAborted();
-  const launch = request.launch ?? (process.platform === "win32" ? launchWindowsDesktopInteractive : undefined);
+  const launch = request.launch ?? (process.platform === "win32" ? (file: string, args: string[], signal?: AbortSignal) => launchWindowsDesktopInteractive(file, args, {}, [], signal) : undefined);
   return launchManagedAndWait(request.executable, request.args(port), request.connect, request.timeoutMs, request.onProcess, launch, signal);
+}
+
+/** Windows 插件按自身版本恢复，避免旧宿主把异步启动回执当作 ChildProcess。 */
+export function recoverDesktopForPlugin<T>(runtime: DesktopRuntime | undefined, request: DesktopRecoveryRequest<T>): Promise<T> {
+  return (process.platform === "win32" && runtime?.supportsAsyncLaunch !== true) || !runtime ? recoverDesktop(request) : runtime.recover(request);
 }
 
 export async function retainDesktop(executable: string, port: number): Promise<void> {

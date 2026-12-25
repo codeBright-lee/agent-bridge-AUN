@@ -361,7 +361,7 @@ test("DSH 冷启动超过三十秒时仍等待同一次启动", async t => {
   t.mock.method(desktopLaunch, "findWindowsExecutable", async () => "DSH.exe");
   const plugin = new DshPlugin() as any;
   plugin.client = { connect: async () => { if (Date.now() < readyAt) throw new Error("会话尚未就绪"); } };
-  plugin.context = { config: {}, desktop: { recover: async (request: any) => {
+  plugin.context = { config: {}, desktop: { supportsAsyncLaunch: true, recover: async (request: any) => {
     launches++;
     return desktopLaunch.waitFor(request.connect, request.timeoutMs, 250);
   } } };
@@ -385,7 +385,7 @@ test("DSH 显式配置启动等待时间时保留配置值", async t => {
   t.mock.method(desktopLaunch, "findWindowsExecutable", async () => "DSH.exe");
   const plugin = new DshPlugin() as any;
   plugin.client = { connect: async () => undefined };
-  plugin.context = { config: { startupTimeoutMs: 12_000 }, desktop: { recover: async (request: any) => { timeoutMs = request.timeoutMs; } } };
+  plugin.context = { config: { startupTimeoutMs: 12_000 }, desktop: { supportsAsyncLaunch: true, recover: async (request: any) => { timeoutMs = request.timeoutMs; } } };
   Object.defineProperty(process, "platform", { value: "win32" });
   try {
     await plugin.startDesktop(new Error("ECONNREFUSED"));
