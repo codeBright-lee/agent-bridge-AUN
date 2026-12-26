@@ -1,0 +1,640 @@
+{
+  "package": "agent-bridge-auncore",
+  "previousVersion": "1.0.102",
+  "version": "1.0.106",
+  "branch": "main",
+  "sourceCommit": "c8a288a11d005131539c678c2d71492fa1c55f7e",
+  "sourceMessage": "准备 AUN 1.0.106 并验证新群提及模式",
+  "releaseTag": "agent-bridge-auncore@1.0.106",
+  "sha256": "8a32851fbb29b3a9be3d85f9a4434edd5f308592162dfd64cdc26bf9fc0ec2f7",
+  "integrity": "sha512-I7zvhuiO5T1+7Pqyu2s4Pay4aBBnxulnJpQx+O2+x8KfWwhIaRMpapeWVJOY4EYXi/XR376IlalRxLM5MrlKZw==",
+  "shasum": "cd289bab21d779404a698600a3efe6d3bb3b88e0",
+  "fileCount": 62,
+  "files": {
+    "dist/src-ts/plugins/aun/certs/root.crt": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910",
+    "dist/src-ts/plugins/aun/public/style.css": "aad3d273b1d899696fe27eb36c998e983dfa7c438667036eddb5ca80a02c8b0c",
+    "dist/src-ts/plugins/aun/public/index.html": "bce9323f07a2d6c3853022662acb1640ae844e4e05f0d37c1a9c9b67a97f596d",
+    "dist/src-ts/plugins/aun/ability-approval-menu.js": "6ca210d452881e22ef40a96787c1d7713e8387ee5747a27429c1fcf6e36e932d",
+    "dist/src-ts/plugins/aun/ability-control.js": "b403d5725eee24e05a9d9002d502b6cc0a897eade18ce04f7e70a270394dd6e8",
+    "dist/src-ts/plugins/aun/ability-operation-store.js": "7632edda30f25c9dfa6526dceff824d5a256b5493616a75c5a9cdf4e2c1f0061",
+    "dist/src-ts/plugins/aun/ability-operations.js": "62d1255d1b31d25abf7f95414fe735847b5a950593f5910e060237300be30a8c",
+    "dist/src-ts/plugins/aun/ability-owner.js": "a3babdada6c48ee431187bd75705ac561b294056a26a81b6fdb95413f7cef059",
+    "dist/src-ts/plugins/aun/ability-publication.js": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da",
+    "dist/src-ts/agent-interaction.js": "479ba36ba73abd3cc8489a97db1c324d0ec0195b5c9a485d6dda5c564a4d0179",
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/plugins/aun/agentmd-command.js": "0be009dea4adf7935a7783fc1df9c328640800d2d3a3cd8be20333646fb25ea5",
+    "dist/src-ts/plugins/aun/agentmd-menu.js": "ebcfc8d898dc9f78376370eb8586ee1cd2223a0402d7e92e9fc8d99985e18459",
+    "dist/src-ts/plugins/aun/agentmd-natural.js": "f3835aa3706b59da406b5fac79329ead6f8c96923d2ce845979cba27f68ba8c6",
+    "dist/src-ts/plugins/aun/agentmd-remote.js": "bcfbf0d1d1d38accb6ff709dfb4c4553e4c4d2f6ee942a6f45ee03de4c669fb7",
+    "dist/src-ts/aid-pattern.js": "6a648fd9edc2dad48cbeef1db8b160e9da6ea66d4da60c622dd4563805ef26ea",
+    "dist/src-ts/plugins/aun/public/app.js": "65f9d496456fc6c0fb7ab1463671c1b793e8fa35379fb908bf757d8f444bf01b",
+    "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+    "dist/src-ts/plugins/aun/attachments.js": "895f8b7016fb9b69fb96f522d78ab3918789ebb5ce573417ccf0b7a043b58b49",
+    "dist/src-ts/plugins/aun/bridge-agentmd.js": "dac1f70ccf672ce57d1035c11eb77f6bf3d7391defeba8a490538123e091c45e",
+    "dist/src-ts/plugins/aun/bridge-binding.js": "3ea7b63dfa3511036368dd5d205f4a349299ce5668d7618bcecd4ad72ad20b0e",
+    "dist/src-ts/plugins/aun/bridge-discovery.js": "c520ba8ce31abe7ab9a6f1b276b0698432cfe0350fe4e1b56284fa90684c4ea1",
+    "dist/src-ts/plugins/aun/bridge-help.js": "b35abfe190bb0a73cdeedde690dbfc7e98b863a9b4fc67c8e7bebbdc0cf9fddd",
+    "dist/src-ts/plugins/aun/cc-tunnel-mirror.js": "912c4152e7e11066b3c3482108559e7c1ae8b56bc52b80869acb541455e052dc",
+    "dist/src-ts/plugins/aun/collaboration-context.js": "d4829df177d1bdeb608bc7f4b477ea493e6a6a990f0e37155196a3aecf831494",
+    "dist/src-ts/plugins/aun/collaboration-mcp.js": "cd471a6d6d0eb82c9dcea0850c2b2969130b2cdfb9dfc9012827355407af2dd2",
+    "dist/src-ts/plugins/aun/collaboration-service.js": "c689c2bd2f0945cd7f001e44991adaff1f5a1ecc3dca445933bc4b428465ad2c",
+    "dist/src-ts/plugins/aun/desktop-layouts.js": "17e1c071555fdcdf9beec447c318b86fbf6fa1312c2242957f32401b8905fef4",
+    "dist/src-ts/plugins/aun/directory.js": "b556e69365d4ec5ed579d45ec6d4bbbd52b73820081148a6952b2efe0a17e4eb",
+    "dist/src-ts/plugins/aun/friends.js": "74a1150ee332538eaa8f5e7d65cbbe2caa9c4eb19081a50ddf2abb2164ee80b6",
+    "dist/src-ts/plugins/aun/fs-commands.js": "c925b6c4a42ec88ba2f8044d50108088807c41fd211bcb3c966deeebb8bdaddc",
+    "dist/src-ts/plugins/aun/fs-transfer.js": "c57559cd1834170baa69bf7b622953d902e6abc483a698e0ec3b021e5320e545",
+    "dist/src-ts/plugins/aun/fs.js": "28a89a7030e29e56e64edb502394ee970ae057dce1b63037e9d936a204dd5092",
+    "dist/src-ts/plugins/aun/group-invites.js": "d0fe556b2a40a905199e4f760c215b34ce19e8fb1f206c12c70358508d61b575",
+    "dist/src-ts/plugins/aun/group-messages.js": "78b660fb2c47206b1205ce3e18b4a75027eafc716852b4aa44551a7cfff9663f",
+    "dist/src-ts/plugins/aun/identity-paths.js": "1d7ccf7bef53aad85faff15310206b0c5845161ce8a18b2ae57df9a60bdf07c6",
+    "dist/src-ts/plugins/aun/index.js": "e371736d4b1129daa6b7acaecf3d1a71d286cbf55a9e73c27dd3bceb20c0fc6d",
+    "dist/src-ts/plugins/aun/menu.js": "07c674a754549ac94d9ecc66b40357b4e8012ea888548898c47ba177a1a08f61",
+    "dist/src-ts/plugins/aun/message-cli.js": "e092b7d78823a3a720e0d9c0068fa757593a914ea7b4cb19ddf7410ee94f83ca",
+    "dist/src-ts/plugins/aun/messages.js": "1af93e18a9670563f28dbf54cc862c8131c5581f39b6ed84a2780f5c8c544306",
+    "dist/src-ts/plugins/aun/native-topics.js": "28385a31a10b929128c845f5488fe10b565376915b06ddc40fda82ad48c0300f",
+    "dist/src-ts/plugins/aun/owned-profiles.js": "19f2ec3f31de5d370f80b56591efc2f175602e2060d2e3ad2dc21edc9cd14981",
+    "dist/src-ts/plugins/aun/owner-directory.js": "c5d9b78cab1913c1ce9ad6e4ffd1b6d55fae9f572788837f892857c6afa4fe88",
+    "dist/src-ts/plugins/aun/ownership.js": "d04377646030719b86fa160a4bd48854dab040e99ec2282130d29ee760849112",
+    "dist/src-ts/plugins/aun/peer-messaging.js": "d06f36dfdfe605bbea2b332cf5bc9d2978860157fd8a029a9e75b1b691bb50ee",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/plugins/aun/remote-ability-cli.js": "9204c13fa58468c74e357d6c815f0dd1437d88da358dfc1189b90c17c5d85840",
+    "dist/src-ts/plugins/aun/runtime-menu.js": "cf076c30bf4453bc0cb65395c7c89beac114a374748b99e2e964136c73c46ee5",
+    "dist/src-ts/plugins/aun/sdk-loader.js": "8f88bf1ba368c5623b7b6f849d1744c226fe79f92b8eea497a8874df017781d3",
+    "dist/src-ts/plugins/aun/task-interactions.js": "e2053b98007294330d3ea020a6476e321f7c2360def04b9326c66f097f3926d0",
+    "dist/src-ts/plugins/aun/thread-commands.js": "ad64322ccb79e1513b0b0aa26241c9f0912b165532267ac07691643989857e1a",
+    "dist/src-ts/plugins/aun/thread-menu.js": "0bbb0baf15c637f9ab64c135695bd581f4659abc461d4238d0e515366396049c",
+    "dist/src-ts/plugins/aun/thread-runtime.js": "b622d484d078dfe65c4b525520501d79eef143a50801d8750c587a8d78522bc8",
+    "dist/src-ts/plugins/aun/thread-service.js": "ed55d4f10282fff42c54d7ea4a8332d2d9fcfebd32170746feec94a3e0ae322e",
+    "dist/src-ts/plugins/aun/thread-store.js": "6a38ee07e0a998fa60ed53de329e188afbd353060e66c717f6b6b5e39af9fcd9",
+    "dist/src-ts/plugins/aun/thread-types.js": "b39261be13e8d610bd6a077e04cd571031e1ed24429178db1c0246682b11c664",
+    "dist/src-ts/plugins/aun/tool-call.js": "3dd6ec6d6e75b81e0f1867812add2a89d818afbbd552bf569c6aeed75283b09e",
+    "config.schema.json": "e04f728ddd36ddbad72ef7bc278032874dbbcc79e7b9cb370d2f84822c8c73a5",
+    "package.json": "23a551753246f0f4a9ef5c0082898c2965d23d08988f46477b6235ff06957aff",
+    "plugin.json": "5c028d6354204736198f55c9e7db903ec47e6ce447b5948f471a1cdfdfee2cdf",
+    "README.md": "e69a04bd1c9212595a3d4fb51606a4f486d3f6769dc33eb0b79aec821b978689",
+    "dist/src-ts/plugins/aun/public/skills/aun-friends/SKILL.md": "7f8e39cabd6ee7cead5dc4efac1f48389436d8d1da5b0fe467208f135cdf1de9"
+  },
+  "previousPackageDiff": {
+    "added": [
+      "dist/src-ts/plugins/aun/group-invites.js",
+      "dist/src-ts/plugins/aun/group-messages.js"
+    ],
+    "removed": [
+      "dist/src-ts/plugins/aun/desktop-layout-reports.js"
+    ],
+    "changed": [
+      "README.md",
+      "dist/src-ts/agent-interaction.js",
+      "dist/src-ts/plugins/aun/index.js",
+      "dist/src-ts/plugins/aun/message-cli.js",
+      "dist/src-ts/plugins/aun/native-topics.js",
+      "dist/src-ts/plugins/aun/peer-messaging.js",
+      "dist/src-ts/plugins/aun/task-interactions.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "tests": {
+    "total": 4172,
+    "passed": 4121,
+    "failed": 0,
+    "skipped": 51,
+    "groupPassed": 44,
+    "acpPassed": 38,
+    "firstRunNote": "首次完整测试有一项 ACP 恢复时序用例失败；专项及完整重跑均通过，未修改 ACP 或降低断言。"
+  },
+  "realHost": {
+    "host": ".246",
+    "groupId": "10200.agentid.cn",
+    "caseCount": 14,
+    "startedAt": "2026-12-26T04:36:04.157Z",
+    "finishedAt": "2026-12-26T04:36:58.775Z",
+    "issues": [],
+    "failures": [],
+    "evidence": "../validation/2026-12-26-AUN新建群提及验收.json"
+  },
+  "registry": {
+    "time": "2026-12-26T04:43:10.628828+00:00",
+    "version": "1.0.106",
+    "latest": "1.0.106",
+    "integrity": "sha512-I7zvhuiO5T1+7Pqyu2s4Pay4aBBnxulnJpQx+O2+x8KfWwhIaRMpapeWVJOY4EYXi/XR376IlalRxLM5MrlKZw==",
+    "shasum": "cd289bab21d779404a698600a3efe6d3bb3b88e0",
+    "sha256": "8a32851fbb29b3a9be3d85f9a4434edd5f308592162dfd64cdc26bf9fc0ec2f7",
+    "byteIdentical": true,
+    "filesVerified": 62,
+    "loadPassed": true,
+    "root": "/tmp/ab-aun106-registry-1x0g7hkb",
+    "tarball": "https://registry.npmjs.org/agent-bridge-auncore/-/agent-bridge-auncore-1.0.106.tgz"
+  },
+  "onlineUpgrade": {
+    "startedAt": "2026-12-26T04:45:01.582Z",
+    "finishedAt": "2026-12-26T04:46:24.387Z",
+    "previousVersion": "1.0.105-test.20261225.1",
+    "version": "1.0.106",
+    "status": "ready",
+    "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+    "health": {
+      "status": "ok",
+      "plugins": 5
+    },
+    "filesVerified": 62,
+    "lock": {
+      "version": "1.0.106",
+      "resolved": "https://registry.npmjs.org/agent-bridge-auncore/-/agent-bridge-auncore-1.0.106.tgz",
+      "integrity": "sha512-I7zvhuiO5T1+7Pqyu2s4Pay4aBBnxulnJpQx+O2+x8KfWwhIaRMpapeWVJOY4EYXi/XR376IlalRxLM5MrlKZw=="
+    },
+    "configHash": "d98d370e37c096efd1cd72b851c542782c915ad30e30bc2ff63eb181b42b82bf",
+    "bindingsHash": "8bd5b2468173bbcb277e7a2dccf6d0d3bcfd4d3eead61b8ec86ce30114a10ccd",
+    "configurationPreserved": true,
+    "bindingsPreserved": true,
+    "otherPluginsPreserved": true,
+    "otherPlugins": [
+      {
+        "id": "doubao",
+        "version": "1.0.71",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.54",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.36",
+        "status": "ready"
+      }
+    ],
+    "aunLogCount": null,
+    "errors": [],
+    "warnings": [
+      {
+        "time": "2026-12-26T04:45:57.170Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "bridge246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.168Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "bridge246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.015Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.014Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.714Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "pa246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.713Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "pa246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.489Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.488Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.463Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "Owner 名片资料同步失败，将重试",
+        "fields": {
+          "ownerAid": "bridge246.agentid.cn",
+          "aid": "bridge246-verify-1116-v2.agentid.cn",
+          "eventId": "1b4bdafd-1a30-4a3e-85ff-0b111b89ea05",
+          "stage": "读取最新名片及归属",
+          "error": "已验证名片缺少有效 ETag 或签名时间"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.351Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "feishu246.agentid.cn",
+          "agentPlugin": "feishu-desktop"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.350Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "feishu246.agentid.cn",
+          "agentPlugin": "feishu-desktop"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.350Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "cc-tunnel-246-20261120.agentid.cn",
+          "agentPlugin": "cc-tunnel"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.349Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "cc-tunnel-246-20261120.agentid.cn",
+          "agentPlugin": "cc-tunnel"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.349Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "codex-tunnel246-1120.agentid.cn",
+          "agentPlugin": "codex-tunnel"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.348Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "codex-tunnel246-1120.agentid.cn",
+          "agentPlugin": "codex-tunnel"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.796Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "workbuddy246.agentid.cn",
+          "agentPlugin": "workbuddy"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.795Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "workbuddy246.agentid.cn",
+          "agentPlugin": "workbuddy"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.795Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "hms246.agentid.cn",
+          "agentPlugin": "hermes"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.794Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "hms246.agentid.cn",
+          "agentPlugin": "hermes"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.794Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "zcode246.agentid.cn",
+          "agentPlugin": "zcode"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.793Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "zcode246.agentid.cn",
+          "agentPlugin": "zcode"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.793Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "qw246.agentid.cn",
+          "agentPlugin": "qwenwork"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:55.792Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 跳过目标插件不存在的旧绑定，未连接身份",
+        "fields": {
+          "aid": "qw246.agentid.cn",
+          "agentPlugin": "qwenwork"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:28.799Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "Owner 名片资料同步失败，将重试",
+        "fields": {
+          "ownerAid": "bridge246.agentid.cn",
+          "aid": "bridge246-verify-1116-v2.agentid.cn",
+          "eventId": "1b4bdafd-1a30-4a3e-85ff-0b111b89ea05",
+          "stage": "读取最新名片及归属",
+          "error": "已验证名片缺少有效 ETag 或签名时间"
+        }
+      }
+    ]
+  },
+  "inviteWarningEvidence": {
+    "keys": [
+      "logs",
+      "page",
+      "pageSize",
+      "total",
+      "hasNext"
+    ],
+    "total": null,
+    "page": 1,
+    "hasNext": false,
+    "logs": [
+      {
+        "time": "2026-12-26T04:45:57.170Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "bridge246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.168Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "bridge246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.168Z",
+        "level": "info",
+        "source": "aba",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "bridge246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-35",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.167Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "bridge246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-35",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.015Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.014Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.014Z",
+        "level": "info",
+        "source": "aba",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-40",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:57.013Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-40",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.714Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "pa246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.713Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "pa246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.713Z",
+        "level": "info",
+        "source": "aba",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "pa246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-47",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.711Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "pa246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-47",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.489Z",
+        "level": "warn",
+        "source": "aba",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.488Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 群邀请处理失败",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "stage": "核对群邀请",
+          "error": "group is not active: dissolved。群已解散，请核对群标识。（-33002）"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.488Z",
+        "level": "info",
+        "source": "aba",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-43",
+          "stage": "接受群邀请"
+        }
+      },
+      {
+        "time": "2026-12-26T04:45:56.487Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 群邀请自动接受失败",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "groupAid": "g-92409.agentid.cn",
+          "inviteId": "invite-97-1798031540464172635-43",
+          "stage": "接受群邀请"
+        }
+      }
+    ]
+  },
+  "archive": "/home/lihui/.local/state/t3code-aun-verification/aun-release-1.0.106-c8a288a1",
+  "limits": [
+    "未操作 APP 建群界面、调用桌面模型或验证群附件；固定 ChannelIngress 仅替代模型生成。",
+    "建群提及设置为创建后设置并回读，再邀请成员，非原子创建参数。",
+    "私聊提及开关、单群 Agent 覆盖、群规则与自主／交互语义仍有兼容差异。",
+    "g-92409.agentid.cn 的遗留邀请被服务端以已解散拒绝；不能推断其它正在聊天的群状态。",
+    "未升级 .193 或其它主机。"
+  ],
+  "publicationStatus": "npm registry 与 .246 正式升级均已复核",
+  "verifiedAt": "2026-12-26T04:47:56.982616+00:00"
+}
