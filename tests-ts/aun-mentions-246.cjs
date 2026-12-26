@@ -105,6 +105,7 @@ async function main() {
     threadId: event?.payload?.thread_id ?? null, mentions: mentionsOf(event?.payload?.mentions),
     mentionMode: event?.payload?.mention_mode ?? event?.mention_mode ?? null,
     role: event?.payload?.role ?? null, refMessageId: event?.payload?.ref_message_id ?? null,
+    wireRefMessageId: event?.payload?.ref_message_id ?? null,
   });
   const replyText = (aid, messageId) => `提及专项固定回复-${suffix}-${aid}-${messageId}`;
   const receive = (event, receiverAid, isGroup) => {
@@ -116,7 +117,12 @@ async function main() {
       if (test) test.item.sdkInbound.push(eventEvidence(event, receiverAid, isGroup));
     } else if (receiverAid === sender && receivers.includes(from) && event?.payload?.type === "text") {
       const evidence = eventEvidence(event, receiverAid, isGroup);
-      evidence.fixedReplyMatches = event?.payload?.text === replyText(from, evidence.refMessageId);
+      const matchedCase = cases.find(test => !test.isGroup && event?.payload?.text === replyText(from, test.item.messageId));
+      evidence.correlation = isGroup ? "wire-ref-message-id" : "fixed-response-text";
+      evidence.correlationMessageId = matchedCase?.item.messageId ?? null;
+      evidence.fixedReplyMatches = isGroup
+        ? event?.payload?.text === replyText(from, evidence.wireRefMessageId)
+        : Boolean(matchedCase);
       replies.push(evidence);
     }
   };
@@ -134,7 +140,9 @@ async function main() {
   }]));
   const refresh = test => {
     test.item.ingress = ingress.filter(item => item.messageId === test.item.messageId);
-    test.item.replies = replies.filter(item => item.refMessageId === test.item.messageId);
+    test.item.replies = replies.filter(item => test.isGroup
+      ? item.wireRefMessageId === test.item.messageId
+      : item.correlation === "fixed-response-text" && item.correlationMessageId === test.item.messageId);
     const actual = [...new Set(test.item.ingress.map(event => event.recipientId))].sort(), expected = [...test.expected].sort();
     test.item.routing = { status: test.mode === "mention-only" ? "observed" : "asserted",
       expected: test.expectation, expectedRecipients: expected, actualRecipients: actual,
@@ -183,7 +191,11 @@ async function main() {
       assert.ok(dispatched.has(reply.from), "回复缺少对应 ingress");
       assert.equal(reply.encrypted, true, "回复必须经过真实加密");
       assert.equal(reply.role, "reply", "回复缺少 role=reply");
-      assert.equal(reply.refMessageId, item.messageId, "回复未关联原消息");
+      if (test.isGroup) assert.equal(reply.wireRefMessageId, item.messageId, "群回复未关联原消息");
+      else {
+        assert.equal(reply.correlation, "fixed-response-text", "私聊回复关联方式不符");
+        assert.equal(reply.correlationMessageId, item.messageId, "私聊固定回复正文未关联原消息");
+      }
       assert.equal(reply.groupId, test.isGroup ? groupId : null, "回复原群关联不符");
       assert.equal(reply.threadId, test.threadId ?? null, "回复原话题关联不符");
       assert.equal(reply.fixedReplyMatches, true, "回复不是本轮固定回复");
@@ -373,7 +385,8 @@ async function main() {
           expected: test.expectation, expectedRecipients: test.expected, observed: test.item.routing,
           message: "mention-only 应用层过滤与期望不符；已继续执行后续用例，SDK 群广播不作为过滤失败依据" });
     }
-    report.unassociatedReplies = replies.filter(reply => !cases.some(test => test.item.messageId === reply.refMessageId));
+    report.unassociatedReplies = replies.filter(reply => !cases.some(test => test.item.messageId === (reply.correlation === "fixed-response-text"
+      ? reply.correlationMessageId : reply.wireRefMessageId)));
     report.unassociatedIngress = ingress.filter(event => !cases.some(test => test.item.messageId === event.messageId));
     if (report.unassociatedReplies.length || report.unassociatedIngress.length)
       report.failures.push({ stage: "关联检查", message: "存在无法关联本轮原消息的入口或回复" });
@@ -382,7 +395,7 @@ async function main() {
       : cases.length === report.expectedCaseCount && cases.every(test => test.item.deliveryAndReplyPassed)
         ? "matched-in-observation-window" : "incomplete";
     report.caseCount = cases.length;
-    report.passed = report.failures.length === 0 && cases.length === report.expectedCaseCount;
+    report.passed = report.failures.length === 0 && report.issues.length === 0 && cases.length === report.expectedCaseCount;
     report.finishedAt = new Date().toISOString();
     // 保留 result 和隔离身份目录；只关闭存储，避免 SDK 残留 SQLite 句柄影响证据保存。
     try { await save(); }

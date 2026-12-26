@@ -6,6 +6,43 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+test("群提及遵循 SDK 策略，群命令必须结构化提及本机或全体", async () => {
+  const aid = "self.agentid.cn", group = "room.agentid.cn", messages: any[] = [];
+  const plugin: any = new AunPlugin({ ingress: { async publish(message) { messages.push(message); } } });
+  plugin.sdk = await new Function("return import('@agentunion/fastaun')")();
+  plugin.acceptingMessages = true;
+  plugin.bindings = { [aid]: "personal-assistant" };
+  const connection = { client: {} };
+  plugin.clients.set(aid, connection);
+  let id = 0;
+  const receive = (body: any, mode?: string) => plugin.receiveGroupMessage({
+    envelope: { group_id: group, from: "sender.agentid.cn", encrypted: true }, message_id: `mention-${++id}`,
+    ...(mode ? { mention_mode: mode } : {}), payload: { type: "text", text: "正文", ...body },
+  }, aid, connection);
+  await receive({ mentions: [{ aid }] }, "mention-only");
+  await receive({ mentions: [{ scope: "all" }] }, "mention-only");
+  assert.equal(messages.length, 2);
+  await receive({ mentions: [{ aid: "other.agentid.cn" }] }, "mention-only");
+  await receive({}, "mention-only");
+  await receive({ text: `@${aid} 只有正文`, mentions: [] }, "mention-only");
+  await receive({ mention_mode: "mention-only" });
+  assert.equal(messages.length, 2, "未提及本机的消息不应进入模型");
+  await receive({ mentions: [{ aid: "other.agentid.cn" }] }, "disabled");
+  await receive({});
+  assert.equal(messages.length, 4, "disabled 应保留群广播语义");
+  await receive({ text: "/stop" });
+  await receive({ text: "@别名 /stop", mentions: [{ aid: "other.agentid.cn" }] });
+  assert.equal(messages.length, 4, "无提及或发给别人的命令不能操作本机会话");
+  await receive({ text: "@自己 /status", mentions: [{ aid, display: "自己", offset: 0, length: 3 }] });
+  assert.equal(messages.at(-1).text, "/status", "客户端显示标签不能遮蔽群命令");
+  await receive({ text: "/status @all", mentions: [{ scope: "all" }] });
+  assert.equal(messages.at(-1).text, "/status");
+  const count = messages.length;
+  for (const mentions of [null, [aid], [{ aid: "all" }], [{ aid, scope: "all" }], [{ userId: aid }], [{ aid, offset: -1 }]])
+    await receive({ mentions }, "disabled");
+  assert.equal(messages.length, count, "非法提及字段不能伪装为合法路由");
+});
+
 test("邀请失败与群回复失败分开记录，并保留群消息和 RPC 线索", async () => {
   const aid = "self.agentid.cn", group = "room.agentid.cn";
   const logs: Array<{ message: string; fields: any }> = [], handlers = new Map<string, Function>();
@@ -61,7 +98,7 @@ test("群邀请独立接受，群对话按本机、群及话题隔离，不按�
   assert.equal(messages.length, 0);
   const receive = async (from: string, room: string, thread: string) => {
     await handlers.get("group.message_created")!({ envelope: { group_id: room, from, encrypted: true }, message_id: String(messages.length + 1),
-      payload: { type: "text", text: "你好", mentions: [aid], thread_id: thread } });
+      payload: { type: "text", text: "你好", mentions: [{ aid }], thread_id: thread } });
     await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
   };
   await receive(peer, group, "same");
@@ -116,7 +153,7 @@ test("群消息不进入私聊控制链路，同群队列串行，跨群独立�
   let serial = 0;
   const receive = (room: string, text: string) => plugin.receiveGroupMessage({
     envelope: { group_id: room, from: sender, encrypted: true }, message_id: `message-${++serial}`,
-    payload: { type: "text", text },
+    payload: { type: "text", text, mentions: [{ aid }] },
   }, aid, connection) as Promise<void>;
   const next = async () => { await new Promise(resolve => setImmediate(resolve)); };
   const first = receive(group, "第一条");
@@ -154,7 +191,7 @@ test("群停止会取消仍在准入检查中的旧消息", async () => {
   const connection = { client: { async call() { return { status: "sent" }; } } };
   plugin.clients.set(aid, connection);
   const receive = (id: string, peer: string, text: string) => plugin.receiveGroupMessage({
-    envelope: { group_id: group, from: peer, encrypted: true }, message_id: id, payload: { type: "text", text },
+    envelope: { group_id: group, from: peer, encrypted: true }, message_id: id, payload: { type: "text", text, mentions: [{ aid }] },
   }, aid, connection) as Promise<void>;
   const old = receive("old", "slow.agentid.cn", "旧消息");
   await new Promise(resolve => setImmediate(resolve));
@@ -181,7 +218,7 @@ test("群任务取消后，等待中的准入检查不能放行迟到回复", as
   const connection = { client: { async call() { sent.push(true); return { status: "sent" }; } } };
   plugin.clients.set(aid, connection);
   const receive = (id: string, text: string) => plugin.receiveGroupMessage({
-    envelope: { group_id: group, from: sender, encrypted: true }, message_id: id, payload: { type: "text", text },
+    envelope: { group_id: group, from: sender, encrypted: true }, message_id: id, payload: { type: "text", text, mentions: [{ aid }] },
   }, aid, connection) as Promise<void>;
   const old = receive("message", "问题");
   await new Promise(resolve => setImmediate(resolve));

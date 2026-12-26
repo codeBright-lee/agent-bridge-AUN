@@ -156,6 +156,48 @@ test("过期、已结束、目标不匹配及冲突群标识均不接受，已�
   assert.deepEqual(accepted, ["valid"]);
 });
 
+for (const field of ["expires_at", "expires_at_ms"] as const) {
+  for (const { label, expiresAt, shouldAccept } of [
+    { label: "过去时间不接受", expiresAt: Date.now() - 60_000, shouldAccept: false },
+    { label: "未来时间可接受", expiresAt: Date.now() + 60_000, shouldAccept: true },
+    { label: "零表示永不过期", expiresAt: 0, shouldAccept: true },
+    { label: "非法时间不接受", expiresAt: "无效时间", shouldAccept: false },
+  ]) {
+    test(`群邀请 ${field} ${label}`, async () => {
+      const accepted: string[] = [];
+      const client = {
+        group: { async acceptInvite({ invite_id }: any) { accepted.push(invite_id); return { status: "accepted" }; } },
+        async call() { return [{ group_id: group, invitee_aid: aid, invite_id: "one", [field]: expiresAt }]; },
+      };
+      const invites = new AunGroupInvites({ aid, client, current: () => true, normalizeGroupAid, log() {} });
+      try {
+        await invites.refresh();
+        assert.deepEqual(accepted, shouldAccept ? ["one"] : []);
+      } finally { invites.close(); }
+    });
+  }
+}
+
+for (const { label, expiresAt, legacyExpiresAt } of [
+  { label: "真实字段过期而旧字段未过期", expiresAt: Date.now() - 60_000, legacyExpiresAt: Date.now() + 60_000 },
+  { label: "真实字段未过期而旧字段过期", expiresAt: Date.now() + 60_000, legacyExpiresAt: Date.now() - 60_000 },
+  { label: "真实字段永不过期而旧字段过期", expiresAt: 0, legacyExpiresAt: Date.now() - 60_000 },
+  { label: "真实字段非法而旧字段未过期", expiresAt: null, legacyExpiresAt: Date.now() + 60_000 },
+]) {
+  test(`群邀请 ${label} 时不接受`, async () => {
+    let accepts = 0;
+    const client = {
+      group: { async acceptInvite() { accepts++; return { status: "accepted" }; } },
+      async call() { return [{ group_id: group, invitee_aid: aid, invite_id: "one", expires_at: expiresAt, expires_at_ms: legacyExpiresAt }]; },
+    };
+    const invites = new AunGroupInvites({ aid, client, current: () => true, normalizeGroupAid, log() {} });
+    try {
+      await invites.refresh();
+      assert.equal(accepts, 0);
+    } finally { invites.close(); }
+  });
+}
+
 test("接受响应丢失时通过成员列表确认，不把未知响应当成功", async () => {
   const accepted: string[] = [], methods: string[] = [];
   const client = {
@@ -218,6 +260,41 @@ test("重试前邀请撤销后不重复提交，其他群仍继续处理", async
   await assert.rejects(invites.refresh(), /邀请已撤销/);
   invites.close();
   assert.deepEqual(accepted, ["one", "two"]);
+});
+
+test("坏群邀请失败后继续接受其他群，并逐群记录不含错误原文的日志", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const accepted: string[] = [], logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  const failure = new Error("邀请处理失败详情不应进入逐群日志");
+  const client = {
+    group: { async acceptInvite({ invite_id }: any) {
+      accepted.push(invite_id);
+      if (invite_id !== "two") throw failure;
+      return { status: "accepted" };
+    } },
+    async call(method: string) {
+      return { items: method === "group.list_my" ? [] : [
+        { group_id: group, invitee_aid: aid, invite_id: "one" },
+        { group_id: "second.agentid.cn", invitee_aid: aid, invite_id: "two" },
+        { group_id: "third.agentid.cn", invitee_aid: aid, invite_id: "three" },
+      ] };
+    },
+  };
+  const invites = new AunGroupInvites({ aid, client, current: () => true, normalizeGroupAid,
+    log(message, fields) { logs.push({ message, fields }); },
+  });
+  try {
+    const rejected = assert.rejects(invites.refresh(), (error: unknown) => error instanceof AggregateError && error.errors.every(item => item === failure));
+    for (let i = 0; i < 8; i++) { await setImmediate(); t.mock.timers.tick(10_000); }
+    await rejected;
+    assert.deepEqual(accepted, ["one", "one", "one", "two", "three", "three", "three"]);
+    const failed = logs.filter(entry => entry.fields.stage === "接受群邀请");
+    assert.deepEqual(failed, [
+      { message: "AUN 群邀请自动接受失败", fields: { aid, groupAid: group, inviteId: "one", stage: "接受群邀请" } },
+      { message: "AUN 群邀请自动接受失败", fields: { aid, groupAid: "third.agentid.cn", inviteId: "three", stage: "接受群邀请" } },
+    ]);
+    assert.ok(!JSON.stringify(logs).includes(failure.message));
+  } finally { invites.close(); t.mock.timers.reset(); }
 });
 
 test("暂时无绑定的刷新无副作用，待列表返回失效或 close 后也不再提交", async () => {

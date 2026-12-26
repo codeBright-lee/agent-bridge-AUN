@@ -60,7 +60,7 @@ import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from ".
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 import { AunFriends, FriendError, type FriendBinding } from "./friends";
 import { AunGroupInvites } from "./group-invites";
-import { parseAunGroupMessage, aunGroupConversationKey } from "./group-messages";
+import { parseAunGroupMessage, aunGroupConversationKey, aunGroupMentionDecision } from "./group-messages";
 
 export interface AunSdk {
   normalizeGroupAid?: (raw: unknown) => string;
@@ -1557,6 +1557,12 @@ export class AunPlugin implements Plugin {
     const normalized = normalizeAunMessage({ from: message.senderAid, message_id: message.messageId, payload: message.payload }, aid,
       typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!normalized) return;
+    const mention = aunGroupMentionDecision(payload as Record<string, unknown>, aid, normalized.text);
+    if (mention.reason) {
+      this.context?.logger.info("AUN 群消息已忽略", { ...fields, stage: "提及策略", mentionMode: mention.mentionMode, reason: mention.reason });
+      return;
+    }
+    normalized.text = mention.text;
     // 管理通道只接受原有私聊授权，不能把群成员身份提升为 Bridge 管理权限。
     if (agentPlugin === "manager") return;
     const sourceKey = aunGroupConversationKey(aid, message);

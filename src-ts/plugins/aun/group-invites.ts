@@ -88,7 +88,9 @@ export class AunGroupInvites {
       const row = object(raw), groupAid = this.groupAid(raw);
       if (!row || !groupAid || row.invitee_aid !== this.options.aid) continue;
       if (row.status !== undefined && row.status !== "pending") continue;
-      if (row.expires_at_ms !== undefined && (typeof row.expires_at_ms !== "number" || !Number.isFinite(row.expires_at_ms) || row.expires_at_ms <= Date.now())) continue;
+      // 先校验业务字段，再兼容旧字段；任一字段过期均拒绝，0 表示永不过期。
+      if ([row.expires_at, row.expires_at_ms].some(expiresAt => expiresAt !== undefined
+        && (typeof expiresAt !== "number" || !Number.isFinite(expiresAt) || expiresAt < 0 || expiresAt > 0 && expiresAt <= Date.now()))) continue;
       const values = [...(Array.isArray(row.invite_ids) ? row.invite_ids : []), row.invite_id];
       const ids = groups.get(groupAid) ?? new Set<string>();
       for (const id of values) {
@@ -105,7 +107,10 @@ export class AunGroupInvites {
     for (const invite of invites) {
       if (!this.current()) return;
       try { await this.accept(invite); }
-      catch (error) { errors.push(error); }
+      catch (error) {
+        this.options.log("AUN 群邀请自动接受失败", { aid: this.options.aid, groupAid: invite.groupAid, inviteId: invite.ids[0], stage: "接受群邀请" });
+        errors.push(error);
+      }
     }
     if (errors.length === 1) throw errors[0];
     if (errors.length) throw new AggregateError(errors, "AUN 群邀请自动接受失败");
