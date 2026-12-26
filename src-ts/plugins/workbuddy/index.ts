@@ -268,11 +268,13 @@ export class WorkbuddyPlugin {
       this.scheduleDailyPoints(hour, minute);
     }
     this.recoveryWatch = startDesktopRecoveryWatch({
-      eligible: () => process.platform === "win32" && config.autoStart !== false && !this.options.client && this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && !this.pending && !this.pendingAbilityTask && !!this.client && !this.client.connected() && !this.client.pendingInteractionSessionId?.(),
-      executable: async () => findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath),
+      eligible: () => process.platform === "win32" && !this.options.client && this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && !this.pending && !this.pendingAbilityTask && !!this.client && !this.client.pendingInteractionSessionId?.(),
+      probe: async () => {
+        if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
+        await this.client.healthCheck?.();
+      },
       enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
-      recover: () => this.reconnect!(true),
-      onError: error => context.logger.warn(`WorkBuddy 桌面自动恢复检查失败：${errorDetails(error)}`),
+      onError: error => { this.client?.close(); context.logger.warn(`WorkBuddy 桌面只读健康检查失败：${errorDetails(error)}；等待下一次用户请求恢复`); },
     });
   }
 

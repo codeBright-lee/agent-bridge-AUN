@@ -25,6 +25,7 @@ export interface DoubaoClient {
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal, allowDraft?: boolean): Promise<LayoutProbe>;
   restoreArtifactPreview?(signal?: AbortSignal): Promise<boolean>;
   setLayoutProfile?(profile?: LayoutProfile): void;
+  healthCheck?(): Promise<void>;
 }
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
@@ -499,6 +500,11 @@ export class DoubaoCdpClient implements DoubaoClient {
   constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], mode: options.mode ?? "local-computer", timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl, logger: options.logger, recoverCdp: options.recoverCdp, dataDir: options.dataDir }; this.conversationId = this.options.conversationId; }
   setPort(port: number): void { this.options.port = port; }
   connected(): boolean { return this.socket?.readyState === 1; }
+  async healthCheck(): Promise<void> {
+    if (!this.connected()) throw new Error("豆包 CDP 未连接");
+    const ready = await this.evaluate("document.readyState !== 'loading'");
+    if (ready !== true) throw new Error("豆包页面尚未就绪");
+  }
   async connect(): Promise<void> {
     if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
     if (this.connected()) return;

@@ -427,13 +427,15 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.message = startupError;
       this.startHealthWatch();
       this.recoveryWatch = startDesktopRecoveryWatch({
-        eligible: () => process.platform === "win32" && !this.injectedClient && !this.relayTarget && this.canStartDesktop() && !this.stopped && !this.busy && !this.recovery && !this.pendingAbilityTask && !!this.client && !this.client.connected() && !this.client.pendingInteractionSessionId?.(),
-        executable: () => findWindowsExecutable("QwenWorkCN.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined),
+        eligible: () => process.platform === "win32" && !this.injectedClient && !this.relayTarget && !this.stopped && !this.busy && !this.recovery && !this.pendingAbilityTask && !!this.client && !this.client.pendingInteractionSessionId?.(),
+        probe: async () => {
+          if (!this.client?.connected()) throw new Error("千问 CDP 未连接");
+          await this.client.healthCheck?.();
+        },
         enqueue: work => this.enqueue(work),
-        recover: () => this.reconnect(true),
-        onError: error => this.context?.logger?.error(`千问桌面自动恢复检查失败：${error instanceof Error ? error.message : String(error)}`),
+        onError: error => { this.client?.close(); this.context?.logger?.error(`千问桌面只读健康检查失败：${error instanceof Error ? error.message : String(error)}；等待下一次用户请求恢复`); },
+        intervalMs: this.healthIntervalMs,
       });
-      void this.checkHealth();
     } catch (error) {
       this.state = "failed";
       this.message = error instanceof Error ? error.message : String(error);
@@ -769,11 +771,18 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.checking = true;
     await this.enqueue(async () => {
       try {
-        // 用户关闭桌面后保持离线，只在收到消息时恢复连接或启动桌面。
-        if (!this.stopped && !this.busy && !this.client?.connected()) {
+        if (!this.client?.connected()) {
           this.state = "degraded";
           this.message = this.message || "千问 CDP 已断开，收到消息后将按需连接或启动桌面";
+          return;
         }
+        await this.client.healthCheck?.();
+        if (this.state !== "stopped") { this.state = "ready"; this.message = ""; }
+      } catch (error) {
+        this.client?.close();
+        this.state = "degraded";
+        this.message = error instanceof Error ? error.message : String(error);
+        this.context?.logger?.error(`千问 CDP 只读健康检查失败，等待下一次用户请求恢复：${this.message}`);
       } finally { this.checking = false; }
     });
   }

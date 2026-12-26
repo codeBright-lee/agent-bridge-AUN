@@ -24,6 +24,7 @@ export interface DshDesktopClient {
   setPort?(port: number): void;
   close(): void;
   connected(): boolean;
+  healthCheck?(): Promise<void>;
   activeSession(): Promise<string>;
   createSession(forceNew?: boolean): Promise<string>;
   activateSession(sessionId: string): Promise<void>;
@@ -184,6 +185,11 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   connected(): boolean { return this.socket?.readyState === 1; }
+  async healthCheck(): Promise<void> {
+    if (!this.connected()) throw new Error("DSH CDP 未连接");
+    const ready = await this.evaluate("document.readyState !== 'loading'");
+    if (ready !== true) throw new Error("DSH 页面尚未就绪");
+  }
 
   setPort(port: number): void {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("DSH CDP 端口无效");

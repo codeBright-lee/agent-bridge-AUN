@@ -363,11 +363,13 @@ export class DoubaoPlugin {
       if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
       this.state = "ready"; if (this.client.connected()) this.message = "";
       this.recoveryWatch = startDesktopRecoveryWatch({
-        eligible: () => process.platform === "win32" && context.config.autoStart !== false && !this.injectedClient && this.state === "ready" && !this.pending && !this.pendingAbilityTask && !this.sandboxRecovery && !!this.client && !this.client.connected() && !this.client.pendingInteractionSessionId?.(),
-        executable: () => findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined),
+        eligible: () => process.platform === "win32" && !this.injectedClient && this.state === "ready" && !this.pending && !this.pendingAbilityTask && !this.sandboxRecovery && !!this.client && !this.client.pendingInteractionSessionId?.(),
+        probe: async () => {
+          if (!this.client?.connected()) throw new Error("豆包 CDP 未连接");
+          await this.client.healthCheck?.();
+        },
         enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
-        recover: () => this.reconnect!(true),
-        onError: error => context.logger?.warn?.(`豆包桌面自动恢复检查失败：${errorDetails(error)}`),
+        onError: error => { void this.client?.close(); context.logger?.warn?.(`豆包桌面只读健康检查失败：${errorDetails(error)}；等待下一次用户请求恢复`); },
       });
     } catch (error) {
       this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;

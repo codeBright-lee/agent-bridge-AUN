@@ -108,7 +108,7 @@ export class DshPlugin {
 
   constructor(private readonly options: DshPluginOptions = {}) {
     this.manifest = options.manifest ?? dshManifest;
-    this.recoveryIntervalMs = options.recoveryIntervalMs ?? 30_000;
+    this.recoveryIntervalMs = options.recoveryIntervalMs ?? 60_000;
   }
 
   async activate(context: DshPluginContext): Promise<void> {
@@ -349,11 +349,13 @@ export class DshPlugin {
   private startRecoveryWatch(): void {
     if (this.recoveryWatch) return;
     this.recoveryWatch = startDesktopRecoveryWatch({
-      eligible: () => this.manifest.id === "dsh" && process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client && this.status !== "failed" && !!this.client && !this.client.connected() && !this.recovery && !this.activeRequests && !this.pendingSessions.size,
-      executable: () => findWindowsExecutable("DeepSeek Harness.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined),
+      eligible: () => this.manifest.id === "dsh" && process.platform === "win32" && !this.options.client && this.status !== "failed" && !!this.client && !this.recovery && !this.activeRequests && !this.pendingSessions.size,
+      probe: async () => {
+        if (!this.client?.connected()) throw new Error("DSH CDP 未连接");
+        await this.client.healthCheck?.();
+      },
       enqueue: work => this.enqueue(work),
-      recover: () => this.ensureConnected(true),
-      onError: error => this.context?.logger?.warn?.("DSH 桌面自动恢复检查失败", { error: errorDetails(error) }),
+      onError: error => { this.client?.close(); this.context?.logger?.warn?.("DSH 桌面只读健康检查失败，等待下一次用户请求恢复", { error: errorDetails(error) }); },
       intervalMs: this.recoveryIntervalMs,
     });
   }

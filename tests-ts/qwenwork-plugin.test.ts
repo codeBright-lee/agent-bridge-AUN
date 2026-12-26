@@ -142,7 +142,7 @@ test("心跳轮询只在完整校验码出现时通过，不接受稳定的部�
   assert.equal(isQwenHeartbeatReplyComplete("API不可用", "MAB_QWEN_HEARTBEAT_12345678"), false);
 });
 
-test("空闲、降级和重载均不发送心跳，也不调用 CDP 探测", async () => {
+test("空闲和重载只执行只读 CDP 探测，不发送心跳", async () => {
   let probes = 0;
   const client = {
     connect: async () => undefined, close: () => undefined, connected: () => true,
@@ -153,11 +153,11 @@ test("空闲、降级和重载均不发送心跳，也不调用 CDP 探测", asy
   await plugin.activate({ config: {}, dataDir: "." });
   await (plugin as any).requestQueue;
   await (plugin as any).checkHealth();
-  assert.equal(probes, 0);
+  assert.equal(probes, 1);
   await plugin.deactivate("reload");
   await plugin.activate({ config: {}, dataDir: "." });
   await (plugin as any).requestQueue;
-  assert.equal(probes, 0);
+  assert.equal(probes, 1);
   await plugin.deactivate("stop");
 });
 
@@ -221,7 +221,7 @@ test("任务期间不执行健康检测", async () => {
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("健康轮询不探测桌面页面，也不因接口故障重启桌面", async () => {
+test("健康轮询只探测桌面页面，不因接口故障重启桌面", async () => {
   let restarts = 0;
   const plugin = new QwenworkPlugin({ healthIntervalMs: 5, httpPort: 0, restartDesktop: async () => { restarts++; }, client: {
     connect: async () => undefined, close: () => undefined, connected: () => true,
@@ -232,7 +232,7 @@ test("健康轮询不探测桌面页面，也不因接口故障重启桌面", as
   try {
     await new Promise((resolve) => setTimeout(resolve, 25));
     assert.equal(restarts, 0);
-    assert.equal((await plugin.health()).status, "ready");
+    assert.equal((await plugin.health()).status, "degraded");
   } finally { await plugin.deactivate("stop"); }
 });
 
@@ -457,7 +457,7 @@ test("千问点击发送按钮并确认提交，Enter 无效时仍能得到本�
   assert.equal(editor.innerText, "用户草稿");
 });
 
-test("千问真实通信失败后 CDP 检查通过仍保持降级，真实回复后才恢复", async () => {
+test("千问真实通信失败后只读 CDP 检查成功即可恢复健康标记", async () => {
   let fail = true;
   const plugin = new QwenworkPlugin({ httpPort: 0, healthIntervalMs: 60_000, client: {
     connect: async () => undefined, close: () => undefined, connected: () => true,
@@ -470,7 +470,7 @@ test("千问真实通信失败后 CDP 检查通过仍保持降级，真实回复
     await assert.rejects(plugin.handle({ task: "请求" }), /超时/);
     assert.equal((await plugin.health()).status, "degraded");
     await (plugin as any).checkHealth();
-    assert.equal((await plugin.health()).status, "degraded");
+    assert.equal((await plugin.health()).status, "ready");
     fail = false;
     await plugin.handle({ task: "再次请求" });
     assert.equal((await plugin.health()).status, "ready");

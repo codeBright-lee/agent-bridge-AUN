@@ -76,6 +76,7 @@ export interface WorkbuddyClient {
   listConversations?(): Promise<Array<{ id: string; title: string; updatedAt?: string }>>;
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
   historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
+  healthCheck?(): Promise<void>;
   connected(): boolean;
   setPort?(port: number): void;
   createTask?(name?: string, request?: PreparationRequest): Promise<void>;
@@ -258,6 +259,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   constructor(options: WorkbuddyCdpOptions = {}) { this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229"); this.timeoutMs = options.timeoutMs ?? 30_000; this.fetchImpl = options.fetchImpl ?? fetch; }
   setPort(port: number): void { this.port = port; }
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+  async healthCheck(): Promise<void> {
+    if (!this.connected()) throw new WorkbuddyCdpTransportError(`WorkBuddy CDP 未连接（端口 ${this.port}）`);
+    const ready = await this.evaluate("document.readyState !== 'loading'");
+    if (ready !== true) throw new Error("WorkBuddy 页面尚未就绪");
+  }
   pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.sessionId; }
   collaborationAvailable(): boolean { return this.collaboration?.available() ?? false; }
   async setCollaborationTools(callbacks?: WorkbuddyCollaborationCallbacks): Promise<void> {

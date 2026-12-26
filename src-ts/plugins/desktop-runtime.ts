@@ -1,4 +1,4 @@
-import { assertWindowsDesktopInteractiveAvailable, errorHasCode, isWindowsExecutableRunning, launchManagedAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
+import { assertWindowsDesktopInteractiveAvailable, errorHasCode, launchManagedAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -38,28 +38,40 @@ export function isDesktopCdpUnavailable(error: unknown): boolean {
 
 export function startDesktopRecoveryWatch(options: {
   eligible(): boolean;
-  executable(): Promise<string | undefined>;
+  probe(): Promise<void>;
   enqueue(work: () => Promise<void>): Promise<void>;
-  recover(): Promise<void>;
   onError(error: unknown): void;
   intervalMs?: number;
-}): { check(): Promise<void>; stop(): Promise<void> } {
+}): { check(): Promise<void>; stop(): Promise<void>; readonly health: { status: "unknown" | "ready" | "degraded"; consecutiveFailures: number; lastCheckedAt?: number; lastFailureAt?: number; lastError?: string } } {
   let stopped = false;
   let checking: Promise<void> | undefined;
+  const health: { status: "unknown" | "ready" | "degraded"; consecutiveFailures: number; lastCheckedAt?: number; lastFailureAt?: number; lastError?: string } = { status: "unknown", consecutiveFailures: 0 };
   const check = (): Promise<void> => {
     if (stopped || !options.eligible()) return Promise.resolve();
     if (checking) return checking;
     checking = options.enqueue(async () => {
       if (stopped || !options.eligible()) return;
-      const executable = await options.executable();
-      if (!executable || stopped || !options.eligible() || !await isWindowsExecutableRunning(executable)) return;
-      if (!stopped && options.eligible()) await options.recover();
-    }).catch(options.onError).finally(() => { checking = undefined; });
+      try {
+        await options.probe();
+        health.lastCheckedAt = Date.now();
+        health.status = "ready";
+        health.consecutiveFailures = 0;
+        delete health.lastError;
+      } catch (error) {
+        health.lastCheckedAt = Date.now();
+        health.lastFailureAt = health.lastCheckedAt;
+        health.status = "degraded";
+        health.consecutiveFailures++;
+        const previousError = health.lastError;
+        health.lastError = error instanceof Error ? error.message : String(error);
+        if (previousError !== health.lastError) try { options.onError(error); } catch { /* 只记录巡检失败，不能让定时器获得恢复权限。 */ }
+      }
+    }).finally(() => { checking = undefined; });
     return checking;
   };
-  const timer = setInterval(() => { void check(); }, options.intervalMs ?? 30_000);
+  const timer = setInterval(() => { void check(); }, options.intervalMs ?? 60_000);
   timer.unref();
-  return { check, stop: async () => { stopped = true; clearInterval(timer); await checking; } };
+  return { check, stop: async () => { stopped = true; clearInterval(timer); await checking; }, health };
 }
 
 /** 新后台和独立插件共用的恢复流程，旧后台也能通过插件更新获得修复。 */
