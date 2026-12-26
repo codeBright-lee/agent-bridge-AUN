@@ -10,7 +10,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 const aid = "bridge.agentid.cn", peer = "devproj.agentid.cn";
 const unavailable = "AuthError: Auth service error: Service plane unavailable for ca.get_cert; check service attachment, declared methods and route policy: not_ready";
 
-async function fixture(aids = [aid]) {
+async function fixture(aids = [aid], options: { status?: () => "ready" | "discovered" | undefined; config?: Record<string, unknown>; connect?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-connection-recovery-"));
   const clients: Client[] = [];
   const sent: any[] = [];
@@ -22,7 +22,7 @@ async function fixture(aids = [aid]) {
     constructor() { clients.push(this); }
     on(event: string, handler: (payload: any) => void | Promise<void>) { this.handlers.set(event, handler); return { unsubscribe: () => { this.handlers.delete(event); } }; }
     emit(state: string, error?: string) { this.state = state; this.handlers.get("state_change")?.({ state, ...(error ? { error } : {}) }); }
-    async connect() { this.connects++; await this.connectAction?.(); this.emit("ready"); }
+    async connect() { this.connects++; await options.connect?.(); await this.connectAction?.(); this.emit("ready"); }
     async close() { this.emit("closed"); }
     async call(_method: string, params: any) { sent.push(params); return { status: "delivered" }; }
   }
@@ -32,8 +32,8 @@ async function fixture(aids = [aid]) {
     close() {}
   } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => { await message.reply("自动回传结果"); } } });
-  await plugin.activate({ dataDir: root, config: { created_aids: aids, bindings: Object.fromEntries(aids.map(aid => [aid, "doubao"])) },
-    logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), http: { register() {}, unregister() {} } });
+  await plugin.activate({ dataDir: root, config: { created_aids: aids, bindings: Object.fromEntries(aids.map(aid => [aid, "doubao"])), ...options.config },
+    logger: { info() {}, warn() {}, error() {} }, pluginStatus: options.status ?? (() => "ready"), callPlugin: async () => ({ text: "" }), http: { register() {}, unregister() {} } });
   return { plugin, clients, sent,
     receive: () => receiveAunMessage(plugin, clients[0].handlers.get("message.received")!, { from: peer, to: aid, encrypted: true, message_id: "original-call", payload: { type: "text", text: "原请求", thread_id: "original-topic", request_id: "original-request" } }),
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
@@ -50,6 +50,121 @@ test("AUN 保留客户端对象但连接失败时不误报已连接", async () =
     assert.deepEqual(health.details?.connectionStates, { [aid]: "connection_failed" });
     assert.match(health.message ?? "", /连接/);
   } finally { await f.close(); }
+});
+
+test("AUN 启动时缺失的目标补装就绪后自动连接原身份并回传原话题", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let status: "ready" | "discovered" | undefined;
+  const bindingTime = "2026-12-21T02:00:00.000Z";
+  const f = await fixture([aid], { status: () => status, config: { binding_times: { [aid]: bindingTime } } });
+  try {
+    assert.equal(f.clients.length, 0);
+    assert.equal((await f.plugin.health()).status, "degraded");
+    assert.deepEqual((await f.plugin.health()).details?.pendingBindings, { [aid]: "doubao" });
+    status = "discovered";
+    t.mock.timers.tick(30_000); await setImmediate();
+    assert.equal(f.clients.length, 0);
+    status = "ready";
+    t.mock.timers.tick(30_000);
+    await new Promise<void>((resolve, reject) => {
+      let checks = 0;
+      const check = () => {
+        if (f.clients[0]?.state === "ready") resolve();
+        else if (++checks > 100) reject(new Error("原绑定未自动恢复连接"));
+        else setTimeout(check, 5);
+      };
+      check();
+    });
+    await setImmediate();
+    assert.equal((await f.plugin.health()).status, "ready");
+    assert.deepEqual((await f.plugin.health()).details?.pendingBindings, {});
+    assert.equal((f.plugin as any).bindingTimes[aid], bindingTime);
+    assert.deepEqual((await f.plugin.health()).details?.bindings, { [aid]: "doubao" });
+    assert.equal(f.sent.length, 0, "自动恢复只连接原身份，不发送探测消息");
+    await f.receive();
+    assert.equal(f.sent[0].to, peer);
+    assert.equal(f.sent[0].payload.thread_id, "original-topic");
+    t.mock.timers.tick(60_000); await setImmediate();
+    assert.equal(f.clients.length, 1);
+  } finally { t.mock.timers.reset(); await f.close(); }
+});
+
+test("AUN 缺失目标的旧关联解绑后不被补装恢复", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let ready = false;
+  const f = await fixture([aid], { status: () => ready ? "ready" : undefined });
+  try {
+    await f.plugin.identity.unbind("doubao", aid, 26107);
+    ready = true;
+    t.mock.timers.tick(60_000); await setImmediate();
+    assert.equal(f.clients.length, 0);
+    assert.deepEqual((await f.plugin.health()).details?.bindings, {});
+  } finally { t.mock.timers.reset(); await f.close(); }
+});
+
+test("AUN 补装连接进行中不重复恢复，停止时等待完成并清理订阅", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let ready = false;
+  const f = await fixture([aid, "second.agentid.cn"], { status: () => ready ? "ready" : undefined });
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const prepare = (f.plugin as any).prepareTrustRoots.bind(f.plugin);
+  (f.plugin as any).prepareTrustRoots = async (target: string) => { started(); await gate; await prepare(target); };
+  try {
+    ready = true;
+    t.mock.timers.tick(30_000);
+    await Promise.race([entered, new Promise((_, reject) => setTimeout(() => reject(new Error("未尝试恢复原绑定")), 500))]);
+    t.mock.timers.tick(90_000); await setImmediate();
+    await assert.rejects(f.plugin.identity.unbind("doubao", aid, 26107), /正在更新关联/);
+    const stopping = f.plugin.deactivate("stop");
+    release(); await stopping;
+    assert.equal(f.clients.length, 0, "停止期间不能在证书准备后创建新客户端");
+    t.mock.timers.tick(60_000); await setImmediate();
+    assert.equal(f.clients.length, 0);
+  } finally { release(); t.mock.timers.reset(); await f.close(); }
+});
+
+test("AUN 补装恢复遇到真实授权失败保留降级诊断，不循环登录", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let ready = false;
+  const f = await fixture([aid], { status: () => ready ? "ready" : undefined, connect: async () => { throw new Error("LoginSecurityError: pending_approval"); } });
+  try {
+    ready = true;
+    t.mock.timers.tick(30_000); await (f.plugin as any).bindingRecovery;
+    assert.equal(f.clients.length, 1);
+    assert.equal(f.clients[0].state, "closed");
+    t.mock.timers.tick(300_000); await (f.plugin as any).bindingRecovery;
+    assert.equal(f.clients.length, 1);
+    assert.equal((await f.plugin.health()).status, "degraded");
+  } finally { t.mock.timers.reset(); await f.close(); }
+});
+
+test("AUN 补装连接期间目标停止时关闭新连接，目标重新就绪后只恢复一次", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let ready = false;
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const f = await fixture([aid], { status: () => ready ? "ready" : undefined, connect: async () => { started(); await gate; } });
+  try {
+    ready = true;
+    t.mock.timers.tick(30_000);
+    await Promise.race([entered, new Promise((_, reject) => setTimeout(() => reject(new Error("未尝试连接")), 500))]);
+    t.mock.timers.tick(90_000); await setImmediate();
+    assert.equal(f.clients.length, 1);
+    ready = false;
+    release(); await (f.plugin as any).bindingRecovery;
+    assert.equal(f.clients[0].state, "closed");
+    assert.equal(f.clients[0].handlers.size, 0);
+    assert.equal((await f.plugin.health()).details?.connected, false);
+    ready = true;
+    t.mock.timers.tick(30_000); await (f.plugin as any).bindingRecovery;
+    assert.equal(f.clients.length, 2);
+    assert.equal((await f.plugin.health()).status, "ready");
+  } finally { release(); t.mock.timers.reset(); await f.close(); }
 });
 
 test("AUN 部分身份离线时显示降级并保留各身份真实状态", async () => {

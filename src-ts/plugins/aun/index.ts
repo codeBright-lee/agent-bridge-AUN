@@ -106,7 +106,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.106", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.107", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -280,6 +280,8 @@ export class AunPlugin implements Plugin {
   private readonly seen = new DuplicateTracker();
   private readonly bindingAids = new Set<string>();
   private readonly unbindingAids = new Set<string>();
+  private readonly pendingBindings = new Map<string, { pluginId: string; bindingTime?: string; error?: string }>();
+  private bindingRecovery?: Promise<void>;
   private readonly pendingMessages = new Map<string, Promise<void>>();
   private readonly pendingThreadSessions = new Map<string, string>();
   private readonly queueCancellations = new Map<string, AbortController>();
@@ -1364,6 +1366,7 @@ export class AunPlugin implements Plugin {
       if (this.disabledAids.has(aid)) { context.logger.info("AUN 跳过已禁用的身份，不连接也不收发消息", { aid }); continue; }
       if (!target || !context.pluginStatus(target)) {
         context.logger.warn("AUN 跳过目标插件不存在的旧绑定，未连接身份", { aid, agentPlugin: target });
+        if (target && aidPattern.test(aid)) this.pendingBindings.set(aid, { pluginId: target, bindingTime: this.bindingTimes[aid] });
         continue;
       }
       if (context.pluginStatus(target) !== "ready") context.logger.warn("AUN 恢复已有显式绑定，目标插件尚未就绪；关联保持不变", { aid, agentPlugin: target, status: context.pluginStatus(target) });
@@ -1380,10 +1383,42 @@ export class AunPlugin implements Plugin {
       catch (error) { context.logger.warn("Owner 资料同步恢复失败，将继续重试；普通聊天仍可用", { stage: "恢复资料同步账本", error: safeError(error) }); }
     }
     this.ownedProfileTimer = setInterval(() => {
+      void this.restorePendingBindings().catch(error => context.logger.warn("AUN 原绑定连接恢复失败", { error: safeError(error) }));
       if (this.ownedProfiles) void this.retryOwnedProfiles().catch(error => context.logger.warn("Owner 资料同步重试失败", { stage: "持久化资料同步结果", error: safeError(error) }));
       void this.retryBridgeAgentMd();
     }, 30_000);
     this.ownedProfileTimer.unref();
+  }
+
+  private restorePendingBindings(): Promise<void> {
+    if (this.bindingRecovery) return this.bindingRecovery;
+    const context = this.context;
+    if (!context || !this.acceptingMessages) return Promise.resolve();
+    return this.bindingRecovery = Promise.resolve().then(async () => {
+      for (const [aid, pending] of this.pendingBindings) {
+        if (!this.acceptingMessages || this.context !== context) return;
+        const sameBinding = () => this.bindings[aid] === pending.pluginId && this.bindingTimes[aid] === pending.bindingTime
+          && !this.disabledAids.has(aid) && this.isBridgeAid(aid);
+        if (this.bindingAids.has(aid) || this.unbindingAids.has(aid)) continue;
+        if (!sameBinding() || this.clients.has(aid)) { this.pendingBindings.delete(aid); continue; }
+        if (context.pluginStatus(pending.pluginId) !== "ready"
+          || pending.error && !isTransientAunConnectionFailure(pending.error)) continue;
+        const current = () => this.acceptingMessages && this.context === context && sameBinding() && context.pluginStatus(pending.pluginId) === "ready";
+        this.bindingAids.add(aid);
+        try {
+          context.logger.info("AUN 目标插件已就绪，恢复原身份连接", { aid, agentPlugin: pending.pluginId });
+          pending.error = await this.connectAid(aid, current);
+          if (!current()) { pending.error = undefined; continue; }
+          if (pending.error) continue;
+          this.pendingBindings.delete(aid);
+          context.logger.info("AUN 补装目标的原身份连接已恢复，关联及关联时间保持不变", { aid, agentPlugin: pending.pluginId });
+        } finally {
+          this.bindingAids.delete(aid);
+          if (current()) this.subscribeAid(aid);
+        }
+        if (pending.pluginId === "manager") await this.ensureBridgeAgentMd(aid);
+      }
+    }).finally(() => { this.bindingRecovery = undefined; });
   }
 
   private async ensureBridgeAgentMd(aid: string): Promise<void> {
@@ -1723,9 +1758,10 @@ export class AunPlugin implements Plugin {
       });
   }
 
-  private async connectAid(aid: string): Promise<string | undefined> {
+  private async connectAid(aid: string, current = () => true): Promise<string | undefined> {
     try {
       await this.prepareTrustRoots(aid);
+      if (!current()) return "原关联或通道状态已改变，未连接";
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
       const client = new this.sdk!.AUNClient(loaded.data.aid);
@@ -1737,7 +1773,7 @@ export class AunPlugin implements Plugin {
       const connection: AunConnection = { client, subscription, ownedSubscription };
       this.clients.set(aid, connection);
       this.watchConnection(aid, connection);
-      try { await client.connect(); }
+      try { await client.connect(); if (!current()) throw new Error("原关联或通道状态已改变，已关闭恢复连接"); }
       catch (error) { this.clients.delete(aid); this.stopConnectionRecovery(connection); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
       if (this.bindings[aid] && !this.bindingAids.has(aid)) this.subscribeGroups(aid, connection);
       this.status = "ready";
@@ -1777,6 +1813,8 @@ export class AunPlugin implements Plugin {
     this.agentMdMenu.clear();
     if (this.ownedProfileTimer) clearInterval(this.ownedProfileTimer);
     this.ownedProfileTimer = undefined;
+    if (this.bindingRecovery) await this.bindingRecovery.catch(() => undefined);
+    this.pendingBindings.clear();
     if (this.ccMirrorTimer) clearInterval(this.ccMirrorTimer);
     this.ccMirrorTimer = undefined;
     this.ccMirrorStore = undefined;
@@ -1832,7 +1870,9 @@ export class AunPlugin implements Plugin {
     const states = (connections: Map<string, AunConnection>) => Object.fromEntries([...connections].map(([aid, { client }]) => [aid, client.state ?? "ready"]));
     const connectionStates = states(this.clients), ownerConnectionStates = states(this.ownerClients);
     const offline = [...Object.entries(connectionStates), ...Object.entries(ownerConnectionStates)].filter(([, state]) => state !== "ready");
-    return { status: this.bridgeBindingUnavailable || offline.length ? "degraded" : this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.bridgeBindingUnavailable ? "管家绑定账本不可用，已停止 manager 新派发" : offline.length ? `AUN 部分连接未就绪：${offline.map(([aid, state]) => `${aid}（${state}）`).join("、")}` : this.healthMessage, details: { aid: this.aid || undefined, connected: Object.values(connectionStates).some(state => state === "ready"), connectionStates, ownerConnectionStates, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending,
+    const pendingBindings = Object.fromEntries([...this.pendingBindings].filter(([aid, pending]) => this.bindings[aid] === pending.pluginId && this.bindingTimes[aid] === pending.bindingTime && !this.disabledAids.has(aid)).map(([aid, pending]) => [aid, pending.pluginId]));
+    const pending = Object.keys(pendingBindings);
+    return { status: this.bridgeBindingUnavailable || offline.length || pending.length ? "degraded" : this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.bridgeBindingUnavailable ? "管家绑定账本不可用，已停止 manager 新派发" : offline.length ? `AUN 部分连接未就绪：${offline.map(([aid, state]) => `${aid}（${state}）`).join("、")}` : pending.length ? `AUN 原绑定尚未连接：${pending.join("、")}` : this.healthMessage, details: { aid: this.aid || undefined, connected: Object.values(connectionStates).some(state => state === "ready"), connectionStates, ownerConnectionStates, pendingBindings, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending,
       bridgeAgentMd: Object.fromEntries([...this.bridgeAgentMd].filter(([aid]) => this.bindings[aid] === "manager" && this.clients.has(aid))),
       bridgeBindings: this.bridgeBindings && !this.bridgeBindingUnavailable ? "ready" : "unavailable", identityStorePath: this.path(), identityStoreSource: this.identityHomeSource } };
   }

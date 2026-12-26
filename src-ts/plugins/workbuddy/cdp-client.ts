@@ -197,7 +197,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     if (profile.identity.pluginId !== "workbuddy" || !this.connected()) return { ok: false, reason: "WorkBuddy 布局身份或连接不符", controls: {} };
     if (operation !== "chat" && operation !== "attachment") return { ok: false, reason: "该 WorkBuddy 操作尚无独立布局验收", controls: {} };
     const state = await this.historyAvailability();
-    if (state.draft || state.generating || state.waiting) return { ok: false, reason: "WorkBuddy 存在草稿、生成或待确认交互", controls: {} };
+    if (state.draft || state.generating || state.waiting) return { ok: false, reason: `WorkBuddy 当前${[state.draft && "存在草稿", state.generating && "正在生成", state.waiting && "存在待确认交互"].filter(Boolean).join("、")}`, controls: {} };
     const controls: LayoutProbe["controls"] = {};
     if (!profile.controls.input || !profile.controls.send) return { ok: false, reason: "WorkBuddy 布局缺少输入或发送控件", controls };
     for (const name of ["input", "send"]) { signal?.throwIfAborted(); controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string]; }
@@ -205,7 +205,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     // 保留输入组件与侧栏原生会话的交叉校验，候选只改变输入定位。
     const candidateIdentity = conversationStateScript(state.conversationId ?? null).replaceAll(JSON.stringify(editorSelector), JSON.stringify(buildControlSelector(profile.controls.input)));
     const identityMatches = await this.evaluate(`(${candidateIdentity}) === 'match'`);
-    return { ok: valid && identityMatches === true, reason: valid && identityMatches === true ? "WorkBuddy 控件及会话身份通过只读检查" : "WorkBuddy 控件歧义或原生会话不符", controls };
+    return { ok: valid && identityMatches === true, reason: !valid ? "WorkBuddy 控件缺失、不可见、歧义或输入被禁用" : identityMatches !== true ? "WorkBuddy 输入组件与当前原生会话不一致" : "WorkBuddy 控件及会话身份通过只读检查", controls };
   }
   readonly attachmentInput = true;
   async aunMessage(request: AgentRequest): Promise<AgentResponse> {

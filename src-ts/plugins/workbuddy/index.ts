@@ -17,13 +17,13 @@ import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
 import { errorHasCode, terminateOwnedProcess, readWindowsExecutableVersion, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
-import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
+import type { LayoutIdentity, LayoutOperation, LayoutProfile, LayoutProbe } from "../../desktop-layouts/profile";
 import { isDesktopCdpUnavailable, recoverDesktopForPlugin, retainDesktop, startDesktopRecoveryWatch } from "../desktop-runtime";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.60", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.61", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -610,15 +610,19 @@ export class WorkbuddyPlugin {
         const result = await this.layouts.resolve(identity, request.signal);
         if (result.status === "disabled") this.client.setLayoutProfile?.(undefined);
         else {
+          const probes: Array<{ sha256: string; source: string; reason: string; controls: LayoutProbe["controls"] }> = [];
           for (const candidate of result.candidates) {
-            if ((await this.client.probeLayout?.(candidate.profile, operation, request.signal))?.ok) {
+            const probe = await this.client.probeLayout?.(candidate.profile, operation, request.signal);
+            if (probe?.ok) {
               this.client.setLayoutProfile?.(candidate.profile); selected = { identity, hash: candidate.sha256, profile: candidate.profile }; break;
             }
+            probes.push({ sha256: candidate.sha256, source: candidate.source, reason: probe?.reason ?? "客户端未提供布局检查结果", controls: probe?.controls ?? {} });
           }
           if (!selected) {
             this.client.setLayoutProfile?.(undefined);
+            this.dailyPointsLogger?.warn("WorkBuddy 布局只读检查失败", { identity, operation, resolutionStatus: result.status, resolutionError: result.errorCode, probes });
             await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, request.signal);
-            throw new Error(result.guidance === "upgrade-required" ? "请升级 WorkBuddy 桌面程序后重试" : "WorkBuddy 布局未通过只读兼容检查，未输入或发送消息");
+            throw new Error(result.guidance === "upgrade-required" ? "请升级 WorkBuddy 桌面程序后重试" : `WorkBuddy 布局未通过只读兼容检查，未输入或发送消息；${[...new Set(probes.map(probe => probe.reason))].join("；") || result.errorCode || "没有可用布局候选"}`);
           }
           if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", profileHashes: [selected.hash], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, request.signal);
         }
@@ -639,7 +643,13 @@ export class WorkbuddyPlugin {
         if (!nativeId || request.sessionId && this.activeDesktopConversationId && nativeId !== this.activeDesktopConversationId) throw new Error("WorkBuddy 入站协作尚未取得经核验的原生会话，未发送消息");
         await this.collaboration!.bind(nativeId, request.aunExecution);
       }
-      if (selected && !(await this.client?.probeLayout?.(selected.profile, operation, request.signal))?.ok) throw new Error("WorkBuddy 切换会话后布局或原生身份发生变化，未提交任务");
+      if (selected) {
+        const probe = await this.client?.probeLayout?.(selected.profile, operation, request.signal);
+        if (!probe?.ok) {
+          this.dailyPointsLogger?.warn("WorkBuddy 切换会话后布局只读检查失败", { identity: selected.identity, operation, sha256: selected.hash, probe });
+          throw new Error(`WorkBuddy 切换会话后布局或原生身份发生变化，未提交任务；${probe?.reason ?? "客户端未提供布局检查结果"}`);
+        }
+      }
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);

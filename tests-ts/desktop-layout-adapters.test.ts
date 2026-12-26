@@ -7,6 +7,7 @@ import type { DesktopLayoutResolution } from "../src-ts/desktop-layouts/service"
 import type { LayoutDiagnostic, LayoutIdentity, LayoutProfile, LayoutProbe } from "../src-ts/desktop-layouts/profile";
 import { qwenRunningVersion } from "../src-ts/plugins/qwenwork/cdp-client";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
+import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
 import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
@@ -53,6 +54,46 @@ test("WorkBuddy 动态布局保持原生会话校验，歧义、草稿或身份�
     assert.ok(expressions.every(value => !/\.click\(|dispatchEvent|Input\.insertText/.test(value)));
     if (issue !== "draft") assert.ok(expressions.some(value => value.includes("viewConversationId")));
     assert.throws(() => client.setLayoutProfile(profile), /其他插件/);
+  }
+});
+
+test("WorkBuddy 布局拒绝保留候选探测原因和控件证据，且不发送正文", async () => {
+  const identity: LayoutIdentity = { pluginId: "workbuddy", desktopVersion: "5.13.2", platform: "win32", channel: "stable", language: "zh-CN" };
+  const candidate = builtinLayoutCandidates(identity)[0];
+  const warnings: Array<{ message: string; fields: unknown }> = [];
+  const controls = { input: { matches: 1, visible: true, blocked: false }, send: { matches: 0, visible: false, blocked: false } };
+  let sends = 0;
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => {}, close() {}, connected: () => true,
+    direct: async () => { sends++; return "不应发送"; },
+    desktopIdentity: async () => identity,
+    probeLayout: async () => ({ ok: false, reason: "WorkBuddy 控件缺失、不可见、歧义或输入被禁用", controls }),
+  } });
+  await plugin.activate({ config: { transport: "cdp", dailyPoints: false }, logger: { info() {}, error() {}, warn(message, fields) { warnings.push({ message, fields }); } }, desktopLayouts: {
+    resolve: async () => ({ status: "cached", candidates: [{ ...candidate, sha256: "a".repeat(64), source: "local" }, { ...candidate, sha256: "b".repeat(64), source: "builtin" }] }),
+    report: async () => {},
+  } });
+  try {
+    await assert.rejects(plugin.handle({ task: "不应写入诊断的私有正文" }), /控件缺失、不可见、歧义或输入被禁用/);
+    assert.deepEqual(warnings.at(-1), { message: "WorkBuddy 布局只读检查失败", fields: {
+      identity, operation: "chat", resolutionStatus: "cached", resolutionError: undefined,
+      probes: ["a", "b"].map((hash, index) => ({ sha256: hash.repeat(64), source: index ? "builtin" : "local", reason: "WorkBuddy 控件缺失、不可见、歧义或输入被禁用", controls })),
+    } });
+    assert.equal(JSON.stringify(warnings).includes("私有正文"), false);
+    assert.equal(sends, 0);
+  } finally { await plugin.deactivate("reload"); }
+});
+
+test("WorkBuddy 只读布局检查分别指出草稿、生成、待确认及会话不符", async () => {
+  const { profile } = builtinLayoutCandidates({ pluginId: "workbuddy", desktopVersion: "5.13.2", platform: "win32", channel: "stable", language: "zh-CN" })[0];
+  for (const [state, expected] of [[{ draft: true }, "草稿"], [{ generating: true }, "正在生成"], [{ waiting: true }, "待确认"], [{}, "输入组件与当前原生会话不一致"]] as const) {
+    const client = new WorkbuddyCdpClient() as any;
+    client.connected = () => true;
+    client.historyAvailability = async () => ({ waiting: false, ...state });
+    client.evaluate = async (expression: string) => expression.includes("const matches") ? { matches: 1, visible: true, blocked: false } : false;
+    const probe = await client.probeLayout(profile, "chat");
+    assert.equal(probe.ok, false);
+    assert.match(probe.reason, new RegExp(expected));
   }
 });
 
