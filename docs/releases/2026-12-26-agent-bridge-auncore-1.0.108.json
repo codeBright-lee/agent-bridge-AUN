@@ -1,0 +1,135 @@
+{
+  "package": "agent-bridge-auncore",
+  "previousVersion": "1.0.107",
+  "version": "1.0.108",
+  "branch": "main",
+  "sourceCommit": "cdabfb7aead8849cba9a63223f3b2ea803ab65e3",
+  "sourceMessage": "准备 AUN 1.0.108 发布",
+  "releaseTag": "agent-bridge-auncore@1.0.108",
+  "sha256": "ea3f8ab9f98383a14e86d89928d4b25727503e8963026faffd49a8b24c3d003d",
+  "integrity": "sha512-slCf01k2DE/WsIkq/Z/GAtXnsUKfpqcAgn4ICeqNXNEWTNwge0E3W6arVYN9ozOI2XtR3igP1cwxEv1fINKmDQ==",
+  "shasum": "ad0e7773ac77f014f8b3de76dff5829e82d0d1fa",
+  "fileCount": 62,
+  "registry": {
+    "version": "1.0.108",
+    "latest": "1.0.108",
+    "tarball": "https://registry.npmjs.org/agent-bridge-auncore/-/agent-bridge-auncore-1.0.108.tgz",
+    "integrity": "sha512-slCf01k2DE/WsIkq/Z/GAtXnsUKfpqcAgn4ICeqNXNEWTNwge0E3W6arVYN9ozOI2XtR3igP1cwxEv1fINKmDQ==",
+    "shasum": "ad0e7773ac77f014f8b3de76dff5829e82d0d1fa",
+    "sha256": "ea3f8ab9f98383a14e86d89928d4b25727503e8963026faffd49a8b24c3d003d",
+    "byteIdentical": true,
+    "files": 62,
+    "isolatedLoadPassed": true,
+    "root": "/tmp/ab-aun108-registry-install-mqsknzzm"
+  },
+  "tests": {
+    "full": {
+      "total": 4180,
+      "passed": 4129,
+      "failed": 0,
+      "skipped": 51
+    },
+    "aunGroupFocused": {
+      "total": 61,
+      "passed": 61,
+      "failed": 0,
+      "skipped": 0
+    },
+    "initialRunNote": "首次直接运行完整测试未设置会话 TMPDIR，导致环境断言失败；设置独立会话 TMPDIR 后完整重跑通过，未修改测试或放宽断言。"
+  },
+  "realHost": {
+    "host": ".246",
+    "machine": "DESKTOP-HANKUMD",
+    "sourceCommit": "cdabfb7aead8849cba9a63223f3b2ea803ab65e3",
+    "startedAt": "2026-12-26T09:39:57.713Z",
+    "finishedAt": "2026-12-26T09:40:52.239Z",
+    "groupId": "10212.agentid.cn",
+    "caseCount": 14,
+    "passed": true,
+    "routingStatus": "matched-in-observation-window",
+    "issues": [],
+    "failures": [],
+    "desktopModelVerified": false,
+    "evidence": "../validation/2026-12-26-AUN新建群提及验收.json"
+  },
+  "onlineHost": {
+    "startedAt": "2026-12-26T09:52:20.040Z",
+    "finishedAt": "2026-12-26T09:52:22.040Z",
+    "previousVersion": "1.0.108",
+    "version": "1.0.108",
+    "status": "ready",
+    "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore",
+    "health": {
+      "status": "ok",
+      "plugins": 9
+    },
+    "filesVerified": 62,
+    "lock": {
+      "version": "1.0.108",
+      "resolved": "https://registry.npmjs.org/agent-bridge-auncore/-/agent-bridge-auncore-1.0.108.tgz",
+      "integrity": "sha512-slCf01k2DE/WsIkq/Z/GAtXnsUKfpqcAgn4ICeqNXNEWTNwge0E3W6arVYN9ozOI2XtR3igP1cwxEv1fINKmDQ=="
+    },
+    "configHash": "d98d370e37c096efd1cd72b851c542782c915ad30e30bc2ff63eb181b42b82bf",
+    "bindingsHash": "8bd5b2468173bbcb277e7a2dccf6d0d3bcfd4d3eead61b8ec86ce30114a10ccd",
+    "configurationPreserved": true,
+    "bindingsPreserved": true,
+    "otherPluginsPreserved": true,
+    "otherPlugins": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.8",
+        "status": "discovered"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.71",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.54",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.36",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.52",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.61",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.27",
+        "status": "ready"
+      }
+    ],
+    "upgradeResponse": {
+      "skipped": "already 1.0.108"
+    },
+    "aunErrorCount": 0
+  },
+  "host193": {
+    "version": "1.0.107",
+    "status": "ready",
+    "action": "本轮仅发布 npm，未升级 .193"
+  },
+  "limits": [
+    "固定 ChannelIngress 仅替代模型生成；未覆盖 APP 建群界面、真实桌面模型生成和群附件。",
+    "本版为 1.0.107 代码的补丁版本发布，未新增运行时功能。",
+    "线上遗留绑定插件的既有状态不在本包范围内；AUN 最终复核错误数为 0。"
+  ],
+  "verifiedPackage": "/tmp/ab-aun108-artifacts-u4_hob42/agent-bridge-auncore-1.0.108.tgz"
+}
