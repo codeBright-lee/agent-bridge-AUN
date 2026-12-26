@@ -1,7 +1,7 @@
 // .246 提及专项：真实 SDK 0.5.47、三个随机 AID、两个独立绑定的真实 AUN 插件。
 // 用法：node tests-ts/aun-mentions-246.cjs <source> <sdkRoot> <root> <sourceCommit>
 // 三个路径须为绝对路径，root 须不存在；source 须已有 dist，sourceCommit 为 40 位源码提交。
-// 固定回复 ChannelIngress 仅隔离桌面模型；本脚本不验证桌面模型的提及理解或实际调用。
+// 新群在邀请成员前设置并回读 mention-only；固定回复 ChannelIngress 仅隔离桌面模型。
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const { writeFileSync } = require("node:fs");
@@ -282,6 +282,14 @@ async function main() {
     groupId = sdk.normalizeGroupAid(created?.group?.group_aid ?? created?.group?.group_id ?? created?.group_aid ?? created?.group_id);
     assert.ok(groupId, "专用测试群创建未返回群 AID");
     groups.add(groupId); createdStep.groupId = groupId; report.groupId = groupId;
+    // group.create 不接收群设置，创建流程必须在邀请成员前单独写入并核对。
+    const initialSettings = step("group.set_settings", { groupId, stage: "创建后邀请前", settings: { mention_mode: "mention-only" } });
+    await rpc(senderClient, "group.set_settings", { group_id: groupId, settings: initialSettings.settings }, initialSettings);
+    const initialRead = step("group.get_settings", { groupId, stage: "创建后邀请前" });
+    const initialValue = await rpc(senderClient, "group.get_settings", { group_id: groupId }, initialRead);
+    initialRead.mentionMode = Array.isArray(initialValue?.settings)
+      ? initialValue.settings.find(row => row?.key === "mention_mode")?.value : initialValue?.settings?.mention_mode;
+    assert.equal(initialRead.mentionMode, "mention-only", "新群在邀请前未确认提及模式");
     const members = async client => {
       const item = step("group.get_members", { groupId });
       const value = await rpc(client, "group.get_members", { group_id: groupId, page: 1, size: 200 }, item);
@@ -339,10 +347,12 @@ async function main() {
       }
       await save();
     };
-    for (const mode of ["disabled", "mention-only"]) {
+    for (const mode of ["mention-only", "disabled"]) {
       // Kite acc35c1a 文档及 SDK：业务参数用 settings 对象，不传原始数据库行或扁平 mention_mode。
-      const item = step("group.set_settings", { groupId, settings: { mention_mode: mode } });
-      await rpc(senderClient, "group.set_settings", { group_id: groupId, settings: { mention_mode: mode } }, item);
+      if (mode === "disabled") {
+        const item = step("group.set_settings", { groupId, settings: { mention_mode: mode } });
+        await rpc(senderClient, "group.set_settings", { group_id: groupId, settings: { mention_mode: mode } }, item);
+      }
       const readStep = step("group.get_settings", { groupId });
       const settings = await rpc(senderClient, "group.get_settings", { group_id: groupId }, readStep);
       readStep.mentionMode = Array.isArray(settings?.settings)
