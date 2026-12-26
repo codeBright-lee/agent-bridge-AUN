@@ -36,7 +36,9 @@ test("群提及遵循 SDK 策略，群命令必须结构化提及本机或全体
   await receive({ text: "@自己 /status", mentions: [{ aid, display: "自己", offset: 0, length: 3 }] });
   assert.equal(messages.at(-1).text, "/status", "客户端显示标签不能遮蔽群命令");
   await receive({ text: "/status @all", mentions: [{ scope: "all" }] });
-  assert.equal(messages.at(-1).text, "/status");
+  assert.equal(messages.at(-1).text, "/status @all", "命令参数中的 @all 不能被误删");
+  await receive({ text: "@自己 /name 与 @alice 协作", mentions: [{ aid, display: "自己", offset: 0, length: 3 }] });
+  assert.equal(messages.at(-1).text, "/name 与 @alice 协作", "命令参数中的对方 AID 不能被误删");
   const count = messages.length;
   for (const mentions of [null, [aid], [{ aid: "all" }], [{ aid, scope: "all" }], [{ userId: aid }], [{ aid, offset: -1 }]])
     await receive({ mentions }, "disabled");

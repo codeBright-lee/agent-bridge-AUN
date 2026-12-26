@@ -14,7 +14,6 @@ test("群业务卡片和操作消息不转换为新的模型对话", async () =>
     assert.equal(parseAunGroupMessage(event(groupAid, { payload: { type, text: "操作提示正文", actions: [{ id: "confirm", label: "确认" }] } }), selfAid, normalizeGroupAid), undefined, type);
   }
   assert.ok(parseAunGroupMessage(event(), selfAid, normalizeGroupAid));
-  assert.ok(parseAunGroupMessage(event(groupAid, { payload: { type: "audio", url: "https://example.invalid/audio" } }), selfAid, normalizeGroupAid));
 });
 
 function event(groupId = groupAid, overrides: Record<string, unknown> = {}) {

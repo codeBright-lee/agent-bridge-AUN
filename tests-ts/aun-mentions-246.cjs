@@ -32,7 +32,7 @@ async function main() {
   const report = {
     sourceCommit, sender, one, two, bindings, sdkVersion: null, passed: false,
     responder: "固定回复 ChannelIngress；非桌面模型验证", desktopModelVerified: false, desktopModelCalls: 0,
-    assertionScope: "真实 SDK 送达、插件自动接受邀请、必需目标回复及所有已产生回复的关联；mention-only 过滤仅观察",
+    assertionScope: "真实 SDK 送达、插件自动接受邀请、目标过滤及回复关联；mention-only 出现路由差异即失败",
     mentionContract: "mentions 位于加密 payload；SDK 群投递为 fanout，targetOnly 指应用层 ingress 和回复过滤",
     timeoutMs: 240_000, observationWindowMs: 3000, expectedCaseCount: 14, startedAt: new Date().toISOString(),
     steps: [], logs: [], issues: [], failures: [], cleanup: [],
@@ -128,13 +128,13 @@ async function main() {
   };
   const logNames = new Set(["AUN 群邀请已自动接受", "AUN 收到任务", "AUN 开始调用 Agent", "AUN 任务处理完成",
     "AUN 文本已发送", "AUN 群处理失败", "AUN 群邀请处理失败", "AUN 群消息处理失败", "AUN 消息处理失败",
-    "AUN 群入站回调", "AUN 群消息开始路由", "AUN 群回复开始发送", "AUN 群回复发送已确认",
+    "AUN 群入站回调", "AUN 群消息已忽略", "AUN 群消息开始路由", "AUN 群回复开始发送", "AUN 群回复发送已确认",
     "AUN 群回复发送失败", "AUN 回复或通知已跳过任务路由"]);
   const logger = aid => Object.fromEntries(["info", "warn", "error"].map(level => [level, (message, fields = {}) => {
     if (!logNames.has(message)) return;
     const record = { time: new Date().toISOString(), aid, level, event: message };
     for (const key of ["groupAid", "inviteId", "messageId", "threadId", "traceId", "agentPlugin", "stage",
-      "senderAid", "rpc", "status", "replyMessageId"])
+      "senderAid", "rpc", "status", "replyMessageId", "mentionMode", "reason"])
       if (typeof fields[key] === "string") record[key] = fields[key];
     report.logs.push(record);
   }]));

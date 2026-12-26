@@ -13,7 +13,7 @@ export interface NormalizedAunGroupMessage {
 export type NormalizeGroupAid = (raw: unknown) => string;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const chatTypes = new Set(["text", "quote", "image", "video", "voice", "audio", "file", "json", "merge", "link", "location", "personal_card", "contact.request.response"]);
+const chatTypes = new Set(["text", "quote", "image", "video", "voice", "file", "json", "merge", "link", "location", "personal_card", "contact.request.response"]);
 const mentionKeys = new Set(["aid", "scope", "display", "offset", "length"]);
 
 export function aunGroupMentionDecision(event: Record<string, unknown>, selfAid: string, text: string): { text: string; mentionMode: "disabled" | "mention-only"; reason?: string } {
@@ -32,9 +32,8 @@ export function aunGroupMentionDecision(event: Record<string, unknown>, selfAid:
       || ["offset", "length"].some(key => Object.hasOwn(entry, key) && (!Number.isSafeInteger(entry[key]) || Number(entry[key]) < 0))) return invalid();
     mentioned ||= entry.aid === selfAid || entry.scope === "all";
   }
-  // 客户端可用友好名称展示 @，命令目标仍只认结构化 mentions。
-  const command = text.trim().replace(/^(?:@[^\s]+\s+)+(?=\/)/u, "")
-    .replace(/(^|\s)@[\w.-]+(?=$|\s|[.,!?;:，。！？；：]|[\u4e00-\u9fff])/g, "$1").trim();
+  // 只清理命令前缀的展示标签，参数中的 @token 必须保留；命令目标仍只认结构化 mentions。
+  const command = text.trim().replace(/^(?:@[^\s]+\s+)+(?=\/)/u, "");
   const slash = command.startsWith("/");
   const reason = !mentioned && (slash || mentionMode === "mention-only")
     ? slash ? "群命令未结构化提及本机或全体" : "提及模式下未提及本机或全体" : undefined;
