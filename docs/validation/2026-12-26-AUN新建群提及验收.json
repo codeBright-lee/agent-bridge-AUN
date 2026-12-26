@@ -1,0 +1,3003 @@
+{
+  "sourceCommit": "c8a288a11d005131539c678c2d71492fa1c55f7e",
+  "sender": "mentions-sender-d094df3cc3dd.agentid.cn",
+  "one": "mentions-one-d094df3cc3dd.agentid.cn",
+  "two": "mentions-two-d094df3cc3dd.agentid.cn",
+  "bindings": {
+    "mentions-one-d094df3cc3dd.agentid.cn": "workbuddy",
+    "mentions-two-d094df3cc3dd.agentid.cn": "qwenwork"
+  },
+  "sdkVersion": "0.5.47",
+  "passed": true,
+  "responder": "固定回复 ChannelIngress；非桌面模型验证",
+  "desktopModelVerified": false,
+  "desktopModelCalls": 0,
+  "assertionScope": "真实 SDK 送达、插件自动接受邀请、目标过滤及回复关联；mention-only 出现路由差异即失败",
+  "mentionContract": "mentions 位于加密 payload；SDK 群投递为 fanout，targetOnly 指应用层 ingress 和回复过滤",
+  "timeoutMs": 240000,
+  "observationWindowMs": 3000,
+  "expectedCaseCount": 14,
+  "startedAt": "2026-12-26T04:36:04.157Z",
+  "steps": [
+    {
+      "rpc": "AIDStore.register",
+      "time": "2026-12-26T04:36:04.877Z",
+      "messageId": null,
+      "groupId": null,
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "aid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "status": "registered"
+    },
+    {
+      "rpc": "AIDStore.register",
+      "time": "2026-12-26T04:36:07.469Z",
+      "messageId": null,
+      "groupId": null,
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "status": "registered"
+    },
+    {
+      "rpc": "AIDStore.register",
+      "time": "2026-12-26T04:36:08.535Z",
+      "messageId": null,
+      "groupId": null,
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "status": "registered"
+    },
+    {
+      "rpc": "group.create",
+      "time": "2026-12-26T04:36:10.585Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.230Z"
+    },
+    {
+      "rpc": "group.set_settings",
+      "time": "2026-12-26T04:36:11.230Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "stage": "创建后邀请前",
+      "settings": {
+        "mention_mode": "mention-only"
+      },
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.258Z"
+    },
+    {
+      "rpc": "group.get_settings",
+      "time": "2026-12-26T04:36:11.258Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "stage": "创建后邀请前",
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.280Z",
+      "mentionMode": "mention-only"
+    },
+    {
+      "rpc": "group.get_members",
+      "time": "2026-12-26T04:36:11.280Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.301Z",
+      "memberAids": [
+        "mentions-sender-d094df3cc3dd.agentid.cn"
+      ]
+    },
+    {
+      "rpc": "group.invite_member",
+      "time": "2026-12-26T04:36:11.302Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:11.329Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn"
+        }
+      ],
+      "ingress": [],
+      "replies": [],
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "acceptance": "真实接收插件自动接受，脚本不调用 acceptInvite",
+      "status": "auto-accepted",
+      "finishedAt": "2026-12-26T04:36:11.330Z"
+    },
+    {
+      "rpc": "group.get_members",
+      "time": "2026-12-26T04:36:11.330Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.351Z",
+      "memberAids": [
+        "mentions-sender-d094df3cc3dd.agentid.cn"
+      ]
+    },
+    {
+      "rpc": "group.get_members",
+      "time": "2026-12-26T04:36:11.512Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.644Z",
+      "memberAids": [
+        "mentions-sender-d094df3cc3dd.agentid.cn",
+        "mentions-one-d094df3cc3dd.agentid.cn"
+      ]
+    },
+    {
+      "rpc": "group.get_members",
+      "time": "2026-12-26T04:36:11.644Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:11.667Z",
+      "memberAids": [
+        "mentions-sender-d094df3cc3dd.agentid.cn",
+        "mentions-one-d094df3cc3dd.agentid.cn"
+      ]
+    },
+    {
+      "rpc": "group.invite_member",
+      "time": "2026-12-26T04:36:11.667Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:11.696Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn"
+        }
+      ],
+      "ingress": [],
+      "replies": [],
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "acceptance": "真实接收插件自动接受，脚本不调用 acceptInvite",
+      "status": "auto-accepted",
+      "finishedAt": "2026-12-26T04:36:11.693Z"
+    },
+    {
+      "rpc": "group.get_members",
+      "time": "2026-12-26T04:36:11.906Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:12.000Z",
+      "memberAids": [
+        "mentions-sender-d094df3cc3dd.agentid.cn",
+        "mentions-one-d094df3cc3dd.agentid.cn",
+        "mentions-two-d094df3cc3dd.agentid.cn"
+      ]
+    },
+    {
+      "rpc": "group.get_members",
+      "time": "2026-12-26T04:36:12.000Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:12.021Z",
+      "memberAids": [
+        "mentions-sender-d094df3cc3dd.agentid.cn",
+        "mentions-one-d094df3cc3dd.agentid.cn",
+        "mentions-two-d094df3cc3dd.agentid.cn"
+      ]
+    },
+    {
+      "rpc": "group.get_settings",
+      "time": "2026-12-26T04:36:12.021Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:12.040Z",
+      "mentionMode": "mention-only"
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:12.040Z",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:12.252Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:12.252Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:12.252Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:12.348Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-cf38900a57d2423388c265f466cfa2cd",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": "reply",
+          "refMessageId": "m-d38365feab144b78ae747b029d4ce62e",
+          "wireRefMessageId": "m-d38365feab144b78ae747b029d4ce62e",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "mention-only-one-no-thread",
+      "threadId": null,
+      "mentionMode": "mention-only",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:12.129Z",
+      "routing": {
+        "status": "observed",
+        "expected": "targetOnly",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:15.451Z",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:15.505Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:15.520Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:15.521Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+          "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:15.582Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-cb6b3c512ffb44b6aa65040277365548",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": "reply",
+          "refMessageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+          "wireRefMessageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "mention-only-one-thread",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "mentionMode": "mention-only",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:15.490Z",
+      "routing": {
+        "status": "observed",
+        "expected": "targetOnly",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:18.664Z",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "scope": "all"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:18.711Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:18.738Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:18.711Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:18.738Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:18.804Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-8d9e26c795b14baaadad2476f7af3c73",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": "reply",
+          "refMessageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "wireRefMessageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:18.808Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-555d764545834064b876636538afb61d",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": "reply",
+          "refMessageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "wireRefMessageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "mention-only-all-no-thread",
+      "threadId": null,
+      "mentionMode": "mention-only",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:18.700Z",
+      "routing": {
+        "status": "observed",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:21.874Z",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "scope": "all"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:21.938Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:21.960Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:21.939Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+          "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:21.960Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+          "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:22.007Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-0e125126d94848da8f2c69792d33d7ec",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": "reply",
+          "refMessageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "wireRefMessageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:22.052Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-5227a512b9a746c197eb0248297a89f5",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": "reply",
+          "refMessageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "wireRefMessageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "mention-only-all-thread",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "mentionMode": "mention-only",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:21.911Z",
+      "routing": {
+        "status": "observed",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:25.067Z",
+      "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:25.128Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:25.135Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [],
+      "replies": [],
+      "name": "mention-only-none-no-thread",
+      "threadId": null,
+      "mentionMode": "mention-only",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:25.102Z",
+      "routing": {
+        "status": "observed",
+        "expected": "noMentionNoIngress",
+        "expectedRecipients": [],
+        "actualRecipients": [],
+        "replyAids": [],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:28.264Z",
+      "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:28.307Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:28.336Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+          "mentions": null,
+          "mentionMode": "mention-only",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [],
+      "replies": [],
+      "name": "mention-only-none-thread",
+      "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+      "mentionMode": "mention-only",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:28.299Z",
+      "routing": {
+        "status": "observed",
+        "expected": "noMentionNoIngress",
+        "expectedRecipients": [],
+        "actualRecipients": [],
+        "replyAids": [],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.set_settings",
+      "time": "2026-12-26T04:36:31.459Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "settings": {
+        "mention_mode": "disabled"
+      },
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:31.495Z"
+    },
+    {
+      "rpc": "group.get_settings",
+      "time": "2026-12-26T04:36:31.495Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "returned",
+      "finishedAt": "2026-12-26T04:36:31.516Z",
+      "mentionMode": "disabled"
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:31.516Z",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:31.631Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-32e631c439f84682b3d8a751410bf303",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:31.649Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-32e631c439f84682b3d8a751410bf303",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:31.631Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-32e631c439f84682b3d8a751410bf303",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:31.649Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-32e631c439f84682b3d8a751410bf303",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:31.718Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-59f60ecf81cc49168eedef11cc3d0045",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-32e631c439f84682b3d8a751410bf303",
+          "wireRefMessageId": "m-32e631c439f84682b3d8a751410bf303",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:31.724Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-d973e218d1124ef386fceb9f0aab0502",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-32e631c439f84682b3d8a751410bf303",
+          "wireRefMessageId": "m-32e631c439f84682b3d8a751410bf303",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "disabled-one-no-thread",
+      "threadId": null,
+      "mentionMode": "disabled",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:31.602Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:34.762Z",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:34.822Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-2a365777420445fe959e019b415f8633",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:34.845Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-2a365777420445fe959e019b415f8633",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:34.822Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+          "messageId": "m-2a365777420445fe959e019b415f8633",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:34.845Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+          "messageId": "m-2a365777420445fe959e019b415f8633",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:34.887Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-9bdae197462849f5b372594d4cbdba82",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-2a365777420445fe959e019b415f8633",
+          "wireRefMessageId": "m-2a365777420445fe959e019b415f8633",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:34.892Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-d1bbbd7f72f74881842a9a43e29bdcfc",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-2a365777420445fe959e019b415f8633",
+          "wireRefMessageId": "m-2a365777420445fe959e019b415f8633",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "disabled-one-thread",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "mentionMode": "disabled",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:34.794Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:37.960Z",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "scope": "all"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:38.022Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:38.043Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:38.022Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:38.043Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:38.085Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-5791df55f11f4ae0be05c6b02f9e8e68",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "wireRefMessageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:38.090Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-e8209f4057cb4c71bd2e03ae3ce2d33a",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "wireRefMessageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "disabled-all-no-thread",
+      "threadId": null,
+      "mentionMode": "disabled",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:37.995Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:41.157Z",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "groupId": "10200.agentid.cn",
+      "mentions": [
+        {
+          "scope": "all"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:41.215Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:41.234Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+          "mentions": [
+            {
+              "scope": "all"
+            }
+          ],
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:41.215Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+          "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:41.234Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+          "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:41.277Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-2413de036d764baf8ff92e368577ae10",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "wireRefMessageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:41.281Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-4450f291e0df4841b7ef70dc9d02983b",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "wireRefMessageId": "m-babf9849caac45edad6da4186b42eb4b",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "disabled-all-thread",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "mentionMode": "disabled",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:41.189Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:44.353Z",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:44.418Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:44.438Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:44.418Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:44.438Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": null,
+          "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:44.478Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-87d9bccbe2cc40bfaa29482de4d7a4a4",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "wireRefMessageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:44.483Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-2bfbfea6589449f98c52e76c71bd0546",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "wireRefMessageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "disabled-none-no-thread",
+      "threadId": null,
+      "mentionMode": "disabled",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:44.392Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.send",
+      "time": "2026-12-26T04:36:47.563Z",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:47.621Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        },
+        {
+          "time": "2026-12-26T04:36:47.642Z",
+          "receiverAid": "mentions-two-d094df3cc3dd.agentid.cn",
+          "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:47.621Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+          "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "textMatches": true,
+          "replyCompleted": true
+        },
+        {
+          "time": "2026-12-26T04:36:47.642Z",
+          "recipientId": "mentions-two-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "qwenwork",
+          "channel": "aun",
+          "chatId": "group:10200.agentid.cn",
+          "peerId": "10200.agentid.cn",
+          "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+          "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:47.683Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-507054a06bac4ab19121a11783410e6d",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "wireRefMessageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        },
+        {
+          "time": "2026-12-26T04:36:47.689Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-a3b57645fc264746b840e905bdd76fac",
+          "from": "mentions-two-d094df3cc3dd.agentid.cn",
+          "groupId": "10200.agentid.cn",
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+          "mentions": null,
+          "mentionMode": "disabled",
+          "role": "reply",
+          "refMessageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "wireRefMessageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+          "correlation": "wire-ref-message-id",
+          "correlationMessageId": null,
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "disabled-none-thread",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "mentionMode": "disabled",
+      "status": "accepted",
+      "finishedAt": "2026-12-26T04:36:47.596Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "broadcast",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn",
+          "mentions-two-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "message.send",
+      "time": "2026-12-26T04:36:50.757Z",
+      "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "groupId": null,
+      "mentions": [
+        {
+          "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:51.742Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "to": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": null,
+          "encrypted": true,
+          "threadId": null,
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": null,
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:51.807Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": null,
+          "peerId": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "threadId": "aun-workbuddy-request-c33c3966-3008-43f3-80ba-a6f8380fbcf5",
+          "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:52.267Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-ab751d54ac0e455e8a8eb70794f7602c",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "to": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": null,
+          "encrypted": true,
+          "threadId": null,
+          "mentions": null,
+          "mentionMode": null,
+          "role": "reply",
+          "refMessageId": null,
+          "wireRefMessageId": null,
+          "correlation": "fixed-response-text",
+          "correlationMessageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "private-one-no-thread",
+      "threadId": null,
+      "mentionMode": null,
+      "status": "delivered",
+      "finishedAt": "2026-12-26T04:36:51.535Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "targetOnly",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "message.send",
+      "time": "2026-12-26T04:36:55.364Z",
+      "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "groupId": null,
+      "mentions": [
+        {
+          "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+        }
+      ],
+      "sdkInbound": [
+        {
+          "time": "2026-12-26T04:36:55.448Z",
+          "receiverAid": "mentions-one-d094df3cc3dd.agentid.cn",
+          "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+          "from": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "to": "mentions-one-d094df3cc3dd.agentid.cn",
+          "groupId": null,
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-private-one-thread",
+          "mentions": [
+            {
+              "aid": "mentions-one-d094df3cc3dd.agentid.cn"
+            }
+          ],
+          "mentionMode": null,
+          "role": null,
+          "refMessageId": null,
+          "wireRefMessageId": null
+        }
+      ],
+      "ingress": [
+        {
+          "time": "2026-12-26T04:36:55.448Z",
+          "recipientId": "mentions-one-d094df3cc3dd.agentid.cn",
+          "agentPlugin": "workbuddy",
+          "channel": "aun",
+          "chatId": null,
+          "peerId": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "threadId": "aun-workbuddy-request-af579302-81b9-4121-b20f-f5d83983d9cd",
+          "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+          "textMatches": true,
+          "replyCompleted": true
+        }
+      ],
+      "replies": [
+        {
+          "time": "2026-12-26T04:36:55.531Z",
+          "receiverAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "messageId": "m-290a833e1cdd4fc28b5a441151a1011e",
+          "from": "mentions-one-d094df3cc3dd.agentid.cn",
+          "to": "mentions-sender-d094df3cc3dd.agentid.cn",
+          "groupId": null,
+          "encrypted": true,
+          "threadId": "mentions-d094df3cc3dd-private-one-thread",
+          "mentions": null,
+          "mentionMode": null,
+          "role": "reply",
+          "refMessageId": null,
+          "wireRefMessageId": null,
+          "correlation": "fixed-response-text",
+          "correlationMessageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+          "fixedReplyMatches": true
+        }
+      ],
+      "name": "private-one-thread",
+      "threadId": "mentions-d094df3cc3dd-private-one-thread",
+      "mentionMode": null,
+      "status": "delivered",
+      "finishedAt": "2026-12-26T04:36:55.440Z",
+      "routing": {
+        "status": "asserted",
+        "expected": "targetOnly",
+        "expectedRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "actualRecipients": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "replyAids": [
+          "mentions-one-d094df3cc3dd.agentid.cn"
+        ],
+        "matchesExpected": true,
+        "observationWindowMs": 3000
+      },
+      "deliveryAndReplyPassed": true
+    },
+    {
+      "rpc": "group.dissolve",
+      "time": "2026-12-26T04:36:58.613Z",
+      "messageId": null,
+      "groupId": "10200.agentid.cn",
+      "mentions": null,
+      "sdkInbound": [],
+      "ingress": [],
+      "replies": [],
+      "status": "dissolved",
+      "finishedAt": "2026-12-26T04:36:58.672Z"
+    }
+  ],
+  "logs": [
+    {
+      "time": "2026-12-26T04:36:11.502Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群邀请已自动接受",
+      "groupAid": "10200.agentid.cn",
+      "inviteId": "invite-102-1798193602661025347-32",
+      "stage": "接受响应已确认"
+    },
+    {
+      "time": "2026-12-26T04:36:11.890Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群邀请已自动接受",
+      "groupAid": "10200.agentid.cn",
+      "inviteId": "invite-102-1798193602661025347-33",
+      "stage": "接受响应已确认"
+    },
+    {
+      "time": "2026-12-26T04:36:12.250Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:12.251Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:12.251Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息已忽略",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "threadId": "",
+      "stage": "提及策略",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "mentionMode": "mention-only",
+      "reason": "提及模式下未提及本机或全体"
+    },
+    {
+      "time": "2026-12-26T04:36:12.252Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "threadId": "",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:12.252Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:12.315Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-d38365feab144b78ae747b029d4ce62e",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-cf38900a57d2423388c265f466cfa2cd"
+    },
+    {
+      "time": "2026-12-26T04:36:15.504Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:15.504Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息已忽略",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "stage": "提及策略",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "mentionMode": "mention-only",
+      "reason": "提及模式下未提及本机或全体"
+    },
+    {
+      "time": "2026-12-26T04:36:15.520Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:15.521Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:15.521Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:15.554Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-e4a91cefc94041a29f6bbb81259a0919",
+      "threadId": "mentions-d094df3cc3dd-mention-only-one-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-cb6b3c512ffb44b6aa65040277365548"
+    },
+    {
+      "time": "2026-12-26T04:36:18.711Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:18.711Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:18.711Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:18.738Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:18.738Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:18.738Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:18.773Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-8d9e26c795b14baaadad2476f7af3c73"
+    },
+    {
+      "time": "2026-12-26T04:36:18.791Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-7e05e23a1fbd4ad4a8c45db121fdc5c1",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-555d764545834064b876636538afb61d"
+    },
+    {
+      "time": "2026-12-26T04:36:21.938Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:21.939Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:21.939Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:21.959Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:21.960Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:21.960Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:21.976Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-0e125126d94848da8f2c69792d33d7ec"
+    },
+    {
+      "time": "2026-12-26T04:36:21.996Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-626b1a75bb374ba5a14f862c05bdb8ad",
+      "threadId": "mentions-d094df3cc3dd-mention-only-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-5227a512b9a746c197eb0248297a89f5"
+    },
+    {
+      "time": "2026-12-26T04:36:25.128Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:25.128Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息已忽略",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+      "threadId": "",
+      "stage": "提及策略",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "mentionMode": "mention-only",
+      "reason": "提及模式下未提及本机或全体"
+    },
+    {
+      "time": "2026-12-26T04:36:25.134Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:25.134Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息已忽略",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-8bde24cc2ea44a0892848f564ead9e1c",
+      "threadId": "",
+      "stage": "提及策略",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "mentionMode": "mention-only",
+      "reason": "提及模式下未提及本机或全体"
+    },
+    {
+      "time": "2026-12-26T04:36:28.307Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+      "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:28.307Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息已忽略",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+      "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+      "stage": "提及策略",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "mentionMode": "mention-only",
+      "reason": "提及模式下未提及本机或全体"
+    },
+    {
+      "time": "2026-12-26T04:36:28.336Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+      "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:28.336Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息已忽略",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-b3b40970dcc547d6b8f0945da316c2e1",
+      "threadId": "mentions-d094df3cc3dd-mention-only-none-thread",
+      "stage": "提及策略",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "mentionMode": "mention-only",
+      "reason": "提及模式下未提及本机或全体"
+    },
+    {
+      "time": "2026-12-26T04:36:31.630Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:31.631Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:31.631Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:31.648Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:31.649Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:31.649Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:31.688Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-59f60ecf81cc49168eedef11cc3d0045"
+    },
+    {
+      "time": "2026-12-26T04:36:31.707Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-32e631c439f84682b3d8a751410bf303",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-d973e218d1124ef386fceb9f0aab0502"
+    },
+    {
+      "time": "2026-12-26T04:36:34.822Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:34.822Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:34.823Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:34.845Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:34.845Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:34.845Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:34.861Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-9bdae197462849f5b372594d4cbdba82"
+    },
+    {
+      "time": "2026-12-26T04:36:34.881Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-2a365777420445fe959e019b415f8633",
+      "threadId": "mentions-d094df3cc3dd-disabled-one-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-d1bbbd7f72f74881842a9a43e29bdcfc"
+    },
+    {
+      "time": "2026-12-26T04:36:38.021Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:38.022Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:38.022Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:38.043Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:38.043Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:38.043Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:38.059Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-5791df55f11f4ae0be05c6b02f9e8e68"
+    },
+    {
+      "time": "2026-12-26T04:36:38.076Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-71675ac1f0ee42ebb0a0554d012c2a47",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-e8209f4057cb4c71bd2e03ae3ce2d33a"
+    },
+    {
+      "time": "2026-12-26T04:36:41.214Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:41.215Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:41.215Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:41.234Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:41.234Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:41.234Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:41.250Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-2413de036d764baf8ff92e368577ae10"
+    },
+    {
+      "time": "2026-12-26T04:36:41.268Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-babf9849caac45edad6da4186b42eb4b",
+      "threadId": "mentions-d094df3cc3dd-disabled-all-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-4450f291e0df4841b7ef70dc9d02983b"
+    },
+    {
+      "time": "2026-12-26T04:36:44.418Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:44.418Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:44.418Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:44.438Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:44.438Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:44.438Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:44.453Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-87d9bccbe2cc40bfaa29482de4d7a4a4"
+    },
+    {
+      "time": "2026-12-26T04:36:44.470Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-a3c8127a025a4417a1aa4ee295239dfb",
+      "threadId": "",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-2bfbfea6589449f98c52e76c71bd0546"
+    },
+    {
+      "time": "2026-12-26T04:36:47.621Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:47.621Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "agentPlugin": "workbuddy",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:47.621Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:47.642Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群入站回调",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "stage": "SDK收到",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:47.642Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群消息开始路由",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "agentPlugin": "qwenwork",
+      "stage": "投递Agent",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn"
+    },
+    {
+      "time": "2026-12-26T04:36:47.642Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复开始发送",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send"
+    },
+    {
+      "time": "2026-12-26T04:36:47.657Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-507054a06bac4ab19121a11783410e6d"
+    },
+    {
+      "time": "2026-12-26T04:36:47.675Z",
+      "aid": "mentions-two-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 群回复发送已确认",
+      "groupAid": "10200.agentid.cn",
+      "messageId": "m-ed5884bbcf454bbeaef2e2ce87afe6b8",
+      "threadId": "mentions-d094df3cc3dd-disabled-none-thread",
+      "stage": "发送群回复",
+      "senderAid": "mentions-sender-d094df3cc3dd.agentid.cn",
+      "rpc": "group.send",
+      "status": "accepted",
+      "replyMessageId": "m-a3b57645fc264746b840e905bdd76fac"
+    },
+    {
+      "time": "2026-12-26T04:36:51.806Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 收到任务",
+      "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "threadId": "",
+      "traceId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "agentPlugin": "workbuddy",
+      "stage": "接收消息"
+    },
+    {
+      "time": "2026-12-26T04:36:51.807Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 开始调用 Agent",
+      "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "threadId": "",
+      "traceId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "agentPlugin": "workbuddy",
+      "stage": "调用 Agent"
+    },
+    {
+      "time": "2026-12-26T04:36:52.172Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 文本已发送",
+      "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "threadId": "",
+      "traceId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "agentPlugin": "workbuddy",
+      "stage": "发送文本消息"
+    },
+    {
+      "time": "2026-12-26T04:36:52.172Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 任务处理完成",
+      "messageId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "threadId": "",
+      "traceId": "m-ce58d180bfb54cbdadc9ba5558c44b2c",
+      "agentPlugin": "workbuddy",
+      "stage": "回复已发送"
+    },
+    {
+      "time": "2026-12-26T04:36:55.448Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 收到任务",
+      "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "threadId": "mentions-d094df3cc3dd-private-one-thread",
+      "traceId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "agentPlugin": "workbuddy",
+      "stage": "接收消息"
+    },
+    {
+      "time": "2026-12-26T04:36:55.448Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 开始调用 Agent",
+      "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "threadId": "mentions-d094df3cc3dd-private-one-thread",
+      "traceId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "agentPlugin": "workbuddy",
+      "stage": "调用 Agent"
+    },
+    {
+      "time": "2026-12-26T04:36:55.525Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 文本已发送",
+      "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "threadId": "mentions-d094df3cc3dd-private-one-thread",
+      "traceId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "agentPlugin": "workbuddy",
+      "stage": "发送文本消息"
+    },
+    {
+      "time": "2026-12-26T04:36:55.525Z",
+      "aid": "mentions-one-d094df3cc3dd.agentid.cn",
+      "level": "info",
+      "event": "AUN 任务处理完成",
+      "messageId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "threadId": "mentions-d094df3cc3dd-private-one-thread",
+      "traceId": "m-52e5ec05ed044e0b956867a9d27d3135",
+      "agentPlugin": "workbuddy",
+      "stage": "回复已发送"
+    }
+  ],
+  "issues": [],
+  "failures": [],
+  "cleanup": [
+    {
+      "resource": "专用群 10200.agentid.cn",
+      "time": "2026-12-26T04:36:58.613Z",
+      "closed": true
+    },
+    {
+      "resource": "接收插件 mentions-one-d094df3cc3dd.agentid.cn",
+      "time": "2026-12-26T04:36:58.672Z",
+      "closed": true
+    },
+    {
+      "resource": "接收插件 mentions-two-d094df3cc3dd.agentid.cn",
+      "time": "2026-12-26T04:36:58.718Z",
+      "closed": true
+    },
+    {
+      "resource": "隔离客户端",
+      "time": "2026-12-26T04:36:58.738Z",
+      "closed": true
+    },
+    {
+      "resource": "隔离身份存储",
+      "time": "2026-12-26T04:36:58.774Z",
+      "closed": true
+    }
+  ],
+  "groupId": "10200.agentid.cn",
+  "unassociatedReplies": [],
+  "unassociatedIngress": [],
+  "routingStatus": "matched-in-observation-window",
+  "caseCount": 14,
+  "finishedAt": "2026-12-26T04:36:58.775Z"
+}
