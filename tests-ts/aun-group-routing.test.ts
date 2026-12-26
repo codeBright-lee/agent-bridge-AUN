@@ -6,6 +6,34 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+test("邀请失败与群回复失败分开记录，并保留群消息和 RPC 线索", async () => {
+  const aid = "self.agentid.cn", group = "room.agentid.cn";
+  const logs: Array<{ message: string; fields: any }> = [], handlers = new Map<string, Function>();
+  const plugin: any = new AunPlugin({ ingress: { async publish(message) { await message.reply("收到"); } } });
+  plugin.sdk = await new Function("return import('@agentunion/fastaun')")();
+  plugin.acceptingMessages = true;
+  plugin.bindings = { [aid]: "doubao" };
+  plugin.context = { logger: { info(message: string, fields: any) { logs.push({ message, fields }); },
+    warn(message: string, fields: any) { logs.push({ message, fields }); } } };
+  const connection = { client: {
+    on(name: string, handler: Function) { handlers.set(name, handler); return { unsubscribe() {} }; },
+    async call(method: string) { throw new Error(method === "group.send" ? "发送失败" : "邀请查询失败"); },
+  } };
+  plugin.clients.set(aid, connection);
+  plugin.subscribeGroups(aid, connection);
+  await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+  assert.ok(logs.some(row => row.message === "AUN 群邀请处理失败" && row.fields.stage === "核对群邀请"));
+  handlers.get("group.message_created")!({ envelope: { group_id: group, from: "sender.agentid.cn", encrypted: true },
+    message_id: "test-message", payload: { type: "text", text: "问题" } });
+  await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+  const failed = logs.find(row => row.message === "AUN 群回复发送失败" && row.fields.messageId === "test-message");
+  assert.equal(failed?.fields.groupAid, group);
+  assert.equal(failed?.fields.rpc, "group.send");
+  assert.equal(failed?.fields.stage, "发送群回复");
+  assert.ok(logs.some(row => row.message === "AUN 群入站回调" && row.fields.messageId === "test-message"));
+  plugin.stopConnectionRecovery(connection);
+});
+
 test("群邀请独立接受，群对话按本机、群及话题隔离，不按发言人拆分", async () => {
   const aid = "self.agentid.cn", group = "room.agentid.cn", peer = "peer.agentid.cn";
   const accepted: string[] = [], messages: any[] = [], replies: any[] = [];

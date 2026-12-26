@@ -1521,9 +1521,9 @@ export class AunPlugin implements Plugin {
       && !this.bindingAids.has(aid) && !this.unbindingAids.has(aid) && !this.disabledAids.has(aid);
   }
 
-  private trackGroupWork(aid: string, work: Promise<void>): void {
+  private trackGroupWork(aid: string, work: Promise<void>, kind: "邀请" | "消息"): void {
     this.inboundMessages.add(work);
-    void work.catch(error => this.context?.logger.warn("AUN 群处理失败", { aid, error: safeError(errorDetails(error)) }))
+    void work.catch(error => this.context?.logger.warn(`AUN 群${kind}处理失败`, { aid, stage: kind === "邀请" ? "核对群邀请" : "处理群消息", error: safeError(errorDetails(error)) }))
       .finally(() => this.inboundMessages.delete(work));
   }
 
@@ -1535,20 +1535,22 @@ export class AunPlugin implements Plugin {
     });
     connection.groupSubscriptions = [
       connection.client.on("group.invite_received", () => { this.refreshGroupInvites(aid, connection); }),
-      connection.client.on("group.message_created", payload => { this.trackGroupWork(aid, this.receiveGroupMessage(payload, aid, connection)); }),
+      connection.client.on("group.message_created", payload => { this.trackGroupWork(aid, this.receiveGroupMessage(payload, aid, connection), "消息"); }),
     ];
     this.refreshGroupInvites(aid, connection);
   }
 
   private refreshGroupInvites(aid: string, connection: AunConnection): void {
     if (!this.groupBindingCurrent(aid, connection) || connection.client.state !== undefined && connection.client.state !== "ready") return;
-    if (connection.groupInvites) this.trackGroupWork(aid, connection.groupInvites.refresh());
+    if (connection.groupInvites) this.trackGroupWork(aid, connection.groupInvites.refresh(), "邀请");
   }
 
   private async receiveGroupMessage(payload: unknown, aid: string, connection: AunConnection): Promise<void> {
     if (!this.groupBindingCurrent(aid, connection) || !this.sdk?.normalizeGroupAid) return;
     const message = parseAunGroupMessage(payload, aid, this.sdk.normalizeGroupAid);
     if (!message) return;
+    const fields = { aid, groupAid: message.groupAid, senderAid: message.senderAid, messageId: message.messageId, threadId: message.threadId ?? "" };
+    this.context?.logger.info("AUN 群入站回调", { ...fields, stage: "SDK收到" });
     const agentPlugin = this.bindings[aid], association = this.bindingTimes[aid];
     const current = () => this.groupBindingCurrent(aid, connection) && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association;
     const allowed = async () => current() && (!this.menu || await this.menu.allowsChat(aid, message.senderAid)) && current();
@@ -1579,10 +1581,18 @@ export class AunPlugin implements Plugin {
     };
     const send = async (body: Record<string, unknown>, replySignal?: AbortSignal) => {
       await guard(replySignal);
-      const result = await connection.client.call("group.send", { group_id: message.groupAid, payload: {
-        ...body, role: "reply", ref_message_id: message.messageId, ...(message.threadId ? { thread_id: message.threadId } : {}),
-      } }) as { status?: unknown } | undefined;
-      if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error("群回复发送状态未确认");
+      const sending = { ...fields, rpc: "group.send", stage: "发送群回复" };
+      this.context?.logger.info("AUN 群回复开始发送", sending);
+      try {
+        const result = await connection.client.call("group.send", { group_id: message.groupAid, payload: {
+          ...body, role: "reply", ref_message_id: message.messageId, ...(message.threadId ? { thread_id: message.threadId } : {}),
+        } }) as { status?: unknown; message_id?: unknown } | undefined;
+        if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error("群回复发送状态未确认");
+        this.context?.logger.info("AUN 群回复发送已确认", { ...sending, status: result.status, replyMessageId: typeof result.message_id === "string" ? result.message_id : "" });
+      } catch (error) {
+        this.context?.logger.warn("AUN 群回复发送失败", { ...sending, error: safeError(errorDetails(error)) });
+        throw error;
+      }
     };
     const execute = async () => {
       await guard();
@@ -1598,6 +1608,7 @@ export class AunPlugin implements Plugin {
         }
       }
       await guard();
+      this.context?.logger.info("AUN 群消息开始路由", { ...fields, agentPlugin, stage: "投递Agent" });
       await this.ingress!.publish({ channel: "aun", recipientId: aid, chatId: `group:${message.groupAid}`, peerId: message.groupAid,
         threadId: message.threadId, messageId: message.messageId, traceId: message.messageId, agentPlugin,
         text: control ? text : `群 ${message.groupAid}，发言人 ${message.senderAid}：\n${text}`,
