@@ -105,6 +105,8 @@ async function stagePackage(args: string[], version = "1.1.0") {
   await mkdir(join(candidate, "node_modules", "fixture-dependency"), { recursive: true });
   await writeFile(join(candidate, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version }));
   await writeFile(join(candidate, "dist", "src-ts", "cli.js"), 'console.log(require("../../package.json").version + ":" + require("fixture-dependency"));');
+  await mkdir(join(candidate, "dist", "installer", "node"), { recursive: true });
+  for (const name of ["desktop-acp.js", "desktop-chat.js"]) await writeFile(join(candidate, "dist", "installer", "node", name), `新 ${name}`);
   await writeFile(join(candidate, "node_modules", "fixture-dependency", "index.js"), 'module.exports="依赖可用";');
   if (process.platform !== "win32") {
     await mkdir(join(candidate, "node_modules", ".bin"));
@@ -123,6 +125,9 @@ for (const healthy of [true, false]) {
     const original = { packaging: "msi-online", version: "1.0.0", installerVersion: "1.0.144", sourceCommit: "a".repeat(40), desktop: { sourceCommit: "b".repeat(40) } };
     const bytes = JSON.stringify(original, null, 2) + "\n";
     await writeFile(file, bytes);
+    const adapterRoot = join(value.root, "node");
+    await mkdir(adapterRoot, { recursive: true });
+    for (const name of ["desktop-acp.js", "desktop-chat.js"]) await writeFile(join(adapterRoot, name), `旧 ${name}`);
     let launches = 0;
     try {
       const updated = await updateCoreAtStartup({ ...value,
@@ -132,12 +137,14 @@ for (const healthy of [true, false]) {
           const version = ++launches === 1 ? "1.1.0" : "1.0.0";
           assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { ...original, version });
           assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, version);
+          for (const name of ["desktop-acp.js", "desktop-chat.js"]) assert.equal(await readFile(join(adapterRoot, name), "utf8"), version === "1.1.0" ? `新 ${name}` : `旧 ${name}`);
         },
         waitForHealth: async () => healthy || launches > 1,
       });
       assert.equal(updated, healthy);
       if (!healthy) assert.equal(await readFile(file, "utf8"), bytes);
       else assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { ...original, version: "1.1.0" });
+      for (const name of ["desktop-acp.js", "desktop-chat.js"]) assert.equal(await readFile(join(adapterRoot, name), "utf8"), healthy ? `新 ${name}` : `旧 ${name}`);
     } finally { await rm(value.root, { recursive: true, force: true }); }
   });
 }
