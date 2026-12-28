@@ -22,6 +22,16 @@ export class CodexAppServerError extends Error {
   constructor(readonly code: string, message: string, options?: { cause?: unknown }) { super(`${code}：${message}`, options); this.name = "CodexAppServerError"; }
 }
 const errorOf = (value: unknown) => value instanceof Error ? value : new Error(String(value));
+export interface CodexModelSnapshot {
+  model: string | null;
+  effort: string | null;
+  provider: string | null;
+  models: Array<{ value: string; label: string; efforts: string[] }>;
+}
+
+function modelText(value: unknown): string | null {
+  return typeof value === "string" && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() || null : null;
+}
 
 export class CodexAppServerClient {
   private socket?: any;
@@ -317,6 +327,41 @@ export class CodexAppServerClient {
       socket.send(JSON.stringify({ id, method, params }), (error?: Error) => { if (error) this.disconnected(socket, error); });
     });
   }
+  async modelSnapshot(includeCatalog: boolean, signal: AbortSignal): Promise<CodexModelSnapshot> {
+    const deadline = Date.now() + 8000;
+    const read = (method: string, params: object) => this.request(method, params, Math.max(1, deadline - Date.now()), signal);
+    const { config } = await read("config/read", { includeLayers: false });
+    let model = modelText(config?.model), effort = modelText(config?.model_reasoning_effort);
+    const provider = modelText(config?.model_provider);
+    const models = new Map<string, CodexModelSnapshot["models"][number]>();
+    if (includeCatalog || !model || !effort) {
+      let cursor: string | null = null;
+      const defaults = new Map<string, string>();
+      try {
+        for (let page = 0; page < 4 && models.size < 100; page++) {
+          const result = await read("model/list", { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) });
+          if (!Array.isArray(result?.data)) break;
+          for (const entry of result.data.slice(0, 100)) {
+            const value = modelText(entry?.model) ?? modelText(entry?.id);
+            if (!value || entry?.hidden === true || models.has(value)) continue;
+            const defaultEffort = modelText(entry.defaultReasoningEffort);
+            if (defaultEffort) defaults.set(value, defaultEffort);
+            if (!model && entry.isDefault === true) model = value;
+            const rawEfforts: Array<{ reasoningEffort?: unknown } | null> = Array.isArray(entry.supportedReasoningEfforts) ? entry.supportedReasoningEfforts.slice(0, 20) : [];
+            const efforts = rawEfforts.map(option => modelText(option?.reasoningEffort)).filter((effort): effort is string => effort !== null);
+            models.set(value, { value, label: modelText(entry.displayName) ?? value, efforts: [...new Set(efforts)] });
+            if (models.size === 100) break;
+          }
+          if (!result.nextCursor || typeof result.nextCursor !== "string" || result.nextCursor.length > 4096 || result.nextCursor === cursor) break;
+          cursor = result.nextCursor;
+        }
+      } catch { signal.throwIfAborted(); }
+      if (model) effort ??= defaults.get(model) ?? null;
+    }
+    signal.throwIfAborted();
+    return { model, effort, provider, models: includeCatalog ? [...models.values()] : [] };
+  }
+
   async loadedThreads(includeGoal = false): Promise<LoadedThread[]> {
     await this.connect();
     const ids: string[] = []; let cursor: string | undefined;

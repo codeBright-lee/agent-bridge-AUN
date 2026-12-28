@@ -134,6 +134,20 @@ export class CodexTunnelPlugin implements Plugin {
     }];
     const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
     this.abilities = [...this.abilities, {
+      definition: { ...template, path: "agent/model/read", name: "读取 Codex 模型信息", summary: "读取原生模型、推理强度和可选目录；不读取凭据，不修改设置。",
+        params_schema: { type: "object", properties: { includeCatalog: { type: "boolean" } }, required: ["includeCatalog"], additionalProperties: false },
+        result_schema: { type: "object", required: ["model", "effort", "provider", "models"], additionalProperties: false, properties: {
+          model: { type: ["string", "null"] }, effort: { type: ["string", "null"] }, provider: { type: ["string", "null"] },
+          models: { type: "array", maxItems: 100, items: { type: "object", required: ["value", "label", "efforts"], additionalProperties: false,
+            properties: { value: { type: "string" }, label: { type: "string" }, efforts: { type: "array", items: { type: "string" } } } } },
+        } }, effects: ["state.read"] },
+      handler: async (value, { signal }) => {
+        const client = this.client;
+        if (!client?.connected()) throw new Error("Codex app-server 未连接");
+        return client.modelSnapshot((value as { includeCatalog: boolean }).includeCatalog, signal);
+      },
+    }];
+    this.abilities = [...this.abilities, {
       definition: { ...template, path: "agent/session/files", name: "交付 Codex 回答中的本地文件", summary: "读取精确线程工作目录内的 Markdown 文件链接，经认证上传为公开 AUN FS 附件并替换正文地址；不执行或恢复线程。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, text: { type: "string", minLength: 1, maxLength: 60_000 } }, required: ["sessionId", "text"], additionalProperties: false },
         result_schema: { ...task.definition.result_schema, required: ["sessionId", "text"], properties: { ...(task.definition.result_schema.properties as object), sessionId: { type: "string" } } }, effects: ["state.read", "data.egress"] },

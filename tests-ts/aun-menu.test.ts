@@ -5,6 +5,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { CodexTunnelPlugin } from "../src-ts/plugins/codex-tunnel";
+import { CodexAppServerClient } from "../src-ts/plugins/codex-tunnel/app-server-client";
+import type { PluginContext } from "../src-ts/plugin";
 import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn", pa = "assistant.agentid.cn";
@@ -13,7 +16,7 @@ function canonical(value: any): string {
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   return JSON.stringify(value);
 }
-async function fixture(allowFrom = "") {
+async function fixture(allowFrom = "", agent = "workbuddy", callPluginAbility?: PluginContext["callPluginAbility"]) {
   const root = await mkdtemp(join(tmpdir(), "aun-menu-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -48,7 +51,7 @@ async function fixture(allowFrom = "") {
     } as any,
   };
   const plugin = new AunPlugin({ sdk, ingress: { async publish() { chats++; await onChat(); } } });
-  const activate = () => plugin.activate({ dataDir: root, config: { created_aids: [self], bindings: { [self]: "workbuddy" }, allow_from: allowFrom },
+  const activate = () => plugin.activate({ dataDir: root, config: { created_aids: [self], bindings: { [self]: agent }, allow_from: allowFrom }, callPluginAbility,
     logger: { info(message: string, fields: Record<string, unknown>) { logs.push({ message, fields }); }, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }),
     http: { register() {}, unregister() {} } } as any);
   await activate();
@@ -323,6 +326,58 @@ test("AUN Menu：App 的模型、强度、对话模式与关系策略可以读�
     assert.ok(relation.data.relationConfig.fields.every((field: any) => field.readable && !field.writable));
     const definition = await f.request({ type: "menu.query", name: "role", menu_token: token, args: { view: "role", roleId: "owner" } });
     assert.equal(definition.data.meta.editable, false);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN Menu：codex-tunnel 对 ACP-APP 映射为 codex 并回传原生模型信息", async t => {
+  const client = new CodexAppServerClient({ socketPath: "unused" });
+  const codex = new CodexTunnelPlugin() as any;
+  codex.client = client;
+  t.mock.method(client, "connected", () => true);
+  const methods: string[] = [];
+  t.mock.method(client, "request", async (method: string, params: { cursor?: string }) => {
+    methods.push(method);
+    if (method === "config/read") return { config: { model: "example-codex", model_provider: "openai", model_reasoning_effort: "high", apiKey: "私密配置不可返回" } };
+    assert.equal(method, "model/list");
+    return params.cursor ? { data: [{ model: "example-other", displayName: "另一模型" }] }
+      : { data: [{ model: "example-codex", displayName: "示例模型", supportedReasoningEfforts: [{ reasoningEffort: "high" }] }, { model: "hidden", hidden: true }], nextCursor: "second" };
+  });
+  const f = await fixture("", "codex-tunnel", async (pluginId, path, params, invocation) => {
+    assert.equal(pluginId, "codex-tunnel");
+    assert.equal(invocation?.providerAid, self);
+    return codex.abilities.find((ability: any) => ability.definition.path === path).handler(params, {
+      providerAid: self, callerAid: owner, path, signal: invocation?.signal ?? new AbortController().signal,
+    });
+  });
+  try {
+    const token = await f.token();
+    const base = await f.request({ type: "menu.query", name: "baseagent", menu_token: token, args: { aid: self, scope: "agent" } });
+    assert.deepEqual(base.data, { baseagent: "codex", scope: "agent", override: null, source: "agent" });
+    const agent = await f.request({ type: "menu.query", name: "agent", menu_token: token, args: { aid: self } });
+    assert.equal(agent.data.baseagent, "codex");
+    assert.deepEqual(agent.data.config.baseagents.codex, { model: "example-codex", effort: "high" });
+    assert.equal(agent.data.config.baseagents["codex-tunnel"], undefined);
+    const batch = await f.request({ type: "menu.query", name: "menu", menu_token: token, args: { view: "queries", schemaVersion: 1, consistency: "best-effort", items: [
+      { itemId: "backend", name: "baseagent", args: { aid: self, scope: "agent" } },
+      { itemId: "effort", name: "effort", args: { aid: self, scope: "agent" }, argsFrom: { baseagent: { itemId: "backend", path: "/baseagent" } } },
+      { itemId: "model", name: "model", args: { aid: self, scope: "agent" }, argsFrom: { baseagent: { itemId: "backend", path: "/baseagent" } } },
+      { itemId: "other", name: "model", args: { aid: pa } },
+    ] } });
+    assert.equal(batch.data.kind, "menu.query_batch");
+    const [backend, effort, model, other] = batch.data.items;
+    assert.equal(backend.data.baseagent, "codex");
+    assert.equal(effort.data.field, "baseagents.codex.effort");
+    assert.equal(effort.data.effort, "high");
+    assert.equal(model.data.model, "example-codex");
+    assert.equal(other.ok, false);
+    const page = await f.request({ type: "menu.query", name: "model", menu_token: token, args: { view: "page", scope: "agent" } });
+    assert.deepEqual(page.data?.permissions, { canRead: true, canWrite: false });
+    assert.deepEqual(page.data.provider.catalog.models.map((option: any) => option.value), ["example-codex", "example-other"]);
+    assert.doesNotMatch(JSON.stringify([agent, batch, page]), /私密配置不可返回|codex-tunnel/);
+    const options = await f.request({ type: "menu.options", name: "effort", menu_token: token, args: { baseagent: "codex", scope: "agent" } });
+    assert.deepEqual(options.data, [{ value: "high", label: "high", selected: true }]);
+    assert.deepEqual([...new Set(methods)], ["config/read", "model/list"]);
     assert.equal(f.chats(), 0);
   } finally { await f.close(); }
 });

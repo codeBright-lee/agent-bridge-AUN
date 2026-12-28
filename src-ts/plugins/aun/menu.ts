@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { runtimeMenuQuery, type RuntimeMenuSnapshot } from "./runtime-menu";
+import { codexRuntimeMenuBatch, runtimeMenuQuery, type RuntimeMenuSnapshot } from "./runtime-menu";
 import { AbilityApprovalMenuError } from "./ability-approval-menu";
 import { parseAbilityControlMessage } from "./ability-control";
 import { AunThreadError } from "./thread-types";
@@ -42,7 +42,7 @@ interface MenuPort {
   allowFrom(): string | undefined;
   log(message: string, fields: Record<string, unknown>): void;
   agentmd?(aid: string, raw: Record<string, any>): Promise<Record<string, any>>;
-  runtime?(aid: string): Promise<RuntimeMenuSnapshot>;
+  runtime?(aid: string, includeCatalog?: boolean): Promise<RuntimeMenuSnapshot>;
   ability?(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown>;
   thread?(aid: string, ownerAid: string, request: Record<string, any>, operationKey: string, authorized: () => boolean): Promise<unknown>;
 }
@@ -439,21 +439,22 @@ export class AunMenu {
     if (req.name !== undefined && req.cmd !== undefined && req.cmd !== `/${req.name}`) throw new MenuError("INVALID_ARGUMENT", "菜单名称与命令不一致");
     if (this.port.thread && ["topic", "cli"].includes(name)) return this.port.thread(aid, ownerAid, req, operationKey, authorized);
     if (name === "ability" && this.port.ability) return this.port.ability(aid, ownerAid, req, authorized);
-    if (this.port.runtime && ["agent", "model", "effort", "chatmode", "role"].includes(name)) {
+    const baseagent = this.port.baseagent(aid);
+    const codexBatch = baseagent === "codex" && name === "menu" && req.type === "menu.query" && req.args?.view === "queries";
+    if (this.port.runtime && (codexBatch || ["agent", "model", "effort", "chatmode", "role"].includes(name))) {
       if (req.args?.aid !== undefined && req.args.aid !== aid) throw new MenuError("NOT_ALLOWED", "只能查询当前身份");
-      if (req.type === "menu.options" && ["model", "effort", "chatmode"].includes(name)) return [];
-      if (req.type !== "menu.query") throw new MenuError("NOT_SUPPORTED", "运行信息仅支持读取，请在关联客户端修改设置");
-      const baseagent = this.port.baseagent(aid);
+      const options = req.type === "menu.options" && ["model", "effort"].includes(name) && baseagent === "codex";
+      if (req.type === "menu.options" && ["model", "effort", "chatmode"].includes(name) && !options) return [];
+      if (req.type !== "menu.query" && !options) throw new MenuError("NOT_SUPPORTED", "运行信息仅支持读取，请在关联客户端修改设置");
       if (!baseagent) throw new MenuError("AGENT_UNAVAILABLE", "关联 Agent 不可用");
-      const snapshot = await this.port.runtime(aid);
+      const snapshot = await this.port.runtime(aid, options || baseagent === "codex" && name === "model" && ["page", "catalog"].includes(req.args?.view));
       if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取期间身份归属或关联发生变化");
-      try { return runtimeMenuQuery(name, req.args ?? {}, aid, ownerAid, baseagent, snapshot); }
+      try { return codexBatch ? codexRuntimeMenuBatch(req.args, aid, ownerAid, snapshot) : runtimeMenuQuery(name, req.args ?? {}, aid, ownerAid, baseagent, snapshot, options); }
       catch (error) { throw new MenuError((error as { code?: string }).code ?? "INTERNAL_ERROR", "运行信息请求参数不受支持"); }
     }
     if (req.type === "menu.query" && (name === "baseagent" || name === "agent")) {
       if (req.args?.aid !== undefined && req.args.aid !== aid) throw new MenuError("NOT_ALLOWED", "只能查询当前身份");
       if (name === "agent" && req.args?.aid !== aid) throw new MenuError("INVALID_ARGUMENT", "agent 菜单需要当前 aid");
-      const baseagent = this.port.baseagent(aid);
       if (!baseagent || this.port.target(aid) !== target) throw new MenuError("AGENT_UNAVAILABLE", "当前 Agent 关联不可用");
       if (name === "baseagent") return { baseagent, scope: "agent", override: null, source: "agent" };
       const config = { owner: ownerAid, owners: [ownerAid], active_baseagent: baseagent };

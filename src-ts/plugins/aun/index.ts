@@ -112,6 +112,10 @@ const manifest: PluginManifest = {
   configSchema: "config.schema.json",
   managementPage: "/abweb/channels/aun",
 };
+function aunBaseagentId(pluginId: string | undefined): string | undefined {
+  // ACP-APP 使用 EvolCore 的 baseagent 名称，不识别内部插件名。
+  return pluginId === "codex-tunnel" ? "codex" : pluginId;
+}
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const successfulSendStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -1316,8 +1320,8 @@ export class AunPlugin implements Plugin {
     this.menu = new AunMenu(context.dataDir, {
       target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
-      baseagent: aid => this.bindings[aid],
-      runtime: aid => this.runtimeMenuSnapshot(aid),
+      baseagent: aid => aunBaseagentId(this.bindings[aid]),
+      runtime: (aid, includeCatalog) => this.runtimeMenuSnapshot(aid, includeCatalog),
       ability: (aid, ownerAid, request, authorized) => this.handleAbilityApprovalMenu(aid, ownerAid, request, authorized),
       thread: async (aid, ownerAid, request, operationKey, authorized) => {
         const target = this.bindings[aid], bindingTime = this.bindingTimes[aid];
@@ -3337,10 +3341,21 @@ export class AunPlugin implements Plugin {
     return { kind: "bridge.binding.result", status: record.state, ...record, nextAction, ...(cleanupInstruction ? { cleanupInstruction } : {}), ...(record.state === "bound" ? { skill: await this.bindingStore().skill(record.invitationId) } : {}) };
   }
 
-  private async runtimeMenuSnapshot(aid: string): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
+  private async runtimeMenuSnapshot(aid: string, includeCatalog = false): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
     const pluginId = this.bindings[aid];
     if (!pluginId) throw new Error("当前身份未关联 Agent");
     const keys = [...this.activeRuntimeSources].map(key => JSON.parse(key) as string[]).filter(key => key[0] === aid && (key[3] === undefined || key[3] === (this.bindingTimes[aid] ?? "")));
+    const status = this.context?.pluginStatus(pluginId);
+    const runtime = { status: status === "ready" ? "running" : status ?? "unknown", connected: this.clients.has(aid),
+      activePeers: new Set(keys.map(key => key[1])).size, activeSessions: keys.length };
+    if (pluginId === "codex-tunnel") {
+      let native: import("../codex-tunnel/app-server-client").CodexModelSnapshot | undefined;
+      if (status === "ready") {
+        try { native = await this.context?.callPluginAbility?.(pluginId, "agent/model/read", { includeCatalog }, { providerAid: aid, signal: AbortSignal.timeout(9000) }) as typeof native; }
+        catch { /* 未核实的模型保留为空，不把插件名或默认配置当作实际模型。 */ }
+      }
+      return { ...runtime, model: native?.model ?? null, effort: native?.effort ?? null, source: native ? "agent" : "client", native };
+    }
     let config: Record<string, unknown> = {};
     try { config = await this.controlPayload(`/api/plugins/${encodeURIComponent(pluginId)}/config`); }
     catch { /* 无法读取配置时明确展示客户端管理，不猜测模型。 */ }
@@ -3349,9 +3364,7 @@ export class AunPlugin implements Plugin {
     const delegated = pluginId === "personal-assistant" && config.modelProvider !== "openai" && config.modelProvider !== undefined;
     const configured = !desktop && !delegated ? text(config.model) : undefined;
     const model = configured ?? (delegated ? `由 ${text(config.modelPlugin) ?? text(config.modelProvider) ?? "模型来源"} 管理` : desktop ? "由桌面客户端管理（未上报具体模型）" : pluginId === "personal-assistant" ? "模型配置未上报" : "使用 CLI 默认模型（未上报具体模型）");
-    return { status: this.context?.pluginStatus(pluginId) === "ready" ? "running" : this.context?.pluginStatus(pluginId) ?? "unknown",
-      connected: this.clients.has(aid), activePeers: new Set(keys.map(key => key[1])).size, activeSessions: keys.length,
-      model, effort: "由客户端管理（未上报推理强度）", source: configured ? "agent" : "client" };
+    return { ...runtime, model, effort: "由客户端管理（未上报推理强度）", source: configured ? "agent" : "client" };
   }
 
   private async controlPayload(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown, maxBytes = 65536): Promise<Record<string, unknown>> {
