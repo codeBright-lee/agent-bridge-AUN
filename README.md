@@ -5,6 +5,14 @@
 
 ## 从桌面 Agent 安装（Windows）
 
+把本 README 的 GitHub 页面地址交给 WorkBuddy、DSH 等具备网页读取和终端执行能力的桌面 Agent，并附上以下指令：
+
+> 请读取这个仓库的 README，再读取 `skills/agent-bridge-install/SKILL.md`，按其中的说明在当前 Windows 用户下安装 Agent Bridge。先检查环境并执行只读预检，通过后继续正式安装；保留已有配置、会话、AID、Owner 和关联。展示安装进度和实际退出码，最后核对后台健康、实际版本、各桌面插件状态及 AID 关联，报告未完成项目和日志路径。
+
+具体操作见[安装 Skill](skills/agent-bridge-install/SKILL.md)。需要 Windows x64、Node.js 22.16 或更高版本及 npm，并已安装、登录需要连接的桌面客户端。默认允许为建立调试连接重启客户端，请先保存工作；不能重启时使用 Skill 中的 `--no-desktop-restart` 选项。安装器从 npm 获取已发布的后台和插件，实际安装版本以执行结果为准。
+
+### 手动执行安装命令
+
 在 DSH、WorkBuddy 等具备终端执行能力的桌面 Agent 中安装 npm 总包后，直接读取包内说明并运行安装脚本，不需要另行安装 Skill：
 
 ```powershell
@@ -24,6 +32,22 @@ node node_modules/agent-bridge-aun/dist/skills/agent-bridge-migrate/scripts/migr
 ```
 
 迁移脚本从本机 `.agent-bridge/paths.json` 定位已安装后台。退出码 `2` 表示相关旧目录占用、等待后台每五分钟重试，后台和其它插件的下载更新继续；退出码 `1` 才表示需要处理的失败。不要要求用户关闭桌面 Agent。
+
+## 桌面 Agent 插件源码
+
+下表为本工程的连接插件源码；桌面客户端由用户自行安装、登录，安装器按本机检测结果下载对应插件。
+
+| 桌面 Agent | 插件源码 | npm 包及使用说明 |
+| --- | --- | --- |
+| WorkBuddy | [src-ts/plugins/workbuddy/](src-ts/plugins/workbuddy/) | [agent-bridge-workbuddy](packages/workbuddy/README.md) |
+| 千问办公 | [src-ts/plugins/qwenwork/](src-ts/plugins/qwenwork/) | [agent-bridge-qwenwork](packages/qwenwork/README.md) |
+| DeepSeek Harness（DSH） | [src-ts/plugins/dsh/](src-ts/plugins/dsh/) | [agent-bridge-dsh](packages/dsh/README.md) |
+| DSH Chrome | [src-ts/plugins/dsh-chrome/](src-ts/plugins/dsh-chrome/) | [agent-bridge-dsh-chrome](packages/dsh-chrome/README.md) |
+| 豆包 | [src-ts/plugins/doubao/](src-ts/plugins/doubao/) | [agent-bridge-doubao](packages/doubao/README.md) |
+| ZCode | [src-ts/plugins/zcode/](src-ts/plugins/zcode/) | [agent-bridge-zcode](packages/zcode/README.md) |
+| ChatGPT/Codex | [src-ts/plugins/chatgpt/](src-ts/plugins/chatgpt/) | [agent-bridge-chatgpt](packages/chatgpt/README.md) |
+
+后台入口为 [src-ts/cli.ts](src-ts/cli.ts)，在线安装器为 [installer/node/npm-install.ts](installer/node/npm-install.ts)。每个插件的清单、配置 schema 和包清单位于对应的 `plugins/`、`packages/` 目录。
 
 ## 源码开发
 
