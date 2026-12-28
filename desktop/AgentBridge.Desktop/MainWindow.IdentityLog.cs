@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -12,6 +13,7 @@ public partial class MainWindow
 
     private readonly List<IdentityLogEntry> identityNotices = [];
     private readonly Dictionary<string, IdentityLogEntry[]> identityTaskLogs = [];
+    private string[] identityLogLines = [];
 
     private void AppendIdentityLog(string state, string message, bool once = false)
     {
@@ -83,10 +85,23 @@ public partial class MainWindow
             if (color is not null) row.Foreground = Brush.Parse(color);
             rows.Add(row);
         }
+        identityLogLines = rows.Select(row => row.Text!).ToArray();
+        CopyIdentityLog.IsEnabled = rows.Count > 0;
         IdentityProgress.Children.Clear();
         if (rows.Count == 0) IdentityProgress.Children.Add(new TextBlock { Text = "暂无操作记录。", Opacity = 0.65 });
         else IdentityProgress.Children.AddRange(rows);
         if (follow) Dispatcher.UIThread.Post(() => IdentityLogScroll.ScrollToEnd(), DispatcherPriority.Loaded);
+    }
+
+    private async void CopyIdentityLogClicked(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Clipboard is not { } clipboard) throw new InvalidOperationException("当前无法访问剪贴板。");
+            await clipboard.SetTextAsync(string.Join(Environment.NewLine, identityLogLines));
+            Feedback.Text = "身份与归属日志已复制。";
+        }
+        catch (Exception error) { Feedback.Text = "复制日志失败：" + error.Message; }
     }
 
 }

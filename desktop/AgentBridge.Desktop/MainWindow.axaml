@@ -34,7 +34,10 @@
             <Button Content="查看好友申请" Click="ShowFriendRequestsClicked" Margin="0,0,10,8" />
           </WrapPanel>
           <TextBlock Text="全新后台准备完成后自动初始化身份；等待审批时可收起窗口。" Opacity="0.65" TextWrapping="Wrap" />
-          <TextBlock Text="身份与归属操作进度" FontWeight="SemiBold" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="身份与归属操作进度" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" x:Name="CopyIdentityLog" Content="复制日志" Click="CopyIdentityLogClicked" IsEnabled="False" />
+          </Grid>
           <ScrollViewer x:Name="IdentityLogScroll" Height="180" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="IdentityProgress" Spacing="5"><TextBlock Text="暂无操作记录。" Opacity="0.65" /></StackPanel>
           </ScrollViewer>

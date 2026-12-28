@@ -209,6 +209,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             var ownerLines = identityLines.Where(line => line.Contains("开始核验 Owner") || line.Contains("operation-owner-123") || line.Contains("等待 Owner 确认")).ToArray();
             Check(ownerLines.Length == 3 && ownerLines[0].Contains("owner-new.agentid.cn") && ownerLines[1].StartsWith(sentAt.ToString("yyyy-MM-dd HH:mm:ss"))
                 && ownerLines[1].Contains("operation-owner-123") && ownerLines[2].Contains("等待"), "提交、发送凭证与等待按实际时间独立成行");
+            Check(Control<Button>(window, "CopyIdentityLog").IsEnabled, "存在归属事件时提供复制日志操作");
             await window.RefreshAsync();
             Check(IdentityLines(window).SequenceEqual(identityLines), "轮询不重复打印操作日志");
             Check(!target.IsReadOnly, "等待 Owner 确认时仍允许编辑新目标草稿");
