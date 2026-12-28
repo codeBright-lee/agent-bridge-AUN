@@ -72,7 +72,7 @@ test("管理员自身 Owner 转手机时等待旧声明切换，只有双重目�
   assert.equal(current.ownerAid, target); assert.equal(current.ownerRequest.operationId, "owner-op-1");
   assert.deepEqual(current.agents, saved.agents); assert.equal(current.completed, true);
   assert.deepEqual(api.config.allowedPeers, ["friend.agentid.cn", bridge, target]); assert.deepEqual(api.config.allowedAgents, ["doubao"]);
-  assert.deepEqual([...new Set(ui.steps.map(item => item.label))], ["发送通知", "已取得 operation_id", "等待合法 Owner 确认", "已确认"]);
+  assert.deepEqual([...new Set(ui.steps.map(item => item.label))], ["核验归属", "发送通知", "已取得 operation_id", "等待合法 Owner 确认", "已确认"]);
 }));
 
 test("缺失 Owner 可发一次通知并恢复为当前管理员的目标共识", async () => fixture(async ({ service, api, context }) => {
@@ -208,6 +208,25 @@ test("Owner 修复输入只接受一个具体 AID，独立任务接受并校验�
   await tasks.work(started.id, async (operation: string, input: any) => { assert.equal(operation, "owner-repair"); assert.equal(input.ownerAid, target); return {}; });
   assert.equal((await tasks.get(started.id)).status, "completed");
   await assert.rejects(tasks.start("unsupported", {}), /操作|任务/);
+}));
+
+test("Owner 任务按实际时间保留被替换的步骤及最终失败", async () => fixture(async ({ context, log }) => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const tasks = new DesktopTasks(context, log, async () => {});
+  const started = await tasks.start("owner-repair", { ownerAid: target });
+  await tasks.work(started.id, async (_operation, _input, ui) => {
+    ui.progress({ id: "send", label: "发送", status: "running", detail: "正在发送" });
+    ui.status("正在发送");
+    ui.progress({ id: "send", label: "发送", status: "done", detail: "已发送" });
+    throw new Error("核验失败");
+  });
+  const record = await readJson<any>(join(tasks.directory(started.id), "status.json"));
+  assert.deepEqual(record.task.events?.slice(1).map(({ state, message }: { state: string; message: string }) => [state, message]), [
+    ["waiting", "正在发送"], ["success", "已发送"], ["error", "核验失败"],
+  ]);
+  assert.ok(record.task.events.every(({ at }: { at: number }, index: number, events: { at: number }[]) => Number.isSafeInteger(at)
+    && at > 0 && (index === 0 || at >= events[index - 1].at)));
+  assert.equal(record.task.steps.length, 1, "原步骤摘要保持兼容");
 }));
 
 

@@ -60,10 +60,22 @@ public partial class MainWindow : Window
 
     private async Task ExecuteAsync(Func<Task> action, bool background = false)
     {
-        if (busy || desktopUpdateBusy) { if (!background) Feedback.Text = "上一项操作仍在处理，请稍候。"; return; }
+        if (busy || desktopUpdateBusy)
+        {
+            if (!background)
+            {
+                Feedback.Text = "上一项操作仍在处理，请稍候。";
+                if (Pages.SelectedIndex == 0) AppendIdentityLog("waiting", Feedback.Text, once: true);
+            }
+            return;
+        }
         busy = true; mutating = !background; if (mutating) SetActions(false);
         try { await action(); }
-        catch (Exception error) { Feedback.Text = error.Message; ProgressText.Text = error.ToString(); if (Pages.SelectedIndex == 0) IdentityProgress.Text = error.Message; }
+        catch (Exception error)
+        {
+            Feedback.Text = error.Message; ProgressText.Text = error.ToString();
+            if (Pages.SelectedIndex == 0) AppendIdentityLog("error", error.Message, once: background);
+        }
         finally { busy = false; mutating = false; SetActions(taskId is null); }
     }
 
@@ -119,9 +131,7 @@ public partial class MainWindow : Window
         var message = Text(task, "message") ?? "任务处理中。";
         ProgressText.Text = message + "\n" + string.Join("\n", (task["steps"] as JsonArray ?? []).OfType<JsonObject>().Select(step => $"{Text(step, "label") ?? Text(step, "id")}：{Text(step, "status")} · {Text(step, "detail")}\n{Text(step, "error")}"));
         if (!string.IsNullOrEmpty(Text(task, "error"))) ProgressText.Text += "\n" + Text(task, "error");
-        IdentityProgress.Text = ProgressText.Text
-            + (Text(task, "operation_id") is { Length: > 0 } operation ? "\n操作凭证：" + operation : "")
-            + (Text(task, "notificationStatus") is { Length: > 0 } notification ? "\n通知：" + notification : "");
+        UpdateIdentityLog(task);
         taskId = state is "running" or "pending" or "cancelling" ? Text(task, "id") : null;
         Feedback.Text = message;
         SetActions(taskId is null && !mutating);
@@ -131,6 +141,7 @@ public partial class MainWindow : Window
     {
         if (taskId is not null) throw new InvalidOperationException("当前任务尚未结束，请先查看进度。");
         Feedback.Text = operation == "setup" ? "正在准备后台安装任务…" : "正在提交身份与接入任务…";
+        if (operation is "setup" or "onboard") AppendIdentityLog("waiting", Feedback.Text);
         var data = await client.RunAsync(operation, request, TimeSpan.FromMinutes(2));
         if (data["task"] is not JsonObject task) throw new InvalidOperationException("CLI 未返回任务凭证，请刷新状态核对，不要重复提交。");
         UpdateTask(task); Pages.SelectedIndex = operation is "agent-connect" or "agent-test" || operation == "onboard" && request["agents"] is JsonObject { Count: > 0 } ? 1 : 0;

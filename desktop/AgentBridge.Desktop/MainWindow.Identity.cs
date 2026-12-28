@@ -77,9 +77,11 @@ public partial class MainWindow
 
     private async void OwnerRepairClicked(object? sender, RoutedEventArgs e) => await ExecuteAsync(async () =>
     {
-        if (!Flag(status, "ownerEditable")) throw new InvalidOperationException("后台尚未确认此身份允许修复 Owner，请先刷新状态核对。");
+        var aid = Text(status, "bridgeAid");
         var target = OwnerRepairAid.Text?.Trim();
-        if (string.IsNullOrEmpty(target)) target = Text(status, "bridgeAid");
+        if (string.IsNullOrEmpty(target)) target = aid;
+        AppendIdentityLog("waiting", $"开始核验 Owner 归属：{aid ?? "未取得桥接 AID"} → {target ?? "未取得目标 AID"}。");
+        if (!Flag(status, "ownerEditable")) throw new InvalidOperationException("后台尚未确认此身份允许修复 Owner，请先刷新状态核对。");
         if (string.IsNullOrEmpty(target)) throw new InvalidOperationException("尚无桥接身份，请先初始化。");
         var original = status["ownerRepair"] is JsonObject record ? Text(record, "ownerAid") : Text(status, "ownerAid");
         if (Flag(status, "ownerTargetLocked") && target != original)
@@ -101,9 +103,9 @@ public partial class MainWindow
             {
                 var data = await client.RunAsync("task", new JsonObject { ["taskId"] = savedId });
                 if (data["task"] is JsonObject task) UpdateTask(task);
-                else IdentityProgress.Text = "已有自动初始化提交记录，但尚未取得任务状态。请刷新核对，不会重复提交。";
+                else AppendIdentityLog("waiting", "已有自动初始化提交记录，但尚未取得任务状态。请刷新核对，不会重复提交。", once: true);
             }
-            else if (string.IsNullOrEmpty(savedId)) IdentityProgress.Text = "自动初始化提交结果尚未确认，请刷新核对原任务；不会自动重复提交。";
+            else if (string.IsNullOrEmpty(savedId)) AppendIdentityLog("waiting", "自动初始化提交结果尚未确认，请刷新核对原任务；不会自动重复提交。", once: true);
             return;
         }
         if (status["task"] is JsonObject previous && Text(previous, "operation") == "onboard") return;
@@ -115,6 +117,7 @@ public partial class MainWindow
         {
             await file.WriteAsync(Encoding.UTF8.GetBytes("{\"submitted\":true}")); file.Flush(true);
         }
+        AppendIdentityLog("waiting", "正在提交自动初始化任务…");
         var dataResult = await client.RunAsync("onboard", new JsonObject { ["agents"] = new JsonObject(), ["autoDiscover"] = true, ["identitiesOnly"] = true, ["noDesktopRestart"] = true }, TimeSpan.FromMinutes(2));
         if (dataResult["task"] is not JsonObject result) throw new InvalidOperationException("自动初始化未返回任务凭证，请刷新核对，不要重复提交。");
         var receiptResult = new JsonObject { ["submitted"] = true, ["taskId"] = Text(result, "id") };

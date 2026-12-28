@@ -6,7 +6,17 @@ import { SetupStep, Wizard } from "./automatic";
 import { Journal, Paths, readJson, run, saveJson, systemExe } from "./common";
 import { WindowsBridge } from "./windows";
 
-export interface Task { id: string; operation?: DesktopOperation; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; }
+interface TaskEvent { at: number; state: "waiting" | "success" | "error" | "info"; message: string; }
+export interface Task { id: string; operation?: DesktopOperation; status: "running" | "completed" | "failed" | "cancelled"; message: string; steps: SetupStep[]; error?: string; events?: TaskEvent[]; }
+function appendEvent(task: Task, state: TaskEvent["state"], message: string): void {
+  const text = message.trim();
+  if (!text) return;
+  const events = task.events ??= [];
+  const entry = text.length > 1500 ? text.slice(0, 1500) + "…" : text;
+  if (events.at(-1)?.state === state && events.at(-1)?.message === entry) return;
+  events.push({ at: Date.now(), state, message: entry });
+  if (events.length > 100) events.shift();
+}
 const operations = ["setup", "setup-agent", "plugin-update", "onboard", "owner-repair", "agent-connect", "agent-test"] as const;
 export type DesktopOperation = typeof operations[number];
 interface RecordFile { task: Task; operation: DesktopOperation; pid?: number; createdAt: number; processCreated?: string; processCommand?: string; }
@@ -29,6 +39,7 @@ export class DesktopTasks {
     const value = await readJson<RecordFile>(join(this.directory(id), "status.json"));
     if (value?.task?.id !== id || !["running", "completed", "failed", "cancelled"].includes(value.task.status) || !Array.isArray(value.task.steps) || !operations.includes(value.operation) || !Number.isFinite(value.createdAt)) throw new Error("桌面任务记录无效。");
     if (value.task.operation !== undefined && value.task.operation !== value.operation) throw new Error("桌面任务操作记录不一致。");
+    if (!Array.isArray(value.task.events)) delete value.task.events;
     value.task.operation = value.operation;
     return value;
   }
@@ -116,6 +127,7 @@ export class DesktopTasks {
     const record = await this.record(id);
     if (record.task.status === "running" && (record.pid !== undefined ? !await this.ownerAlive(record) : Date.now() - record.createdAt > 60_000)) {
       record.task.status = "failed"; record.task.error = "任务进程已退出，已有后台与身份进度保留，可重新执行。"; record.task.message = record.task.error;
+      if (record.task.events) appendEvent(record.task, "error", record.task.error);
       await saveJson(join(this.directory(id), "status.json"), record); await this.release(id);
     }
     return record.task;
@@ -134,16 +146,19 @@ export class DesktopTasks {
     if (!operations.includes(operation)) throw new Error("不支持的桌面任务操作。");
     const id = randomUUID(); await this.lock(id);
     const directory = this.directory(id), task: Task = { id, operation, status: "running", message: "等待独立 Windows 任务开始。", steps: [] };
+    const createdAt = Date.now();
+    appendEvent(task, "waiting", task.message);
     try {
       await mkdir(directory, { recursive: true });
       await saveJson(join(directory, "input.json"), { operation, input });
-      await saveJson(join(directory, "status.json"), { task, operation, createdAt: Date.now() });
+      await saveJson(join(directory, "status.json"), { task, operation, createdAt });
       await saveJson(join(this.root, "latest.json"), { taskId: id });
       if (this.launch) await this.launch(id); else await this.schedule(id);
       return task;
     } catch (error) {
       task.status = "failed"; task.error = String(error); task.message = "独立任务启动失败。";
-      await saveJson(join(directory, "status.json"), { task, operation, createdAt: Date.now() }); await this.release(id); throw error;
+      appendEvent(task, "error", `${task.message} ${task.error}`);
+      await saveJson(join(directory, "status.json"), { task, operation, createdAt }); await this.release(id); throw error;
     }
   }
   private async schedule(id: string): Promise<void> {
@@ -201,8 +216,18 @@ export class DesktopTasks {
     };
     const wizard: Wizard = {
       signal: controller.signal,
-      status: message => { record.task.message = message; persist(); },
-      progress: step => { const index = record.task.steps.findIndex(item => item.id === step.id); if (index < 0) record.task.steps.push(step); else record.task.steps[index] = step; record.task.message = step.detail; persist(); },
+      status: message => {
+        if (record.task.message === message) return;
+        record.task.message = message; appendEvent(record.task, "waiting", message); persist();
+      },
+      progress: step => {
+        const index = record.task.steps.findIndex(item => item.id === step.id);
+        if (index < 0) record.task.steps.push(step); else record.task.steps[index] = step;
+        record.task.message = step.detail;
+        const state = step.status === "failed" ? "error" : step.status === "done" ? "success" : step.status === "pending" || step.status === "running" ? "waiting" : "info";
+        appendEvent(record.task, state, step.error && step.error !== step.detail ? `${step.detail}；${step.error}` : step.detail);
+        persist();
+      },
       async ask(_message, initial) { return initial ?? ""; },
       async identity(initial) { return { bridgeAid: initial.bridgeAid, ownerAid: initial.ownerAid }; },
     };
@@ -216,9 +241,11 @@ export class DesktopTasks {
       record.task.status = existsSync(cancellation) ? "cancelled" : "completed";
       const resultMessage = result && typeof result === "object" && "message" in result && typeof result.message === "string" ? result.message.trim().slice(0, 2000) : "";
       record.task.message = record.task.status === "completed" ? resultMessage || "任务完成。" : "已在安全边界取消，后台和身份进度保留。";
+      appendEvent(record.task, record.task.status === "completed" ? "success" : "info", record.task.message);
     } catch (error) {
       record.task.status = existsSync(cancellation) || controller.signal.aborted ? "cancelled" : "failed";
       record.task.error = error instanceof Error ? error.message : String(error); record.task.message = record.task.error;
+      appendEvent(record.task, record.task.status === "failed" ? "error" : "info", record.task.message);
       this.log.error(error);
     } finally { clearInterval(timer); persist(); await rm(claim, { force: true }); await this.release(id); }
   }

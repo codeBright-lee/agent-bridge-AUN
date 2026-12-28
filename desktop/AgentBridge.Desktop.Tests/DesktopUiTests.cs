@@ -134,7 +134,7 @@ if(['status','ensure-running'].includes(operation))data={installed:true,running:
 if(operation==='scan')data={agents:state.agents??[]};
 if(operation==='setup'){state.task=active('setup');data={task:state.task};}
 if(operation==='onboard'){state.task=active('onboard');data={task:state.task};}
-if(operation==='owner-repair'){state.task={...active('owner-repair'),message:'已发送通知，等待 Owner 确认',operation_id:'operation-owner-123',notificationStatus:'已通知',steps:[{id:'repair',label:'归属修复',status:'running',detail:'等待确认 operation_id=operation-owner-123'}]};data={task:state.task};}
+if(operation==='owner-repair'){const at=Date.now();state.task={...active('owner-repair'),message:'已发送通知，等待 Owner 确认',events:[{at,state:'success',message:'已发送通知 operation_id=operation-owner-123'},{at:at+1,state:'waiting',message:'等待 Owner 确认'}]};data={task:state.task};}
 if(operation==='task')data={task:state.task};
 fs.writeFileSync(file,JSON.stringify(state));
 console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
@@ -144,6 +144,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             async Task<JsonObject> State() => JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
             JsonObject[] Calls(string operation) => File.Exists(Path.Combine(root, "calls.jsonl"))
                 ? File.ReadAllLines(Path.Combine(root, "calls.jsonl")).Select(line => JsonNode.Parse(line)!.AsObject()).Where(item => item["operation"]!.GetValue<string>() == operation).ToArray() : [];
+            string[] IdentityLines(MainWindow window) => Control<StackPanel>(window, "IdentityProgress").Children.OfType<SelectableTextBlock>().Select(row => row.Text!).ToArray();
             MainWindow Window(string install = "install")
             {
                 Directory.CreateDirectory(Path.Combine(root, install));
@@ -203,7 +204,13 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             await Click(window, "OwnerRepairClicked");
             Check(Calls("owner-repair").Single()["input"]!["ownerAid"]!.GetValue<string>() == "owner-new.agentid.cn", "修复提交明确目标Owner");
             Check(Control<TabControl>(window, "Pages").SelectedIndex == 0, "归属修复保持在第1页");
-            Check(Control<TextBox>(window, "IdentityProgress").Text!.Contains("operation-owner-123") && Control<TextBox>(window, "IdentityProgress").Text!.Contains("等待"), "第1页显示修复凭证与等待确认");
+            var identityLines = IdentityLines(window);
+            var sentAt = DateTimeOffset.FromUnixTimeMilliseconds((await State())["task"]!["events"]![0]!["at"]!.GetValue<long>()).ToLocalTime();
+            var ownerLines = identityLines.Where(line => line.Contains("开始核验 Owner") || line.Contains("operation-owner-123") || line.Contains("等待 Owner 确认")).ToArray();
+            Check(ownerLines.Length == 3 && ownerLines[0].Contains("owner-new.agentid.cn") && ownerLines[1].StartsWith(sentAt.ToString("yyyy-MM-dd HH:mm:ss"))
+                && ownerLines[1].Contains("operation-owner-123") && ownerLines[2].Contains("等待"), "提交、发送凭证与等待按实际时间独立成行");
+            await window.RefreshAsync();
+            Check(IdentityLines(window).SequenceEqual(identityLines), "轮询不重复打印操作日志");
             Check(!target.IsReadOnly, "等待 Owner 确认时仍允许编辑新目标草稿");
             current = await State(); current["ownerAid"] = "owner-new.agentid.cn"; current["ownershipStatus"] = "single_sided";
             current["ownerTargetLocked"] = true;
@@ -225,14 +232,16 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             var repairCalls = Calls("owner-repair").Length;
             await Click(repairResumed, "OwnerRepairClicked");
             Check(Calls("owner-repair").Length == repairCalls && Control<TextBlock>(repairResumed, "Feedback").Text!.Contains("原目标"), "新草稿与原申请不同时说明原因，不偷偷提交旧 Owner");
+            await repairResumed.RefreshAsync();
+            Check(IdentityLines(repairResumed).Any(line => line.Contains("失败") && line.Contains("原目标")), "提交错误作为独立日志保留，不被刷新覆盖");
             Check(resumedTarget.Text == "other-owner.agentid.cn", "提交受限后仍保留新目标草稿");
             resumedTarget.Text = "owner-new.agentid.cn"; await Task.Yield();
             await Click(repairResumed, "OwnerRepairClicked");
             Check(Calls("owner-repair").Last()["input"]!["ownerAid"]!.GetValue<string>() == "owner-new.agentid.cn", "继续查询只提交记录中的原目标");
             target.Text = ""; await Task.Yield();
-            current = await State(); current["ownerAid"] = "owner-new.agentid.cn"; current["task"]!["status"] = "completed"; current["task"]!["message"] = "Owner 修复成功"; await Save(current);
+            current = await State(); current["ownerAid"] = "owner-new.agentid.cn"; current["task"]!["status"] = "completed"; current["task"]!["message"] = "Owner 修复成功"; current["task"]!.AsObject().Remove("events"); await Save(current);
             await window.RefreshAsync();
-            Check(Control<TextBox>(window, "IdentityProgress").Text!.Contains("修复成功"), "第1页直接显示修复完成");
+            Check(IdentityLines(window).Any(line => line.StartsWith("时间未记录") && line.Contains("修复成功")), "旧任务继续显示结果，不补造时间");
             await window.RefreshAsync();
             Check(target.Text == "", "原任务完成后的连续刷新仍保留清空的 Owner 草稿");
             Check(Calls("onboard").Length == 1, "已有身份刷新绝不自动变更");

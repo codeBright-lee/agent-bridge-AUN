@@ -97,6 +97,7 @@ export class DesktopOwner {
     const aid = await this.manager(); ownerAid ||= aid; await this.onboarding(aid);
     let record = await this.record();
     let data = await this.snapshot(aid, ownerAid, ui);
+    this.step(ui, "owner-snapshot", "核验归属", "preserved", `当前已确认 Owner：${data.ownership.owner_aid ?? "无"}；目标 Owner：${ownerAid}。`);
     const replace = record?.aid === aid && record.ownerAid !== ownerAid && (this.unlocked(data) || record.stage === "confirmed" && this.confirmed(data, aid));
     if (record && (record.aid !== aid || record.ownerAid !== ownerAid) && record.stage !== "confirmed" && !replace) throw new Error("已有其他管理员或目标的 Owner 修复意图，必须先核对原请求，未发送新通知。");
     if (this.confirmed(data, ownerAid)) {

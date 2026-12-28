@@ -35,7 +35,9 @@
           </WrapPanel>
           <TextBlock Text="全新后台准备完成后自动初始化身份；等待审批时可收起窗口。" Opacity="0.65" TextWrapping="Wrap" />
           <TextBlock Text="身份与归属操作进度" FontWeight="SemiBold" />
-          <TextBox x:Name="IdentityProgress" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="110" />
+          <ScrollViewer x:Name="IdentityLogScroll" Height="180" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="IdentityProgress" Spacing="5"><TextBlock Text="暂无操作记录。" Opacity="0.65" /></StackPanel>
+          </ScrollViewer>
         </StackPanel></ScrollViewer>
       </TabItem>
       <TabItem Header="桌面 Agent">
