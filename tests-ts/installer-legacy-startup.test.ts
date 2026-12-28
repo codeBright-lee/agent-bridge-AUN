@@ -43,6 +43,23 @@ test("历史 PowerShell 任务按后台归属迁移，不依赖或执行旧脚�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("升级时使用临时宿主仍认可安装目录中的 Bridge 启动任务", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-host-path-"));
+  try {
+    const context = paths(join(root, "Local", "agent-bridge-aun"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local") });
+    const temporaryHost = join(root, "npm-cache", "windows-host.exe");
+    const entry = `"${context.node}" "${join(context.install, "node", "entry.js")}" daemon`;
+    const content = `<Task><Actions><Exec><Command>${context.host}</Command><Arguments>run-hidden ${entry}</Arguments></Exec></Actions></Task>`;
+    const bridge = new WindowsBridge(context, new Journal(context), undefined, temporaryHost);
+    assert.doesNotThrow(() => bridge.assertTask(content));
+    const calls: string[] = [];
+    t.mock.method(common, "run", async (file: string) => { calls.push(file); return "[]"; });
+    assert.deepEqual(await bridge.processes(), []);
+    assert.deepEqual(calls, [temporaryHost], "本次操作使用临时工具，不改变持久启动入口");
+    assert.throws(() => bridge.assertTask(content.replace(context.host, temporaryHost)), /未修改或删除/, "临时工具不能被登记为长期启动任务");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("旧 PowerShell 任务迁移后只用原生宿主和 Node 启动维护入口", async t => {
   const root = await mkdtemp(join(tmpdir(), "bridge-startup-migration-"));
   t.after(() => rm(root, { recursive: true, force: true }));

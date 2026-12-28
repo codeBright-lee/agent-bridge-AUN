@@ -25,7 +25,7 @@ export function decodeTaskXml(encoded: string): string {
 }
 
 export class WindowsBridge {
-  constructor(readonly context: Paths, readonly log: Journal, readonly signal?: AbortSignal) {}
+  constructor(readonly context: Paths, readonly log: Journal, readonly signal?: AbortSignal, readonly nativeHost = context.host) {}
   async syncMaintenance(source = __dirname): Promise<void> {
     const target = join(this.context.install, "node");
     if (normalize(source) === normalize(target)) return;
@@ -58,7 +58,7 @@ export class WindowsBridge {
   async backendStopped(): Promise<boolean> { return (await readJson<any>(this.controlFile(), undefined))?.stopped === true; }
   async processes(): Promise<Array<WindowsProcess & { cli: string }>> {
     const result: Array<WindowsProcess & { cli: string }> = [];
-    for (const process of JSON.parse(await run(this.context.host, ["processes"])) as WindowsProcess[]) {
+    for (const process of JSON.parse(await run(this.nativeHost, ["processes"])) as WindowsProcess[]) {
       const cli = bridgeCli(process.command);
       if (!cli) continue;
       const metadata = await readJson<any>(resolve(cli, "..", "..", "..", "package.json"), {});
@@ -154,7 +154,7 @@ export class WindowsBridge {
       try { await run(systemExe("schtasks.exe"), commands[index]); }
       catch (error) {
         this.log.error(error); this.log.write("批量修改登录启动任务需要 Windows 管理员授权，等待一次 UAC 确认。");
-        await run(this.context.host, ["task-admin-batch", ...commands.slice(index).flatMap((args, offset) => offset ? ["--next", ...args] : args)], 15 * 60_000);
+        await run(this.nativeHost, ["task-admin-batch", ...commands.slice(index).flatMap((args, offset) => offset ? ["--next", ...args] : args)], 15 * 60_000);
         return;
       }
     }
@@ -164,7 +164,7 @@ export class WindowsBridge {
     const current = await this.taskXml(); if (current) this.assertTask(current);
     const previous = await this.taskXml("mab");
     if (previous) this.assertTask(previous, "mab");
-    const sid = (await run(this.context.host, ["sid"])).trim();
+    const sid = (await run(this.nativeHost, ["sid"])).trim();
     if (!/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("无法确认 Windows 用户 SID，未登记启动任务。");
     await mkdir(this.context.temp, { recursive: true });
     const file = join(this.context.temp, `aba-task-${randomUUID()}.xml`);
@@ -197,7 +197,7 @@ export class WindowsBridge {
     for (const old of processes) {
       const deadline = Date.now() + (old.pid === address?.pid ? 30_000 : 0);
       while (Date.now() < deadline && (await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await pause(300);
-      if ((await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await run(this.context.host, ["stop", String(old.pid), old.created, old.exe, old.command]);
+      if ((await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await run(this.nativeHost, ["stop", String(old.pid), old.created, old.exe, old.command]);
       this.log.write(`后台已停止：PID=${old.pid}；${old.cli}`);
     }
     if (removeTask) await this.changeTasks([
@@ -311,7 +311,7 @@ export class WindowsBridge {
       throw error;
     }
   }
-  async addPath(prefix: string): Promise<void> { await run(this.context.host, ["path-add", prefix]); }
+  async addPath(prefix: string): Promise<void> { await run(this.nativeHost, ["path-add", prefix]); }
   private async packages(): Promise<string[]> {
     const roots = new Set([join(process.env.APPDATA ?? "", "npm", "node_modules")]);
     const known = await readJson<any>(join(this.context.user, "paths.json"), {});
@@ -443,7 +443,7 @@ export class WindowsBridge {
       while (directory !== dirname(directory)) { if (product.pattern.test(basename(directory))) { roots.push(directory); break; } directory = dirname(directory); }
       roots.push(dirname(resolve(configured)));
     }
-    const apps = JSON.parse(await run(this.context.host, ["applications"])) as Array<{ DisplayName?: string; InstallLocation?: string; DisplayIcon?: string }>;
+    const apps = JSON.parse(await run(this.nativeHost, ["applications"])) as Array<{ DisplayName?: string; InstallLocation?: string; DisplayIcon?: string }>;
     for (const app of apps) if (product.pattern.test(app.DisplayName ?? "")) {
       if (app.InstallLocation) roots.push(app.InstallLocation.replace(/^"|"$/g, ""));
       if (app.DisplayIcon) roots.push(dirname(app.DisplayIcon.replace(/,\s*-?\d+$/, "").replace(/^"|"$/g, "")));

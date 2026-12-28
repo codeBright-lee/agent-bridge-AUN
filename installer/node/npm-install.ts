@@ -233,7 +233,7 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
 export async function installNpmBackend(context: Paths, source: string, options: ReturnType<typeof npmInstallOptions>, log: Journal, wizard: Wizard) {
   await checkSetupProgress(context, options);
   const metadata = await checkNpmInstall(context, source, options.ownerAid, options.bridgeAid);
-  const recovery = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log);
+  const recovery = new WindowsBridge(context, log, undefined, join(source, "windows-host.exe"));
   await restoreMsiUpgrade(context);
   wizard.progress({ id: "backend", label: "1. 安装准备", status: "running", detail: "正在从 npm 下载后台和生产依赖，原安装保留。" });
   wizard.status("正在从 npm 下载后台和生产依赖。首次安装需要联网，请等待下载完成。");
@@ -273,7 +273,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
     }
     await saveJson(join(download.directory, "bundle.json"), { ...metadata, version: download.version, nodeVersion: process.versions.node, packaging: msi ? "msi-online" : "script", downloadSource: "npm" });
     wizard.status(`后台 ${download.version} 下载并校验完成，正在启动并核验健康状态。`);
-    const worker = new WindowsBridge({ ...context, host: join(source, "windows-host.exe") }, log, wizard.signal);
+    const worker = new WindowsBridge(context, log, wizard.signal, join(source, "windows-host.exe"));
     switching = true;
     const api = await switchNpmPayload(context, download.directory, worker, !options.noAutostart, recovery, async api => {
       await ensureDefaultPlugins(api, wizard);
