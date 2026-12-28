@@ -151,6 +151,7 @@ function Invoke-BridgeMsiUninstall {
     $executable = if ($env:WINDIR) { Join-Path $env:WINDIR 'System32\msiexec.exe' } else { 'msiexec.exe' }
     $process = Start-Process -FilePath $executable -ArgumentList $arguments -Wait -PassThru
     if ($process.ExitCode -notin @(0, 3010)) { throw "Windows Installer 卸载未完成，退出码：$($process.ExitCode)。程序文件由 MSI 保留以便重试。" }
+    if ($process.ExitCode -eq 3010) { Write-Output 'Windows Installer 卸载成功，需要重启 Windows 完成清理（3010）。' }
     Write-Output 'Windows Installer 已卸载本工程程序文件。'
 }
 

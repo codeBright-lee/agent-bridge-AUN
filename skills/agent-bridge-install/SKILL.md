@@ -42,6 +42,8 @@ npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npm
 
 默认停止后台并卸载本工程程序，保留配置、会话、AID 私钥和用户数据。卸载后核对数据仍在。只有用户明确要求时才加 `--remove-data=1` 或 `--remove-bindings=1`；MSI 程序文件由 Windows Installer 卸载。
 
+若输出 Windows Installer 状态 `3010`，应报告“卸载成功，需要重启 Windows 完成清理”，不要主动重启电脑。
+
 ## 限制
 
 - 文本以外无需复制其它文件；所有维护功能由 npm 包主 CLI 提供。

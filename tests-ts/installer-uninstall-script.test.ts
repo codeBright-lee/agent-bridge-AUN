@@ -38,6 +38,7 @@ $env:AGENT_BRIDGE_STATE_DIR = Join-Path $env:USERPROFILE '.agent-bridge/state'
 $install = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun'
 $global:fixtureMsi = $null
 $global:fixtureStarted = @()
+$global:fixtureMsiExitCode = 0
 function Get-Command { return $null }
 function Get-CimInstance { return @() }
 function Get-ScheduledTask { return $null }
@@ -52,7 +53,7 @@ function Start-Process {
   param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru)
   if (-not $Wait -or -not $PassThru) { throw '未等待 MSI 卸载完成。' }
   $global:fixtureStarted += [pscustomobject]@{ FilePath = $FilePath; Arguments = @($ArgumentList) }
-  return [pscustomobject]@{ ExitCode = 0 }
+  return [pscustomobject]@{ ExitCode = $global:fixtureMsiExitCode }
 }
 function Write-Fixture {
   Remove-Item -LiteralPath (Join-Path $install 'install-source.json') -Force -ErrorAction SilentlyContinue
@@ -113,6 +114,9 @@ foreach ($value in @('/x', $global:fixtureMsi.ProductCode, 'BRIDGE_REMOVE_DATA=1
   if (-not $arguments.Contains($value)) { throw ('MSI 卸载遗漏参数：' + $value) }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $install 'runtime/node.exe'))) { throw '脚本手删了 MSI 运行时。' }
+$global:fixtureMsiExitCode = 3010
+$reboot = & '${script}' | Out-String
+if (-not $reboot.Contains('需要重启 Windows') -or -not $reboot.Contains('3010')) { throw 'MSI 卸载需要重启时未报告状态。' }
 $global:fixtureMsi = $null
 . '${script}' -LibraryOnly
 foreach ($directoryName in @('agent-bridge-aun', 'mu-agent-bridge')) {
