@@ -10,6 +10,10 @@ namespace AgentBridge.Desktop;
 
 public partial class MainWindow
 {
+    private static readonly IBrush[] CallIdentityColors =
+        [Brush.Parse("#4761A5FA"), Brush.Parse("#4748C990"), Brush.Parse("#47EAB42D"), Brush.Parse("#47D18AE5"),
+         Brush.Parse("#47EF7957"), Brush.Parse("#474FCBD9"), Brush.Parse("#47DC718E"), Brush.Parse("#47A3B74D"),
+         Brush.Parse("#4787A2DF"), Brush.Parse("#47F49B43"), Brush.Parse("#47A67AE9"), Brush.Parse("#474ABDAB")];
     private JsonArray? renderedCalls;
     private bool callsLoaded;
     private bool callsLoading;
@@ -47,11 +51,18 @@ public partial class MainWindow
                 foreach (var call in records.OfType<JsonObject>())
                 {
                     var row = new Grid { ColumnDefinitions = new ColumnDefinitions("160,210,210,230,230,85,90,80,90"), ColumnSpacing = 8, MinHeight = 76, Margin = new Thickness(8, 0) };
+                    row.Background = TableRowBackground(CallRows.Children.Count);
                     var (source, target) = CallEndpoints(call);
                     var cells = new[] { CallTime(call["startedAt"]), source, target, Text(call, "requestPreview") ?? "—", Text(call, "responsePreview") ?? "—", CallState(call), CallDuration(call), CallCredits(call) };
                     for (var column = 0; column < cells.Length; column++)
                     {
                         var cell = new TextBlock { Text = cells[column], TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 3, VerticalAlignment = VerticalAlignment.Center };
+                        if (column is 1 or 2 && cells[column] != "未记录")
+                        {
+                            cell.Background = CallIdentityColor(cells[column]);
+                            cell.Padding = new Thickness(6, 4);
+                            cell.HorizontalAlignment = HorizontalAlignment.Left;
+                        }
                         ToolTip.SetTip(cell, cells[column]);
                         Grid.SetColumn(cell, column); row.Children.Add(cell);
                     }
@@ -145,6 +156,13 @@ public partial class MainWindow
         var peer = Text(call, "peerAid") ?? "未记录";
         var target = Text(call, "executionPluginId") ?? Text(call, "pluginId") ?? agent;
         return Text(call, "direction") switch { "inbound" => (peer, agent == "未记录" ? target : agent), "outbound" => (agent, peer), "local" => (Text(call, "peerAid") ?? "本机", target), _ => ("未记录", "未记录") };
+    }
+
+    private static IBrush CallIdentityColor(string identity)
+    {
+        uint index = 0;
+        foreach (var character in identity) index = unchecked(index * 31 + char.ToUpperInvariant(character));
+        return CallIdentityColors[index % CallIdentityColors.Length];
     }
 
     private static string CallState(JsonObject call) => Text(call, "status") switch { "running" => "进行中", "completed" => "已完成", "failed" => "失败", "waiting" => "等待中", _ => "未知" };

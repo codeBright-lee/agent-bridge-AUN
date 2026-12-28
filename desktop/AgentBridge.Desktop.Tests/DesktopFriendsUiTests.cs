@@ -1,8 +1,11 @@
 using AgentBridge.Desktop;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Reflection;
 using System.Text.Json.Nodes;
 
@@ -29,6 +32,7 @@ if(operation==='friends-invite'){
  console.log(JSON.stringify({protocolVersion:1,ok:true,data:invite}));return;
 }
 if(operation==='friends-mobile-decide'){
+ if(state.failDecision===input.requestId){console.log(JSON.stringify({protocolVersion:1,ok:false,message:'审批通道离线'}));process.exit(1);}
  const agent=state.agents.find(agent=>agent.aid===input.aid),request=agent?.requests.find(request=>request.id===input.requestId);
  if(!agent?.canApprove||!request||agent.ownerAid!==input.ownerAid||request.peer!==input.peerAid||request.state!=='pending'||request.expiresAt<=Date.now())throw Error('申请或归属已变化');
  request.state=input.decision==='approve'?'approved':'rejected';
@@ -38,6 +42,8 @@ if(operation==='friends-mobile-decide'){
 }
 console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}}));
 """);
+        var theme = new FluentTheme();
+        Application.Current!.Styles.Add(theme);
         var window = new MainWindow(new BridgeLocation(root, node, entry));
         ((DispatcherTimer)Field(window, "refresh")!).Stop();
         var notices = new List<IReadOnlyList<FriendRequestNotice>>();
@@ -49,35 +55,48 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
         async Task Save(JsonObject value) => await File.WriteAllTextAsync(statePath, value.ToJsonString());
         JsonObject Read() => JsonNode.Parse(File.ReadAllText(statePath))!.AsObject();
         JsonObject[] Calls(string operation) => File.ReadAllLines(Path.Combine(root, "calls.jsonl")).Select(line => JsonNode.Parse(line)!.AsObject()).Where(item => item["operation"]!.GetValue<string>() == operation).ToArray();
-        JsonObject Request(string id, string peer, long expiry, string state = "pending") => new() { ["id"] = id, ["peer"] = peer, ["state"] = state, ["createdAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["expiresAt"] = expiry };
+        JsonObject Request(string id, string peer, long expiry, string state = "pending", long? createdAt = null) => new() { ["id"] = id, ["peer"] = peer, ["state"] = state, ["createdAt"] = createdAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["expiresAt"] = expiry };
         var future = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds();
         try
         {
             Check(window.GetType().GetMethod("DecideFriendRequestAsync") is not null, "页面和托盘须共用带原申请核验的审批入口");
-            var reversePending = Request("done-a", "done-a.agentid.cn", future, "approved");
+            var reversePending = Request("done-a", "done-a.agentid.cn", future, "approved", createdAt: 9000);
             reversePending["reciprocal"] = new JsonObject { ["inviteId"] = "reverse-invite-a", ["state"] = "pending", ["expiresAt"] = future };
             await Save(new JsonObject { ["agents"] = new JsonArray
             {
                 new JsonObject { ["aid"] = "agent-a.agentid.cn", ["pluginId"] = "doubao", ["label"] = "豆包", ["ownerAid"] = "owner-a.agentid.cn", ["canApprove"] = true, ["allowInternalContacts"] = true, ["allowExternalContacts"] = false, ["allowAllContacts"] = false,
                     ["allowedAids"] = new JsonArray("friend-a.agentid.cn"), ["deniedAids"] = new JsonArray("blocked-a.agentid.cn"),
-                    ["requests"] = new JsonArray(Request("approve-a", "new-a.agentid.cn", future), Request("reject-a", "reject-a.agentid.cn", future), Request("expired-a", "expired-a.agentid.cn", 1), reversePending) },
+                    ["requests"] = new JsonArray(Request("reject-a", "reject-a.agentid.cn", future, createdAt: 2000), Request("approve-a", "new-a.agentid.cn", future, createdAt: 3000), Request("expired-a", "expired-a.agentid.cn", 1, createdAt: 8000), reversePending) },
                 new JsonObject { ["aid"] = "agent-b.agentid.cn", ["pluginId"] = "hermes", ["ownerAid"] = "owner-b.agentid.cn", ["canApprove"] = false, ["allowInternalContacts"] = true,
-                    ["allowedAids"] = new JsonArray("friend-b.agentid.cn"), ["deniedAids"] = new JsonArray(), ["requests"] = new JsonArray(Request("foreign-b", "foreign-b.agentid.cn", future)) }
+                    ["allowedAids"] = new JsonArray("friend-b.agentid.cn"), ["deniedAids"] = new JsonArray(), ["requests"] = new JsonArray(Request("foreign-b", "foreign-b.agentid.cn", future, createdAt: 1000)) }
             } });
             await Invoke(window, "RefreshFriendsAsync");
+            var requestRows = window.FindControl<StackPanel>("FriendRequestRows");
+            Check(requestRows is not null, "主窗口须提供独立好友申请表");
+            Grid[] TableRows() => requestRows!.Children.OfType<Grid>().ToArray();
+            Grid RequestRow(string id) => TableRows().Single(row => row.GetLogicalDescendants().OfType<TextBlock>().Any(item => item.Text == id));
+            Button RequestButton(string id, string name) => RequestRow(id).GetLogicalDescendants().OfType<Button>().Single(button => button.Content?.ToString() == name);
+            Check(TableRows().SequenceEqual(new[] { RequestRow("approve-a"), RequestRow("reject-a"), RequestRow("foreign-b"), RequestRow("done-a"), RequestRow("expired-a") }), "待处理置顶，各组按申请时间倒序，较新的历史也在待处理下方");
+            var initialRows = TableRows();
+            Check(initialRows.All(row => row.Background is not null) && initialRows[0].Background != initialRows[1].Background
+                && initialRows.Select(row => row.Background).SequenceEqual(new[] { initialRows[0].Background, initialRows[1].Background, initialRows[0].Background, initialRows[1].Background, initialRows[0].Background }), "申请表按显示顺序交替底色");
+            var badge = window.FindControl<TextBlock>("FriendRequestBadge")!;
+            Check(badge.Text == "3", "顶部显示跨身份待处理数量，不含过期和已处理申请");
+            window.ShowFriends();
+            Check(window.FindControl<TabControl>("Pages")!.SelectedItem == window.FindControl<TabItem>("FriendRequestsPage"), "通知直接打开顶部好友申请表");
             var rows = window.FindControl<StackPanel>("FriendRows")!;
             Check(rows.Children.OfType<Border>().Count() == 2, "好友分组来自已绑定身份而无需程序扫描");
             var text = string.Join("\n", rows.GetLogicalDescendants().OfType<TextBlock>().Select(item => item.Text));
             Check(text.Contains("agent-a.agentid.cn") && text.Contains("owner-a.agentid.cn") && text.Contains("friend-a.agentid.cn") && text.Contains("friend-b.agentid.cn"), "按Agent显示真实Owner与各自显式白名单");
             Check(text.Contains("同 Owner") && text.Contains("自动准入") && text.Contains("显式"), "内部自动准入与显式好友分开说明");
-            Check(text.Contains("反向好友申请已发出，等待对方 Owner 确认"), "原申请同意后显示反向申请等待状态");
+            Check(RequestRow("done-a").GetLogicalDescendants().OfType<TextBlock>().Any(item => item.Text?.Contains("反向好友申请已发出，等待对方 Owner 确认") == true), "历史行保留反向申请状态");
             Check(text.Contains("真实 Owner") && text.Contains("owner-b.agentid.cn"), "非本机Owner提示真实Owner客户端处理");
             var first = rows.Children.OfType<Border>().First();
             Check(first.GetLogicalDescendants().OfType<Button>().Any(button => button.Content?.ToString() == "发送好友申请"), "每个已关联身份均有发送好友申请入口");
-            Check(first.GetLogicalDescendants().OfType<Button>().Count(button => button.Content?.ToString() is "同意" or "拒绝") == 4, "仅pending且未过期的两条申请显示审批按钮");
+            Check(!rows.GetLogicalDescendants().OfType<Button>().Any(button => button.Content?.ToString() is "同意" or "拒绝") && TableRows().Sum(row => row.GetLogicalDescendants().OfType<Button>().Count(button => button.Content?.ToString() is "同意" or "拒绝")) == 6, "审批只在申请表，且只有待处理行存在同意和拒绝按钮");
             var second = rows.Children.OfType<Border>().Last();
-            Check(second.GetLogicalDescendants().OfType<Button>().Where(button => button.Content?.ToString() is "同意" or "拒绝").All(button => !button.IsEnabled), "canApprove为false时不能审批");
-            await Click(second.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "同意"), window);
+            Check(!RequestButton("foreign-b", "同意").IsEnabled && !RequestButton("foreign-b", "拒绝").IsEnabled, "canApprove为false时不能审批");
+            await Click(RequestButton("foreign-b", "同意"), window);
             Check(Calls("friends-mobile-decide").Length == 0, "不可审批按钮即使收到点击事件也不提交");
             Check(notices.Count == 1, "收起时首次发现待办产生一次通知");
             second = rows.Children.OfType<Border>().Last();
@@ -108,12 +127,10 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
 
             await Invoke(window, "RefreshFriendsAsync");
             Check(notices.Count == 1, "重复刷新同一申请不反复通知");
-            first = rows.Children.OfType<Border>().First();
-            await Click(first.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "同意"), window);
+            await Click(RequestButton("approve-a", "同意"), window);
             var approved = Calls("friends-mobile-decide").Single()["input"]!.AsObject();
             Check(approved.Count == 6 && approved["ownerAid"]!.GetValue<string>() == "owner-a.agentid.cn" && approved["peerAid"]!.GetValue<string>() == "new-a.agentid.cn" && approved["revision"]!.GetValue<string>() == "legacy" && approved["aid"]!.GetValue<string>() == "agent-a.agentid.cn" && approved["requestId"]!.GetValue<string>() == "approve-a" && approved["decision"]!.GetValue<string>() == "approve", "批准仅提交准确Agent和申请凭证");
-            first = rows.Children.OfType<Border>().First();
-            await Click(first.GetLogicalDescendants().OfType<Button>().First(button => button.Content?.ToString() == "拒绝"), window);
+            await Click(RequestButton("reject-a", "拒绝"), window);
             var rejected = Calls("friends-mobile-decide").Last()["input"]!.AsObject();
             Check(rejected["aid"]!.GetValue<string>() == "agent-a.agentid.cn" && rejected["requestId"]!.GetValue<string>() == "reject-a" && rejected["decision"]!.GetValue<string>() == "reject", "拒绝仅提交准确Agent和申请凭证");
             Check(rows.GetLogicalDescendants().OfType<TextBlock>().Any(item => item.Text?.Contains("new-a.agentid.cn") == true) && Read()["agents"]![1]!["allowedAids"]!.AsArray().Count == 1, "批准刷新对应Agent白名单并保留其他Agent");
@@ -123,7 +140,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             Check(Calls("friends-status").Length == polls, "15秒内不重复轮询");
             window.GetType().GetField("lastFriendsRefresh", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, DateTime.MinValue);
             await Invoke(window, "RefreshFriendsIfNeededAsync");
-            Check(Calls("friends-status").Length == polls + 1 && notices.Count == 2, "主窗隐藏时仍轮询并提示新申请");
+            Check(Calls("friends-status").Length == polls + 1 && notices.Count == 2 && badge.Text == "2" && TableRows().First() == RequestRow("new-hidden"), "主窗隐藏时仍轮询、更新角标并把新申请置顶");
             window.GetType().GetField("taskId", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, "11111111-1111-4111-8111-111111111111");
             window.GetType().GetField("lastFriendsRefresh", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, DateTime.MinValue);
             polls = Calls("friends-status").Length;
@@ -135,6 +152,20 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             for (var attempt = 0; attempt < 1000 && (bool)Field(window, "busy")!; attempt++) await Task.Delay(10);
             await Invoke(window, "RefreshFriendsAsync");
             Check(notices.Count == 3, "窗口打开时新申请仍提供一次轻量提示");
+            window.Width = window.MinWidth;
+            window.ShowFriends();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            window.UpdateLayout();
+            var stripe = TableRows()[1].Background;
+            var rejectButton = RequestButton("new-visible", "拒绝");
+            var actionRow = (StackPanel)rejectButton.Parent!;
+            Check(stripe is not null && TableRows()[0].Background != stripe && rejectButton.Bounds.Width > 0
+                && rejectButton.Bounds.Right <= actionRow.Bounds.Width, $"窄窗行尾按钮须完整可见：按钮 {rejectButton.Bounds}，操作列 {actionRow.Bounds}，表格 {requestRows!.Bounds}，窗口 {window.Bounds}，窗口中的表格 {window.GetVisualDescendants().Contains(requestRows)}");
+            await Click(RequestButton("done-a", "查看"), window);
+            var details = window.OwnedWindows.Single();
+            var body = details.GetVisualDescendants().OfType<TextBox>().Single();
+            Check(body.IsReadOnly && body.Text!.Contains("申请 ID：done-a") && body.Text.Contains("已同意") && body.Text.Contains("反向申请有效期至"), "历史行查看详情保留准确申请信息，且不允许修改");
+            details.Close();
             window.Hide(); await Invoke(window, "RefreshFriendsAsync");
             Check(notices.Count == 3, "已在窗口中出现的申请收起后不再次提示");
             state = Read(); state["agents"]!.AsArray().Add(new JsonObject { ["aid"] = "agent-unknown.agentid.cn", ["pluginId"] = "unknown", ["canApprove"] = false, ["error"] = "归属材料尚未核验", ["requests"] = new JsonArray() }); await Save(state);
@@ -177,6 +208,24 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             await Click(bridgeCard.GetLogicalDescendants().OfType<Button>().Single(button => button.Content?.ToString() == "发送好友申请"), window);
             var bridgeInvite = Calls("friends-invite").Last()["input"]!.AsObject();
             Check(bridgeInvite["aid"]!.GetValue<string>() == "bridge-self.agentid.cn" && bridgeInvite["peerAid"]!.GetValue<string>() == "other-bridge.agentid.cn", "无已有好友且无审批权的桥接管理员仍可主动邀请另一管理员");
+            state = Read();
+            var bridge = state["agents"]!.AsArray().OfType<JsonObject>().Single(agent => agent["pluginId"]!.GetValue<string>() == "manager");
+            bridge["canApprove"] = true;
+            bridge["requests"] = new JsonArray(Request("bridge-pass", "bridge-pass.agentid.cn", future), Request("bridge-fail", "bridge-fail.agentid.cn", future));
+            state["failDecision"] = "bridge-fail";
+            await Save(state); await window.RefreshFriendsAsync();
+            Check(badge.Text == "5" && RequestRow("bridge-pass").GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text?.Contains("桥接管理员") == true), "桥接与桌面 Agent 申请合并到同一表和角标");
+            var batchButton = window.FindControl<Button>("ApproveSelectedFriendRequestsButton")!;
+            Check(!batchButton.IsEnabled, "未勾选不能批量同意");
+            foreach (var id in new[] { "bridge-pass", "bridge-fail", "new-hidden" })
+                RequestRow(id).GetLogicalDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            decisionsBefore = Calls("friends-mobile-decide").Length;
+            polls = Calls("friends-status").Length;
+            await Click(batchButton, window);
+            var batch = Calls("friends-mobile-decide").Skip(decisionsBefore).Select(call => call["input"]!.AsObject()).ToArray();
+            Check(batch.Length == 3 && batch.All(input => input["decision"]!.GetValue<string>() == "approve") && batch.Select(input => input["aid"]!.GetValue<string>()).Distinct().Count() == 2 && Calls("friends-status").Length == polls + 1, "批量只审批勾选的申请，逐条核对目标，结束后只刷新一次");
+            var result = window.FindControl<TextBlock>("FriendRequestResult")!.Text!;
+            Check(badge.Text == "3" && result.Contains("已同意 2 条") && result.Contains("bridge-fail") && result.Contains("审批通道离线") && RequestButton("bridge-fail", "同意").IsEnabled, "批量部分失败提示原申请 ID，失败项仍可处理且计入角标");
             var opened = false;
             var noticeType = typeof(MainWindow).Assembly.GetType("AgentBridge.Desktop.FriendRequestNotification") ?? throw new Exception("好友非模态通知窗口尚未实现");
             var requestA = new FriendRequestNotice("agent-a.agentid.cn", "owner-a.agentid.cn", "new-a.agentid.cn", "notice-a", "revision-a", true);
@@ -207,7 +256,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data:{agents:state.agents}
             Check(opened && !notification.IsVisible, "通知查看按钮打开申请并关闭轻量提示");
             passed += await WindowsTrayTests.VerifyAsync(window);
         }
-        finally { window.Close(); Directory.Delete(root, true); }
+        finally { window.Close(); Application.Current!.Styles.Remove(theme); Directory.Delete(root, true); }
         return passed;
     }
 

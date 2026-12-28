@@ -128,6 +128,7 @@ public partial class MainWindow
             {
                 var aid = peers[index];
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,Auto"), ColumnSpacing = 10, MinHeight = 44 };
+                row.Background = TableRowBackground(index);
                 row.Children.Add(new TextBlock { Text = (index + 1).ToString(), VerticalAlignment = VerticalAlignment.Center });
                 var identity = new SelectableTextBlock { Text = aid, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(identity, 1); row.Children.Add(identity);
@@ -250,7 +251,7 @@ public partial class MainWindow
                     + (report["finishedAt"] is { } finished ? "　结束：" + ServiceTimestamp(finished) : "")
                     + (Text(report, "error") is { Length: > 0 } batchError ? "\n批次错误：" + batchError : "");
                 foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>())
-                    InspectionResults.Children.Add(InspectionResultRow(agent));
+                    InspectionResults.Children.Add(InspectionResultRow(agent, InspectionResults.Children.Count));
                 if (InspectionResults.Children.Count == 0) InspectionResults.Children.Add(new TextBlock { Text = "本批次没有 Agent 结果，请查看上方批次状态。", Margin = new Thickness(10), Opacity = 0.65 });
             }
             else InspectionReportSummary.Text = "";

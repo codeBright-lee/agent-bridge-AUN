@@ -69,7 +69,9 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             window = new MainWindow(new BridgeLocation(root, node, entry));
             ((DispatcherTimer)Field(window, "refresh")!).Stop();
             var pages = Control<TabControl>(window, "Pages");
-            Check(pages.Items.OfType<TabItem>().Select(page => page.Header?.ToString()).SequenceEqual(new[] { "桥接身份", "桌面 Agent", "诊断与设置", "通话记录" }), "通话记录页签放在末尾，保留现有页签索引");
+            var tabs = pages.Items.OfType<TabItem>().ToArray();
+            Check(tabs.Take(4).Select(page => page.Header?.ToString()).SequenceEqual(new[] { "桥接身份", "桌面 Agent", "诊断与设置", "通话记录" })
+                && tabs.Last() == Control<TabItem>(window, "FriendRequestsPage"), "好友申请与通话记录并列，不改变原有页签索引");
             Check(Commands("calls-list").Length == 0, "首次选中通话记录前不发起查询");
             window.Show(); await WaitAsync(window, "busy");
             pages.SelectedIndex = 3; await WaitAsync(window, "callsLoading");
@@ -77,7 +79,15 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             var rows = Control<StackPanel>(window, "CallRows");
             var grids = rows.Children.OfType<Grid>().ToArray();
             Check(grids.Length == 4 && window.FindControl<Grid>("CallsTableHeader") is not null, "每次调用显示一个表格行");
-            string Cell(Grid row, int column) => row.Children.OfType<TextBlock>().Single(cell => Grid.GetColumn(cell) == column).Text ?? "";
+            TextBlock TableCell(Grid row, int column) => row.Children.OfType<TextBlock>().Single(cell => Grid.GetColumn(cell) == column);
+            string Cell(Grid row, int column) => TableCell(row, column).Text ?? "";
+            Check(grids.All(row => row.Background is not null) && grids[0].Background != grids[1].Background
+                && grids[0].Background == grids[2].Background && grids[1].Background == grids[3].Background, "通话记录相邻行交替着色");
+            var peerColor = TableCell(grids[0], 1).Background;
+            var agentColor = TableCell(grids[0], 2).Background;
+            Check(peerColor is not null && agentColor is not null && peerColor.ToString() != agentColor.ToString()
+                && peerColor == TableCell(grids[1], 2).Background && agentColor == TableCell(grids[1], 1).Background
+                && TableCell(grids[2], 2).Background is null, "同一身份跨列同色，不同身份区分，未记录身份不着色");
             Check(Cell(grids[0], 1) == "peer.agentid.cn" && Cell(grids[0], 2) == "codex.agentid.cn", "入站调用显示来源和目标");
             var localEndpoints = (ValueTuple<string, string>)typeof(MainWindow).GetMethod("CallEndpoints", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [new JsonObject { ["direction"] = "local", ["pluginId"] = "manager", ["executionPluginId"] = "workbuddy" }])!;
             Check(localEndpoints.Item1 == "本机" && localEndpoints.Item2 == "workbuddy", "本地转发没有 AID 时仍显示实际执行插件");

@@ -38,7 +38,7 @@ public sealed class App : Application
             void Item(string name, Action action) { var item = new NativeMenuItem(name); item.Click += (_, _) => action(); menu.Items.Add(item); actions.Add((name, action)); }
             Item("打开桌面窗口", Show);
             Item("扫描并绑定桌面 Agent…", async () => { Show(); await window.ScanAsync(); });
-            Item("好友与申请…", ViewRequests);
+            Item("查看好友申请…", ViewRequests);
             Item("复制桥接 AID", async () => await window.CopyAidAsync());
             Separator();
             Item("启动后台", async () => await window.ControlAsync("start"));

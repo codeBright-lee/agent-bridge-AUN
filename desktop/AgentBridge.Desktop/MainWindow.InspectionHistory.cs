@@ -39,6 +39,7 @@ public partial class MainWindow
                         Number(counts, "passed").ToString(), Number(counts, "wrong").ToString(), Number(counts, "error").ToString(),
                         Number(counts, "timeout").ToString(), Number(counts, "unknown").ToString(), Number(counts, "pending").ToString(),
                         Text(item, "error") ?? "—");
+                    row.Background = TableRowBackground(InspectionHistoryRows.Children.Count);
                     var details = new Button { Content = "查看详情", Padding = new Thickness(8, 6), Margin = new Thickness(6), VerticalAlignment = VerticalAlignment.Center };
                     details.Click += async (_, _) => await ShowInspectionDetailsAsync(runId, details);
                     Grid.SetColumn(details, 9); row.Children.Add(details); InspectionHistoryRows.Children.Add(row);
@@ -82,7 +83,7 @@ public partial class MainWindow
             header.Background = new SolidColorBrush(Color.Parse("#18808080"));
             foreach (var cell in header.Children.OfType<Border>().Select(cell => cell.Child).OfType<SelectableTextBlock>()) cell.FontWeight = FontWeight.SemiBold;
             rows.Children.Add(header);
-            foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>()) rows.Children.Add(InspectionResultRow(agent));
+            foreach (var agent in (report["agents"] as JsonArray ?? []).OfType<JsonObject>()) rows.Children.Add(InspectionResultRow(agent, rows.Children.Count - 1));
             if (rows.Children.Count == 1) rows.Children.Add(new TextBlock { Text = "本批次没有 Agent 结果。", Margin = new Thickness(10) });
             var table = new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
             var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 10 };
@@ -141,11 +142,12 @@ public partial class MainWindow
         return row;
     }
 
-    private Grid InspectionResultRow(JsonObject agent)
+    private Grid InspectionResultRow(JsonObject agent, int index)
     {
         var row = InspectionTableRow(InspectionResultTableHeader.ColumnDefinitions.ToString(), Text(agent, "label") ?? Text(agent, "aid") ?? "Agent",
             Text(agent, "aid") ?? "—", InspectionState(Text(agent, "status")), Text(agent, "question") ?? "尚未出题",
             Text(agent, "expected") ?? "尚未取得", Text(agent, "reply") ?? "尚未收到回复", Text(agent, "error") ?? "—");
+        row.Background = TableRowBackground(index);
         ToolTip.SetTip(row, "消息批次号：" + (Text(agent, "batchId") ?? "尚未取得") + "\n话题编号：" + (Text(agent, "threadId") ?? "尚未取得"));
         return row;
     }

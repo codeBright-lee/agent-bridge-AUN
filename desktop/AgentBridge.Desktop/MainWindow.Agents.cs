@@ -47,7 +47,8 @@ public partial class MainWindow
             AutomationProperties.SetName(selected, (Text(agent, "label") ?? id) + "关联");
             var mode = new ComboBox { ItemsSource = new[] { "新建 AID 并关联", "使用已有 AID" }, SelectedIndex = string.IsNullOrEmpty(aid) ? 0 : 1, IsEnabled = !bound && !manualOnly, HorizontalAlignment = HorizontalAlignment.Stretch };
             var identity = new TextBox { Text = aid, Watermark = "新建可留空；已有 AID 填写完整身份", IsReadOnly = bound, VerticalAlignment = VerticalAlignment.Center };
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("48,140,130,260,210"), ColumnSpacing = 8, MinHeight = 76, Margin = new Thickness(8, 0), Background = new SolidColorBrush(Color.Parse(choices.Count % 2 == 0 ? "#06000000" : "#00000000")) };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("48,140,130,260,210"), ColumnSpacing = 8, MinHeight = 76, Margin = new Thickness(8, 0) };
+            row.Background = TableRowBackground(AgentRows.Children.Count);
             var name = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
             name.Children.Add(new TextBlock { Text = Text(agent, "label") ?? id, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
             name.Children.Add(new TextBlock { Text = detected ? "已发现程序" : "未发现程序", Opacity = 0.6 });

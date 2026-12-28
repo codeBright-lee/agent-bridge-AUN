@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
@@ -9,6 +10,10 @@ namespace AgentBridge.Desktop;
 
 public partial class MainWindow : Window
 {
+    private static readonly IBrush TableRowLight = Brush.Parse("#10566F8E");
+    private static readonly IBrush TableRowDark = Brush.Parse("#24566F8E");
+    private static IBrush TableRowBackground(int index) => index % 2 == 0 ? TableRowLight : TableRowDark;
+
     private readonly CliClient client;
     private readonly BridgeLocation location;
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -35,6 +40,7 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             await RefreshAsync();
+            await RefreshFriendsIfNeededAsync();
         };
         Pages.SelectionChanged += async (_, change) =>
         {
