@@ -3,6 +3,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace AgentBridge.Desktop;
@@ -13,6 +14,7 @@ public partial class MainWindow
 
     private readonly List<IdentityLogEntry> identityNotices = [];
     private readonly Dictionary<string, IdentityLogEntry[]> identityTaskLogs = [];
+    private IdentityLogEntry? identityOwnerReceipt;
     private string[] identityLogLines = [];
 
     private void AppendIdentityLog(string state, string message, bool once = false)
@@ -26,6 +28,17 @@ public partial class MainWindow
     private static DateTimeOffset? IdentityEventTime(JsonNode? node) => node is JsonValue value
         && value.TryGetValue<long>(out var milliseconds) && milliseconds is > 0 and <= 253402300799999
         ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).ToLocalTime() : null;
+
+    private void UpdateIdentityOwnerReceipt(JsonObject? record)
+    {
+        var entry = record is not null && Text(record, "ownerAid") is { Length: > 0 } owner
+            && Text(record, "operationId") is { Length: > 0 } operation
+            && DateTimeOffset.TryParse(Text(record, "submittedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var submittedAt)
+            ? new IdentityLogEntry(submittedAt.ToLocalTime(), "info", $"Owner 修复提交回执：{owner}；操作凭证：{operation}") : null;
+        if (identityOwnerReceipt == entry) return;
+        identityOwnerReceipt = entry;
+        RenderIdentityLog();
+    }
 
     private void UpdateIdentityLog(JsonObject task)
     {
@@ -68,9 +81,10 @@ public partial class MainWindow
     {
         var follow = IdentityLogScroll.Offset.Y + IdentityLogScroll.Viewport.Height >= IdentityLogScroll.Extent.Height - 24;
         var dark = ActualThemeVariant == ThemeVariant.Dark;
-        var entries = identityNotices.Concat(identityTaskLogs.Values.SelectMany(task => task)).OrderBy(entry => entry.At).TakeLast(100);
+        var entries = identityNotices.Concat(identityTaskLogs.Values.SelectMany(task => task));
+        if (identityOwnerReceipt is { } receipt) entries = entries.Append(receipt);
         var rows = new List<SelectableTextBlock>();
-        foreach (var entry in entries)
+        foreach (var entry in entries.OrderBy(entry => entry.At).TakeLast(100))
         {
             var time = entry.At?.ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未记录";
             var (label, color) = entry.State switch

@@ -61,12 +61,14 @@ test("状态始终回读 Owner，实时解绑覆盖旧安装进度", async () =>
 
 test("Owner 已声明外部目标时，取消后的原请求仍可继续查询且目标锁定", async () => fixture(async (service, api, context) => {
   api.ownership = "single_sided";
-  await saveJson(join(context.state, "desktop-owner-repair.json"), { schemaVersion: 1, aid: "bridge.agentid.cn", ownerAid: api.owner, stage: "waiting", operationId: "operation-owner-123", createdAt: new Date().toISOString(), submittedAt: new Date().toISOString() });
+  const submittedAt = "2026-12-28T06:54:48.195Z";
+  await saveJson(join(context.state, "desktop-owner-repair.json"), { schemaVersion: 1, aid: "bridge.agentid.cn", ownerAid: api.owner, stage: "waiting", operationId: "operation-owner-123", createdAt: "2026-12-28T06:54:43.745Z", submittedAt });
   const result: any = await service.status();
   assert.equal(result.ownerEditable, true);
   assert.equal(result.ownerTargetLocked, true);
   assert.equal(result.ownerRepair.ownerAid, api.owner);
   assert.equal(result.ownerRepair.operationId, "operation-owner-123");
+  assert.equal(result.ownerRepair.submittedAt, submittedAt);
 }));
 
 test("当前 manager 已解绑时，不把旧安装进度当作现有管理员", async () => fixture(async (service, api, context) => {

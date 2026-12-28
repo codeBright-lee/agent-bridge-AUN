@@ -241,9 +241,14 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             Check(Calls("owner-repair").Last()["input"]!["ownerAid"]!.GetValue<string>() == "owner-new.agentid.cn", "继续查询只提交记录中的原目标");
             target.Text = ""; await Task.Yield();
             current = await State(); current["ownerAid"] = "owner-new.agentid.cn"; current["task"]!["status"] = "completed"; current["task"]!["message"] = "Owner 修复成功"; current["task"]!.AsObject().Remove("events"); await Save(current);
+            var originalSubmission = new DateTimeOffset(2026, 12, 28, 6, 54, 48, TimeSpan.Zero);
+            current["ownerRepair"]!["stage"] = "confirmed";
+            current["ownerRepair"]!["submittedAt"] = originalSubmission.ToString("O"); await Save(current);
             await window.RefreshAsync();
             Check(IdentityLines(window).Any(line => line.StartsWith("时间未记录") && line.Contains("修复成功")), "旧任务继续显示结果，不补造时间");
             await window.RefreshAsync();
+            Check(IdentityLines(window).Count(line => line.StartsWith(originalSubmission.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"))
+                && line.Contains("Owner 修复提交回执") && line.Contains("owner-new.agentid.cn") && line.Contains("operation-owner-123")) == 1, "旧 Owner 修复的原始提交时间转为本地时间并且只显示一条");
             Check(target.Text == "", "原任务完成后的连续刷新仍保留清空的 Owner 草稿");
             Check(Calls("onboard").Length == 1, "已有身份刷新绝不自动变更");
 

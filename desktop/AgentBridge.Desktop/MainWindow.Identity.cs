@@ -50,6 +50,7 @@ public partial class MainWindow
             IdentitySummary.Text += $"\n修复目标：{repairOwner}\n修复记录：{stage}"
                 + (Text(record, "operationId") is { Length: > 0 } operation ? "\n操作凭证：" + operation : "");
         }
+        UpdateIdentityOwnerReceipt(record);
         OwnerRepairButton.Content = locked ? "继续查询 Owner 修复" : "提交 Owner 修复";
         if (!ownerRepairDirty && (OwnerRepairAid.Text == renderedRepairOwner || string.IsNullOrEmpty(OwnerRepairAid.Text)))
         {

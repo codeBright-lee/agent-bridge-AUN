@@ -35,11 +35,11 @@ export class DesktopOwner {
       || value.submittedAt !== undefined && (typeof value.submittedAt !== "string" || !Number.isFinite(Date.parse(value.submittedAt))) || value.operationId !== undefined && !value.submittedAt || ["submitted", "waiting"].includes(value.stage) && (!value.operationId || !value.submittedAt)) throw new Error("Owner 修复记录无效，已保留原文件，未自动重发。");
     return value;
   }
-  async status(aid: string): Promise<Pick<OwnerRecord, "ownerAid" | "stage" | "operationId"> | undefined> {
+  async status(aid: string): Promise<Pick<OwnerRecord, "ownerAid" | "stage" | "operationId" | "submittedAt"> | undefined> {
     const value = await this.record();
     if (!value) return undefined;
     if (value.aid !== aid) throw new Error("Owner 修复记录与当前管理员不一致，请先核对原请求。");
-    return { ownerAid: value.ownerAid, stage: value.stage, ...(value.operationId ? { operationId: value.operationId } : {}) };
+    return { ownerAid: value.ownerAid, stage: value.stage, ...(value.operationId ? { operationId: value.operationId, submittedAt: value.submittedAt } : {}) };
   }
   private async manager(): Promise<string> {
     const data = await this.api.request<any>("/api/plugins/aun/identities");
