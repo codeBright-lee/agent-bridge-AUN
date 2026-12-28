@@ -47,7 +47,10 @@ async function main(): Promise<void> {
     if (operation === "uninstall") { await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
     if (operation === "daemon") {
       const { DesktopTasks } = await import("./desktop-tasks");
-      await new DesktopTasks(context, log).exclusive(() => windows.ensureRunning());
+      const { recoverDesktopInSession } = await import("./desktop-recovery");
+      await new DesktopTasks(context, log).exclusive(async () => {
+        if (await windows.ensureRunning()) await recoverDesktopInSession(context, message => log.write(message));
+      });
       return;
     }
     if (operation === "cli") {

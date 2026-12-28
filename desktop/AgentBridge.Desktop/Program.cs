@@ -29,17 +29,20 @@ internal static class Program
             return process.ExitCode;
         }
         Location = BridgeLocation.Resolve(args);
+        var recoveryIndex = Array.IndexOf(args, "--recover-desktop");
+        var recoveryToken = recoveryIndex >= 0 && recoveryIndex + 1 < args.Length ? args[recoveryIndex + 1] : "";
         try
         {
             if (args.Contains("--apply-desktop-update")) return DesktopUpdateRuntime.ApplyAsync(Location, args).GetAwaiter().GetResult();
             if (args.Contains("--remove-desktop-updates")) { DesktopUpdateRuntime.RemoveAsync(Location).GetAwaiter().GetResult(); return 0; }
-            if (DesktopUpdateRuntime.ForwardAsync(Location, args).GetAwaiter().GetResult()) return 0;
+            if (recoveryIndex < 0 && DesktopUpdateRuntime.ForwardAsync(Location, args).GetAwaiter().GetResult()) return 0;
         }
         catch (Exception error) { DesktopUpdateRuntime.Log(Location, error.ToString()); return 1; }
         using var instance = new SingleInstance(DesktopUpdateRuntime.InstanceScope(Location) + (InstallationRequested ? "\0installer" : ""));
         Instance = instance;
         if (!instance.IsPrimary)
         {
+            if (recoveryIndex >= 0) return 0;
             try
             {
                 var pid = instance.NotifyAsync(args.Contains("--close-for-update"), activate: !args.Contains("--tray")).GetAwaiter().GetResult();
@@ -52,7 +55,9 @@ internal static class Program
             }
             catch { return 1; }
         }
-        if (args.Contains("--close-for-update")) return 0;
+        if (args.Contains("--close-for-update")) { DesktopRecovery.Disarm(Location); return 0; }
+        if (recoveryIndex >= 0 && !DesktopRecovery.CanResume(Location, recoveryToken)) return 0;
+        if (!InstallationRequested) DesktopRecovery.Arm(Location);
         try { return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
         catch (Exception error)
         {

@@ -25,12 +25,13 @@ public sealed class App : Application
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
-            var window = new MainWindow(Program.Location!);
+            var location = Program.Location!;
+            var window = new MainWindow(location);
             lifetime.MainWindow = window;
             void Show() { window.Show(); window.WindowState = WindowState.Normal; window.Activate(); }
             var exiting = false;
             FriendRequestNotification? friendNotice = null;
-            void Exit() { exiting = true; lifetime.Shutdown(); }
+            void Exit() { DesktopRecovery.Disarm(location); exiting = true; lifetime.Shutdown(); }
             var menu = new NativeMenu();
             var actions = new List<(string? name, Action? action)>();
             void Separator() { menu.Items.Add(new NativeMenuItemSeparator()); actions.Add((null, null)); }
@@ -76,6 +77,7 @@ public sealed class App : Application
             };
             window.PendingFriendRequestsChanged += count => windowsTray?.SetPendingCount(count);
             window.Closing += (_, e) => { if (!exiting && e.CloseReason == WindowCloseReason.WindowClosing) { e.Cancel = true; window.Hide(); } };
+            lifetime.ShutdownRequested += (_, _) => DesktopRecovery.Disarm(location);
             lifetime.Exit += (_, _) => { exiting = true; friendNotice?.Close(); windowsTray?.Dispose(); tray?.Dispose(); };
             _ = Program.Instance!.ListenAsync(close => Dispatcher.UIThread.Post(() => { if (close) { if (!window.HasActiveTask) Exit(); } else Show(); }));
             if (lifetime.Args?.Contains("--show-friends") == true)
@@ -86,8 +88,8 @@ public sealed class App : Application
             }
         }
         base.OnFrameworkInitializationCompleted();
-        if (!Program.InstallationRequested && Program.Location is { } location)
-            Dispatcher.UIThread.Post(() => DesktopUpdateRuntime.MarkReady(location, Environment.GetCommandLineArgs()));
+        if (!Program.InstallationRequested && Program.Location is { } runningLocation)
+            Dispatcher.UIThread.Post(() => DesktopUpdateRuntime.MarkReady(runningLocation, Environment.GetCommandLineArgs()));
     }
 
     internal static void ConfigureTrayStartup(Window window)
