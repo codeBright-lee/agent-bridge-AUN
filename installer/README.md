@@ -37,23 +37,21 @@ Windows 上运行 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/win
 
 桌面 npm 发布前仍构建完整便携配套，再执行 `node scripts/build-desktop-npm.mjs <桌面目录> <空输出目录> <完整便携目录>`。发布包包含原有 `payload/` 和新的 `setup.zip`，配套归档不重复包含桌面或 Node 运行时。两部分必须来自同一源码提交，包含完整手机共享组件；缺少 `setup.zip` 的历史桌面包不能用于此新版在线 MSI 的首次安装。在线程序文件由安装器登记并在原卸载流程完成后清理。
 
-### WorkBuddy 在线安装 Skill（推荐）
+### WorkBuddy 与 DSH 单文本安装说明
 
-将完整的 `agent-bridge-install` 技能目录交给 WorkBuddy，加载其中的 `SKILL.md` 后执行 `scripts/install.cjs`。后台、插件及生产依赖直接从 npm 下载；技能 ZIP 只带安装工具，不带 Node.js、npm、旧后台或插件副本。客户机需要已有 Node.js 22.16 或更高版本及 npm，WorkBuddy 自带环境满足时可直接复用。
-
-开发机运行 `npm run build` 后，使用源码匹配的 Windows 辅助程序生成交付物：
+直接把仓库中的 `skills/agent-bridge-install/SKILL.md` 全文复制到 WorkBuddy 或 DSH 对话即可。需要单文件副本时运行：
 
 ```text
-node scripts/build-workbuddy-install-skill.mjs <windows-host.exe> <全新输出目录> <40位源码提交> <安装工具版本>
+node scripts/build-workbuddy-install-skill.mjs <输出文本文件>
 ```
 
-输出目录包含完整技能目录和 `agent-bridge-install.zip`。直接给 WorkBuddy 的指令见 [普通文本说明](WorkBuddy自动安装说明.txt)。技能先预检环境、管理员和归属，下载并核验后台后才切换安装；健康失败回滚原载荷，下载失败不停止原后台。配置、会话、AID 和已有关联保留，审批与办公 AI 自动关联继续复用原安装器。
+只生成指定文本文件，不生成 ZIP 或脚本目录。文本中的安装及卸载命令直接调用 npm 包的 `aba install`、`aba uninstall` 主 CLI；维护代码随后台包交付，不依赖技能目录下的安装、卸载脚本。已有配置、会话、AID 和关联保留；健康失败回滚原载荷，下载失败不停止原后台。
 
 使用 `--aid <管理员AID>` 指定管理员；全新安装省略时自动生成。全新安装省略 `--owner` 时以自身为 Owner，已有安装沿用原归属。`--create workbuddy=<新建AID>`、`--bind qwenwork=<已有本地AID>`、`--skip doubao` 分别指定桌面身份处理方式。默认启用自启动；关闭时加 `--no-autostart`。安装默认允许重启需要建立调试连接的办公客户端；不需要时加 `--no-desktop-restart`。调用方可以是 DSH、WorkBuddy、其它桌面 Agent 或 SSH。
 
 新生成的管理员 AID 为 `bridge-xxxxxx.agentid.cn`，后缀为六位随机小写字母或数字。只有注册服务明确拒绝名称已被占用时，安装器才更换自动生成的名称，最多重试五次，并在 `maintenance.log` 记录原名称、新名称与次数。手填名称、旧安装进度和现有身份保持原值；网络失败或创建结果不明时停止。自身 Owner 随新名称更新，外部 Owner 不变。
 
-Skill 需在安装流程改变时重新构建，后台及插件发布新版本不需要重新打包 Skill。身份注册和外部 Owner 审批仍需联网；npm 下载失败时停止并保留日志。退出码 `0` 为完成、`2` 为部分关联未完成、`1` 为中断。
+安装与卸载实现随后台 npm 包发布，Skill 只需在文本说明改变时重新生成。身份注册和外部 Owner 审批仍需联网；npm 下载失败时停止并保留日志。退出码 `0` 为完成、`2` 为部分关联未完成、`1` 为中断。
 
 ### 旧版兼容：WorkBuddy 对话离线安装脚本
 

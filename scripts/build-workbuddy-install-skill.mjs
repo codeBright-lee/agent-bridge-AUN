@@ -1,27 +1,14 @@
-import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const [helper, output, sourceCommit, installerVersion = "1.0.113"] = process.argv.slice(2);
-if (!helper || !output || !/^[a-f0-9]{40}$/.test(sourceCommit ?? "") || !/^\d+\.\d+\.\d+$/.test(installerVersion)) throw new Error("用法：node scripts/build-workbuddy-install-skill.mjs <windows-host.exe> <输出目录> <源码提交> [安装工具版本]");
-if (existsSync(resolve(output))) throw new Error("输出目录已存在，不覆盖已有交付物。");
-const digest = value => createHash("sha256").update(value).digest("hex");
-const native = JSON.parse(await readFile(resolve(helper) + ".json", "utf8"));
-const helperBytes = await readFile(resolve(helper));
-if (native.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp"))) || native.binarySha256 !== digest(helperBytes)) throw new Error("Windows 辅助程序与本次源码不一致。");
-const skill = join(resolve(output), "agent-bridge-install");
-await cp(join(root, "skills", "agent-bridge-install"), skill, { recursive: true });
-await cp(join(root, "installer", "uninstall.ps1"), join(skill, "scripts", "uninstall.ps1"));
-const target = join(skill, "scripts", "node");
-await mkdir(target, { recursive: true });
-for (const name of ["automatic", "common", "console", "entry", "windows", "ui", "npm-install", "plugin-packages", "independent", "desktop-tasks"]) await cp(join(root, "dist", "installer", "node", name + ".js"), join(target, name + ".js"));
-await writeFile(join(skill, "scripts", "windows-host.exe"), helperBytes);
-await writeFile(join(skill, "scripts", "install-source.json"), JSON.stringify({ installerVersion, sourceCommit, nativeSha256: native.binarySha256 }, null, 2));
-const archive = join(resolve(output), "agent-bridge-install.zip");
-await promisify(execFile)("7z", ["a", "-tzip", "-mx=9", archive, "agent-bridge-install"], { cwd: resolve(output) });
-console.log(JSON.stringify({ skill, archive, sha256: digest(await readFile(archive)), sourceCommit }, null, 2));
+const [output, ...extra] = process.argv.slice(2);
+if (!output || extra.length) throw new Error("用法：node scripts/build-workbuddy-install-skill.mjs <输出文本文件>");
+const file = resolve(output);
+await mkdir(dirname(file), { recursive: true });
+try {
+  await writeFile(file, await readFile(new URL("../skills/agent-bridge-install/SKILL.md", import.meta.url)), { flag: "wx" });
+} catch (error) {
+  if (error.code === "EEXIST") throw new Error("输出文件已存在，不覆盖已有交付物。");
+  throw error;
+}
+console.log(`安装 Skill 已生成，复制全文到 DSH 或 WorkBuddy 即可执行：${file}`);

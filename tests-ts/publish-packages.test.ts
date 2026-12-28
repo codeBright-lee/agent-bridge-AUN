@@ -29,12 +29,18 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
       await mkdir(join(target, ".."), { recursive: true });
       await writeFile(target, "测试技能文件");
     }
+    for (const file of ["node/entry.js", "node/npm-install.js", "windows-host.exe", "install-source.json", "uninstall.ps1"]) {
+      const target = join(root, "dist/installer", file);
+      await mkdir(join(target, ".."), { recursive: true });
+      await writeFile(target, "测试维护文件");
+    }
     for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
       const legacy = join(root, "dist/packages", directory);
       await mkdir(join(legacy, "dist/src-ts"), { recursive: true });
       await writeFile(join(legacy, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
       await writeFile(join(legacy, "dist/src-ts/cli.js"), "");
       await cp(join(root, "dist/skills"), join(legacy, "dist/skills"), { recursive: true });
+      await cp(join(root, "dist/installer"), join(legacy, "dist/installer"), { recursive: true });
     }
     await mkdir(bin);
     await writeFile(join(bin, "npm"), `#!${process.execPath}\nif(process.argv[2]==='pack'){const {readdirSync}=require('node:fs');const files=readdirSync('.',{recursive:true,withFileTypes:true}).filter(f=>f.isFile()).map(f=>({path:require('node:path').relative('.',require('node:path').join(f.parentPath,f.name))}));process.stdout.write(JSON.stringify([{files}]))}`);

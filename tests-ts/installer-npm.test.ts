@@ -587,31 +587,20 @@ test("回滚前无法停止失败后台时保留旧载荷备份", async () => {
   } finally { await f.close(); }
 });
 
-test("标准 Skill ZIP 仅包含技能和执行工具，不包含后台插件或 Node 运行时", async () => {
+test("安装 Skill 交付只生成一份可复制文本且不覆盖已有文件", async () => {
   const f = await fixture();
   try {
     const execute = promisify(execFile);
-    const helper = join(f.source, "windows-host.exe");
-    await saveJson(helper + ".json", { sourceSha256: createHash("sha256").update(await readFile("installer/WindowsHost.cpp")).digest("hex"), binarySha256: createHash("sha256").update(await readFile(helper)).digest("hex") });
     const output = join(f.root, "delivery");
-    await execute(process.execPath, ["scripts/build-workbuddy-install-skill.mjs", helper, output, "a".repeat(40)]);
-    const { stdout } = await execute("7z", ["l", "-ba", join(output, "agent-bridge-install.zip")]);
-    assert.match(stdout, /agent-bridge-install\/SKILL.md/);
-    assert.match(stdout, /scripts\/install.cjs/);
-    assert.match(stdout, /scripts\/uninstall\.ps1/);
-    const { stdout: uninstall } = await execute("7z", ["x", "-so", join(output, "agent-bridge-install.zip"), "agent-bridge-install/scripts/uninstall.ps1"]);
-    assert.equal(uninstall, await readFile("installer/uninstall.ps1", "utf8"));
-    assert.match(stdout, /scripts\/node\/npm-install.js/);
-    assert.match(stdout, /scripts\/node\/entry\.js/);
-    assert.match(stdout, /scripts\/node\/ui\.js/);
-    assert.doesNotMatch(stdout, /node_modules|app\/|runtime\/|plugins\//);
-    const { stdout: help } = await execute(process.execPath, [join(output, "agent-bridge-install", "scripts", "install.cjs"), "--help"]);
-    assert.match(help, /Owner-AID/);
-    const installed = join(output, "agent-bridge-install", "scripts");
-    await mkdir(join(installed, "runtime"), { recursive: true });
-    await writeFile(join(installed, "runtime", "node.exe"), "测试运行时");
-    await saveJson(join(installed, "app", "node_modules", "agent-bridge-aun", "package.json"), { name: "agent-bridge-aun", version: "1.0.107" });
-    await saveJson(join(installed, "bundle.json"), { version: "1.0.107", installerVersion: "1.0.112", sourceCommit: "a".repeat(40) });
-    await execute(process.execPath, [join(installed, "node", "entry.js"), "self-test"], { env: { ...process.env, USERPROFILE: f.root, LOCALAPPDATA: join(f.root, "Local"), APPDATA: join(f.root, "Roaming"), TMPDIR: f.root } });
+    const file = join(output, "AgentBridge安装.txt");
+    await execute(process.execPath, ["scripts/build-workbuddy-install-skill.mjs", file]);
+    assert.deepEqual(await readdir(output), ["AgentBridge安装.txt"]);
+    const content = await readFile(file, "utf8");
+    assert.equal(content, await readFile("skills/agent-bridge-install/SKILL.md", "utf8"));
+    for (const command of ["aba install --preview", "aba install", "aba uninstall --preview", "aba uninstall"]) assert.ok(content.includes(`-- ${command}`));
+    assert.doesNotMatch(content, /(?:scripts[\\/](?:install|uninstall)\.cjs|node -e|\.zip)/);
+    await assert.rejects(execute(process.execPath, ["scripts/build-workbuddy-install-skill.mjs", file]), /已存在/);
+    assert.equal(await readFile(file, "utf8"), content);
+    assert.deepEqual(await readdir(output), ["AgentBridge安装.txt"]);
   } finally { await f.close(); }
 });

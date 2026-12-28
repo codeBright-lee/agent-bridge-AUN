@@ -22,7 +22,9 @@ test("后台总包不携带默认插件副本并提供独立维护脚本", async
   assert.ok(files.includes("docs/安装升级迁移卸载.md"), "总包必须包含安装、迁移与卸载说明");
   assert.equal(files.some(file => file.startsWith("plugins/")), false, "后台包不得携带插件副本");
   assert.ok(files.includes("dist/agent-bridge-install/plugins.cjs"), "npm 总包须提供单独交付的维护脚本目录");
-  assert.equal(files.some(file => /^dist\/(tests-ts|installer|packages)\//.test(file)), false);
+  assert.equal(files.some(file => /^dist\/(tests-ts|packages)\//.test(file)), false);
+  for (const file of ["node/entry.js", "node/npm-install.js", "windows-host.exe", "install-source.json", "uninstall.ps1"]) assert.ok(files.includes(`dist/installer/${file}`), `主 CLI 必须自带安装维护载荷：${file}`);
+  assert.equal(files.some(file => file.startsWith("dist/installer/") && !/^dist\/installer\/(?:node\/[^/]+\.js|windows-host\.exe|install-source\.json|uninstall\.ps1)$/.test(file)), false, "不得把历史 MSI 和构建目录发布到 npm");
   assert.equal(files.includes("dist/src-ts/plugins/workbuddy/index.js"), false);
   assert.ok(files.includes("dist/src-ts/plugins/workbuddy/executable.js"));
   assert.ok(files.includes("dist/src-ts/plugins/aun/identity-paths.js"), "CLI 迁移入口必须携带 AUN 路径模块");
@@ -46,8 +48,12 @@ test("后台总包不携带默认插件副本并提供独立维护脚本", async
     }
     const packedRequire = createRequire(join(packedRoot, "package.json"));
     assert.doesNotThrow(() => packedRequire(join(packedRoot, "dist/src-ts/plugin-manager.js")), "总包发布内容必须可以加载后台核心的完整静态依赖");
-    const { stdout: help } = await promisify(execFile)(process.execPath, [join(packedRoot, "dist/skills/agent-bridge-install/scripts/install.cjs"), "--help"]);
-    assert.match(help, /Owner-AID/);
+    await rm(join(packedRoot, "dist/skills/agent-bridge-install"), { recursive: true });
+    await rm(join(packedRoot, "dist/agent-bridge-install"), { recursive: true });
+    for (const operation of ["install", "uninstall"]) {
+      const { stdout: help } = await promisify(execFile)(process.execPath, [join(packedRoot, "dist/src-ts/cli.js"), operation, "--help"]);
+      assert.match(help, new RegExp(`aba ${operation}`));
+    }
   } finally {
     await rm(packedRoot, { recursive: true, force: true });
   }

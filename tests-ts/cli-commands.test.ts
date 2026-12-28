@@ -210,6 +210,7 @@ test("核心帮助可附加动态插件，后台不可达时保留静态帮助",
     assert.doesNotMatch(help.stdout, /web：/);
     assert.match(help.stdout, /address \[--json\]/);
     assert.equal((await runPluginCommand("address", [], server.port)).exitCode, 2);
+    for (const command of ["install", "uninstall"]) assert.equal((await runPluginCommand(command, [], server.port)).exitCode, 2);
     const offline = await runCoreHelp(1, { timeoutMs: 20 });
     assert.match(offline.stdout, /aba start/);
     assert.doesNotMatch(offline.stdout, /demo：/);

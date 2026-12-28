@@ -11,7 +11,7 @@ import { WindowsBridge } from "./windows";
 import { ensureDefaultPlugins, restoreBoundPlugins } from "./plugin-packages";
 import { independentInstall } from "./independent";
 
-const help = "用法：node scripts/install.cjs [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--no-desktop-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。默认允许重启需要建立调试连接的办公客户端，请先保存工作。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
+const help = "用法：aba install [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--no-desktop-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。默认允许重启需要建立调试连接的办公客户端，请先保存工作。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
 export function npmInstallOptions(argv: string[]) {
   const result: SetupOptions & { preview: boolean; noAutostart: boolean; help: boolean } = { agents: {}, preview: false, noAutostart: false, noDesktopRestart: false, help: false };
   const value = (index: number, label: string) => {
@@ -315,4 +315,17 @@ export async function npmInstallMain(source: string, argv = process.argv.slice(2
     console.log(JSON.stringify({ type: "result", ...result, daemonVersion: version, logPath: log.file }));
     process.exitCode = result.completed ? 0 : 2;
   } catch (error) { log.error(error); throw error; }
+}
+
+export async function npmUninstallMain(source: string, argv = process.argv.slice(2)): Promise<void> {
+  if (argv.length === 1 && argv[0] === "--help") {
+    console.log("用法：aba uninstall [--preview] [--remove-data=1] [--remove-bindings=1]\n默认保留配置、会话和 AID 私钥；--preview 只读预览，--remove-data=1 明确清除本工程数据及创建的本地密钥。MSI 程序文件由 Windows Installer 卸载。");
+    return;
+  }
+  const options: Record<string, string> = { "--preview": "-Preview", "--remove-data=1": "-RemoveUserData", "--remove-bindings=1": "-RemoveBindings" };
+  for (const value of argv) if (!Object.hasOwn(options, value)) throw new Error(`不支持的卸载参数：${value}`);
+  if (process.platform !== "win32" || !process.env.WINDIR) throw new Error("该卸载入口目前支持 Windows。");
+  // 复用已验证的卸载扫描与 MSI 委托，保持程序归属和用户数据的清理边界。
+  const child = spawn(join(process.env.WINDIR, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(source, "uninstall.ps1"), ...argv.map(value => options[value])], { windowsHide: true, stdio: "inherit" });
+  process.exitCode = await new Promise<number>((done, reject) => { child.once("error", reject); child.once("close", code => done(code ?? 1)); });
 }

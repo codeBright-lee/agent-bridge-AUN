@@ -75,15 +75,19 @@ const skills = join(root, "dist", "skills");
 await rm(skills, { recursive: true, force: true });
 for (const id of ["agent-bridge-install", "agent-bridge-migrate"]) await cp(join(root, "skills", id), join(skills, id), { recursive: true });
 const installScripts = join(skills, "agent-bridge-install", "scripts");
-await cp(join(root, "installer", "uninstall.ps1"), join(installScripts, "uninstall.ps1"));
-await cp(join(root, "dist", "installer", "node"), join(installScripts, "node"), { recursive: true });
+const installer = join(root, "dist", "installer");
+await cp(join(root, "installer", "uninstall.ps1"), join(installer, "uninstall.ps1"));
 const helper = join(root, "installer", "native", "windows-host.exe");
 const native = JSON.parse(await readFile(helper + ".json", "utf8"));
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 if (native.sourceSha256 !== digest(await readFile(join(root, "installer", "WindowsHost.cpp"))) || native.binarySha256 !== digest(await readFile(helper))) throw new Error("npm 安装技能的 Windows 辅助程序与源码或完整性记录不一致。");
-await cp(helper, join(installScripts, "windows-host.exe"));
+await cp(helper, join(installer, "windows-host.exe"));
 const source = JSON.parse(await readFile(join(compiled, "build-source.json"), "utf8"));
-await writeFile(join(installScripts, "install-source.json"), JSON.stringify({ installerVersion: "1.0.114", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
+await writeFile(join(installer, "install-source.json"), JSON.stringify({ installerVersion: "1.0.114", sourceCommit: source.commit, nativeSha256: native.binarySha256 }, null, 2) + "\n");
+
+// 主 CLI 自带维护载荷，不依赖 Skill 目录；兼容入口继续保留原布局。
+const installerFiles = ["node", "windows-host.exe", "install-source.json", "uninstall.ps1"];
+for (const file of installerFiles) await cp(join(installer, file), join(installScripts, file), { recursive: true });
 
 // 独立桌面插件也必须自带当前交互启动器，不能回退到旧宿主的临时任务实现。
 const desktopHelperFiles = ["common.js", "automatic.js", "desktop-tasks.js", "windows.js", "desktop-process.js"];
@@ -112,6 +116,8 @@ for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-
     if (["packages", "installer", "agent-bridge-install"].includes(entry)) continue;
     await cp(join(root, "dist", entry), join(legacy, "dist", entry), { recursive: true });
   }
+  await mkdir(join(legacy, "dist", "installer"), { recursive: true });
+  for (const file of installerFiles) await cp(join(root, "dist", "installer", file), join(legacy, "dist", "installer", file), { recursive: true });
   await cp(join(root, "README.md"), join(legacy, "README.md"));
   await mkdir(join(legacy, "docs"), { recursive: true });
   await cp(join(root, "docs", "安装升级迁移卸载.md"), join(legacy, "docs", "安装升级迁移卸载.md"));

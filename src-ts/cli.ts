@@ -518,6 +518,13 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
+  if (args[0] === "install" || args[0] === "uninstall") {
+    const { npmInstallMain, npmUninstallMain } = await import("../installer/node/npm-install");
+    const source = resolve(__dirname, "../installer");
+    if (args[0] === "install") await npmInstallMain(source, args.slice(1));
+    else await npmUninstallMain(source, args.slice(1));
+    return Number(process.exitCode ?? 0);
+  }
   if (args[0] === "migrate" && args[1] === "--check") {
     const cleanup = await cleanupLegacyDesktopData(stateDirectory(), { dryRun: true });
     console.log(JSON.stringify({ supported: true, retryIntervalMs: DATA_MIGRATION_RETRY_MS, stateDirectory: stateDirectory(), targetStateDirectory: resolve(homedir(), ".agent-bridge", "state"), cleanup }, null, 2));
