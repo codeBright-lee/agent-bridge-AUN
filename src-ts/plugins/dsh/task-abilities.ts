@@ -6,7 +6,7 @@ import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import type { DshDesktopClient } from "./cdp-client";
 import type { DshDesktopSelection } from "./desktop-selection";
 
-type Execute = <T>(signal: AbortSignal, work: (client: DshDesktopClient, history?: SessionHistoryProvider, selection?: DshDesktopSelection) => Promise<T>, running?: boolean) => Promise<T>;
+type Execute = <T>(signal: AbortSignal, work: (client: DshDesktopClient, history?: SessionHistoryProvider, selection?: DshDesktopSelection) => Promise<T>, running?: boolean, requestId?: string) => Promise<T>;
 const idSchema = { type: "string", minLength: 1, maxLength: 512 };
 const sessionSchema = { type: "object", required: ["id", "title"], properties: { id: idSchema, title: { type: "string" }, updatedAt: { type: "string" }, updatedLabel: { type: "string" }, active: { type: "boolean" } }, additionalProperties: false };
 const pageProperties = { complete: { type: "boolean" }, missingReasons: { type: "array", items: { type: "string" } }, readAt: { type: "string" }, scope: { type: "string" } };
@@ -114,7 +114,7 @@ export class DshTaskAbilities {
       const response = await client.complete({ ...request, sessionId, newSession: false, attachmentOutput: Boolean(history) && request.attachmentOutput });
       if (await client.activeSession() !== sessionId || response.sessionId && response.sessionId !== sessionId) throw new Error("DSH 执行期间任务身份改变，未返回其他任务的结果");
       return { ...response, sessionId };
-    }, true);
+    }, true, context.aunExecution?.requestId);
   }
 
   private async read(value: unknown, context: PluginAbilityInvocation) {

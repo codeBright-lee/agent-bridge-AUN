@@ -132,10 +132,11 @@ export class AunMenu {
     } catch { return false; }
   }
 
-  private async accessText(aid: string, peer: string, text: string, threadId?: string, type = "text"): Promise<void> {
+  private async accessText(aid: string, peer: string, text: string, threadId?: string, type = "text"): Promise<string> {
     const sent = await this.port.send(aid, { to: peer, encrypt: true, payload: { type, text,
       ...(threadId ? { thread_id: threadId } : {}) } }) as { status?: string } | undefined;
     if (!sent?.status || !["accepted", "sent", "delivered", "duplicate"].includes(sent.status)) throw new Error("聊天授权通知未取得成功投递状态");
+    return sent.status;
   }
 
   private async notifyAccess(request: ChatAccessRequest): Promise<void> {
@@ -143,11 +144,11 @@ export class AunMenu {
     const attempt = { ...request, nextNotifyAt: Date.now() + 60_000 };
     await this.save(request.aid, request.ownerAid, request.target, this.records, this.requests.map(item => item.id === request.id ? attempt : item));
     try {
-      await this.accessText(request.aid, request.ownerAid,
+      const sdkStatus = await this.accessText(request.aid, request.ownerAid,
         `普通聊天准入申请（不是 Ability 调用审批）\n申请 ID：${request.id}\nPeer：${request.peer}\n目标：${request.aid}（${this.port.baseagent(request.aid) ?? ""}）\n有效至：${new Date(request.expiresAt).toISOString()}\n批准将允许该 Peer 持续聊天，直到从联系人允许名单移除。原消息不会自动执行，请对方批准后重发。\n批准：/access approve ${request.id}\n拒绝：/access reject ${request.id}\n查看申请：/access pending\n也可在本申请话题直接回复“批准”或“拒绝”。`, `access-${request.id}`);
       await this.save(request.aid, request.ownerAid, request.target, this.records,
         this.requests.map(item => item.id === request.id ? { ...item, notifiedAt: Date.now() } : item));
-      this.port.log("AUN 聊天准入申请已通知 Owner", { aid: request.aid, peer: request.peer, requestId: request.id });
+      this.port.log("AUN 聊天准入通知已取得 SDK 投递状态，Owner 是否查看未知", { aid: request.aid, peer: request.peer, ownerAid: request.ownerAid, accessRequestId: request.id, sdkStatus });
     } catch {
       this.port.log("AUN 聊天准入申请通知失败，等待冷却后重试", { aid: request.aid, requestId: request.id });
     }

@@ -7,6 +7,7 @@ import { abortable, type AgentRequest, type AgentAttachment } from "../../agent"
 import { parseAunAttachment } from "./attachments";
 import { isNativeCwd, type ThreadNativePage } from "./thread-types";
 import { isToolCall } from "./tool-call";
+import { aunLogId } from "./peer-messaging";
 
 export interface NativeTopicsContext {
   agentPlugin: string;
@@ -458,6 +459,10 @@ export class AunNativeTopics {
     if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
     const aunExecution = snapshot.aunExecution ?? (snapshot.requestId && snapshot.callerAid && ["agent/task/run", "agent/session/run"].includes(path)
       ? this.context.issueAunExecutionContext?.(snapshot.agentPlugin, { providerAid: snapshot.providerAid, callerAid: snapshot.callerAid, requestId: snapshot.requestId }) : undefined);
+    const requestId = aunLogId(snapshot.requestId);
+    const trace = { traceId: requestId, requestId, aid: snapshot.providerAid, peer: snapshot.callerAid, agentPlugin: snapshot.agentPlugin, abilityPath: path };
+    const startedAt = Date.now();
+    if (requestId) this.context.logger.info("AUN 原生 Agent 能力调用开始", { ...trace, stage: "调用原生能力" });
     let result: unknown;
     try {
       result = await this.context.callPluginAbility!(snapshot.agentPlugin, path, params, {
@@ -468,8 +473,10 @@ export class AunNativeTopics {
         beforeStart: async () => { signal.throwIfAborted(); startGuard?.(); signal.throwIfAborted(); await beforeStart?.(); signal.throwIfAborted(); },
       });
     } catch (error) {
-      signal.throwIfAborted();
       const code = record(error) && typeof error.code === "string" ? error.code : undefined;
+      if (requestId) this.context.logger.warn("AUN 原生 Agent 能力调用失败", { ...trace, stage: "原生能力返回错误", durationMs: Date.now() - startedAt,
+        errorCode: aunLogId(code), aborted: signal.aborted });
+      signal.throwIfAborted();
       if (snapshot.agentPlugin === "doubao" && path === "agent/task/new" && error instanceof Error
         && (code === "DOUBAO_DRAFT_PENDING" || error.message === doubaoDraftRejection && code === undefined)) {
         throw new NativeTaskNotStartedError("豆包输入框有未发送草稿，本次未创建会话或发送任务；请先在桌面保存或处理草稿，再在原话题发送请求", { cause: error });
@@ -478,6 +485,7 @@ export class AunNativeTopics {
     }
     signal.throwIfAborted();
     if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association || ctx.requestId !== snapshot.requestId || ctx.aunExecution !== snapshot.aunExecution || ctx.onInteraction !== snapshot.onInteraction) throw new Error("AUN 话题上下文或绑定关联已变化");
+    if (requestId) this.context.logger.info("AUN 原生 Agent 能力调用返回", { ...trace, stage: "原生能力返回", durationMs: Date.now() - startedAt });
     return result;
   }
 

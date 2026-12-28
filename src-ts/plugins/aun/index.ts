@@ -27,7 +27,7 @@ import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAcc
 import { AunDesktopLayouts, type AunDesktopLayoutsPort } from "./desktop-layouts";
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
-import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
+import { aunLogId, AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
 import { AunCollaborationService, maskInvalidatedCollaborationResponse } from "./collaboration-service";
 import type { CollaborationSessionSnapshot } from "./collaboration-context";
 import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
@@ -402,7 +402,14 @@ export class AunPlugin implements Plugin {
         if (current.client !== client || current.store !== store || current.bindingTime !== bindingTime) throw new Error("核验期间 AUN 身份已改变，本次尚未发送");
         request = { ...input, origin: { agentPlugin: "workbuddy", nativeSessionId: input.originSessionId, bindingTime: bindingTime ?? "" } };
       }
-      const result = await store.send(request, params => client.call("message.send", params));
+      const result = await store.send(request, params => {
+        if (localCli && !binding) {
+          const current = this.peerConnection(input.selfAid, true);
+          if (current.client !== client || current.store !== store || current.binding || this.disabledAids.has(input.selfAid)) throw new Error("AUN 发件身份已变化，未调用 SDK");
+          this.subscribeAid(input.selfAid);
+        }
+        return client.call("message.send", params);
+      });
       const current = this.peerConnection(input.selfAid, localCli);
       if (current.client !== client || current.store !== store || current.binding !== binding || current.bindingTime !== bindingTime) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
       return result;
@@ -473,26 +480,35 @@ export class AunPlugin implements Plugin {
         if (!current()) return;
         const origin = record.origin!;
         if (context.pluginStatus(origin.agentPlugin) !== "ready" || !this.clients.has(record.selfAid)) continue;
+        const trace = { traceId: record.requestId, requestId: record.requestId, selfAid: record.selfAid, peerAid: record.peerAid,
+          agentPlugin: origin.agentPlugin, nativeSessionId: origin.nativeSessionId };
         const guard = () => {
           if (!current() || this.bindingAids.has(record.selfAid) || this.unbindingAids.has(record.selfAid) || this.disabledAids.has(record.selfAid) || !this.clients.has(record.selfAid) || this.bindings[record.selfAid] !== origin.agentPlugin || (this.bindingTimes[record.selfAid] ?? "") !== origin.bindingTime) throw new Error("AUN 发起身份已解绑或改绑，未向其他原生会话交付");
         };
         try {
+          const startedAt = Date.now();
           guard();
           await store.setReplyDelivery(record, "delivering");
           guard();
           const text = record.replies?.filter(reply => reply.payload.type === "text" && typeof reply.payload.text === "string").map(reply => reply.payload.text).filter(Boolean).join("\n\n") || String(record.response?.text ?? "");
+          if (!record.replyDelivery?.error) context.logger.info("AUN 回包开始交回原生会话", { ...trace, remoteStatus: record.status, stage: "提交原生会话" });
           const response = await context.callPlugin(origin.agentPlugin, { task: `收到 ${record.peerAid} 对此前委托的回复（${record.status === "failed" ? "任务失败" : "回复完成"}）：\n\n${text}\n\n这是原任务的执行回执，请据此向用户说明结果，不要重新派发原任务。`,
             aunMessage: { action: "reply", nativeSessionId: origin.nativeSessionId, requestId: JSON.stringify([record.selfAid, record.peerAid, record.requestId]), createdAt: record.createdAt, guard }, signal: context.signal });
           if (response.sessionId !== origin.nativeSessionId) throw new Error("WorkBuddy 未确认原始会话交付");
-          if (response.aunMessage?.state === "waiting") { await store.setReplyDelivery(record, "pending", response.aunMessage.error); continue; }
+          if (response.aunMessage?.state === "waiting") {
+            const reason = safeError(response.aunMessage.error ?? "WorkBuddy 正在等待桌面状态").slice(0, 1024);
+            await store.setReplyDelivery(record, "pending", reason);
+            if (record.replyDelivery?.error !== reason) context.logger.warn("AUN 回包暂未进入原生会话", { ...trace, waitReason: reason, stage: "原生会话等待" });
+            continue;
+          }
           if (response.aunMessage?.state !== "delivered") throw new Error("WorkBuddy 未确认回执已写入原生会话");
           await store.setReplyDelivery(record, "delivered");
-          context.logger.info("AUN Reply 已交付原始会话", { selfAid: record.selfAid, peerAid: record.peerAid, requestId: record.requestId, nativeSessionId: origin.nativeSessionId });
+          context.logger.info("AUN Reply 已交付原始会话", { ...trace, durationMs: Date.now() - startedAt, stage: "原生会话确认回执" });
         } catch (error) {
           if (!current()) return;
           const reason = safeError(errorDetails(error));
           await store.setReplyDelivery(record, "failed", reason);
-          context.logger.warn("AUN Reply 原始会话交付失败，已保留原请求且未重发业务", { requestId: record.requestId, nativeSessionId: origin.nativeSessionId, error: reason });
+          context.logger.warn("AUN Reply 原始会话交付失败，已保留原请求且未重发业务", { ...trace, stage: "原生会话交付失败", error: reason });
         }
       }
     })();
@@ -1168,10 +1184,13 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN Ability 操作账本不可读，已停用 Ability 发布与执行；普通聊天仍可用", { code: "operation_store_corrupt", error: safeError(error) });
     }
     this.taskInteractions = new AunTaskInteractions(context.dataDir);
-    try { this.peerMessages = await AunPeerMessagingStore.open(join(context.dataDir, "peer-requests.json"), { onRecord: async record => {
-      try { await context.recordPeerCall?.(record, this.bindings[record.selfAid]); }
-      catch (error) { context.logger.error("通话记录同步失败，原始对端请求账本仍保留", { error: safeError(errorDetails(error)) }); }
-    } }); }
+    try { this.peerMessages = await AunPeerMessagingStore.open(join(context.dataDir, "peer-requests.json"), {
+      onRecord: async record => {
+        try { await context.recordPeerCall?.(record, this.bindings[record.selfAid]); }
+        catch (error) { context.logger.error("通话记录同步失败，原始对端请求账本仍保留", { requestId: record.requestId, selfAid: record.selfAid, peerAid: record.peerAid, error: safeError(errorDetails(error)) }); }
+      },
+      onStage: (level, message, fields) => context.logger[level](message, fields),
+    }); }
     catch (error) {
       this.peerMessages = undefined;
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
@@ -1546,9 +1565,11 @@ export class AunPlugin implements Plugin {
 
   private subscribeAid(aid: string): void {
     const connection = this.clients.get(aid);
-    if (!connection || !this.bindings[aid]) return;
-    connection.subscription ??= connection.client.on("message.received", (payload) => this.enqueueMessage(payload, aid));
-    this.subscribeGroups(aid, connection);
+    if (!connection || !this.bindings[aid] && !this.peerMessages) return;
+    connection.subscription ??= connection.client.on("message.received", (payload) => {
+      if (this.clients.get(aid) === connection) return this.enqueueMessage(payload, aid, !this.bindings[aid]);
+    });
+    if (this.bindings[aid]) this.subscribeGroups(aid, connection);
   }
 
   private groupBindingCurrent(aid: string, connection: AunConnection): boolean {
@@ -1684,14 +1705,14 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private enqueueMessage(payload: unknown, aid: string): void | Promise<void> {
+  private enqueueMessage(payload: unknown, aid: string, replyOnly = false): void | Promise<void> {
     const raw = payload && typeof payload === "object" ? payload as Record<string, any> : undefined;
-    if (typeof raw?.payload?.type === "string" && raw.payload.type.startsWith("friend.")) {
+    if (!replyOnly && typeof raw?.payload?.type === "string" && raw.payload.type.startsWith("friend.")) {
       if (!this.friends || !this.acceptingMessages) return Promise.reject(new FriendError("FRIEND_STOPPED", "好友收件服务尚未就绪"));
       return this.friends.capture(aid, raw).then(() => undefined);
     }
     // SDK 串行等待事件回调；任务由现有入站账本排空，不能占住 SDK 的消息分发队列。
-    void this.onMessage(payload, aid).catch(error => this.context?.logger.warn("AUN 入站消息处理失败", { aid, stage: "处理已接收消息", error: safeError(errorDetails(error)) }));
+    void this.onMessage(payload, aid, replyOnly).catch(error => this.context?.logger.warn("AUN 入站消息处理失败", { aid, stage: "处理已接收消息", error: safeError(errorDetails(error)) }));
   }
 
   private stopConnectionRecovery(connection?: AunConnection): void {
@@ -1708,6 +1729,9 @@ export class AunPlugin implements Plugin {
     if (connection.client.state === undefined) return;
     connection.stateSubscription = connection.client.on("state_change", payload => {
       const event = payload as { state?: string; error?: string } | undefined;
+      const fields = { aid, state: event?.state ?? "unknown", ...(event?.error ? { error: safeError(event.error) } : {}), stage: "AUN 连接状态" };
+      if (event?.state === "connection_failed" || event?.state === "closed") this.context?.logger.warn("AUN SDK 连接状态改变", fields);
+      else this.context?.logger.info("AUN SDK 连接状态改变", fields);
       if (event?.state === "ready") {
         if (connection.recoveryTimer) clearTimeout(connection.recoveryTimer);
         connection.recoveryTimer = undefined;
@@ -1760,6 +1784,7 @@ export class AunPlugin implements Plugin {
 
   private async connectAid(aid: string, current = () => true): Promise<string | undefined> {
     try {
+      this.context?.logger.info("AUN 开始建立 SDK 连接", { aid, stage: "加载身份与连接" });
       await this.prepareTrustRoots(aid);
       if (!current()) return "原关联或通道状态已改变，未连接";
       const loaded = this.store!.load(aid);
@@ -1773,7 +1798,11 @@ export class AunPlugin implements Plugin {
       const connection: AunConnection = { client, subscription, ownedSubscription };
       this.clients.set(aid, connection);
       this.watchConnection(aid, connection);
-      try { await client.connect(); if (!current()) throw new Error("原关联或通道状态已改变，已关闭恢复连接"); }
+      try {
+        await client.connect();
+        this.context?.logger.info("AUN SDK 连接调用已完成", { aid, state: client.state ?? "unknown", subscribed: Boolean(subscription), boundAgent: this.bindings[aid] ?? "unbound-passive-receive", stage: "连接完成" });
+        if (!current()) throw new Error("原关联或通道状态已改变，已关闭恢复连接");
+      }
       catch (error) { this.clients.delete(aid); this.stopConnectionRecovery(connection); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
       if (this.bindings[aid] && !this.bindingAids.has(aid)) this.subscribeGroups(aid, connection);
       this.status = "ready";
@@ -3384,29 +3413,44 @@ export class AunPlugin implements Plugin {
     } catch { this.json(response, 503, { error: "AUN 设置页面资源不可用" }); }
   };
 
-  private onMessage(payload: unknown, aid: string): Promise<void> {
+  private onMessage(payload: unknown, aid: string, replyOnly = false): Promise<void> {
     const raw = payload as { from?: unknown; message_id?: unknown; envelope?: { from?: unknown }; payload?: { request_id?: unknown; task_id?: unknown; text?: unknown } } | undefined;
     const completeReply = typeof raw?.payload?.request_id === "string"
       || this.bindings[aid] === "manager" && typeof raw?.payload?.text === "string" && /^\/abcall\s/.test(raw.payload.text);
     const pending = this.replyContext.run({ aid, peer: raw?.from ?? raw?.envelope?.from, requestId: raw?.payload?.request_id,
       ...(completeReply && typeof raw?.message_id === "string" ? { messageId: raw.message_id } : {}),
       ...(completeReply && typeof raw?.payload?.task_id === "string" ? { taskId: raw.payload.task_id } : {}),
-    }, () => this.receiveMessage(payload, aid));
+    }, () => this.receiveMessage(payload, aid, replyOnly));
     this.inboundMessages.add(pending);
     return pending.finally(() => this.inboundMessages.delete(pending));
   }
 
-  private async receiveMessage(payload: unknown, aid: string): Promise<void> {
+  private async receiveMessage(payload: unknown, aid: string, replyOnly = false): Promise<void> {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
-    const inboundId = typeof raw?.message_id === "string" ? raw.message_id : randomUUID();
-    this.context?.logger.info("AUN 入站回调", { traceId: inboundId, aid, messageId: typeof raw?.message_id === "string" ? raw.message_id : "", stage: "SDK收到" });
     const agentPlugin = this.bindings[aid], connection = this.clients.get(aid), association = this.bindingTimes[aid];
-    const currentBinding = () => Boolean(connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
-    if (!this.acceptingMessages || this.unbindingAids.has(aid)) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
-    if (await this.peerMessages?.accept(aid, payload)) { void this.flushReplyDeliveries(); return; }
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
+    const requestId = aunLogId(body?.request_id) ?? aunLogId(body?.call_id);
+    const messageId = typeof raw?.message_id === "string" ? raw.message_id : undefined;
+    const inboundId = messageId ?? randomUUID();
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
     const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
+    const trace = { traceId: requestId ?? aunLogId(inboundId), requestId, aid, peer: aunLogId(sender), messageId: aunLogId(messageId), agentPlugin };
+    this.context?.logger.info("AUN 入站回调", { ...trace,
+      payloadType: aunLogId(body?.type) ?? (typeof raw?.payload === "string" ? "text" : "unknown"), role: aunLogId(body?.role), connectionState: connection?.client?.state ?? "unknown",
+      agentPlugin: agentPlugin ?? "unbound", stage: "SDK收到" });
+    const currentBinding = () => Boolean(connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
+    if (!this.acceptingMessages || this.unbindingAids.has(aid)) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
+    try {
+      if ((!replyOnly || body?.role === "reply" || body?.type === "ability" && (body.role === "ack" || body.role === "result"))
+        && await this.peerMessages?.accept(aid, payload)) { void this.flushReplyDeliveries(); return; }
+    } catch (error) {
+      this.context?.logger.error("AUN 回包未能写入原请求账本", { ...trace, stage: "保存认证回包", error: safeError(errorDetails(error)) });
+      throw error;
+    }
+    if (replyOnly) {
+      this.context?.logger.info("AUN 未绑定身份只接收匹配本地账本的回包", { ...trace, stage: "未绑定消息忽略" });
+      return;
+    }
     if (body && Object.hasOwn(body, "task_interrupt")) {
       try {
         const request = body.task_interrupt as { requestId?: unknown } | null;
@@ -3473,7 +3517,7 @@ export class AunPlugin implements Plugin {
     }
     if (await this.onAgentMdText(raw, aid)) return;
     if (await this.onNaturalProfile(raw, aid)) return;
-    if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
+    if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { ...trace, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
     const inboundText = typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
     if (raw && await this.menu?.accept(aid, raw)) return;
     const inboundThreadId = typeof body?.thread_id === "string" ? body.thread_id : undefined;
@@ -3544,7 +3588,7 @@ export class AunPlugin implements Plugin {
     }
     if (await this.onFsMessage(raw!, message, aid)) return;
     if (this.menu && !await this.menu.allowsChat(aid, message.peerId)) {
-      this.context?.logger.info("AUN 联系人准入策略已拒绝消息", { aid, peer: message.peerId });
+      this.context?.logger.info("AUN 联系人准入策略已拒绝消息", { ...trace, stage: "目标 AID 联系人准入", agentDispatched: false });
       await this.menu.requestChatAccess(aid, raw!);
       return;
     }
@@ -3619,6 +3663,7 @@ export class AunPlugin implements Plugin {
       return;
     }
     const pending = this.pendingMessages.get(sourceKey);
+    if (pending) this.context?.logger.info("AUN 消息等待同会话前序任务", { ...trace, threadId: aunLogId(message.threadId), stage: "会话队列" });
     const cancellation = personal ? this.queueCancellations.get(sourceKey) ?? new AbortController() : undefined;
     if (cancellation) this.queueCancellations.set(sourceKey, cancellation);
     const executionSignal = lease ? AbortSignal.any([lease.signal, ...(cancellation ? [cancellation.signal] : [])]) : cancellation?.signal;
@@ -3786,6 +3831,8 @@ export class AunPlugin implements Plugin {
     if (!current.nativeTask && (!context.listPluginAbilities || !context.callPluginAbility)) return false;
     const nativeContext: NativeTopicsContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association,
       requestId: message.requestId || message.messageId || topic.firstMessageId || randomUUID() };
+    const requestId = aunLogId(nativeContext.requestId);
+    const trace = { traceId: requestId, requestId, aid, peer: aunLogId(message.peerId), threadId: aunLogId(topic.threadId), agentPlugin };
     const connection = this.clients.get(aid);
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string, error?: unknown) => {
       if (connection && this.clients.get(aid) === connection && this.bindings[aid] === agentPlugin && (this.bindingTimes[aid] ?? "") === association && !this.unbindingAids.has(aid)) this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, status, text, error);
@@ -3869,9 +3916,9 @@ export class AunPlugin implements Plugin {
         return true;
       }
       const text = taskFailureText(stage, error, "原生话题执行失败");
-      context.logger.warn("AUN 新话题原生任务失败", { aid, peer: message.peerId, threadId: topic.threadId, stage, error: safeError(errorDetails(error)) });
+      context.logger.warn("AUN 新话题原生任务失败", { ...trace, stage, errorCode: taskErrorCode(error), error: safeError(errorDetails(error)) });
       try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard, "failed"); }
-      catch (replyError) { context.logger.warn("AUN 新话题失败回执未送达", { aid, stage, error: safeError(errorDetails(replyError)) }); }
+      catch (replyError) { context.logger.warn("AUN 新话题失败回执未确认", { ...trace, stage: "发送失败回包", error: safeError(errorDetails(replyError)) }); }
       notifyStatus("error", text, error);
     }
     return true;
@@ -3882,6 +3929,10 @@ export class AunPlugin implements Plugin {
     output: { finish(result: NativeTaskResult, continuing?: boolean): Promise<NativeTaskResult> }): Promise<AgentInteractionResponse> {
     if (!message.requestId || !message.threadId || !result.interaction || !this.taskInteractions) throw new Error("结构化交互缺少原请求或话题绑定");
     const service = this.taskInteractions;
+    const requestId = aunLogId(message.requestId);
+    const trace = { traceId: requestId, requestId, aid, peer: aunLogId(message.peerId), threadId: aunLogId(topic.threadId) };
+    const startedAt = Date.now();
+    let stage = "发送待确认问题";
     const pending = service.wait({ selfAid: aid, peerAid: message.peerId, threadId: message.threadId, requestId: message.requestId, association }, result.interaction, signal);
     try {
       const finished = await output.finish(result, true);
@@ -3891,9 +3942,16 @@ export class AunPlugin implements Plugin {
         await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: { type: "text", text: "", thread_id: message.threadId,
           interaction: result.interaction, reply_state: "streaming" } }, guard);
       });
+      stage = "等待用户选择";
+      this.context?.logger.info("AUN 原任务等待用户选择", { ...trace, stage });
       const response = await pending.result;
+      stage = "恢复原任务";
       await guard(); signal.throwIfAborted();
+      this.context?.logger.info("AUN 已收到原任务的确认响应", { ...trace, stage, durationMs: Date.now() - startedAt });
       return response;
+    } catch (error) {
+      this.context?.logger.warn("AUN 原任务用户交互未完成", { ...trace, stage, durationMs: Date.now() - startedAt, errorCode: taskErrorCode(error), error: safeError(errorDetails(error)) });
+      throw error;
     } finally { pending.close(); }
   }
 
@@ -4150,7 +4208,8 @@ export class AunPlugin implements Plugin {
       failed = true;
       failureCause = error;
       context?.recordCallResult?.({ status: "failed", error: safeError(errorDetails(error)) });
-      this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
+      this.context?.logger.warn("AUN 原生话题执行失败", { traceId: aunLogId(nativeContext.requestId), requestId: aunLogId(nativeContext.requestId), aid, peer: aunLogId(message.peerId), threadId: aunLogId(topic.threadId), stage,
+        errorCode: taskErrorCode(error), error: safeError(errorDetails(error)) });
       const text = failureText = taskFailureText(stage, error, "原生话题执行失败");
       try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true, undefined, topic, guard, "failed"); }
       catch (replyError) { deliveryFailed = true; this.context?.logger.warn("AUN 原生话题错误回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
@@ -5099,10 +5158,13 @@ export class AunPlugin implements Plugin {
 
   private async processRecordedMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, signal?: AbortSignal, cancelPending?: () => boolean, topic?: ThreadRecord): Promise<void> {
     if (signal?.aborted) return;
+    const startedAt = Date.now();
     let deliveryFailed = false;
     let failureText: string | undefined;
     let failureCause: unknown;
-    const trace = { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
+    const requestId = aunLogId(message.requestId);
+    const traceId = requestId ?? aunLogId(message.messageId) ?? aunLogId(inboundId) ?? randomUUID();
+    const trace = { traceId, requestId, aid, peer: aunLogId(message.peerId), threadId: aunLogId(message.threadId), messageId: aunLogId(message.messageId), agentPlugin };
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client, association = this.bindingTimes[aid];
     const currentBinding = () => Boolean(client && this.clients.get(aid)?.client === client && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association && !this.unbindingAids.has(aid));
@@ -5167,7 +5229,7 @@ export class AunPlugin implements Plugin {
       }
     };
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: taskText,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId, text: taskText,
       threadId: isolatedWorkbuddyRequest ? `aun-workbuddy-request-${randomUUID()}` : topic?.runtimeThreadId ?? message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
@@ -5275,10 +5337,12 @@ export class AunPlugin implements Plugin {
     const progressTimer = setInterval(() => notifyStatus("progress"), 15_000);
     progressTimer.unref();
     try {
-      this.context?.logger.info("AUN 开始调用 Agent", { ...trace, stage: "调用 Agent" });
+      const agentStartedAt = Date.now();
+      this.context?.logger.info("AUN 开始调用 Agent", { ...trace, agentStatus: this.context?.pluginStatus(agentPlugin), stage: "Agent 调用开始" });
       if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId)) return;
       await guard();
       await abortable(this.ingress!.publish(channelMessage), signal);
+      this.context?.logger.info("AUN 目标 Agent 调用返回", { ...trace, stage: "Agent 调用返回", durationMs: Date.now() - agentStartedAt });
       finalizingReply = true;
       for (const [index, result] of pendingAttachments.entries()) {
         lastAttachmentReply = index === pendingAttachments.length - 1;
@@ -5286,15 +5350,20 @@ export class AunPlugin implements Plugin {
       }
       if (pendingReplyText.trim()) await sendReply(pendingReplyText, signal, completeReply ? failed ? "failed" : "completed" : undefined);
       else if (completeReply && !replied) throw new Error("桌面 Agent 未返回文字或附件");
-      this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
+      this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "本机任务结束", replySubmittedToSdk: replied, durationMs: Date.now() - startedAt });
     }
     catch (error) {
       failureCause = error;
       this.context?.recordCallResult?.({ status: "failed", error: safeError(errorDetails(error)) });
       if (!currentBinding()) return;
-      if (signal?.aborted) { failed = true; failureText = taskFailureText("取消 Agent 任务", error, "请求已停止"); return; }
+      if (signal?.aborted) {
+        failed = true; failureText = taskFailureText("取消 Agent 任务", error, "请求已停止");
+        this.context?.logger.warn("AUN Agent 调用已取消", { ...trace, stage: "取消任务", durationMs: Date.now() - startedAt, errorCode: taskErrorCode(error), error: safeError(errorDetails(error)) });
+        return;
+      }
       failed = true;
-      this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
+      this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", durationMs: Date.now() - startedAt,
+        errorCode: taskErrorCode(error), error: safeError(errorDetails(error)) });
       const action = deliveryFailed ? "回复回传失败" : message.attachments?.length ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
       failureText ??= taskFailureText(deliveryFailed ? "回传回复" : "执行 Agent 任务", error, action);
       if (!deliveryFailed) {
@@ -5369,20 +5438,48 @@ export class AunPlugin implements Plugin {
         ...(body.task_id === undefined && matchingReply?.taskId ? { task_id: matchingReply.taskId } : {}),
         ...(body.reply_state === undefined && matchingReply?.replyState ? { reply_state: matchingReply.replyState } : {}) } };
     }
+    const sentBody = params.payload as Record<string, unknown> | undefined;
+    const requestId = aunLogId(sentBody?.request_id) ?? aunLogId(sentBody?.call_id);
+    const traceId = requestId ?? aunLogId(sentBody?.ref_message_id);
+    const fields = { ...(traceId ? { traceId } : {}), ...(requestId ? { requestId } : {}), aid, peer: typeof params.to === "string" ? params.to : "",
+      payloadType: aunLogId(sentBody?.type), role: aunLogId(sentBody?.role), replyState: aunLogId(sentBody?.reply_state), stage: "AUN message.send" };
     const connection = this.clients.get(aid);
-    if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
-    await guard?.();
-    try { return await connection.client.call("message.send", params); }
+    if (!connection) {
+      this.context?.logger.error("AUN message.send 未调用，身份连接不存在", { ...fields, stage: "查找 AUN 身份连接" });
+      throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
+    }
+    try { await guard?.(); }
+    catch (error) {
+      this.context?.logger.warn("AUN message.send 被发送前关联校验阻止", { ...fields, error: safeError(errorDetails(error)) });
+      throw error;
+    }
+    const sendAttempt = async (attempt: number): Promise<unknown> => {
+      const startedAt = Date.now();
+      this.context?.logger.info("AUN message.send 开始", { ...fields, attempt, connectionState: connection.client.state ?? "unknown" });
+      try {
+        const receipt = await connection.client.call("message.send", params);
+        const result = receipt && typeof receipt === "object" ? receipt as { status?: unknown; message_id?: unknown; messageId?: unknown } : undefined;
+        this.context?.logger.info("AUN message.send 已返回 SDK 状态", { ...fields, attempt, sdkStatus: aunLogId(result?.status) ?? "missing",
+          sdkMessageId: aunLogId(result?.message_id) ?? aunLogId(result?.messageId),
+          connectionState: connection.client.state ?? "unknown", elapsedMs: Date.now() - startedAt });
+        return receipt;
+      } catch (error) {
+        this.context?.logger.warn("AUN message.send 调用失败", { ...fields, attempt, errorCode: taskErrorCode(error), error: safeError(errorDetails(error)),
+          connectionState: connection.client.state ?? "unknown", elapsedMs: Date.now() - startedAt });
+        throw error;
+      }
+    };
+    try { return await sendAttempt(1); }
     catch (error) {
       if (!isAunWriteNotStarted(error)) throw error;
-      this.context?.logger.warn("AUN 发送前连接已断开，正在恢复 AUN 到 Peer 的连接并重试一次", { aid, peer: params.to, stage: "恢复 AUN 连接", error: safeError(errorDetails(error)) });
+      this.context?.logger.warn("AUN 发送前连接已断开，正在恢复 AUN 到 Peer 的连接并重试一次", { ...fields, stage: "恢复 AUN 连接", error: safeError(errorDetails(error)) });
       try {
         await this.reconnect(aid, connection);
       } catch (cause) {
         throw new AgentOperationError("AUN_RECONNECT_FAILED", "恢复 AUN 到 Peer 的连接（消息确认未写出）", cause);
       }
       await guard?.();
-      try { return await connection.client.call("message.send", params); }
+      try { return await sendAttempt(2); }
       catch (cause) { throw new AgentOperationError("AUN_SEND_FAILED", "AUN 重连后发送消息（仅重试一次）", cause); }
     }
   }

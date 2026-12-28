@@ -45,9 +45,9 @@ type DshPluginContext = {
 
 export class DshPlugin {
   readonly manifest: typeof dshManifest;
-  protected readonly taskAbilities = new DshTaskAbilities((signal, work, running) => this.enqueue(async () => {
+  protected readonly taskAbilities = new DshTaskAbilities((signal, work, running, requestId) => this.enqueue(async () => {
     signal.throwIfAborted();
-    await this.ensureConnected();
+    await this.ensureTaskConnection(requestId);
     signal.throwIfAborted();
     if (running) this.activeRequests++;
     try { return await work(this.client!, this.sessionHistory, this.desktopSelection); }
@@ -237,7 +237,7 @@ export class DshPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
       request.signal?.throwIfAborted();
-      await this.ensureConnected();
+      await this.ensureTaskConnection(request.aunExecution?.requestId);
       this.activeRequests++;
       try {
         const current = await this.client!.activeSession();
@@ -358,6 +358,18 @@ export class DshPlugin {
       onError: error => { this.client?.close(); this.context?.logger?.warn?.("DSH 桌面只读健康检查失败，等待下一次用户请求恢复", { error: errorDetails(error) }); },
       intervalMs: this.recoveryIntervalMs,
     });
+  }
+
+  private async ensureTaskConnection(requestId?: string): Promise<void> {
+    if (!requestId) return this.ensureConnected();
+    const startedAt = Date.now(), trace = { traceId: requestId, requestId, agentPlugin: this.manifest.id, port: this.port, stage: "检查 CDP" };
+    this.context?.logger?.info?.("DSH 开始检查任务 CDP", trace);
+    try { await this.ensureConnected(); }
+    catch (error) {
+      this.context?.logger?.warn?.("DSH 任务 CDP 检查失败", { ...trace, durationMs: Date.now() - startedAt });
+      throw error;
+    }
+    this.context?.logger?.info?.("DSH 任务 CDP 可用", { ...trace, port: this.port, durationMs: Date.now() - startedAt });
   }
 
   private async ensureConnected(automatic = false): Promise<void> {

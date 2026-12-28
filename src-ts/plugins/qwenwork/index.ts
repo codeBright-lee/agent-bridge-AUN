@@ -45,7 +45,7 @@ export const qwenworkManifest: QwenworkManifest = {
   defaults: { cdpPort: 9228, httpPort: 17893 },
 };
 
-export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; error(message: string): void }
+export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn?(message: string, fields?: Record<string, unknown>): void; error(message: string): void }
 export interface PluginHttpRoute {
   method: string;
   path: string;
@@ -541,7 +541,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
     try {
       if (modelRequest && !this.client.connected()) throw new Error("千问 CDP 已断开，模型请求不会启动或重启桌面");
-      if (!modelRequest) await this.ensureConnected(request.signal);
+      if (!modelRequest) await this.ensureTaskConnection(request.signal, request.aunExecution?.requestId);
       await this.prepareLayout(request.newSession ? "new-session" : request.attachments?.length ? "attachment" : "chat", request.signal);
       if (request.newSession) {
         if (!this.client.createSession) throw new Error("千问当前传输不支持隔离任务会话");
@@ -640,7 +640,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
 
   private async runTask(request: AgentRequest, selectedId: string | undefined, context: PluginAbilityInvocation): Promise<AgentResponse & { sessionId: string }> {
     const independent = !selectedId;
-    await this.ensureConnected(context.signal);
+    await this.ensureTaskConnection(context.signal, context.aunExecution?.requestId);
     if (!selectedId) selectedId = (await this.selectTask(undefined, context)).sessionId;
     const pending = this.pendingAbilityTask;
     try {
@@ -791,6 +791,18 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.stopped || this.busy) return;
     try { await this.reconnect(); }
     catch { /* 失败已记录，留待下次请求重试。 */ }
+  }
+
+  private async ensureTaskConnection(signal?: AbortSignal, requestId?: string): Promise<void> {
+    if (!requestId) return this.ensureConnected(signal);
+    const startedAt = Date.now(), trace = { traceId: requestId, requestId, agentPlugin: "qwenwork", stage: "检查 CDP" };
+    this.context?.logger?.info("千问开始检查任务 CDP", trace);
+    try { await this.ensureConnected(signal); }
+    catch (error) {
+      this.context?.logger?.warn?.("千问任务 CDP 检查失败", { ...trace, durationMs: Date.now() - startedAt, aborted: signal?.aborted === true });
+      throw error;
+    }
+    this.context?.logger?.info("千问任务 CDP 可用", { ...trace, durationMs: Date.now() - startedAt });
   }
 
   private async ensureConnected(signal?: AbortSignal): Promise<void> {

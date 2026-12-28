@@ -46,9 +46,11 @@ export interface AunPeerMessagingPort {
   /** attachmentOutput 只读取该已认证完成请求的附件，不接受任意文件引用。 */
   query(request: { selfAid: string; peerAid: string; requestId: string; attachmentOutput?: boolean }): Promise<AunPeerMessageRecord>;
 }
+type AunPeerMessageStageLogger = (level: "info" | "warn" | "error", message: string, fields: Record<string, unknown>) => void;
 const isObject = (value: unknown): value is JsonObject => !!value && typeof value === "object" && !Array.isArray(value);
 const isAid = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/.test(value);
 const validId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
+export const aunLogId = (value: unknown): string | undefined => validId(value) ? value : undefined;
 const validOrigin = (value: unknown): value is AunMessageOrigin => isObject(value) && value.agentPlugin === "workbuddy" && validId(value.nativeSessionId)
   && typeof value.bindingTime === "string" && value.bindingTime.length <= 512;
 const key = (selfAid: string, requestId: string) => `${selfAid}\n${requestId}`;
@@ -80,12 +82,13 @@ export class AunPeerMessagingStore {
   private writes: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
   private static readonly maxMessageBytes = 128 * 1024;
-  private constructor(private readonly file: string, private readonly now: () => number, private readonly maxBytes: number, private readonly onRecord?: (record: AunPeerMessageRecord) => Promise<void>) {}
+  private constructor(private readonly file: string, private readonly now: () => number, private readonly maxBytes: number,
+    private readonly onRecord?: (record: AunPeerMessageRecord) => Promise<void>, private readonly onStage?: AunPeerMessageStageLogger) {}
 
-  static async open(file: string, options: { now?: () => number; maxBytes?: number; onRecord?: (record: AunPeerMessageRecord) => Promise<void> } = {}): Promise<AunPeerMessagingStore> {
+  static async open(file: string, options: { now?: () => number; maxBytes?: number; onRecord?: (record: AunPeerMessageRecord) => Promise<void>; onStage?: AunPeerMessageStageLogger } = {}): Promise<AunPeerMessagingStore> {
     const maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > 32 * 1024 * 1024) throw new Error("AUN 消息账本预算无效");
-    const store = new AunPeerMessagingStore(file, options.now ?? Date.now, maxBytes, options.onRecord);
+    const store = new AunPeerMessagingStore(file, options.now ?? Date.now, maxBytes, options.onRecord, options.onStage);
     let text: string;
     try {
       if ((await stat(file)).size > maxBytes) throw new Error("AUN 消息账本超过总字节预算，已停止发送");
@@ -117,6 +120,9 @@ export class AunPeerMessagingStore {
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
     const next = this.writes.catch(() => undefined).then(run); this.writes = next; return next;
+  }
+  private stage(level: "info" | "warn" | "error", stage: string, fields: Record<string, unknown>): void {
+    try { this.onStage?.(level, "AUN 对端消息阶段", { stage, traceId: fields.requestId, ...fields }); } catch { /* 日志失败不能改变消息结果。 */ }
   }
   private async persist(next: Map<string, AunPeerMessageRecord>): Promise<void> {
     const data = `${JSON.stringify({ version: 1, entries: [...next.values()] })}\n`;
@@ -169,9 +175,13 @@ export class AunPeerMessagingStore {
       return { entry: structuredClone(entry), created: true };
     });
     if (prepared.created) {
+      this.stage("info", "请求已写入本机账本", { requestId, selfAid: input.selfAid, peerAid: input.peerAid, payloadType: aunLogId(payload.type), expiresAt: prepared.entry.expiresAt });
       try {
+        this.stage("info", "调用 AUN message.send", { requestId, selfAid: input.selfAid, peerAid: input.peerAid, payloadType: aunLogId(payload.type) });
+        const startedAt = Date.now();
         const receipt = await send({ to: input.peerAid, payload, encrypt: true, ...(input.targetDeviceId ? { device_id: input.targetDeviceId } : {}) });
         const status = isObject(receipt) && typeof receipt.status === "string" ? receipt.status : undefined;
+        this.stage("info", "AUN message.send 已返回", { requestId, selfAid: input.selfAid, peerAid: input.peerAid, sdkStatus: aunLogId(status) ?? "missing", sdkMessageId: isObject(receipt) ? aunLogId(receipt.message_id) ?? aunLogId(receipt.messageId) : undefined, elapsedMs: Date.now() - startedAt });
         if (!status || !successfulDeliveryStatuses.has(status)) {
           const code = isObject(receipt) ? errorCode(receipt) : undefined;
           const message = isObject(receipt) && typeof receipt.error_msg === "string" ? `：${receipt.error_msg}` : "";
@@ -186,6 +196,7 @@ export class AunPeerMessagingStore {
           await this.persist(next);
         });
       } catch (error) {
+        this.stage("error", "AUN 请求发送或记录投递状态失败", { requestId, selfAid: input.selfAid, peerAid: input.peerAid, errorCode: aunLogId(errorCode(error)) });
         await this.serial(async () => {
           const current = this.entries.get(key(input.selfAid, requestId))!;
           if (current.status !== "pending") return;
@@ -206,6 +217,8 @@ export class AunPeerMessagingStore {
     const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000));
     const deadline = Date.now() + waitMs;
     let value = await query();
+    const waitStartedAt = Date.now();
+    if (waitMs && value.status === "pending") this.stage("info", "等待对端回包开始", { requestId, selfAid: input.selfAid, peerAid: input.peerAid, waitMs, deliveryStatus: value.deliveryStatus ?? "unknown" });
     while (waitMs && value.status === "pending" && Date.now() < deadline) {
       if (value.response?.role === "ack") break;
       await new Promise<void>(resolve => {
@@ -215,6 +228,11 @@ export class AunPeerMessagingStore {
       });
       value = await query();
     }
+    const timedOut = value.status === "pending" && value.response?.role !== "ack";
+    if (waitMs) this.stage(timedOut ? "warn" : "info", timedOut ? "等待对端回包超时" : "等待对端回包结束", {
+      requestId, selfAid: input.selfAid, peerAid: input.peerAid, waitMs, elapsedMs: Date.now() - waitStartedAt, status: value.status,
+      deliveryStatus: value.deliveryStatus ?? "unknown", replyCount: value.replies?.length ?? 0,
+    });
     return value;
   }
 
@@ -225,7 +243,9 @@ export class AunPeerMessagingStore {
       if (current.status === "pending" && this.now() >= current.expiresAt) {
         const next = new Map(this.entries);
         const entry = { ...current, status: isAunCollectionRequest(current.payload) && current.replies?.length ? "completed" as const : "unknown" as const };
-        next.set(key(input.selfAid, input.requestId), entry); await this.persist(next); return structuredClone(entry);
+        next.set(key(input.selfAid, input.requestId), entry); await this.persist(next);
+        this.stage(entry.status === "unknown" ? "warn" : "info", "请求等待期限已到", { ...input, status: entry.status, deliveryStatus: entry.deliveryStatus, replyCount: entry.replies?.length ?? 0 });
+        return structuredClone(entry);
       }
       return structuredClone(current);
     });
@@ -256,45 +276,63 @@ export class AunPeerMessagingStore {
 
   accept(selfAid: string, value: unknown): Promise<boolean> {
     return this.serial(async () => {
-      if (!isObject(value) || value.encrypted !== true || !isObject(value.payload) || value.group_id !== undefined || value.group_aid !== undefined || value.chat_type === "group" || value.to !== undefined && value.to !== selfAid) return false;
-      const envelope = isObject(value.envelope) ? value.envelope : undefined;
-      const peerAid = typeof value.from === "string" ? value.from : envelope?.from;
-      if (!isAid(peerAid) || (envelope?.from !== undefined && envelope.from !== peerAid) || envelope?.to !== undefined && envelope.to !== selfAid || envelope?.group_id !== undefined || envelope?.group_aid !== undefined || envelope?.chat_type === "group") return false;
-      const payload = value.payload;
-      const senderDeviceId = typeof value.sender_device_id === "string" ? value.sender_device_id : undefined;
-      const hintedRequestId = payload.type === "ability" && ["result", "ack"].includes(String(payload.role)) ? payload.call_id : payload.request_id ?? payload.thread_id;
+      const raw = isObject(value) ? value : undefined;
+      const payload = raw && isObject(raw.payload) ? raw.payload : undefined;
+      const hintedRequestId = payload?.type === "ability" && ["result", "ack"].includes(String(payload.role)) ? payload.call_id : payload?.request_id ?? payload?.thread_id;
+      const possibleReply = payload?.role === "reply" || payload?.type === "ability" && ["result", "ack"].includes(String(payload.role));
+      const peerHint = aunLogId(raw?.from) ?? (isObject(raw?.envelope) ? aunLogId(raw.envelope.from) : undefined);
+      const reject = (reason: string, level: "info" | "warn" = "warn"): false => {
+        if (possibleReply && aunLogId(hintedRequestId)) this.stage(level, "回包未匹配本机请求", { selfAid, peerAid: peerHint, requestId: aunLogId(hintedRequestId), reason,
+          payloadType: aunLogId(payload?.type), role: aunLogId(payload?.role), messageId: aunLogId(raw?.message_id) });
+        return false;
+      };
+      if (!raw || raw.encrypted !== true || !payload || raw.group_id !== undefined || raw.group_aid !== undefined || raw.chat_type === "group" || raw.to !== undefined && raw.to !== selfAid) return reject("消息未加密、目标不匹配或不是私聊");
+      const envelope = isObject(raw.envelope) ? raw.envelope : undefined;
+      const peerAid = typeof raw.from === "string" ? raw.from : envelope?.from;
+      if (!isAid(peerAid) || (envelope?.from !== undefined && envelope.from !== peerAid) || envelope?.to !== undefined && envelope.to !== selfAid || envelope?.group_id !== undefined || envelope?.group_aid !== undefined || envelope?.chat_type === "group") return reject("发送身份或信封不匹配");
+      const senderDeviceId = typeof raw.sender_device_id === "string" ? raw.sender_device_id : undefined;
       if (typeof hintedRequestId !== "string") return false;
       const current = this.entries.get(key(selfAid, hintedRequestId));
-      if (!current || current.peerAid !== peerAid || current.status === "completed" || current.status === "failed" || isAunCollectionRequest(current.payload) && this.now() >= current.expiresAt || (current.targetDeviceId && current.targetDeviceId !== senderDeviceId)) return false;
+      if (!current) return reject("本机不存在对应请求", "info");
+      if (current.peerAid !== peerAid) return reject("回包发送方与原请求对端不一致");
+      if (current.status === "completed" || current.status === "failed") return reject("原请求已结束", "info");
+      if (isAunCollectionRequest(current.payload) && this.now() >= current.expiresAt) return reject("收集请求已过期");
+      if (current.targetDeviceId && current.targetDeviceId !== senderDeviceId) return reject("目标设备不匹配");
       const requestId = current.requestId;
       const expected = current.payload;
       if (expected.type === "ability") {
-        if (payload.type !== "ability" || !["result", "ack"].includes(String(payload.role)) || ["call_id", "operation_id", "ability_path", "definition_id"].some(field => expected[field] !== payload[field])) return false;
-        if (typeof payload.execution_state !== "string" || isAunCollectionRequest(expected) && (!senderDeviceId || payload.role !== "result")) return false;
-        if (payload.role === "ack" ? !["pending", "pending_confirmation", "executing", "accepted"].includes(payload.execution_state) || payload.result !== undefined || payload.ok === false : typeof payload.ok !== "boolean") return false;
+        if (payload.type !== "ability" || !["result", "ack"].includes(String(payload.role)) || ["call_id", "operation_id", "ability_path", "definition_id"].some(field => expected[field] !== payload[field])) return reject("Ability 回包契约不一致");
+        if (typeof payload.execution_state !== "string" || isAunCollectionRequest(expected) && (!senderDeviceId || payload.role !== "result")) return reject("Ability 执行状态或设备证明无效");
+        if (payload.role === "ack" ? !["pending", "pending_confirmation", "executing", "accepted"].includes(payload.execution_state) || payload.result !== undefined || payload.ok === false : typeof payload.ok !== "boolean") return reject("Ability 回包状态字段无效");
       } else {
-        if (expected.type !== "text" || expected.thread_id !== payload.thread_id) return false;
-        if (payload.type === "text") { if (typeof payload.text !== "string") return false; }
+        if (expected.type !== "text" || expected.thread_id !== payload.thread_id) return reject("普通回包话题或请求类型不匹配");
+        if (payload.type === "text") { if (typeof payload.text !== "string") return reject("普通回包正文格式无效"); }
         else if (!["file", "image", "video"].includes(String(payload.type)) || payload.role !== "reply"
-          || !Array.isArray(payload.attachments) || !payload.attachments.length) return false;
+          || !Array.isArray(payload.attachments) || !payload.attachments.length) return reject("普通附件回包格式无效");
         if (payload.attachments !== undefined) {
           try {
             if (payload.role !== "reply" || !Array.isArray(payload.attachments) || payload.attachments.length > MAX_ATTACHMENTS
-              || payload.attachments.map(parseAunAttachment).some(ref => ref.ownerAid !== peerAid)) return false;
-          } catch { return false; }
+              || payload.attachments.map(parseAunAttachment).some(ref => ref.ownerAid !== peerAid)) return reject("普通附件归属无效");
+          } catch { return reject("普通附件引用无效"); }
         }
       }
-      if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) return false;
+      if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) return reject("回包超过大小上限");
       const replies = current.replies ?? [];
-      if (replies.some(reply => reply.senderDeviceId === senderDeviceId && canonical(reply.payload) === canonical(payload))) return true;
-      if (replies.length >= (expected.type === "text" ? 1024 : 64)) return false;
+      if (replies.some(reply => reply.senderDeviceId === senderDeviceId && canonical(reply.payload) === canonical(payload))) {
+        this.stage("info", "认证回包重复到达", { requestId, selfAid, peerAid, messageId: aunLogId(raw.message_id), replyCount: replies.length });
+        return true;
+      }
+      if (replies.length >= (expected.type === "text" ? 1024 : 64)) return reject("原请求回包数量已达上限");
       const textTerminal = expected.type === "text" && payload.type === "text" && payload.role === "reply" && ["completed", "failed"].includes(String(payload.reply_state));
       const terminal = expected.type === "ability" && !isAunCollectionRequest(expected) && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(payload.execution_state));
       const entry: AunPeerMessageRecord = { ...current, response: payload, replies: [...replies, { payload, senderDeviceId, receivedAt: this.now() }],
         ...(textTerminal && current.origin ? { replyDelivery: { status: "pending" as const, updatedAt: this.now() } } : {}),
         status: textTerminal ? payload.reply_state === "completed" ? "completed" : "failed"
           : terminal ? payload.ok === true && ["completed", "succeeded"].includes(String(payload.execution_state)) ? "completed" : payload.ok === false ? "failed" : "unknown" : current.status };
-      const next = new Map(this.entries); next.set(key(selfAid, requestId), entry); await this.persist(next); return true;
+      const next = new Map(this.entries); next.set(key(selfAid, requestId), entry); await this.persist(next);
+      this.stage("info", "认证回包已匹配", { requestId, selfAid, peerAid, messageId: aunLogId(raw.message_id),
+        payloadType: aunLogId(payload.type), role: aunLogId(payload.role), replyState: aunLogId(payload.reply_state), executionState: aunLogId(payload.execution_state), status: entry.status, replyCount: entry.replies?.length ?? 0 });
+      return true;
     });
   }
 }

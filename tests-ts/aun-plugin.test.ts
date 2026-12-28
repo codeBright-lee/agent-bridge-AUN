@@ -52,6 +52,26 @@ test("AUN 回传 Markdown 正文声明 markdown 格式", async () => {
   }, async message => { await message.reply!(table); });
 });
 
+test("AUN 目标端将入站、Agent 执行和 SDK 回包状态串在原请求 ID 下", async () => {
+  const requestId = "trace-desktop-request", privateInput = "不应写入日志的请求正文", privateOutput = "不应写入日志的执行结果";
+  await withAunAttachmentPlugin(async (receive, sent, storage, logs) => {
+    storage.sendResult = { status: "accepted", message_id: "sdk-desktop-reply" };
+    await receive({ from: "peer.agentid.cn", to: "local.agentid.cn", encrypted: true, message_id: "sdk-desktop-request",
+      payload: { type: "text", request_id: requestId, text: privateInput } });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].payload.request_id, requestId);
+    const events = logs.map(line => JSON.parse(line)).filter(([, fields]) => fields?.requestId === requestId);
+    const stages = events.map(([name]) => name);
+    assert.ok(stages.indexOf("AUN 入站回调") >= 0 && stages.indexOf("AUN 入站回调") < stages.indexOf("AUN 开始调用 Agent"));
+    assert.ok(stages.indexOf("AUN 目标 Agent 调用返回") > stages.indexOf("AUN 开始调用 Agent")
+      && stages.indexOf("AUN 目标 Agent 调用返回") < stages.indexOf("AUN message.send 已返回 SDK 状态"));
+    const receipt = events.find(([name]) => name === "AUN message.send 已返回 SDK 状态")?.[1];
+    assert.equal(receipt?.sdkStatus, "accepted");
+    assert.equal(receipt?.sdkMessageId, "sdk-desktop-reply");
+    assert.ok(!logs.join("\n").includes(privateInput) && !logs.join("\n").includes(privateOutput));
+  }, async message => { assert.equal(message.traceId, requestId); await message.reply(privateOutput); });
+});
+
 test("AUN 图片与说明分开发送，避免网页因普通正文隐藏图片卡片", async () => {
   const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
@@ -378,7 +398,8 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
       async call(_method: string, params: any) { sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } return (storage as any).sendResult; }
     },
   } as unknown as AunSdk;
-  const logger = { info() {}, warn(message: string, fields?: Record<string, unknown>) { logs.push(JSON.stringify([message, fields])); }, error() {} };
+  const capture = (message: string, fields?: Record<string, unknown>) => { logs.push(JSON.stringify([message, fields])); };
+  const logger = { info: capture, warn: capture, error: capture };
   const plugin = new AunPlugin({ sdk, ingress: { publish } });
   try {
     await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], ...config }, logger, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
@@ -1314,6 +1335,54 @@ test("AUN 插件直接从本地 keystore 连接 AID", async () => {
     assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: ["existing.agentid.cn"], localMuAgentBridge: [] });
     await plugin.deactivate("stop");
   } finally {
+    if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("未绑定的本地发送身份被动收取认证回包，但不路由普通聊天", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-unbound-reply-"));
+  const aunPath = join(root, "aun-home");
+  const aid = "unbound-sender.agentid.cn", peerAid = "remote.agentid.cn", requestId = "request-unbound-1";
+  const before = process.env.EVOLCORE_HOME;
+  let handler: ((payload: unknown) => void | Promise<void>) | undefined;
+  let routed = 0;
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid }] } }; }
+      load(value: string) { return { ok: true, data: { aid: value } }; }
+      close() {}
+    },
+    AUNClient: class {
+      on(event: string, callback: (payload: unknown) => void | Promise<void>) {
+        if (event === "message.received") handler = callback;
+        return { unsubscribe() { if (event === "message.received") handler = undefined; } };
+      }
+      async connect() {}
+      async close() {}
+      async call() { assert.ok(handler, "发送前要订阅回包"); return { status: "accepted" }; }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => { routed++; } } });
+  try {
+    process.env.EVOLCORE_HOME = aunPath;
+    await plugin.activate({ dataDir: root, config: { created_aids: [aid] }, logger: { info() {}, warn() {}, error() {} },
+      callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } } as any);
+    assert.equal(await (plugin as any).connectAid(aid), undefined);
+    assert.equal(handler, undefined);
+    const port = (plugin as any).cliPeerMessaging;
+    await port.send({ selfAid: aid, peerAid, requestId,
+      payload: { type: "text", text: "请求", request_id: requestId, thread_id: "thread-unbound" } });
+    assert.ok(handler, "未绑定本地身份仍需订阅 AUN 回包");
+    await receiveAunMessage(plugin, handler!, { encrypted: true, from: peerAid, to: aid, message_id: "ordinary-unbound-1",
+      payload: { type: "text", request_id: requestId, thread_id: "thread-unbound", text: "不要把普通消息当回包" } });
+    assert.equal((await port.query({ selfAid: aid, peerAid, requestId })).response, undefined);
+    await receiveAunMessage(plugin, handler!, { encrypted: true, from: peerAid, to: aid, message_id: "reply-unbound-1",
+      payload: { type: "text", role: "reply", request_id: requestId, thread_id: "thread-unbound", reply_state: "completed", text: "完成" } });
+    assert.equal((await port.query({ selfAid: aid, peerAid, requestId })).status, "completed");
+    assert.equal(routed, 0);
+  } finally {
+    await plugin.deactivate("stop");
     if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
     await rm(root, { recursive: true, force: true });
   }

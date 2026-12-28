@@ -592,6 +592,9 @@ export class WorkbuddyPlugin {
 
   private async complete(request: AgentRequest, modelRequest = false, expectedBlankTaskToken?: string, nativeInput = modelRequest || this.options.nativeInput !== false): Promise<AgentResponse> {
     let stage = "连接 WorkBuddy 桌面";
+    const requestId = request.aunExecution?.requestId;
+    const trace = { traceId: requestId, requestId, agentPlugin: "workbuddy" };
+    const startedAt = Date.now();
     try {
       await this.releaseStaleAbilityTask();
       const timeout = Math.min(request.timeoutMs ?? this.timeoutMs, this.replyTimeoutLimitMs);
@@ -599,10 +602,13 @@ export class WorkbuddyPlugin {
       const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
       const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
       if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
+      if (requestId && !usesCli) this.dailyPointsLogger?.info("WorkBuddy 开始检查任务 CDP", { ...trace, stage: "检查 CDP", connected: this.client?.connected() === true });
       if (!usesCli && !this.client?.connected()) {
         if (modelRequest) throw new Error("WorkBuddy CDP 已断开，模型请求不会启动或重启桌面");
         await this.reconnect?.();
       }
+      if (requestId && !usesCli) this.dailyPointsLogger?.info("WorkBuddy 任务 CDP 状态已确认", { ...trace, stage: "CDP 检查返回", connected: this.client?.connected() === true, durationMs: Date.now() - startedAt });
+      stage = "核对 WorkBuddy 桌面布局";
       const operation: LayoutOperation = request.attachments?.length ? "attachment" : "chat";
       let selected: { identity: LayoutIdentity; hash: string; profile: LayoutProfile } | undefined;
       // 待选择交互继续使用原任务的布局快照，不能在中途重新选取布局。
@@ -631,6 +637,7 @@ export class WorkbuddyPlugin {
       }
       const finish = async (response: AgentResponse): Promise<AgentResponse> => {
         if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
+        if (requestId) this.dailyPointsLogger?.info("WorkBuddy 桌面任务返回", { ...trace, stage: "桌面任务返回", waitingForUser: Boolean(response.interaction), durationMs: Date.now() - startedAt });
         return response;
       };
       const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
@@ -653,6 +660,7 @@ export class WorkbuddyPlugin {
         }
       }
       stage = "执行 WorkBuddy 桌面任务";
+      if (requestId && !usesCli) this.dailyPointsLogger?.info("WorkBuddy 会话准备已通过，开始执行桌面任务", { ...trace, stage, timeoutMs: timeout, connected: this.client?.connected() === true });
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
         if (request.sessionId && this.activeExpert !== undefined && this.activeExpert !== expert) throw new Error("WorkBuddy 切换专家需要先执行 /new，避免丢失当前会话历史");
@@ -676,6 +684,8 @@ export class WorkbuddyPlugin {
       }
       catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
     } catch (error) {
+      if (requestId) this.dailyPointsLogger?.warn("WorkBuddy AUN 任务阶段失败", { ...trace, stage: error instanceof AgentOperationError ? error.stage : stage,
+        errorCode: error instanceof AgentOperationError ? error.code : "WORKBUDDY_TASK_FAILED", durationMs: Date.now() - startedAt, aborted: request.signal?.aborted === true });
       if (error instanceof AgentOperationError || (error as { stage?: unknown })?.stage) throw error;
       throw new AgentOperationError("WORKBUDDY_TASK_FAILED", stage, error);
     }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { executeMessageCommand, parseMessageCommand } from "../src-ts/plugins/aun/message-cli";
@@ -17,6 +18,33 @@ test("普通消息显式携带发起 WorkBuddy 原生会话，来源不混入远
   assert.equal((f.sends[0] as any).originSessionId, "native-original");
   assert.equal(f.sends[0].payload.originSessionId, undefined);
   assert.throws(() => parseMessageCommand([...sendArgs, "--origin-session", ""]));
+});
+
+test("AUN 请求与回包按请求 ID 记录各阶段，但不记录消息正文", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-message-stages-"));
+  const stages: Array<{ level: string; message: string; fields: Record<string, unknown> }> = [];
+  try {
+    const store = await AunPeerMessagingStore.open(join(root, "peer.json"), {
+      onStage: (level, message, fields) => stages.push({ level, message, fields }),
+    });
+    const requestId = "trace-request-1";
+    const record = await store.send({ selfAid, peerAid, requestId,
+      payload: { type: "text", text: "不得进入日志的请求正文", request_id: requestId, thread_id: threadId }, waitMs: 1 },
+    async () => ({ status: "accepted", message_id: "wire-request-1" }));
+    assert.equal(record.status, "pending");
+    assert.equal(await store.accept(selfAid, { encrypted: true, from: peerAid, to: selfAid, message_id: "wire-wrong-thread",
+      payload: { type: "text", role: "reply", request_id: requestId, thread_id: "other-thread", reply_state: "completed", text: "不得进入日志的错误话题正文" } }), false);
+    assert.equal(await store.accept(selfAid, { encrypted: true, from: peerAid, to: selfAid, message_id: "wire-reply-1",
+      payload: { type: "text", role: "reply", request_id: requestId, thread_id: threadId, reply_state: "completed", text: "不得进入日志的回复正文" } }), true);
+    assert.deepEqual(stages.map(event => event.fields.stage), [
+      "请求已写入本机账本", "调用 AUN message.send", "AUN message.send 已返回", "等待对端回包开始", "等待对端回包超时", "回包未匹配本机请求", "认证回包已匹配",
+    ]);
+    assert.ok(stages.every(event => event.fields.requestId === requestId));
+    assert.match(JSON.stringify(stages), /wire-request-1/);
+    assert.match(JSON.stringify(stages), /wire-reply-1/);
+    assert.match(JSON.stringify(stages), /话题或请求类型不匹配/);
+    assert.doesNotMatch(JSON.stringify(stages), /不得进入日志的/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 function fixture(status: AunPeerMessageRecord["status"] = "pending") {
