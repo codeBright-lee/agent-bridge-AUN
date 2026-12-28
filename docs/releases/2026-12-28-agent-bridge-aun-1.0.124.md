@@ -31,8 +31,18 @@ npm 缓存内的安装工具使用自身的 `windows-host.exe` 执行维护，�
 | DSH 安装后核验 | 通过 | `aba address --json` 返回 `127.0.0.1:26107`、PID `24556`；6 个插件全部 `ready`，5 个 AID 在线；原 4 项关联及关联时间不变，基线 114 个数据文件存在，10 个私钥文件存在且大小不变 |
 | DSH 默认卸载 | 通过，预览及实际卸载均退出 `0` | 入口调用 Windows Installer；程序、后台与 `aba` 任务移除，保留身份、配置和会话。基线中仅 SQLite 正常关闭后回收的 4 个 `-wal`/`-shm` 文件消失，全部持久文件和私钥仍在，关联及关联时间不变 |
 | WorkBuddy 预检 | 通过，退出 `0` | 粘贴同一份完整 Skill；Node `22.23.4`、npm `10.9.9`，工具完整性通过 |
-| WorkBuddy 正式安装 | 未通过，退出 `1` | 创建独立计划任务时，WorkBuddy 明确报告 `schtasks.exe` 被“安全中心 → 命令安全 → 程序黑名单”拦截；安装尚未启动后台，未绕过安全策略或反复重试 |
+| WorkBuddy 首次正式安装 | 被客户端策略拦截，退出 `1` | 创建独立计划任务时，WorkBuddy 明确报告 `schtasks.exe` 被“安全中心 → 命令安全 → 程序黑名单”拦截；当次安装尚未启动后台，未绕过安全策略或反复重试 |
+| WorkBuddy 放行后重试 | 通过，预检及正式安装均退出 `0` | 用户允许 `schtasks.exe` 并设置“允许完全访问”后，在原会话重跑相同命令。独立任务 `AgentBridge-Install-1573dd7d-a9dc-423e-9bc3-1443304c392d` 返回 `{"code":0}`，安装 JSON 为 `completed:true`、`failures:[]` |
+| WorkBuddy 安装后核验 | 通过 | 后台 `1.0.124`，实际地址 `127.0.0.1:26107`、PID `11764`；6 个插件全部 `ready`，5 个 AID 在线。全部 124 个后台包文件与 registry 安装副本摘要一致，源码提交符合发布标签；原 4 项关联、关联时间、Owner、114 个基线文件和 10 个私钥文件保留，私钥文件大小不变 |
+| 安装任务清理与登录启动 | 通过 | 已完成的 WorkBuddy 一次性安装任务不存在，`aba` 登录启动任务存在；没有为完成此次重试再要求用户放行其它程序 |
 
-WorkBuddy 验收等待用户在该客户端允许 Windows 计划任务工具。DSH 的 npm 缓存授权不等于 WorkBuddy 的程序授权。此状态下 `.193` 的后台仍为已卸载状态，数据保留；不能将两端整体验收报告为通过。
+DSH 安装 → 默认保留数据卸载 → WorkBuddy 重装的完整顺序已通过，`.193` 最终后台健康运行。DSH 的 npm 缓存授权与 WorkBuddy 的程序授权分别由各客户端管理；本次同时放行程序和调整权限模式，没有单独验证“只开启完全访问能否覆盖显式程序黑名单”。
 
-客户端日志保存在 `.193` 的 `%LOCALAPPDATA%\Temp\ab-single-text193\`：`dsh-install.log`、`dsh-uninstall.log`、`workbuddy-install.log`，并有安装后、卸载后的核验结果。构建、发布、registry 对比和取回的真机证据保存在构建机 `/tmp/ab-skill193-validation/`。
+## 计划任务的实际用途
+
+- `AgentBridge-Install-*` 是立即执行的一次性安装任务，没有定时触发器，完成后自行删除。它让安装进程脱离 DSH 或 WorkBuddy 的父进程树，防止安装中重启客户端时被一起结束；只给 Node.js 子进程设置 `detached` 不能保证避开 Windows 进程树终止。
+- `aba` 是持续保留的登录启动及后台保活任务，每分钟检查后台状态；健康后台存在时复用，不是每分钟启动一个新的后台。
+- 需要后台跨 Windows 会话启动桌面客户端时，当前交互启动器也使用临时 `AgentBridge-Process-*` 任务；普通聊天在已有连接正常时不需要每次创建任务。
+- 本轮沿用已发布的启动机制，没有删除这些调用，也没有通过其它接口绕过 WorkBuddy 黑名单。完全移除计划任务依赖需要替换安装接管、登录保活及跨会话启动方式，不能直接删掉注册代码后声称功能等价。
+
+客户端日志保存在 `.193` 的 `%LOCALAPPDATA%\Temp\ab-single-text193\`：`dsh-install.log`、`dsh-uninstall.log`、`workbuddy-install.log`，并有安装后、卸载后的核验结果 `dsh-after.json`、`uninstall-after.json`、`workbuddy-after.json`。构建、发布、registry 对比和取回的真机证据保存在构建机 `/tmp/ab-skill193-validation/`。
