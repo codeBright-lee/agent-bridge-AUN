@@ -48,7 +48,7 @@ import { abilityApprovalMenu, AbilityApprovalMenuError } from "./ability-approva
 import { AunThreadStore } from "./thread-store";
 import { AunThreadService } from "./thread-service";
 import { threadMenu } from "./thread-menu";
-import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv } from "./thread-commands";
+import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv, threadTextPrefix } from "./thread-commands";
 import { AunThreadError, isTopicAid, isTopicId, mainTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
@@ -4875,7 +4875,7 @@ export class AunPlugin implements Plugin {
     } finally { deadline?.dispose(); }
   }
   private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
-    if (!/^(?:\/thread|aba[ \t]+aun[ \t]+thread)(?:\s|$)/.test(message.text.trim())) return false;
+    if (!threadTextPrefix.test(message.text.trim())) return false;
     try {
       if (!this.threads || !this.directThreadMessage(raw, aid, message.peerId) || message.attachments?.length || message.attachmentError) throw new AunThreadError("NOT_ALLOWED", "话题命令需要直接加密文本私信");
       const owner = await this.threadOwner(aid), target = this.bindings[aid], bindingTime = this.bindingTimes[aid];

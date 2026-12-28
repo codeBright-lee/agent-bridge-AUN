@@ -79,9 +79,11 @@ export function threadTime(value: string, now = Date.now()): number {
   return result;
 }
 
+export const threadTextPrefix = /^(?:\/thread|aba[ \t]+aun[ \t]+thread|ec[ \t]+thread)(?:\s|$)/;
+
 /** 文本只分词，不执行 shell；未闭合引号明确报错，避免命令落入模型。 */
 export function threadTextArgv(text: string): string[] | undefined {
-  const match = text.trim().match(/^(?:\/thread|aba[ \t]+aun[ \t]+thread)(?:\s|$)/);
+  const match = text.trim().match(threadTextPrefix);
   if (!match) return undefined;
   const input = text.trim().slice(match[0].length), result: string[] = [];
   let index = 0;

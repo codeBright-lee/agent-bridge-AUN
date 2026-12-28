@@ -539,3 +539,22 @@ test("AUN Android 合同：主话题、归档、分类和现有权限边界", as
     assert.equal(f.calls.length, 3, "Owner 话题命令不能作为模型输入");
   } finally { await f.close(); }
 });
+
+test("AUN 兼容 Owner 私聊 ec thread 归档，个人助理身份不能修改 Owner 话题", async () => {
+  const f = await fixture("codex-tunnel");
+  try {
+    const token = await f.token();
+    await f.raw({ type: "text", text: "待归档话题", thread_id: thread });
+    const command = { type: "text", text: `ec thread status ${owner}/${thread} archived` };
+    await f.raw(command, { from: "assistant.agentid.cn" });
+    assert.match(f.sent.at(-1)?.payload.text ?? "", /NOT_ALLOWED/);
+    assert.equal((await f.request(query(token))).data.topicStatus, "active");
+    await f.raw(command);
+    assert.equal(JSON.parse(f.sent.at(-1)?.payload.text ?? "{}").topicStatus, "archived");
+    assert.deepEqual((await f.request(options(token))).data, []);
+    assert.equal((await f.request(options(token, { archived: true }))).data[0].value, thread);
+    await f.raw({ type: "text", text: "ec thread status current active", thread_id: thread });
+    assert.equal((await f.request(query(token))).data.topicStatus, "active");
+    assert.deepEqual(f.calls.map(call => call.text), ["待归档话题"]);
+  } finally { await f.close(); }
+});

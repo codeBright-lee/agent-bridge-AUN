@@ -24,7 +24,8 @@ async function fixture(port?: Partial<ThreadPort>) {
 test("AUN 话题：参数、字面文本、主话题身份与远端白名单", () => {
   assert.equal(mainTopicId(self, peer), mainTopicId(peer, self));
   assert.deepEqual(threadTextArgv("aba aun thread rename current '整理话题'"), ["rename", "current", "整理话题"]);
-  assert.equal(threadTextArgv("ec thread rename current '整理话题'"), undefined);
+  assert.deepEqual(threadTextArgv("ec thread status current archived"), ["status", "current", "archived"]);
+  assert.equal(threadTextArgv("ec thread-other status current archived"), undefined);
   assert.throws(() => threadTextArgv("/thread rename current '未闭合"));
   assert.throws(() => parseThreadCommand(["summary", "set", thread, "摘要"]));
   assert.throws(() => parseThreadCommand(["history", thread, "--limit", "0"]));

@@ -66,7 +66,7 @@ aba aun thread summary set owner.agentid.cn/thread-1794473502577-6332-0e1d '已�
 aba aun thread check-index --self agent.agentid.cn
 ```
 
-`aba aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。Owner 可在当前加密私聊直接发送 `/thread …` 或 `aba aun thread …`，此时 `current` 指当前话题；宿主终端没有可信的当前话题，必须明确目标。
+`aba aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。已确认 Owner 可在加密私聊直接发送 `/thread …`、`aba aun thread …` 或 `ec thread …`，三种写法均使用本工程的话题索引。聊天里的 `current` 指当前话题。宿主终端须明确指定目标话题，EvolCore 的本地 `ec thread` 命令仍查询 EvolCore 自己的索引。
 
 关联 `codex-tunnel` 后，已确认 Owner 可在对应原生话题发送 `/hs`、`/history` 或 `/resume`，只读显示该 Codex 线程最近 20 条用户和助理文字；支持 `/hs 10` 及回复给出的更早页游标。此入口也支持由 AUN 新建并已保存原生线程映射的话题。命令不会调用模型或打开新终端；读取及每片加密回传前校验 Owner、线程映射和插件关联。其他 Peer 无权读取 Owner 的原生线程历史；普通 `/thread history` 仍只读取桥接层保存的消息。
 
