@@ -1,40 +1,51 @@
 ---
 name: agent-bridge-install
-description: 在 Windows 安装、更新或卸载 Agent Bridge，并为本机桌面 Agent 下载对应插件和配置身份时使用。
+description: 在 Windows x64 上安装、升级、核验或保留数据卸载 Agent Bridge，并处理 DSH、WorkBuddy 等桌面 Agent 时使用。
 ---
 
-# 安装 Agent Bridge
+# Agent Bridge 安装
 
-脚本需要 Windows x64、Node.js 22.16 或更高版本及 npm。后台和三个默认插件分别通过 npm 获取，总包不再内置插件；WorkBuddy、千问、豆包等桌面插件只在检测到对应客户端后下载。MSI 自带 Node.js、npm 和安装工具，客户机无需预装这些运行环境，安装时同样从 npm 下载后台。AID、后台状态和安装配置统一位于 `%USERPROFILE%\.agent-bridge`；程序文件位于 `%LOCALAPPDATA%\agent-bridge-aun`。
+把本文件的全部内容作为一次任务执行。不要要求用户创建脚本、项目副本或独立工作区；安装工具由 `agent-bridge-aun` npm 包自带，命令运行在当前 Windows 用户会话中。
 
-安装、升级及首次启动时自动迁移旧目录，无需再让用户挑选身份或逐项确认：旧默认 AUN 目录仅在本次配置使用默认 AUN 路径时迁入新位置；旧配置若把 `aun_path` 指向 `.evolcore`，只移动 Agent Bridge 自己的 `created_aids` 和旧版 `created-aids.json` 账本记录的 `AIDs/<AID>` 子目录，迁移后恢复其绑定。绝不搬动 EvolCore 根目录、未登记 AID 或共享文件，也不顺带搬迁另一份旧默认 AUN 库。冲突时停止并保留源身份和目标数据；迁移成功后只删除已移动的源身份子目录。
+## 安装或升级
 
-开始前确认用户指定的管理员 AID、Owner、桌面 Agent 身份选择和自启动；已有选择直接复用，不重复询问。`--aid` 指定管理员 AID；全新安装省略时生成一个，`--owner` 省略时以管理员自身为 Owner。已有安装始终沿用原管理员与 Owner，不允许借重试转移归属。外部 Owner 必须使用用户提供的真实 AID。桌面 Agent 可用 `--create 客户端=AID` 新建，`--bind 客户端=AID` 绑定本工程已有的本地身份，或 `--skip 客户端` 暂不绑定；未指定时由原自动发现流程处理。安装默认允许重启需要建立调试连接的办公客户端，已就绪连接复用；用户明确禁止时添加 `--no-desktop-restart`。脚本可在 DSH、WorkBuddy、其它桌面 Agent 或 SSH 中执行。关闭自启动使用 `--no-autostart`。
+1. 先核对 Windows x64、Node.js `22.16.0` 或更高版本、npm 可用，以及当前是否已有 Agent Bridge。已有安装要保留管理员 AID、Owner、客户端 AID、配置、会话和安装进度，不手工删除状态目录。
 
-脚本正式安装由一次性 Windows 任务独立执行；调用方办公客户端重启后仍继续安装。控制台会显示进度日志和结果文件路径，任务结束后自动移除，日志保留在 `%LOCALAPPDATA%\agent-bridge-aun\install-runs`。预检不会创建任务或重启客户端。
+2. 使用 npm 官方 registry 下载 `latest`，先向用户显示实际完整命令。以下是一条可复制命令：npm 在自己的缓存中取得包，不在当前项目创建安装目录；Node 通过 npm 暴露的 `aba` shim 定位包内入口。先预检，再以同一命令正式执行：
 
-先运行一次预检，再运行一次正式安装：
+   ```text
+   npm exec --yes --package=agent-bridge-aun@latest -- node -e "const fs=require('node:fs'),path=require('node:path'),dirs=process.env.PATH.split(path.delimiter),shim=dirs.map(d=>path.join(d,'aba.cmd')).find(fs.existsSync)||dirs.map(d=>path.join(d,'aba')).find(fs.existsSync);if(!shim)throw Error('npm 包的 aba 入口不存在');const entry=path.resolve(path.dirname(shim),'..','agent-bridge-aun','dist','skills','agent-bridge-install','scripts',process.argv[1]+'.cjs');if(!fs.existsSync(entry))throw Error('npm 包内 Skill 入口不存在：'+entry);process.argv=[process.execPath,entry,...process.argv.slice(2)];require(entry)" -- install --preview
+   npm exec --yes --package=agent-bridge-aun@latest -- node -e "const fs=require('node:fs'),path=require('node:path'),dirs=process.env.PATH.split(path.delimiter),shim=dirs.map(d=>path.join(d,'aba.cmd')).find(fs.existsSync)||dirs.map(d=>path.join(d,'aba')).find(fs.existsSync);if(!shim)throw Error('npm 包的 aba 入口不存在');const entry=path.resolve(path.dirname(shim),'..','agent-bridge-aun','dist','skills','agent-bridge-install','scripts',process.argv[1]+'.cjs');if(!fs.existsSync(entry))throw Error('npm 包内 Skill 入口不存在：'+entry);process.argv=[process.execPath,entry,...process.argv.slice(2)];require(entry)" -- install
+   ```
+
+   预检不能替代正式安装。正式入口会下载并校验后台、保留可回滚载荷、启动后台、核对实际健康状态、安装默认插件、检查 npm 最新插件，并按保存的 AID 进度处理 DSH、WorkBuddy 等桌面 Agent。它会输出实际执行的 npm 下载命令、后台版本、安装阶段、每个客户端结果、退出码和日志路径；完整保留这些输出。
+
+4. 安装默认允许建立调试连接所需的客户端重启，重启前先保存工作。明确不能重启客户端时，正式命令加 `--no-desktop-restart`。已有安装的身份和选择由安装进度复用，不要重新生成或改绑 AID。
+
+5. 以最终退出码和 JSON 结果判断安装：`0` 是全部完成，`2` 是部分项目失败或未完成，`1` 是整体错误。逐项失败要保留错误和日志，继续报告其它项目；不要把部分成功报告成全部成功，也不要重复发送结果未知的请求。命令行入口没有 MSI 图形界面的逐项按钮，失败后使用相同完整命令重试，安装器会复用已保存进度。
+
+6. 安装完成后，使用安装目录中可用的 `aba` CLI 核对实际后台地址和状态：
+
+   ```text
+   aba address --json
+   aba status
+   ```
+
+   `aba address --json` 必须返回健康后台的实际 `host`、`port` 和 `pid`；不要假定端口永远是 `26107`。再核对插件清单中的目标插件为 `ready`、桌面 Agent 的 AID 关联正确，并记录 `%LOCALAPPDATA%\\agent-bridge-aun\\maintenance.log` 及安装结果中的日志路径。只看到命令成功启动、请求已投递或 AID 已写入，不能算安装验证通过。
+
+## 卸载但保留用户数据
+
+只有用户明确要求卸载时才执行。先预览，再执行默认卸载：
 
 ```text
-node scripts/install.cjs --preview --aid <用户指定的管理员AID>
-node scripts/install.cjs --aid <用户指定的管理员AID> [--owner <外部Owner-AID>] [--create workbuddy=<新建AID>] [--bind qwenwork=<已有本地AID>] [--skip doubao] [--no-desktop-restart] [--no-autostart]
+   npm exec --yes --package=agent-bridge-aun@latest -- node -e "const fs=require('node:fs'),path=require('node:path'),dirs=process.env.PATH.split(path.delimiter),shim=dirs.map(d=>path.join(d,'aba.cmd')).find(fs.existsSync)||dirs.map(d=>path.join(d,'aba')).find(fs.existsSync);if(!shim)throw Error('npm 包的 aba 入口不存在');const entry=path.resolve(path.dirname(shim),'..','agent-bridge-aun','dist','skills','agent-bridge-install','scripts',process.argv[1]+'.cjs');if(!fs.existsSync(entry))throw Error('npm 包内 Skill 入口不存在：'+entry);process.argv=[process.execPath,entry,...process.argv.slice(2)];require(entry)" -- uninstall --preview
+   npm exec --yes --package=agent-bridge-aun@latest -- node -e "const fs=require('node:fs'),path=require('node:path'),dirs=process.env.PATH.split(path.delimiter),shim=dirs.map(d=>path.join(d,'aba.cmd')).find(fs.existsSync)||dirs.map(d=>path.join(d,'aba')).find(fs.existsSync);if(!shim)throw Error('npm 包的 aba 入口不存在');const entry=path.resolve(path.dirname(shim),'..','agent-bridge-aun','dist','skills','agent-bridge-install','scripts',process.argv[1]+'.cjs');if(!fs.existsSync(entry))throw Error('npm 包内 Skill 入口不存在：'+entry);process.argv=[process.execPath,entry,...process.argv.slice(2)];require(entry)" -- uninstall
 ```
 
-命令方括号部分按用户刚才确认的选择添加；不询问相同许可。检查预检结果后运行正式安装并持续读取输出。安装器会下载并校验后台、切换载荷、保留旧版本供失败回滚、通过控制 API 独立安装并验证 AUN、ABWeb、manager，更新已就绪插件，再检测本机桌面程序并下载缺少的对应插件。单个客户端失败时继续处理其它客户端，并列明失败项。
+默认卸载停止后台、移除本工程程序和启动入口，并保留配置、会话、AID 私钥及用户数据。卸载后核对这些数据仍在；不要添加 `--remove-data=1` 或 `--remove-bindings=1`，除非用户明确要求清除数据或解除关联。MSI 程序由 Windows Installer 处理，不手工删除安装目录。
 
-首次运行会创建或恢复管理员身份。选择外部 Owner 时，真实协议批准仍需在 AUN 客户端完成；安装器不代替批准。桌面身份由管理员拥有；绑定已有身份需满足原归属校验。只在 Windows 任务计划程序确实要求提升权限时响应一次系统授权提示，不要求用户重复填写参数。WorkBuddy 自身的工具授权和系统策略由对应环境处理，不能绕过。
+## 限制
 
-桌面绑定后，安装器以管理员 AID 发一条无副作用的连通性测试消息，等待目标桌面 Agent 回复随机校验码；只有收到原请求的正确回复才报告通过。向用户汇报目标 AID 和实际回复，不把投递状态当业务成功。超时保留绑定、校验码和原请求，重试仅查询；发送结果未知且没有请求号时不要手工重复发送，先核对安装日志。已通过项续装不重复测试。
-
-退出码 `0` 表示完成，`2` 表示部分 Agent 未完成，`1` 表示安装中断。失败后保留日志和身份进度；用相同完整命令重试，不重复创建已保存的身份。完成后运行 `aba status` 并汇报后台与插件版本、Bridge AID、桌面 Agent 关联、失败项及日志路径。日志位于 `%LOCALAPPDATA%\agent-bridge-aun\maintenance.log`。
-
-卸载先只读预览，确认用户要求后执行：
-
-```text
-node scripts/uninstall.cjs --preview
-node scripts/uninstall.cjs
-```
-
-该入口复用同目录 `uninstall.ps1`，停止本工程后台、移除启动入口、插件及核验通过的程序文件，默认保留配置、会话和 AID 私钥。MSI 安装自动委托 Windows Installer，不手动删除 MSI 文件。缺少载荷清单时仅清理已核验的包，保留未知目录。只有用户明确要求清除本工程数据和本工程记录创建的本地密钥时才加 `--remove-data=1`；仅解除桌面关联时加 `--remove-bindings=1`。共享身份、EvolCore、其它工程和桌面应用保留。交付时必须保留整个技能目录，不能只复制入口脚本。
-
-仅维护默认插件时，可在后台运行后执行 `node scripts/plugins.cjs install --preview` 和 `node scripts/plugins.cjs install`。该流程保留现有托管版本，缺少时单独下载，并确认启动；旧路径按原版本接管。用户明确要求只卸载三个默认插件时，用 `node scripts/plugins.cjs uninstall --preview` 预览，再执行 `node scripts/plugins.cjs uninstall`；保留配置与身份，仍有其它插件依赖时拒绝。卸载后 AUN、网页管理和管理员功能停止，可重新安装恢复。
+- 不直接编辑已安装的 JS/TS，不手工改端口，不写新的 PowerShell 启动脚本。
+- 不创建独立项目目录或复制后台载荷来规避安装器；npm 下载目录由安装流程管理并清理。
+- 任何后台健康、插件 `ready`、AID 关联或日志无法核实时，报告未通过并保留现场。
