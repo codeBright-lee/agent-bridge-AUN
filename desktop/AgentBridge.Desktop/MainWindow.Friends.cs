@@ -57,7 +57,7 @@ public partial class MainWindow
         FriendRows.IsEnabled = available && friendsAvailable;
         RefreshFriendRequestsButton.IsEnabled = !mutating;
         foreach (var entry in friendRequestActions)
-            entry.Selection.IsEnabled = entry.Approve.IsEnabled = entry.Reject.IsEnabled = available && friendsAvailable && entry.Notice.CanApprove;
+            entry.Selection.IsEnabled = entry.Approve.IsEnabled = entry.Reject.IsEnabled = available && friendsAvailable;
         UpdateBatchFriendRequestAction();
     }
 

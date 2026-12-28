@@ -17,7 +17,8 @@ public partial class MainWindow
         var selected = friendRequestActions.Where(entry => entry.Selection.IsChecked == true).Select(entry => entry.Notice).ToHashSet();
         friendRequestActions.Clear();
         FriendRequestRows.Children.Clear();
-        foreach (var (request, notice, identity, pending) in requests.OrderByDescending(item => item.Pending)
+        foreach (var (request, notice, identity, pending) in requests.OrderByDescending(item => item.Pending && item.Notice.CanApprove)
+            .ThenByDescending(item => item.Pending)
             .ThenByDescending(item => item.Request["createdAt"] is JsonValue time && time.TryGetValue<long>(out var timestamp) ? timestamp : long.MinValue))
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions(FriendRequestTableHeader.ColumnDefinitions.ToString()), MinHeight = 64,
@@ -51,7 +52,7 @@ public partial class MainWindow
             var view = ActionButton("查看");
             AutomationProperties.SetName(view, "查看申请 " + notice.RequestId);
             view.Click += async (_, _) => await ShowFriendRequestAsync(request, notice, identity, state, reciprocal);
-            if (pending)
+            if (pending && notice.CanApprove)
             {
                 var selection = new CheckBox { IsChecked = selected.Contains(notice), MinWidth = 0, Padding = new Thickness(0) };
                 AutomationProperties.SetName(selection, "勾选 " + notice.PeerAid + " 发给 " + notice.Aid + " 的申请");
@@ -70,13 +71,13 @@ public partial class MainWindow
         FriendRequestBadge.Text = pendingCount.ToString();
         FriendRequestBadgePill.IsVisible = pendingCount > 0;
         PendingFriendRequestsChanged?.Invoke(pendingCount);
-        AutomationProperties.SetName(FriendRequestsPage, $"好友申请，{pendingCount} 条待处理");
-        FriendRequestStatus.Text = $"{pendingCount} 条待处理 · {requests.Count - pendingCount} 条其他记录。待处理置顶，同组按申请时间从新到旧排列。"
+        AutomationProperties.SetName(FriendRequestsPage, $"好友申请，{pendingCount} 条本机待处理");
+        FriendRequestStatus.Text = $"{pendingCount} 条本机待处理 · {requests.Count - pendingCount} 条其他记录。本机待处理置顶，同组按申请时间从新到旧排列。"
             + (unavailableCount > 0 ? $"\n另有 {unavailableCount} 个身份未核验，未计入此表。" : "");
     }
 
     private static string FriendRequestState(JsonObject request, bool pending, bool canApprove) => pending
-        ? (canApprove ? "待处理" : "待处理\n请由真实 Owner 审批")
+        ? (canApprove ? "待处理" : "由所有者处理\n本机仅查看")
         : Text(request, "state") switch
         {
             "pending" or "expired" => "已过期",
