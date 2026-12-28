@@ -3662,6 +3662,12 @@ export class AunPlugin implements Plugin {
     const ownerPlainTopic = Boolean(raw && raw.encrypted !== true && ["codex-tunnel", "cc-tunnel"].includes(agentPlugin)
       && this.directThreadRoute(raw, aid, message.peerId) && await this.threadOwner(aid) === message.peerId);
     const directTopicMessage = Boolean(raw && (ownerPlainTopic || this.directThreadMessage(raw, aid, message.peerId)));
+    const archivedTopicId = isTopicId(message.threadId) ? message.threadId : undefined;
+    if (this.threads && directTopicMessage && archivedTopicId
+      && (await this.threads.store.readIdentity(aid, message.peerId, archivedTopicId))?.topicStatus === "archived") {
+      await this.sendText(aid, message.peerId, "话题已归档，消息未处理；请先恢复话题。", archivedTopicId, true);
+      return;
+    }
     if (this.threads && message.threadId && directTopicMessage) {
       const nativeTopic = await this.nativeThread(aid, message.peerId, message.threadId);
       if (!currentBinding()) return;
@@ -4672,7 +4678,7 @@ export class AunPlugin implements Plugin {
     const sessionId = task?.agentPlugin === "codex-tunnel" && task.state === "ready" ? task.sessionId
       : projection && topic.agentPlugin === "codex-tunnel" ? topic.agentSessionId : undefined;
     const association = task ? task.association : topic.nativeAssociation;
-    if (!context || !threads || !nativeTopics || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready" || topic.deleted || !topic.messages.length || !sessionId
+    if (!context || !threads || !nativeTopics || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready" || topic.deleted || topic.topicStatus === "archived" || !topic.messages.length || !sessionId
       || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association
       || context.pluginStatus("codex-tunnel") !== "ready") return;
     const key = JSON.stringify([topic.self, topic.peer, topic.threadId]);
@@ -4694,6 +4700,8 @@ export class AunPlugin implements Plugin {
         || this.unbindingAids.has(topic.self) || !this.clients.has(topic.self) || this.bindings[topic.self] !== "codex-tunnel" || (this.bindingTimes[topic.self] ?? "") !== association) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间通道或身份关联已变化");
       if (projection ? await this.threadOwner(topic.self) !== topic.peer : !await this.menu?.allowsChat(topic.self, topic.peer, true)) throw new AunThreadError("NOT_ALLOWED", "Codex 同步期间话题访问权限已变化");
       const current = await threads.store.readIdentity(topic.self, topic.peer, topic.threadId);
+      if (current?.topicStatus === "archived") controller.abort();
+      signal.throwIfAborted();
       if (!current || current.deleted || current.sessionId !== topic.sessionId || current.generation !== topic.generation
         || JSON.stringify([current.nativeTask, current.nativeProjection, current.agentSessionId, current.nativeAssociation]) !== JSON.stringify([topic.nativeTask, topic.nativeProjection, topic.agentSessionId, topic.nativeAssociation])) throw new AunThreadError("INVALID_STATE", "Codex 同步话题或原生映射已变化");
       signal.throwIfAborted();
@@ -4719,7 +4727,9 @@ export class AunPlugin implements Plugin {
     })();
     const message = { peerId: topic.peer, threadId: topic.threadId, text: "" } as NormalizedAunMessage;
     watch.done = this.replyContext.exit(() => watch.ready!.then(() => this.watchCodexGoal(topic.self, message, topic, nativeContext, sessionId, watch, signal, guard))
-      .catch(error => { context.logger.warn("建立 Codex 同步失败", { host: hostname(), threadId: topic.threadId, sessionId, error: safeError(errorDetails(error)) }); }).finally(() => {
+      .catch(error => {
+        if (!signal.aborted) context.logger.warn("建立 Codex 同步失败", { host: hostname(), threadId: topic.threadId, sessionId, error: safeError(errorDetails(error)) });
+      }).finally(() => {
         // 发送结果未知时保留停止记录，防止轮询自动重发。
         if (!watch.deliveryUnknown && this.codexGoalWatches.get(key) === watch) this.codexGoalWatches.delete(key);
       }));

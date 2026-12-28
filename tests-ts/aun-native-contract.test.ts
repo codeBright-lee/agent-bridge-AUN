@@ -63,6 +63,51 @@ for (const phase of ["建立", "轮询"]) test(`Codex 同步${phase}失败日志
   } finally { await f.close(); }
 });
 
+test("归档 Codex 话题停止后台同步，恢复后继续使用原线程", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const token = await f.token(), topic = (await f.options(token)).data[0].value;
+    const plugin = f.plugin as any, key = JSON.stringify([self, owner, topic]);
+    const setStatus = (topicStatus: string) => f.request({ type: "menu.action", name: "topic", action: "status",
+      menu_token: token, args: { target: topic, topicStatus } });
+    const reads = () => f.abilityCalls.filter(call => call.path === "agent/session/events" && call.params.sessionId === "native-a").length;
+    await plugin.restoreCodexSyncs();
+    const watch = plugin.codexGoalWatches.get(key);
+    assert.ok(watch);
+    await watch.ready;
+    assert.equal((await setStatus("archived")).data.topic.topicStatus, "archived");
+    for (let i = 0; i < 300 && plugin.codexGoalWatches.has(key); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(plugin.codexGoalWatches.has(key), false);
+    assert.equal((await f.query(token, topic)).data.agentSessionId, "native-a");
+    const archivedReads = reads();
+    await plugin.restoreCodexSyncs();
+    assert.equal(reads(), archivedReads);
+    assert.ok(!f.notified.some(item => item.params.thread_id === topic && item.params.status === "error"));
+    assert.equal((await setStatus("active")).data.topic.topicStatus, "active");
+    await plugin.restoreCodexSyncs();
+    await plugin.codexGoalWatches.get(key).ready;
+    assert.ok(reads() > archivedReads);
+  } finally { await f.close(); }
+});
+
+test("归档话题不再收下新消息或调用桌面 Agent", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const token = await f.token(), topic = (await f.options(token)).data[0].value;
+    const archive = await f.request({ type: "menu.action", name: "topic", action: "status", menu_token: token,
+      args: { target: topic, topicStatus: "archived" } });
+    assert.equal(archive.data.topic.topicStatus, "archived");
+    const before = (await (f.plugin as any).threads.store.read()).records.find((r: any) => r.threadId === topic).messages.length;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "归档后不得执行", thread_id: topic });
+    const after = (await (f.plugin as any).threads.store.read()).records.find((r: any) => r.threadId === topic);
+    assert.equal(after.messages.length, before);
+    assert.equal(after.topicStatus, "archived");
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+    assert.ok(f.sent.some(row => row.encrypt && row.payload.thread_id === topic && row.payload.text.includes("话题已归档")));
+  } finally { await f.close(); }
+});
+
 test("宿主撤销 AUN 上下文后终止同步且不重新订阅，不向话题发送停机错误", async () => {
   const lifecycle = new AbortController();
   let armed = false, entered = false, rejectRead!: (error: Error) => void;

@@ -8,7 +8,7 @@ const locks = new Map<string, Promise<unknown>>();
 const maxBytes = 64 * 1024 * 1024;
 const number = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const object = (value: any): boolean => !!value && typeof value === "object" && !Array.isArray(value);
-type ThreadIdentity = Pick<ThreadRecord, "self" | "peer" | "threadId" | "sessionId" | "generation" | "deleted" | "nativeTask" | "nativeProjection" | "agentSessionId" | "nativeAssociation">;
+type ThreadIdentity = Pick<ThreadRecord, "self" | "peer" | "threadId" | "sessionId" | "generation" | "deleted" | "topicStatus" | "nativeTask" | "nativeProjection" | "agentSessionId" | "nativeAssociation">;
 function validate(value: any): value is ThreadFile {
   return object(value) && value.schemaVersion === 1 && Array.isArray(value.records) && Array.isArray(value.receipts)
     && value.records.every((r: any) => object(r) && isTopicAid(r.self) && isTopicAid(r.peer)
@@ -79,8 +79,8 @@ export class AunThreadStore {
             const file = await this.read();
             // 已观察到替换或删除就丢弃旧快照，不能向本次核验返回旧身份。
             if (await revision() !== current) { if (this.identities === snapshot) this.identities = undefined; return undefined; }
-            return file.records.map(({ self, peer, threadId, sessionId, generation, deleted, nativeTask, nativeProjection, agentSessionId, nativeAssociation }) =>
-              ({ self, peer, threadId, sessionId, generation, deleted, nativeTask, nativeProjection, agentSessionId, nativeAssociation }));
+            return file.records.map(({ self, peer, threadId, sessionId, generation, deleted, topicStatus, nativeTask, nativeProjection, agentSessionId, nativeAssociation }) =>
+              ({ self, peer, threadId, sessionId, generation, deleted, topicStatus, nativeTask, nativeProjection, agentSessionId, nativeAssociation }));
           } catch (error) { if (this.identities === snapshot) this.identities = undefined; throw error; }
         })();
         this.identities = snapshot;
