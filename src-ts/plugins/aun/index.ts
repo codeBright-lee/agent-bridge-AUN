@@ -2551,7 +2551,7 @@ export class AunPlugin implements Plugin {
       }
       const command = input.argv[0];
       const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "desktop-owner", "friends", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
-      if (["pair", "fs", "directory", "bridge", "message", "ability", "repair-owner", "desktop-owner", "friends", "repair-old-aids", "agentmd", "thread", "ownership"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录、Bridge、消息、能力及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      if (["pair", "fs", "directory", "bridge", "message", "ability", "repair-owner", "desktop-owner", "friends", "repair-old-aids", "agentmd", "thread", "ownership", "desktop-history"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录、Bridge、消息、能力及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = command === "pair" ? await this.pairCommand(input.argv.slice(1), request, controller.signal) : await this.executeCommand(input.argv, controller.signal);
       const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
       this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
@@ -2572,6 +2572,48 @@ export class AunPlugin implements Plugin {
       signal?.throwIfAborted();
       if (!this.acceptingMessages || this.clients.get(aid)?.client !== client) throw new AunCommandError("核验期间身份连接已改变，请重新查询", 409);
       return { message: snapshot.ownership.status === "consensus" ? "Owner 审批已确认" : "Owner 审批尚未确认", data: { aid, type: snapshot.type, declaredOwner: snapshot.declaredOwner, ownership: snapshot.ownership } };
+    }
+    if (command === "desktop-history") {
+      const [verb, manager, aid, threadId] = args;
+      const threads = this.threads, nativeTopics = this.nativeTopics, context = this.context;
+      const agentPlugin = this.bindings[aid], association = this.bindingTimes[aid] ?? "", managerTime = this.bindingTimes[manager] ?? "";
+      const connection = this.clients.get(aid), managerConnection = this.clients.get(manager);
+      if (!["list", "read"].includes(verb) || args.length !== (verb === "list" ? 3 : 4)
+        || !aidPattern.test(manager ?? "") || !aidPattern.test(aid ?? "") || manager === aid
+        || !["doubao", "workbuddy"].includes(agentPlugin) || this.bindings[manager] !== "manager"
+        || !threads || !nativeTopics || !context || !connection || !managerConnection
+        || verb === "read" && !isTopicId(threadId)) throw new AunThreadError("NOT_ALLOWED", "需要已连接的本机管理员及豆包或 WorkBuddy 历史目标");
+      const guard = () => {
+        signal?.throwIfAborted();
+        if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+          || this.clients.get(aid) !== connection || this.clients.get(manager) !== managerConnection
+          || this.unbindingAids.has(aid) || this.unbindingAids.has(manager)
+          || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association
+          || this.bindings[manager] !== "manager" || (this.bindingTimes[manager] ?? "") !== managerTime
+          || context.pluginStatus(agentPlugin) !== "ready") throw new AunThreadError("NOT_ALLOWED", "本机历史的身份或关联已变化");
+      };
+      guard();
+      const budget = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+      const nativeContext = { agentPlugin, providerAid: aid, callerAid: manager, association };
+      const page = await nativeTopics.recent(nativeContext, 50, budget, guard, guard);
+      const historyId = (id: string) => {
+        const hash = createHash("sha256").update(JSON.stringify([manager, managerTime, aid, agentPlugin, association, id])).digest("hex");
+        return `thread-${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+      };
+      const records = (await threads.store.read()).records;
+      const sessions = page.sessions.map(session => ({ ...session, threadId: records.find(record => !record.deleted && record.self === aid && record.peer === manager
+        && record.nativeTask?.state === "ready" && record.nativeTask.agentPlugin === agentPlugin && record.nativeTask.association === association
+        && record.nativeTask.sessionId === session.id)?.threadId ?? historyId(session.id) }));
+      guard();
+      if (verb === "list") return { message: "已读取桌面可见历史目录", data: { ...page, sessions } };
+      const selected = sessions.find(session => session.threadId === threadId);
+      if (!selected) throw new AunThreadError("TOPIC_NOT_FOUND", "原生会话不在当前可读取目录，请在桌面加载后刷新");
+      const history = await nativeTopics.loadHistory(nativeContext, selected.id, budget, guard, guard);
+      guard();
+      await threads.importNativeTask({ self: aid, peer: manager, threadId }, selected.title,
+        { agentPlugin, association, state: "ready", sessionId: selected.id }, guard);
+      guard();
+      return { message: "已读取并关联原生历史", data: { ...history, threadId, peer: aid } };
     }
     if (command === "thread") {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_THREAD_USAGE };

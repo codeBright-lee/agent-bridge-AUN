@@ -12,18 +12,23 @@ const requestPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const labels: Record<string, string> = { doubao: "豆包", dsh: "DSH", workbuddy: "WorkBuddy", qwenwork: "千问", chatgpt: "ChatGPT", zcode: "ZCode", hermes: "Hermes", "feishu-desktop": "飞书桌面" };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 interface Identity { selfAid: string; managerTime?: string; bindings: Record<string, string>; bindingTimes: Record<string, string>; }
-interface ChatThread { selfAid: string; peerAid: string; threadId: string; name: string; createdAt: number; binding: string; bindingTime?: string; managerTime?: string; }
+interface ChatThread { selfAid: string; peerAid: string; threadId: string; name: string; createdAt: number; binding: string; bindingTime?: string; managerTime?: string; nativeSessionId?: string; }
 interface Turn { batchId: string; selfAid: string; peerAid: string; threadId: string; text: string; createdAt: number; interactionMode?: "task-bound"; }
 interface Outcome { status: string; requestId?: string; record?: any; error?: string; }
 export interface ChatMessage { id: string; role: "user" | "assistant" | "status"; text: string; timestamp: number; status?: string; error?: string; collecting?: boolean; streaming?: boolean; streamed?: boolean; requestId?: string; interaction?: AgentInteraction; }
 
 export function validateChatInput(operation: string, input: unknown): Record<string, any> {
-  const allowed: Record<string, string[]> = { "chat-list": [], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId", "batchId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interrupt": ["peerAid", "threadId", "batchId"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
+  const allowed: Record<string, string[]> = { "chat-list": ["peerAid", "nativeHistory"], "chat-import": ["peerAid", "threadId", "nativeSessionId"], "chat-create": ["peerAid", "name"], "chat-read": ["peerAid", "threadId", "batchId"], "chat-send": ["batchId", "text", "targets", "interactionMode"], "chat-interrupt": ["peerAid", "threadId", "batchId"], "chat-interaction-respond": ["peerAid", "threadId", "batchId", "response"] };
   if (!allowed[operation] || !object(input) || Object.keys(input).some(key => !allowed[operation].includes(key))) throw new Error("聊天操作包含不支持的参数。");
   const peer = (value: unknown) => { if (typeof value !== "string" || !aidPattern.test(value) || value.length > 254) throw new Error("聊天目标 AID 无效。"); };
   const thread = (value: unknown) => { if (typeof value !== "string" || !threadPattern.test(value)) throw new Error("聊天话题编号无效。"); };
-  if (["chat-create", "chat-read", "chat-interrupt", "chat-interaction-respond"].includes(operation)) peer(input.peerAid);
-  if (["chat-read", "chat-interrupt", "chat-interaction-respond"].includes(operation)) thread(input.threadId);
+  if (["chat-create", "chat-read", "chat-import", "chat-interrupt", "chat-interaction-respond"].includes(operation)) peer(input.peerAid);
+  if (["chat-read", "chat-import", "chat-interrupt", "chat-interaction-respond"].includes(operation)) thread(input.threadId);
+  if (operation === "chat-list") {
+    if (input.peerAid !== undefined) peer(input.peerAid);
+    if (input.nativeHistory !== undefined && input.nativeHistory !== true) throw new Error("历史目录选项无效。");
+  }
+  if (operation === "chat-import" && (typeof input.nativeSessionId !== "string" || !input.nativeSessionId || input.nativeSessionId.length > 512 || /[\u0000-\u001f\u007f]/.test(input.nativeSessionId))) throw new Error("原生会话编号无效。");
   if (operation === "chat-interrupt" && (typeof input.batchId !== "string" || !uuidPattern.test(input.batchId))) throw new Error("聊天批次编号无效。");
   if (operation === "chat-read" && input.batchId !== undefined && (typeof input.batchId !== "string" || !uuidPattern.test(input.batchId))) throw new Error("聊天批次编号无效。");
   if (operation === "chat-interaction-respond" && (!uuidPattern.test(input.batchId) || !isInteractionResponse(input.response))) throw new Error("聊天确认响应或原批次无效。");
@@ -188,6 +193,10 @@ export class DesktopChat {
         messages.push({ id: turn.batchId + ":" + (typeof reply.payload.chunk_id === "string" && requestPattern.test(reply.payload.chunk_id) ? reply.payload.chunk_id : digest(reply.payload.text).slice(0, 12)), role: "assistant", text: reply.payload.text, timestamp: Number.isFinite(reply.receivedAt) ? reply.receivedAt : turn.createdAt + 1 });
       }
     }
+    if (input.batchId === undefined && thread.nativeSessionId) {
+      const native = await this.read<ChatMessage[]>(join(directory, "native-history.json"), []);
+      messages.push(...native);
+    }
     // ACP 原批次已有完整凭证；远端话题历史不能阻塞本地流式账本。
     if (input.batchId === undefined) try {
       const history = (await this.api.command<any>(["thread", "history", input.threadId, "--self", identity.selfAid, "--limit", "100"])).data;
@@ -217,8 +226,8 @@ export class DesktopChat {
     const input = validateChatInput(operation, raw), identity = await this.identity();
     if (operation === "chat-list") {
       const agents = [];
-      for (const [aid, id] of Object.entries(identity.bindings).filter(([aid, id]) => aid !== identity.selfAid && aidPattern.test(aid) && id !== "manager")) {
-        const agent: any = { id, aid, label: labels[id] ?? id, threads: [] };
+      for (const [aid, id] of Object.entries(identity.bindings).filter(([aid, id]) => aid !== identity.selfAid && aidPattern.test(aid) && id !== "manager" && (input.peerAid === undefined || input.peerAid === aid))) {
+        const agent: any = { id, aid, label: labels[id] ?? id, binding: id, bindingTime: identity.bindingTimes[aid], managerTime: identity.managerTime, threads: [] };
         try {
           for (let page = 1; page <= 50; page++) {
             const result = (await this.api.command<any>(["thread", "list", aid, "--self", identity.selfAid, "--page", String(page), "--limit", "100", "--sort", "recent"])).data;
@@ -228,9 +237,42 @@ export class DesktopChat {
             if (page === 50 || Buffer.byteLength(JSON.stringify([...agents, agent])) > 750 * 1024) { agent.error = "会话较多，当前显示最近目录；其余记录仍保留在后台。"; break; }
           }
         } catch (error) { agent.error = String(error); }
+        if (input.nativeHistory && ["doubao", "workbuddy"].includes(id)) {
+          const page = (await this.api.command<any>(["desktop-history", "list", identity.selfAid, aid])).data;
+          if (!Array.isArray(page?.sessions)) throw new Error("原生历史目录无效，请升级本机 Agent Bridge。");
+          for (const item of page.sessions) {
+            if (!threadPattern.test(item.threadId) || typeof item.id !== "string" || typeof item.title !== "string") throw new Error("原生目录包含无效会话。");
+            const entry = { threadId: item.threadId, nativeSessionId: item.id, name: item.title, updatedAt: Date.parse(item.updatedAt) || 0 };
+            const index = agent.threads.findIndex((thread: any) => thread.threadId === item.threadId);
+            if (index >= 0) agent.threads[index] = entry; else agent.threads.push(entry);
+          }
+        }
         agents.push(agent);
       }
       return { bridgeAid: identity.selfAid, agents };
+    }
+    if (operation === "chat-import") {
+      const binding = this.bound(identity, input.peerAid);
+      const directory = this.directory(identity.selfAid, input.peerAid, input.threadId);
+      const saved = await this.read<ChatThread | undefined>(join(directory, "thread.json"), undefined);
+      if (saved?.nativeSessionId === input.nativeSessionId) {
+        const thread = await this.thread(identity, input.peerAid, input.threadId);
+        await this.current(thread);
+        return { bridgeAid: identity.selfAid, thread };
+      }
+      const history = (await this.api.command<any>(["desktop-history", "read", identity.selfAid, input.peerAid, input.threadId])).data;
+      if (history?.threadId !== input.threadId || history.peer !== input.peerAid || history.sessionId !== input.nativeSessionId
+        || !Array.isArray(history.turns)) throw new Error("原生历史与当前选择不一致，未导入。");
+      const thread: ChatThread = { selfAid: identity.selfAid, peerAid: input.peerAid, threadId: input.threadId,
+        name: history.session.title, createdAt: Date.parse(history.session.updatedAt) || Date.now(), binding,
+        bindingTime: identity.bindingTimes[input.peerAid], managerTime: identity.managerTime, nativeSessionId: history.sessionId };
+      await this.current(thread);
+      const messages: ChatMessage[] = history.turns.map((turn: any, index: number) => ({ id: "native:" + index, role: turn.role, text: turn.text,
+        timestamp: Date.parse(turn.time) || index }));
+      if (!history.complete || history.nextCursor) messages.push({ id: "native:scope", role: "status", text: "桌面历史仅包含当前可读取内容。" + (history.missingReasons ?? []).join("；"), timestamp: (messages.at(-1)?.timestamp ?? 0) + 1 });
+      await saveJson(join(directory, "native-history.json"), messages);
+      await saveJson(join(directory, "thread.json"), thread);
+      return { bridgeAid: identity.selfAid, thread };
     }
     if (operation === "chat-create") {
       const binding = this.bound(identity, input.peerAid), name = input.name?.trim() || "桌面聊天 " + new Date().toLocaleString("zh-CN", { hour12: false });
@@ -298,8 +340,9 @@ export class DesktopChat {
         }
       } finally { await rm(temporary, { force: true }); }
       await this.current(thread);
+      const wireResponse = input.response.text === undefined ? input.response : (({ text, ...response }) => ({ ...response, input: text }))(input.response);
       const record = (await this.api.command<any>(["message", "interaction-respond", "--self", identity.selfAid, "--to", input.peerAid,
-        "--thread", input.threadId, "--response", JSON.stringify(input.response)])).data?.record;
+        "--thread", input.threadId, "--response", JSON.stringify(wireResponse)])).data?.record;
       if (!record || record.requestId !== input.response.responseId || record.selfAid !== identity.selfAid || record.peerAid !== input.peerAid) throw new Error("确认发送状态未知，未重发。");
       if (!["pending", "completed"].includes(record.status)) throw new Error("确认发送状态未知，已保留原响应凭证；未生成新响应。");
       return { status: record.status, requestId: record.requestId };

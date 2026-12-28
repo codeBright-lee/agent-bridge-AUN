@@ -226,6 +226,39 @@ export class AunNativeTopics {
     return result;
   }
 
+  async loadHistory(ctx: NativeTopicsContext, sessionId: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<NativeReadResult> {
+    if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
+    const snapshot = this.snapshot(ctx);
+    return this.serial(snapshot, signal, async () => {
+      await this.guarded(ctx, snapshot, signal, guard);
+      const abilities = await this.require(snapshot, ctx, signal, ["agent/task/switch", "agent/task/read"]);
+      const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
+      this.selection(selected, sessionId);
+      await this.guarded(ctx, snapshot, signal, guard);
+      const turns: NativeReadResult["turns"] = [], cursors = new Set<string>();
+      let result: NativeReadResult, cursor: string | undefined, bytes = 0, truncated = false;
+      let complete = true;
+      const missingReasons = new Set<string>();
+      do {
+        result = this.readResult(await this.invoke(ctx, snapshot, signal, "agent/task/read", { sessionId, limit: 100, ...(cursor ? { cursor } : {}) }, abilities, undefined, undefined, startGuard), snapshot, sessionId, 100);
+        await this.guarded(ctx, snapshot, signal, guard);
+        complete &&= result.complete;
+        for (const reason of result.missingReasons) missingReasons.add(reason);
+        for (const turn of result.turns) {
+          const size = Buffer.byteLength(JSON.stringify(turn));
+          if (turns.length >= 200 || bytes + size > 600 * 1024) { truncated = true; break; }
+          bytes += size;
+          turns.push(turn);
+        }
+        cursor = result.nextCursor;
+        if (cursor && cursors.has(cursor)) throw new Error("原生历史游标重复，请刷新后重试");
+        if (cursor) cursors.add(cursor);
+        if (truncated || turns.length >= 200) { truncated ||= !!cursor; break; }
+      } while (cursor);
+      if (truncated) missingReasons.add("历史较长，仅导入当前可读取部分。");
+      return { ...result, turns, complete: complete && !truncated, missingReasons: [...missingReasons] };
+    });
+  }
   async read(ctx: NativeTopicsContext, sessionId: string, limit: number, cursor: string | undefined, signal: AbortSignal,
     guard?: NativeTopicsGuard, startGuard?: () => void): Promise<NativeReadResult> {
     const snapshot = this.snapshot(ctx);

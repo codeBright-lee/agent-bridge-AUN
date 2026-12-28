@@ -1,6 +1,6 @@
 import { isInteraction, isInteractionResponse, matchesInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "./agent-interaction";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -27,7 +27,7 @@ interface Session {
   targets?: PeerSession[];
   pending?: { batchId: string; textHash: string; peerAids?: string[]; outcomes?: Record<string, string>; delivered?: Record<string, string[]>; interactionMode?: "task-bound"; interactions?: Record<string, { requestId: string; revision: string; sessionId: string; response?: AgentInteractionResponse; dismissed?: boolean }> };
 }
-interface PeerSession { peerAid: string; threadId: string; binding: string; bindingTime?: string; managerTime?: string; }
+interface PeerSession { nativeSessionId?: string; peerAid: string; threadId: string; binding: string; bindingTime?: string; managerTime?: string; }
 type ServerRequest = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 type Notify = (message: { method: string; params: unknown }) => void;
 class AcpError extends Error {
@@ -97,7 +97,7 @@ export class DesktopAcp {
       throw new AcpError("ACP 会话映射与当前 Agent 关联不一致，未恢复。");
     }
     const targets: PeerSession[] = saved.schemaVersion === 1
-      ? [{ peerAid: saved.peerAid, threadId: saved.threadId, binding: saved.binding, bindingTime: saved.bindingTime, managerTime: saved.managerTime }]
+      ? [{ peerAid: saved.peerAid, threadId: saved.threadId, binding: saved.binding, bindingTime: saved.bindingTime, managerTime: saved.managerTime, ...(saved.nativeSessionId ? { nativeSessionId: saved.nativeSessionId } : {}) }]
       : Array.isArray(saved.peers) ? saved.peers : [];
     if (!targets.length || targets.length > 32 || targets.some(target => !object(target)
       || typeof target.peerAid !== "string" || !aidPattern.test(target.peerAid) || target.peerAid === saved.selfAid
@@ -105,6 +105,9 @@ export class DesktopAcp {
       || [target.bindingTime, target.managerTime].some(value => value !== undefined && typeof value !== "string"))) {
       throw new AcpError("ACP 会话目标或绑定快照无效，未恢复。");
     }
+    for (const target of targets) if (target.nativeSessionId !== undefined) validateChatInput("chat-import", {
+      peerAid: target.peerAid, threadId: target.threadId, nativeSessionId: target.nativeSessionId,
+    });
     const targetAids = targets.map(target => target.peerAid);
     if (new Set(targetAids).size !== targetAids.length || targetAids.slice().sort().join("\n") !== this.peerAids.slice().sort().join("\n"))
       throw new AcpError("ACP 会话映射与当前 Agent 目标组关联不一致，未恢复。");
@@ -126,7 +129,8 @@ export class DesktopAcp {
             || receipt.response.requestId !== receipt.requestId || receipt.response.revision !== receipt.revision || receipt.response.sessionId !== receipt.sessionId)))) throw new AcpError("ACP 确认凭证无效，未恢复。");
       pending.peerAids = selected;
     }
-    return { schemaVersion: targets.length === 1 ? 1 : 2, sessionId, selfAid: saved.selfAid, targets, ...(saved.pending ? { pending: saved.pending } : {}) };
+    const session: Session = { schemaVersion: targets.length === 1 ? 1 : 2, sessionId, selfAid: saved.selfAid, targets, ...(saved.pending ? { pending: saved.pending } : {}) };
+    return session;
   }
   private async read(session: Session, target: PeerSession): Promise<any> {
     const result = await this.chat.run("chat-read", { peerAid: target.peerAid, threadId: target.threadId, ...(session.pending ? { batchId: session.pending.batchId } : {}) });
@@ -161,7 +165,20 @@ export class DesktopAcp {
   private async load(sessionId: string, notify: Notify) {
     if (this.active.has(sessionId)) throw new AcpError("该 ACP 会话正在等待回复，不能同时恢复。");
     const session = await this.session(sessionId);
-    if (!session.pending) for (const target of this.sessionPeers(session)) await this.read(session, target);
+    if (!session.pending) for (const target of this.sessionPeers(session)) if (target.nativeSessionId !== undefined) {
+      const imported = await this.chat.run("chat-import", { peerAid: target.peerAid, threadId: target.threadId, nativeSessionId: target.nativeSessionId });
+      const thread = imported?.thread;
+      if (!thread || imported.bridgeAid !== session.selfAid || thread.selfAid !== session.selfAid || thread.peerAid !== target.peerAid
+        || thread.threadId !== target.threadId || thread.binding !== target.binding || thread.bindingTime !== target.bindingTime || thread.managerTime !== target.managerTime)
+        throw new AcpError("原生历史身份或 Agent 关联已改变，未恢复。");
+    }
+    if (!session.pending) for (const target of this.sessionPeers(session)) {
+      const history = await this.read(session, target);
+      for (const message of history.messages) if (typeof message.text === "string" && message.text) {
+        const text = this.peerAids.length > 1 ? `[${target.peerAid}] ${message.text}` : message.text;
+        notify({ method: "session/update", params: { sessionId, update: { sessionUpdate: message.role === "user" ? "user_message_chunk" : "agent_message_chunk", content: { type: "text", text } } } });
+      }
+    }
     const controller = new AbortController(), timeout = new AcpError(`回复查询超时，连续 ${Math.ceil(this.maxWaitMs / 1000)} 秒未收到新增回复或流式状态；原批次保留，不会自动重发。`, -32002);
     const timer = setTimeout(() => controller.abort(timeout), this.maxWaitMs);
     try { await this.reconcile(session, notify, controller.signal, () => timer.refresh()); }

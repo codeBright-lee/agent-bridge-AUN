@@ -268,6 +268,27 @@ export class AunThreadService {
       current.lastActiveAt = Math.max(current.lastActiveAt, message.timestamp);
     });
   }
+  async importNativeTask(context: Required<ThreadContext>, name: string, nativeTask: NonNullable<ThreadRecord["nativeTask"]>, guard: () => void | Promise<void>): Promise<ThreadRecord> {
+    if (!isTopicId(context.threadId) || nativeTask.state !== "ready" || !nativeTask.sessionId
+      || nativeTask.sessionId.length > 512 || /[\u0000-\u001f\u007f]/.test(nativeTask.sessionId)) throw new AunThreadError("INVALID_ARGUMENT", "原生历史绑定无效");
+    return this.store.transaction(file => {
+      const scope = this.nativeScope(context.self);
+      if (scope?.agentPlugin !== nativeTask.agentPlugin || scope.association !== nativeTask.association) throw new AunThreadError("NOT_ALLOWED", "原生历史关联已改变");
+      let task = file.records.find(r => r.self === context.self && r.peer === context.peer && r.threadId === context.threadId);
+      if (task && (task.deleted || task.nativeProjection || task.nativeTask?.state !== "ready"
+        || task.nativeTask.sessionId !== nativeTask.sessionId || task.nativeTask.agentPlugin !== nativeTask.agentPlugin
+        || task.nativeTask.association !== nativeTask.association)) throw new AunThreadError("CONFLICT", "话题已删除或绑定其它原生任务");
+      const counterpart = file.records.find(r => r.self === context.peer && r.peer === context.self && r.threadId === context.threadId);
+      if (counterpart && (counterpart.deleted || counterpart.nativeProjection || counterpart.nativeTask)) throw new AunThreadError("CONFLICT", "管理员话题已删除或关联冲突");
+      if (!task) {
+        task = this.make(context.self, context.peer, context.threadId, name);
+        task.nativeTask = { ...nativeTask };
+        file.records.push(task);
+      }
+      if (!counterpart) file.records.push(this.make(context.peer, context.self, context.threadId, name));
+      return task;
+    }, guard);
+  }
   async bindNativeTask(record: ThreadRecord, nativeTask: NonNullable<ThreadRecord["nativeTask"]>, guard: () => void | Promise<void>): Promise<void> {
     await this.store.transaction(file => {
       const current = file.records.find(r => key(r) === key(record));
