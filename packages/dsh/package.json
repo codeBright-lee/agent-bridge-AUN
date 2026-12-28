@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-dsh",
-  "version": "1.0.55",
+  "version": "1.0.56",
   "description": "agent-bridge 的 DeepSeek Harness 插件，支持后台定时自动升级验证。",
   "keywords": [
     "mu-agent-bridge-plugin",
