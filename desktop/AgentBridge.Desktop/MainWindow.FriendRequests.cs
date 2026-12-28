@@ -69,6 +69,7 @@ public partial class MainWindow
         var pendingCount = friendRequestActions.Count;
         FriendRequestBadge.Text = pendingCount.ToString();
         FriendRequestBadgePill.IsVisible = pendingCount > 0;
+        PendingFriendRequestsChanged?.Invoke(pendingCount);
         AutomationProperties.SetName(FriendRequestsPage, $"好友申请，{pendingCount} 条待处理");
         FriendRequestStatus.Text = $"{pendingCount} 条待处理 · {requests.Count - pendingCount} 条其他记录。待处理置顶，同组按申请时间从新到旧排列。"
             + (unavailableCount > 0 ? $"\n另有 {unavailableCount} 个身份未核验，未计入此表。" : "");

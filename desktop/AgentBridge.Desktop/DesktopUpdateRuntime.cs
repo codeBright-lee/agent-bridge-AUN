@@ -117,7 +117,8 @@ internal static class DesktopUpdateRuntime
             {
                 var token = Guid.NewGuid().ToString("N");
                 var receipt = Path.Combine(updates.Root, "ready-" + token);
-                using var process = Start(Path.Combine(directory, "agent-bridge-desktop.exe"), location, "--tray", "--desktop-update-ready", token);
+                var initialView = args.Contains("--show-friends") ? "--show-friends" : "--tray";
+                using var process = Start(Path.Combine(directory, "agent-bridge-desktop.exe"), location, initialView, "--desktop-update-ready", token);
                 var confirmed = false;
                 try
                 {

@@ -17,14 +17,16 @@ public partial class MainWindow
     private bool friendsAvailable;
     private readonly Dictionary<string, (string Peer, string Note)> friendInviteDrafts = new();
     public event Action<IReadOnlyList<FriendRequestNotice>>? FriendRequestsAvailable;
+    internal event Action<int>? PendingFriendRequestsChanged;
 
     private void InitializeFriends()
     {
         Pages.SelectionChanged += async (_, change) =>
         {
             if (change.Source != Pages) return;
-            if (Pages.SelectedItem == FriendRequestsPage) FriendRequestScroll.ScrollToHome();
-            if ((Pages.SelectedIndex == 1 || Pages.SelectedItem == FriendRequestsPage) && !friendsLoaded) await RefreshFriendsAsync();
+            if (Pages.SelectedItem != FriendRequestsPage) return;
+            FriendRequestScroll.ScrollToHome();
+            if (!friendsLoaded) await RefreshFriendsAsync();
         };
     }
 
@@ -50,9 +52,8 @@ public partial class MainWindow
 
     private void UpdateFriendActions()
     {
-        if (FriendsRefreshButton is null) return;
+        if (RefreshFriendRequestsButton is null) return;
         var available = !mutating && taskId is null;
-        FriendsRefreshButton.IsEnabled = !mutating;
         FriendRows.IsEnabled = available && friendsAvailable;
         RefreshFriendRequestsButton.IsEnabled = !mutating;
         foreach (var entry in friendRequestActions)
@@ -146,7 +147,10 @@ public partial class MainWindow
             try { Feedback.Text = await SendFriendInviteAsync(aid, peer.Text ?? "", note.Text); }
             catch (Exception error) { FriendsStatus.Text = "发送好友申请失败，请核对结果后重试：" + error.Message; }
         };
-        content.Children.Add(peer); content.Children.Add(note); content.Children.Add(send);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("1.2*,*,Auto"), ColumnSpacing = 8 };
+        Grid.SetColumn(note, 1); Grid.SetColumn(send, 2);
+        row.Children.Add(peer); row.Children.Add(note); row.Children.Add(send);
+        content.Children.Add(row);
     }
 
     public async Task<string> SendFriendInviteAsync(string aid, string peerAid, string? introduction = null)
@@ -232,7 +236,8 @@ public partial class MainWindow
     private async void BridgeFriendsClicked(object? sender, RoutedEventArgs e)
     {
         await RefreshFriendsAsync();
-        Pages.SelectedIndex = 1;
+        ShowFriends();
+        FriendInvites.IsExpanded = true;
         FriendRows.Children.OfType<Border>().FirstOrDefault()?.BringIntoView();
     }
     private void ShowFriendRequestsClicked(object? sender, RoutedEventArgs e) => ShowFriends();

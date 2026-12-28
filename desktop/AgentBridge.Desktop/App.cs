@@ -69,15 +69,18 @@ public sealed class App : Application
             {
                 if (exiting) return;
                 if (friendNotice is not null) { friendNotice.AddRequests(requests); return; }
-                var notice = new FriendRequestNotification(requests, window.DecideFriendRequestAsync, ViewRequests);
+                var notice = new FriendRequestNotification(requests, ViewRequests);
                 friendNotice = notice;
                 notice.Closed += (_, _) => { if (friendNotice == notice) friendNotice = null; };
                 notice.Show();
             };
+            window.PendingFriendRequestsChanged += count => windowsTray?.SetPendingCount(count);
             window.Closing += (_, e) => { if (!exiting && e.CloseReason == WindowCloseReason.WindowClosing) { e.Cancel = true; window.Hide(); } };
             lifetime.Exit += (_, _) => { exiting = true; friendNotice?.Close(); windowsTray?.Dispose(); tray?.Dispose(); };
             _ = Program.Instance!.ListenAsync(close => Dispatcher.UIThread.Post(() => { if (close) { if (!window.HasActiveTask) Exit(); } else Show(); }));
-            if (lifetime.Args?.Contains("--tray") == true)
+            if (lifetime.Args?.Contains("--show-friends") == true)
+                window.Opened += (_, _) => window.ShowFriends();
+            else if (lifetime.Args?.Contains("--tray") == true)
             {
                 ConfigureTrayStartup(window);
             }
