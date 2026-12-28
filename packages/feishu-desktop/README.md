@@ -1,5 +1,25 @@
 # 飞书桌面豆包工作插件
 
+## 安装与源码
+
+通过 Windows UI Automation 连接飞书桌面的豆包工作。需要已登录且可操作的 Windows 桌面。
+
+`agent-bridge-feishu-desktop` 尚未公开发布到 npm（2026-12-28 查询返回 404）；请使用[源码构建流程](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)，不要执行会失败的 npm 插件下载。实现源码在 [src-ts/plugins/feishu-desktop/](../../src-ts/plugins/feishu-desktop/)，本目录保存包清单与配置 schema。
+
+在仓库根目录执行：
+
+```powershell
+# 安装锁定的开发依赖。
+npm ci
+
+# 编译后台和所有本地插件，包括飞书桌面。
+npm run build:packages
+```
+
+完成指南中的源码后台启动步骤后，在 ABWeb 配置和启动 `feishu-desktop`；身份关联和消息验收仍需单独完成。
+
+## 使用说明
+
 通过 Windows UI Automation 与已登录的飞书桌面端交互，将文本任务发到飞书侧栏中的“豆包工作”会话，并在回复完成后返回最新回复。插件运行在 Agent Bridge 守护进程内，UI Automation 子进程继承守护进程所在的 Windows 交互会话。
 
 插件不启动飞书、不切换 Windows 用户、不处理附件，也不会自动重发结果未知的任务。每个新的 Agent Bridge 话题会在“豆包工作”中新建一个任务；同一话题后续消息续用该任务。插件使用当前飞书登录态；如桌面锁定、飞书不在前台、会话正在生成、输入框已有草稿或无法确认当前会话，插件会停止提交。回复等待超时后需先在飞书核对结果，再通过本地管理接口确认，避免重复发送。

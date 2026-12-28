@@ -1,5 +1,26 @@
 # 飞书通道插件
 
+## 安装与源码
+
+连接飞书机器人消息通道。先准备并配置飞书应用凭据和办公 Agent 关联；凭据不要写入命令行或仓库。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-feishu，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-feishu"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 feishu 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/feishu/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-feishu)；实现源码在 [src-ts/plugins/feishu/](../../src-ts/plugins/feishu/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 在管理页面打开飞书通道的设置页，点击「创建飞书机器人」。页面会显示二维码和创建链接，授权完成后自动保存凭据并连接。随后在「关联 Agent」表单选择本地 Agent。
 
 1. `POST /api/plugins/feishu/setup/begin`，响应中的 `url`（兼容字段 `qr_url`）即飞书授权 URL，`qr_image` 为 PNG 二维码 data URL。

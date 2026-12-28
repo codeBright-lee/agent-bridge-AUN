@@ -1,5 +1,26 @@
 # 桌面 Agent 管理员
 
+## 安装与源码
+
+提供不调用模型的本机桌面 Agent 管理与转发。安装器默认包含；已安装时跳过下载步骤。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-manager，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-manager"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 manager 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/manager/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-manager)；实现源码在 [src-ts/plugins/manager/](../../src-ts/plugins/manager/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 `agent-bridge-manager` 是无模型管理插件，插件 ID 为 `manager`。最低兼容旧后台 `mu-agent-bridge >=1.0.82`，同样支持更名后的 `agent-bridge-aun`；使用旧后台能识别的宿主依赖键。原 `agent-bridge-pa` 继续作为“AI管家”运行，互不替代。
 
 `1.0.82`–`1.0.85` 支持帮助、桌面目录与文本调用；管理员附件透传及限定范围的历史查询需要后台 `>=1.0.86`，旧后台会明确拒绝这两类请求。能力字段缺失时仍显示“能力未知”，不会推断具体生成能力。

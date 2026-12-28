@@ -1,5 +1,26 @@
 # WorkBuddy 插件
 
+## 安装与源码
+
+连接已安装的 WorkBuddy；CLI 与桌面 CDP 的登录和会话能力不同。先安装、登录 WorkBuddy；需要桌面会话能力时在插件配置中选择 cdp。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-workbuddy，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-workbuddy"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 workbuddy 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/workbuddy/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-workbuddy)；实现源码在 [src-ts/plugins/workbuddy/](../../src-ts/plugins/workbuddy/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 插件保留旧桥的 CodeBuddy CLI 调用，并支持 WorkBuddy 桌面端 CDP。默认 `auto` 优先使用 CLI；CLI 未登录时直接返回登录错误，不切换桌面端账号。没有 CLI 时才使用 CDP。未连接桌面端时默认自动启动 `WorkBuddy.exe`，CDP 默认端口为 `9229`。
 
 CDP 模式下，桌面进程存在但连接断开时，插件在空闲期间尝试重连，端口连接失败则清理旧实例并以 CDP 模式启动；桌面进程不存在时保持离线，直到收到新任务。

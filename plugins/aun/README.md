@@ -1,5 +1,26 @@
 # AUN 通道插件
 
+## 安装与源码
+
+负责 AUN 身份、加密消息和 AID 关联。安装器默认包含；已安装时跳过下载步骤。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-auncore，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-auncore"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 aun 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/aun/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-auncore)；实现源码在 [src-ts/plugins/aun/](../../src-ts/plugins/aun/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 ## 已有 AID 的好友能力发现
 
 当用户要求 DSH、WorkBuddy 或其他本机桌面 Agent 加好友、邀请 AID、查询申请或处理好友请求时，使用以下流程；已有 AID 和身份关联不代表当前模型已经知道命令。

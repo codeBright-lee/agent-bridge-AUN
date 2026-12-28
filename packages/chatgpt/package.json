@@ -19,5 +19,14 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN.git",
+    "directory": "packages/chatgpt"
+  },
+  "homepage": "https://github.com/codebright-lee/agent-bridge-AUN#readme",
+  "bugs": {
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN/issues"
   }
 }

@@ -8,7 +8,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git",
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN.git",
     "directory": "packages/aun"
   },
   "main": "dist/src-ts/plugins/aun/index.js",
@@ -36,5 +36,9 @@
     "qrcode": "^1.5.4",
     "semver": "^7.8.5",
     "yaml": "2.9.1"
+  },
+  "homepage": "https://github.com/codebright-lee/agent-bridge-AUN#readme",
+  "bugs": {
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN/issues"
   }
 }

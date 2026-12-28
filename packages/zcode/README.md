@@ -1,5 +1,26 @@
 # agent-bridge-zcode
 
+## 安装与源码
+
+通过 CDP 连接已安装、登录的 ZCode 桌面客户端。需要 Windows 交互桌面。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-zcode，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-zcode"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 zcode 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/zcode/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-zcode)；实现源码在 [src-ts/plugins/zcode/](../../src-ts/plugins/zcode/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 ZCode 桌面端 CDP Agent 插件，支持文本、附件收发和健康检查。适配 ZCode v4 的 Lexical 输入框与时间线，复用 WorkBuddy 插件的请求队列和逻辑会话绑定。
 
 在已登录的 Windows 桌面会话中运行 daemon，后台启动或重载插件即可连接 ZCode。CDP 端口拒绝连接时，插件默认从 Windows 注册表（App Paths、应用打开命令）、当前用户／公共开始菜单快捷方式自动查找 `ZCode.exe`，再查当前环境的安装目录，并传入 CDP 参数启动。无需填写某个用户名下的固定路径。

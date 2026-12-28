@@ -1,6 +1,27 @@
 # Claude Code CLI 插件
 
-独立安装：`npm install agent-bridge-claude-cli@latest`。通过 abweb 的插件安装功能也可安装。
+## 安装与源码
+
+调用本机已安装、登录的 Claude CLI。先单独安装并登录 Claude Code，配置允许使用的工作目录；不等同于 Claude 交互终端通道。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-claude-cli，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-claude-cli"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 claude-cli 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/claude-cli/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-claude-cli)；实现源码在 [src-ts/plugins/claude-cli/](../../src-ts/plugins/claude-cli/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
+通过后台的 npm 插件安装接口或 ABWeb 安装。
 
 先在 daemon 所在用户下安装并登录 `claude`，然后在 abweb 配置已存在的绝对工作目录 `cwd`。可指定 `executablePath`，默认从 PATH 查找；`timeoutMs` 默认 240000。保存并启动后，在 AUN 或飞书通道关联本插件。
 

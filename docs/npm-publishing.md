@@ -54,34 +54,7 @@ NPM_TOKEN=在这里填写令牌
 
 ## 用户安装
 
-默认安装包含 AUN、ABWeb 与桌面 Agent 管理员：
-
-```powershell
-npm install -g agent-bridge-aun@latest
-aba start
-node "$(npm root -g)/agent-bridge-aun/dist/agent-bridge-install/plugins.cjs" install
-
-# 管理页面：http://127.0.0.1:26107/abweb/
-```
-
-普通桌面安装由 `dist/skills/agent-bridge-install/scripts/install.cjs` 一次完成后台和默认插件安装。若只安装了 npm 后台包，可在后台启动后运行上面的 `plugins.cjs install`；只卸载三个默认插件时运行 `plugins.cjs uninstall`，配置、会话和身份会保留。
-
-如需单独替换或测试某个插件，也可以安装独立包：
-
-```powershell
-npm install -g agent-bridge-dsh
-$env:AGENT_BRIDGE_PLUGIN_PACKAGES = 'agent-bridge-dsh'
-aba start
-```
-
-运行中的 daemon 会扫描 `AGENT_BRIDGE_PLUGIN_PACKAGES` 和核心包依赖中的
-`agentBridge.plugin` 声明。新增 npm 包后，重启 daemon 最可靠；已加载插件的代码或配置可通过
-管理 API 的 `POST /api/plugins/:id/reload` 重载。
-
-`aba start` 会并行检查核心包和已安装的独立 npm 插件版本，结果保存在
-`state/versions.json`，并由 abweb 的“版本管理”区域显示。插件出现新版本时可在页面点击“升级”；
-新包校验或启动失败会恢复旧目录。`aba start` 在 Windows、Linux 和 macOS 的 npm 全局安装中检查 daemon 新版本；发现更新时备份旧包、安装新包、启动新进程并检查 `/api/health`，失败会恢复旧包并继续启动当前版本。网络检查失败不会阻止 daemon 启动。Windows `start-aba.ps1` 计划任务仍会在启动时先执行 npm 更新并进行健康检查。
-daemon 每次启动检查一次，不在运行期间定时更新。插件则每五分钟重复版本检测。独立插件统一安装在状态目录并由后台发现和加载；提供者信任只用于核验发布者，只有用户明确允许的插件才自动下载、替换及重载。桌面插件由安装器按本机检测结果下载，其它可选插件通过 ABWeb 安装。旧版随包默认插件按原版本下载为独立包并确认启动后，再清理旧发布文件；迁移失败时保留旧副本和配置，下次启动重试。
+用户使用 npm 正式发布包的逐步安装、环境检查、插件选择和验收命令见[手动安装与源码构建指南](手动安装与源码构建.md#方式一从-npm-安装已发布版本)。这里保留发布者的包清单、预检与发布流程。
 
 ## 发布者流程
 

@@ -1,5 +1,26 @@
 # Codex 进程通道
 
+## 安装与源码
+
+连接既有 Codex 原生交互会话。先按下文准备 Codex、原生连接和项目配置。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-codex-tunnel，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-codex-tunnel"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 codex-tunnel 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/codex-tunnel/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-codex-tunnel)；实现源码在 [src-ts/plugins/codex-tunnel/](../../src-ts/plugins/codex-tunnel/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 支持 AUN 新话题和原话题续聊接收 PNG、JPEG、WebP 图片（每条最多 8 张、单张 32 MiB、合计 64 MiB）。图片经 AUN FS 下载并校验后，写入插件数据目录的 `received-images`，通过 Codex 原生 `localImage` 随正文提交到同一线程；不会仅以图片路径文字代替视觉输入。图片保留供队列与原会话后续读取。非图片附件会明确拒绝；原生选择尚未处理时，先完成选择再发图片，不会丢图后仅执行正文。
 
 安装 `agent-bridge-codex-tunnel` 后，在 daemon 所在用户的 CMD 中先打开并登录 Codex。插件连接该用户现有的 Codex managed app-server，把 AUN Peer 的文字送入已加载线程；原 CMD 中会显示这条输入，Codex 原进程生成的回复再返回同一 AUN 对话。

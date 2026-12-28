@@ -1,5 +1,26 @@
 # AI管家 Agent
 
+## 安装与源码
+
+提供通过 AUN 使用的个人助理，模型来源另行配置。启动后在 ABWeb 中选择已就绪的模型来源，再关联专用 AID。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-pa，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-pa"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 personal-assistant 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/personal-assistant/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-pa)；实现源码在 [src-ts/plugins/personal-assistant/](../../src-ts/plugins/personal-assistant/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 `agent-bridge-pa` 是通过 AUN 使用的管理 Agent，运行时插件 ID 仍为 `personal-assistant`。安装并启动插件后，先创建一个专用 AID，再把该 AID 绑定到 `personal-assistant`；普通聊天和管理操作都在这个 AUN 会话中完成。
 
 ## 配置

@@ -1,5 +1,26 @@
 # Claude Code 通道
 
+## 安装与源码
+
+连接既有 Claude Code 原生交互进程。启动前必须配置项目与 Peer 白名单，不能用 CLI 插件代替本通道。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-cc-tunnel，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-cc-tunnel"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 cc-tunnel 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/cc-tunnel/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-cc-tunnel)；实现源码在 [src-ts/plugins/cc-tunnel/](../../src-ts/plugins/cc-tunnel/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
 `cc-tunnel` 将 AUN 文字消息交给用户已经打开的 Claude Code 交互进程处理，并把同一进程已结束回合、写入会话转录的文字回复交回原 AUN 对话。插件通过 Claude Code 当前运行登记的本机 socket/命名管道投递，不启动 `claude -p`、不调用 Anthropic API，也不把本机读取历史当成 Claude 回复。该投递协议是 Claude Code 私有接口，须按平台和版本在真机验收。
 
 安装后至少配置一个绝对路径项目白名单和一个 `allowedPeers` AUN AID 白名单。只有允许的 Peer 可通过关联到该插件的 AID 访问 Claude 会话。首条普通聊天消息在唯一活动会话中选择目标；插件将 Claude 原生 session ID 回存为该 AUN 对话的会话 ID，后续消息固定投递到同一会话。多个活动会话时拒绝猜测；可从 AUN 会话目录创建明确绑定的 Claude 原生话题。

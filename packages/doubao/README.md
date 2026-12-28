@@ -1,6 +1,27 @@
 # 豆包插件
 
-供 `mu-agent-bridge` 使用的豆包桌面插件。安装：`npm install -g agent-bridge-doubao`。运行前需要豆包桌面端开启 CDP 调试端口。
+## 安装与源码
+
+连接已安装、登录的豆包桌面客户端。需要 Windows 桌面及本机 CDP。
+
+先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
+
+```powershell
+# 查询实际后台地址，不假定端口。
+$BridgeUrl = (npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json | ConvertFrom-Json).url
+
+# 只下载并校验 agent-bridge-doubao，不安装第三方桌面客户端。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/install" -Method Post -ContentType 'application/json' -Body '{"packageName":"agent-bridge-doubao"}' -TimeoutSec 600
+
+# 配置和桌面准备完成后，启动 ID 为 doubao 的插件。
+Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/doubao/start" -Method Post -TimeoutSec 180
+```
+
+[npm 包](https://www.npmjs.com/package/agent-bridge-doubao)；实现源码在 [src-ts/plugins/doubao/](../../src-ts/plugins/doubao/)，本目录保存包清单与配置 schema。修改源码后在仓库根目录运行 `npm run build:packages`；完整步骤见[源码构建指南](../../docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。
+
+## 使用说明
+
+供 `agent-bridge-aun` 后台使用的豆包桌面插件。运行前需要豆包桌面端开启 CDP 调试端口。
 
 默认开启 `autoStart`。桌面进程存在但 CDP 断开时，插件在空闲期间尝试重连，端口连接失败则清理旧实例并以 CDP 模式启动；桌面进程不存在时保持离线，直到收到新任务。`executablePath` 可指向现有安装位置，插件会模糊识别同一位置的 `app`、`app-版本号`、`v版本号` 等目录，按数字比较版本，优先使用实际程序，避免依赖旧版路径或上层启动器。
 

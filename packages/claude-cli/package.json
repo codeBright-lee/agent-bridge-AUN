@@ -8,7 +8,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git",
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN.git",
     "directory": "packages/claude-cli"
   },
   "main": "dist/src-ts/plugins/claude-cli/index.js",
@@ -31,5 +31,9 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "homepage": "https://github.com/codebright-lee/agent-bridge-AUN#readme",
+  "bugs": {
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN/issues"
   }
 }

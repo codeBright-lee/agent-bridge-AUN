@@ -27,5 +27,14 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN.git",
+    "directory": "packages/feishu"
+  },
+  "homepage": "https://github.com/codebright-lee/agent-bridge-AUN#readme",
+  "bugs": {
+    "url": "https://github.com/codebright-lee/agent-bridge-AUN/issues"
   }
 }

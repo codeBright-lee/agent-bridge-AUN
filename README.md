@@ -11,50 +11,41 @@
 
 具体操作见[安装 Skill](skills/agent-bridge-install/SKILL.md)。需要 Windows x64、Node.js 22.16 或更高版本及 npm，并已安装、登录需要连接的桌面客户端。默认允许为建立调试连接重启客户端，请先保存工作；不能重启时使用 Skill 中的 `--no-desktop-restart` 选项。安装器从 npm 获取已发布的后台和插件，实际安装版本以执行结果为准。
 
-### 手动执行安装命令
+### 手动安装与源码构建
 
-将[安装 Skill](skills/agent-bridge-install/SKILL.md) 全文复制到 DSH 或 WorkBuddy，即可执行安装。也可以手动使用其中的 npm 主 CLI 命令：
+npm 已发布版本安装、单独安装插件、源码下载构建和插件目录说明，见[手动安装与源码构建指南](docs/手动安装与源码构建.md)。
 
-```text
-npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba install --preview
-npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba install
-```
-
-需要 Windows x64、Node.js 22.16 或更高版本及 npm。第一行只读预检，第二行安装后台、按已安装桌面下载插件并处理身份关联。管理员 AID 默认生成，可用 `--aid` 指定；全新安装默认以管理员自身作为 Owner，填写 `--owner` 时由该 Owner 完成真实协议批准。维护代码由 npm 包提供，复制 Skill 文本即可使用，无需附带脚本目录。
-
-需要生成单文件副本时，参见[单文本交付](docs/安装升级迁移卸载.md#单文本交付)。
-
-升级后的后台会自动检测、迁移旧目录。仅需手动重试时，在已安装总包的目录执行：
+先从 [Node.js 官网](https://nodejs.org/)安装 Node.js 22.16 或更高版本（含 npm），打开新的 PowerShell，逐条执行：
 
 ```powershell
-node node_modules/agent-bridge-aun/dist/skills/agent-bridge-migrate/scripts/migrate.cjs
+# 检查 Node.js 版本。
+node --version
+
+# 检查 npm 是否可用。
+npm --version
+
+# 只读检查本机环境与安装工具。
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba install --preview
+
+# 预检通过后正式安装后台及默认插件，并按本机客户端检测结果处理桌面接入。
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba install
+
+# 最后检查实际后台版本、插件状态和 AID 关联。
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba status
 ```
 
-迁移脚本从本机 `.agent-bridge/paths.json` 定位已安装后台。退出码 `2` 表示相关旧目录占用、等待后台每五分钟重试，后台和其它插件的下载更新继续；退出码 `1` 才表示需要处理的失败。不要要求用户关闭桌面 Agent。
 
-## 桌面 Agent 插件源码
+需要生成单文件安装 Skill 时，见[单文本交付](docs/安装升级迁移卸载.md#单文本交付)。
 
-下表为本工程的连接插件源码；桌面客户端由用户自行安装、登录，安装器按本机检测结果下载对应插件。
+## 插件源码与 npm 包
 
-| 桌面 Agent | 插件源码 | npm 包及使用说明 |
-| --- | --- | --- |
-| WorkBuddy | [src-ts/plugins/workbuddy/](src-ts/plugins/workbuddy/) | [agent-bridge-workbuddy](packages/workbuddy/README.md) |
-| 千问办公 | [src-ts/plugins/qwenwork/](src-ts/plugins/qwenwork/) | [agent-bridge-qwenwork](packages/qwenwork/README.md) |
-| DeepSeek Harness（DSH） | [src-ts/plugins/dsh/](src-ts/plugins/dsh/) | [agent-bridge-dsh](packages/dsh/README.md) |
-| DSH Chrome | [src-ts/plugins/dsh-chrome/](src-ts/plugins/dsh-chrome/) | [agent-bridge-dsh-chrome](packages/dsh-chrome/README.md) |
-| 豆包 | [src-ts/plugins/doubao/](src-ts/plugins/doubao/) | [agent-bridge-doubao](packages/doubao/README.md) |
-| ZCode | [src-ts/plugins/zcode/](src-ts/plugins/zcode/) | [agent-bridge-zcode](packages/zcode/README.md) |
-| ChatGPT/Codex | [src-ts/plugins/chatgpt/](src-ts/plugins/chatgpt/) | [agent-bridge-chatgpt](packages/chatgpt/README.md) |
+实现源码位于 `src-ts/plugins/<插件ID>/`，npm 包清单与说明位于 `packages/<插件ID>/`，本地运行清单位于 `plugins/<插件ID>/`。每个插件的作用、目录、npm 包名及单独安装方法见[插件目录索引](docs/手动安装与源码构建.md#插件与源码目录索引)。
 
-后台入口为 [src-ts/cli.ts](src-ts/cli.ts)，在线安装器为 [installer/node/npm-install.ts](installer/node/npm-install.ts)。每个插件的清单、配置 schema 和包清单位于对应的 `plugins/`、`packages/` 目录。
+AUN SDK：[npm `@agentunion/fastaun`](https://www.npmjs.com/package/@agentunion/fastaun) · [公开源码及文档](https://github.com/ModelUnion/aun-sdk-core) · [TypeScript 实现](https://github.com/ModelUnion/aun-sdk-core/tree/main/ts)。依赖由 npm 按锁文件自动安装。
 
 ## 源码开发
 
-```powershell
-npm install
-npm test
-npm run start
-```
+从 GitHub 下载源码后，先运行 `npm ci` 安装锁定依赖，再运行 `npm test`（包含后台、管理页面和插件包构建及测试）。详细逐步命令以及本地启动方式见[源码构建指南](docs/手动安装与源码构建.md#方式二下载-github-源码并本地构建)。npm 用户安装与 GitHub 源码构建是两条不同流程。
 
 默认监听 `http://127.0.0.1:26107`，管理页面为 `http://127.0.0.1:26107/abweb/`，管理 API 为 `/api/health`、`/api/plugins`，千问办公的
 OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位于 `/abweb`。
@@ -92,13 +83,7 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 
 ## npm 插件
 
-后台包 `agent-bridge-aun` 不再内置插件。安装器先启动控制服务，再安装、启动三个默认插件；检测到本机桌面客户端后，再下载对应桌面插件。已有后台也可单独补装默认插件：
-
-```powershell
-npm install -g agent-bridge-aun@latest
-aba start
-node "$(npm root -g)/agent-bridge-aun/dist/agent-bridge-install/plugins.cjs" install
-```
+后台包 `agent-bridge-aun` 不再内置插件。安装器先启动控制服务，再安装、启动三个默认插件；检测到本机桌面客户端后，再下载对应桌面插件。手动安装或单独补装时，按[逐步安装指南](docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)执行并核验。直接全局安装后台 npm 包不会完成 AID 创建、桌面关联或健康检查。
 
 三个默认插件与其它 npm 插件统一位于 `~/.agent-bridge/state/npm/<包名>/node_modules/<包名>`。已安装托管包为默认插件的唯一有效来源，后台升级不会带回内置版本。旧内置副本在同版本独立包下载、校验并启动成功后清理；断网或加载失败时保留原副本并记录原因，下次启动重试。源码开发仍使用工程 `plugins/`。安装与发布说明见
 [`docs/npm-publishing.md`](docs/npm-publishing.md)。
