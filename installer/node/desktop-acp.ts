@@ -445,8 +445,55 @@ export class DesktopAcp {
       // 新版客户端可协商降级，响应明确选择本适配器支持的协议 1。
       if (!Number.isSafeInteger(raw.protocolVersion) || raw.protocolVersion < 1) throw new AcpError("ACP 协议编号无效。", -32602);
       this.formElicitation = object(raw.clientCapabilities?.elicitation?.form);
-      return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: false, audio: false, embeddedContext: false } },
+      return { protocolVersion: 1, agentCapabilities: { loadSession: true, ...(this.peerAids.length === 1 ? { sessionCapabilities: { list: {} } } : {}), promptCapabilities: { image: false, audio: false, embeddedContext: false } },
         authMethods: [], agentInfo: { name: "agent-bridge-desktop", version: "1", title: "Agent Bridge 桌面聊天" } };
+    }
+    if (method === "session/list") {
+      if (this.peerAids.length !== 1) throw new AcpError("请展开独立 Agent 的历史目录。", -32601);
+      if (typeof raw.cwd !== "string" || !raw.cwd || raw.cwd.length > 4096 || /[\u0000-\u001f]/.test(raw.cwd)
+        || raw.cursor !== undefined && (typeof raw.cursor !== "string" || !/^[a-f0-9]{64}:[0-9]+$/.test(raw.cursor))) throw new AcpError("历史目录参数无效。", -32602);
+      const listed = await this.chat.run("chat-list", { peerAid: this.peerAids[0], nativeHistory: true });
+      const agent = listed?.agents?.find((item: any) => item.aid === this.peerAids[0]);
+      if (!aidPattern.test(listed?.bridgeAid) || !agent || !Array.isArray(agent.threads) || typeof agent.binding !== "string"
+        || agent.error) throw new AcpError(agent?.error ?? "历史目录尚未就绪。");
+      const entries = agent.threads.slice().sort((a: any, b: any) => a.threadId.localeCompare(b.threadId));
+      const revision = digest(JSON.stringify([listed.bridgeAid, agent.aid, agent.binding, agent.bindingTime, agent.managerTime, entries]));
+      const [previous, offset] = typeof raw.cursor === "string" ? raw.cursor.split(":") : [revision, "0"];
+      const start = Number(offset);
+      if (previous !== revision || !Number.isSafeInteger(start) || start < 0 || start > entries.length) throw new AcpError("历史目录已变化，请刷新后重试。");
+      const existing = new Map<string, string>();
+      for (const filename of await readdir(this.root).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; })) {
+        if (!filename.endsWith(".json") || !uuidPattern.test(filename.slice(0, -5))) continue;
+        const file = join(this.root, filename);
+        if ((await stat(file)).size > maxFrameBytes) continue;
+        const saved = await readJson<any>(file);
+        const target = saved?.schemaVersion === 1 ? saved : undefined;
+        if (target && saved.sessionId === filename.slice(0, -5) && saved.selfAid === listed.bridgeAid && target.peerAid === agent.aid
+          && target.binding === agent.binding && target.bindingTime === agent.bindingTime && target.managerTime === agent.managerTime
+          && !existing.has(target.threadId)) existing.set(target.threadId, saved.sessionId);
+      }
+      const sessions = [];
+      for (const entry of entries.slice(start, start + 100)) {
+        validateChatInput("chat-read", { peerAid: agent.aid, threadId: entry.threadId });
+        const hash = digest(JSON.stringify([listed.bridgeAid, agent.aid, agent.binding, agent.bindingTime, agent.managerTime, entry.threadId]));
+        const sessionId = existing.get(entry.threadId) ?? `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+        try { await stat(this.file(sessionId)); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          await mkdir(this.root, { recursive: true });
+          const temporary = join(this.root, sessionId + "." + randomUUID() + ".tmp");
+          try {
+            await saveJson(temporary, { schemaVersion: 1, sessionId, selfAid: listed.bridgeAid, peerAid: agent.aid, threadId: entry.threadId,
+              binding: agent.binding, bindingTime: agent.bindingTime, managerTime: agent.managerTime,
+              ...(entry.nativeSessionId ? { nativeSessionId: entry.nativeSessionId } : {}) });
+            try { await link(temporary, this.file(sessionId)); }
+            catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+          } finally { await rm(temporary, { force: true }); }
+        }
+        const updatedAt = typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt) && entry.updatedAt >= 0 ? new Date(entry.updatedAt).toISOString() : undefined;
+        sessions.push({ sessionId, cwd: raw.cwd, title: String(entry.name ?? "会话").slice(0, 1000), ...(updatedAt ? { updatedAt } : {}) });
+      }
+      return { sessions, ...(start + sessions.length < entries.length ? { nextCursor: `${revision}:${start + sessions.length}` } : {}) };
     }
     if (method === "session/new") {
       const listed = await this.chat.run("chat-list", {});
