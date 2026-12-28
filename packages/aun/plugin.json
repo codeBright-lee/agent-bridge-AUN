@@ -1,6 +1,6 @@
 {
   "id": "aun",
-  "version": "1.0.110-test.20261228.1",
+  "version": "1.0.110",
   "type": "channel",
   "displayName": "AUN 通道",
   "entry": "dist/src-ts/plugins/aun/index.js",
