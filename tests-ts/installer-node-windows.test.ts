@@ -67,7 +67,10 @@ test("Windows 安装器识别 Codex 版本目录中的桌面程序", { skip: !av
   const root = await mkdtemp(join(process.env.TMPDIR, "node-codex-"));
   try {
     const executable = join(root, "OpenAI Codex", "app-2.0.0", "Codex.exe");
-    await mkdir(join(executable, ".."), { recursive: true }); await writeFile(executable, "仅供发现测试，不执行");
+    const bytes = Buffer.alloc(256);
+    bytes.write("MZ"); bytes.writeUInt32LE(64, 60); bytes.write("PE\0\0", 64);
+    bytes.writeUInt16LE(0x20b, 88); bytes.writeUInt16LE(2, 156);
+    await mkdir(join(executable, ".."), { recursive: true }); await writeFile(executable, bytes);
     const context = paths(join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), TMPDIR: root });
     context.host = process.env.MAB_INSTALLER_NATIVE_HELPER!;
     assert.equal(await new WindowsBridge(context, new Journal(context)).findExecutable("chatgpt", executable), executable);

@@ -14,6 +14,7 @@ import { isTopicId } from "../src-ts/plugins/aun/thread-types";
 import { decodeTaskXml, WindowsBridge } from "../installer/node/windows";
 import { DesktopMaintenance, validateDesktopInput } from "../installer/node/desktop";
 import { promisify } from "node:util";
+import * as common from "../installer/node/common";
 
 const execute = promisify(execFile);
 
@@ -80,6 +81,38 @@ test("安装器识别已配置的 DSH NEXT 主程序", async () => {
     await mkdir(join(executable, ".."), { recursive: true });
     await writeFile(executable, "仅供路径发现，不执行");
     assert.equal(await new WindowsBridge(f.context, f.log).findExecutable("dsh", executable), executable);
+  } finally { await f.close(); }
+});
+
+test("Codex 桌面发现排除同名 CLI，并修复原先误选的程序路径", async t => {
+  const f = await fixture();
+  const executable = (subsystem: number) => {
+    const bytes = Buffer.alloc(256);
+    bytes.write("MZ"); bytes.writeUInt32LE(64, 60);
+    bytes.write("PE\0\0", 64); bytes.writeUInt16LE(0x20b, 88);
+    bytes.writeUInt16LE(subsystem, 156);
+    return bytes;
+  };
+  try {
+    const directory = join(f.context.local, "Programs", "OpenAI Codex", "app-2.0.0");
+    const desktop = join(directory, "ChatGPT.exe"), cli = join(directory, "resources", "codex.exe");
+    for (const [file, subsystem] of [[desktop, 2], [cli, 3]] as const) {
+      await mkdir(join(file, ".."), { recursive: true }); await writeFile(file, executable(subsystem));
+    }
+    t.mock.method(common, "run", async (file: string, args: string[]) => {
+      assert.equal(file, f.context.host); assert.deepEqual(args, ["applications"]);
+      return "[]";
+    });
+    const bridge = new WindowsBridge(f.context, f.log);
+    assert.equal(await bridge.findExecutable("chatgpt"), desktop);
+    assert.equal(await bridge.findExecutable("chatgpt", cli), desktop, "旧配置不能继续复用控制台 EXE");
+    await rm(desktop);
+    assert.equal(await bridge.findExecutable("chatgpt", cli), undefined, "只装 CLI 不能报告发现桌面客户端");
+    await writeFile(cli, "安装尚未完成");
+    assert.equal(await bridge.findExecutable("chatgpt", cli), undefined);
+    const codexDesktop = join(directory, "Codex.exe");
+    await writeFile(codexDesktop, executable(2));
+    assert.equal(await bridge.findExecutable("chatgpt", codexDesktop), codexDesktop);
   } finally { await f.close(); }
 });
 

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { aidPattern, BridgeApi, cleanupRetiredNpmPayloads, daemonEnvironment, Journal, migrateLegacyStateDirectory, officeIds, Paths, pause, readJson, restoreMsiUpgrade, run, saveJson, systemExe, verifyPayload } from "./common";
@@ -423,8 +423,21 @@ export class WindowsBridge {
       chatgpt: { names: ["ChatGPT.exe", "Codex.exe"], pattern: /chatgpt|codex|openai/i }, zcode: { names: ["ZCode.exe"], pattern: /zcode/i },
     };
     const product = products[id]; if (!product) return undefined;
+    const isDesktopExecutable = async (file: string): Promise<boolean> => {
+      if (id !== "chatgpt") return true;
+      const handle = await open(file, "r").catch(() => undefined);
+      if (!handle) return false;
+      try {
+        // Codex 的安装目录包含同名 CLI，只有 PE 图形子系统程序才是桌面入口。
+        const header = Buffer.alloc(64), pe = Buffer.alloc(94);
+        if ((await handle.read(header, 0, header.length, 0)).bytesRead !== header.length || header.readUInt16LE(0) !== 0x5a4d) return false;
+        if ((await handle.read(pe, 0, pe.length, header.readUInt32LE(60))).bytesRead !== pe.length) return false;
+        return pe.readUInt32LE(0) === 0x4550 && [0x10b, 0x20b].includes(pe.readUInt16LE(24)) && pe.readUInt16LE(92) === 2;
+      } catch { return false; }
+      finally { await handle.close(); }
+    };
     const roots: string[] = [];
-    if (configured && existsSync(configured) && !/(?:^|[\\/])(?:User Data|update_data|launcher)(?:[\\/]|$)/i.test(configured) && product.names.some(name => basename(configured).toLowerCase() === name.toLowerCase())) return resolve(configured);
+    if (configured && existsSync(configured) && !/(?:^|[\\/])(?:User Data|update_data|launcher)(?:[\\/]|$)/i.test(configured) && product.names.some(name => basename(configured).toLowerCase() === name.toLowerCase()) && await isDesktopExecutable(configured)) return resolve(configured);
     if (configured) {
       let directory = dirname(resolve(configured));
       while (directory !== dirname(directory)) { if (product.pattern.test(basename(directory))) { roots.push(directory); break; } directory = dirname(directory); }
@@ -443,7 +456,10 @@ export class WindowsBridge {
       if (depth > 0) for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith(".") && !/^(?:User Data|update_data|launcher|Cache|Temp)$/i.test(entry.name) && (inside || product.pattern.test(entry.name) || /^(?:Programs|Program Files(?: \(x86\))?)$/i.test(entry.name))) {
         const found = await search(join(directory, entry.name), depth - 1, inside || product.pattern.test(entry.name)); if (found) return found;
       }
-      return inside ? entries.filter(e => e.isFile() && product.names.some(n => n.toLowerCase() === e.name.toLowerCase())).map(e => join(directory, e.name))[0] : undefined;
+      if (inside) for (const entry of entries) if (entry.isFile() && product.names.some(name => name.toLowerCase() === entry.name.toLowerCase())) {
+        const file = join(directory, entry.name); if (await isDesktopExecutable(file)) return file;
+      }
+      return undefined;
     };
     for (const root of [...new Set(roots)]) {
       if (/(?:^|[\\/])(?:User Data|update_data|launcher)(?:[\\/]|$)/i.test(root)) continue;
