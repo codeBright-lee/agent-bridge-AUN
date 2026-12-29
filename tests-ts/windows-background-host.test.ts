@@ -40,6 +40,44 @@ test("登录任务从原生无窗口宿主启动，并继续接受旧版任务�
   assert.throws(() => bridge.assertTask(actual!.replace("entry.js", "other.js")), /未修改或删除/);
 });
 
+test("重装复用正确的登录任务，只有配置变化时才再次登记", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ab-reuse-task-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const context = common.paths(root, { USERPROFILE: root, LOCALAPPDATA: root, TMPDIR: root });
+  let actual: string | undefined, changes = 0;
+  class TaskBridge extends WindowsBridge {
+    async syncMaintenance() {}
+    async taskXml(name = "aba") { return name === "aba" ? actual : undefined; }
+    async changeTasks(commands: string[][]) {
+      changes++;
+      actual = (await readFile(commands[0][commands[0].indexOf("/XML") + 1], "utf16le")).replace(/^\uFEFF/, "");
+    }
+  }
+  t.mock.method(common, "run", async () => "S-1-5-21-1001");
+  const bridge = new TaskBridge(context, new common.Journal(context));
+  await bridge.registerTask();
+  const original = actual!;
+  actual = original.replace(/<StartBoundary>.*?<\/StartBoundary>/, "<StartBoundary>2026-01-01T00:00:00Z</StartBoundary>").replace(/></g, ">\r\n  <");
+  const saved = actual;
+  await bridge.registerTask();
+  assert.equal(changes, 1, "任务未变化时不得重写，避免再次触发管理员授权");
+  assert.equal(actual, saved);
+  for (const changed of [
+    original.replace(/<WorkingDirectory>.*?<\/WorkingDirectory>/, "<WorkingDirectory>C:\\其它目录</WorkingDirectory>"),
+    original.replace(/<LogonTrigger>.*?<\/LogonTrigger>/, ""),
+    original.replace(/<TimeTrigger>.*?<\/TimeTrigger>/, ""),
+    original.replace(/<RestartOnFailure>.*?<\/RestartOnFailure>/, ""),
+    original.replace(/<Enabled>true<\/Enabled>/, "<Enabled>false</Enabled>"),
+    original.replace("<LogonType>InteractiveToken</LogonType>", "<LogonType>Password</LogonType>"),
+    original.replace("<RunLevel>LeastPrivilege</RunLevel>", "<RunLevel>HighestAvailable</RunLevel>"),
+  ]) {
+    actual = changed;
+    const before: number = changes;
+    await bridge.registerTask();
+    assert.equal(changes, before + 1, "配置不完整或不同仍必须修复");
+  }
+});
+
 test("无窗口宿主保留中文参数、工作目录和退出码，子进程没有控制台", { skip: process.platform !== "win32" }, async t => {
   const root = await mkdtemp(join(tmpdir(), "ab-hidden-native-"));
   t.after(() => rm(root, { recursive: true, force: true }));

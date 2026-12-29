@@ -169,11 +169,28 @@ export class WindowsBridge {
     await mkdir(this.context.temp, { recursive: true });
     const file = join(this.context.temp, `aba-task-${randomUUID()}.xml`);
     const entryForTask = `"${join(this.context.install, "node", "entry.js")}" daemon`;
+    const value = (content: string, tag: string) => unxml(content.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`))?.[1]?.trim() ?? "");
+    const principal = value(current ?? "", "Principal"), settings = value(current ?? "", "Settings"), login = value(current ?? "", "LogonTrigger"), timer = value(current ?? "", "TimeTrigger");
+    const loginUser = value(login, "UserId").toLowerCase();
+    const sameTask = !!current && normalize(value(current, "Command")) === normalize(this.context.host)
+      && value(current, "Arguments") === `run-hidden "${this.context.node}" ${entryForTask}`
+      && normalize(value(current, "WorkingDirectory")) === normalize(this.context.install)
+      && value(principal, "UserId") === sid && value(principal, "LogonType") === "InteractiveToken"
+      && ["", "LeastPrivilege"].includes(value(principal, "RunLevel")) && !!login && !!timer
+      && (loginUser === sid.toLowerCase() || !!process.env.USERDOMAIN && !!process.env.USERNAME && loginUser === `${process.env.USERDOMAIN}\\${process.env.USERNAME}`.toLowerCase())
+      && !/<Enabled>\s*false\s*<\/Enabled>/.test(current) && !/<(?:EndBoundary|Duration)>/.test(timer)
+      && Number.isFinite(Date.parse(value(timer, "StartBoundary"))) && value(value(timer, "Repetition"), "Interval") === "PT1M"
+      && value(settings, "MultipleInstancesPolicy") === "IgnoreNew" && value(settings, "ExecutionTimeLimit") === "PT0S"
+      && value(settings, "DisallowStartIfOnBatteries") === "false" && value(settings, "StopIfGoingOnBatteries") === "false"
+      && value(value(settings, "RestartOnFailure"), "Interval") === "PT1M" && value(value(settings, "RestartOnFailure"), "Count") === "999";
     const retryAt = new Date(Date.now() + 60_000).toISOString();
     const content = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${sid}</UserId></LogonTrigger><TimeTrigger><Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>${retryAt}</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers><Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure></Settings><Actions Context="Author"><Exec><Command>${xml(this.context.host)}</Command><Arguments>${xml(`run-hidden "${this.context.node}" ${entryForTask}`)}</Arguments><WorkingDirectory>${xml(this.context.install)}</WorkingDirectory></Exec></Actions></Task>`;
     try {
-      await writeFile(file, "\uFEFF" + content, "utf16le");
-      await this.changeTasks([["/Create", "/TN", "aba", "/XML", file, "/F"], ...(previous ? [["/Delete", "/TN", "mab", "/F"]] : [])]);
+      const commands: string[][] = [];
+      if (!sameTask) { await writeFile(file, "\uFEFF" + content, "utf16le"); commands.push(["/Create", "/TN", "aba", "/XML", file, "/F"]); }
+      if (previous) commands.push(["/Delete", "/TN", "mab", "/F"]);
+      if (commands.length) await this.changeTasks(commands);
+      else this.log.write("aba 登录启动任务已匹配，保留原任务，不重复请求管理员授权。");
       const actual = await this.taskXml(); if (!actual) throw new Error("启动任务登记后无法回读。"); this.assertTask(actual);
     } finally { await rm(file, { force: true }); }
     const pathsFile = join(this.context.user, "paths.json");
@@ -298,13 +315,16 @@ export class WindowsBridge {
         const backups: string[] = [], commands: string[][] = [];
         try {
           for (const [name, content] of [["aba", currentTask], ["mab", legacyTask]]) {
+            if (!content && !registerAutostart) continue;
+            const actual = await this.taskXml(name);
+            if (actual === content) continue;
             if (content) {
               const backup = join(this.context.temp, `${name}-restore-${randomUUID()}.xml`); backups.push(backup);
               await writeFile(backup, "\uFEFF" + content.replace(/^\uFEFF/, ""), "utf16le");
               commands.push(["/Create", "/TN", name!, "/XML", backup, "/F"]);
-            } else if (registerAutostart && await this.taskXml(name)) commands.push(["/Delete", "/TN", name!, "/F"]);
+            } else if (registerAutostart && actual) commands.push(["/Delete", "/TN", name!, "/F"]);
           }
-          await this.changeTasks(commands);
+          if (commands.length) await this.changeTasks(commands);
           this.log.write("已恢复原登录启动任务和路径配置。");
         } finally { for (const backup of backups) await rm(backup, { force: true }); }
       }

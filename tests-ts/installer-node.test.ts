@@ -1232,6 +1232,29 @@ test("无自启安装会核验并清理本工程任务，默认安装登记 aba 
   }
 });
 
+for (const changed of [false, true]) test(`安装取消授权后${changed ? "恢复已变化的" : "不重写未变化的"}登录任务`, async t => {
+  const f = await fixture(), previousAppData = process.env.APPDATA;
+  process.env.APPDATA = join(f.root, "Roaming");
+  t.after(async () => { if (previousAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = previousAppData; await f.close(); });
+  const original = `<Task><Exec><Command>${f.context.node}</Command><Arguments>"${join(f.context.install, "node", "entry.js")}" daemon</Arguments></Exec></Task>`;
+  let actual = original, writes = 0;
+  t.mock.method(common, "verifyPayload", async () => ({ version: "1.0.125", installerVersion: "1.0.183", sourceCommit: "a".repeat(40) }));
+  class TaskBridge extends WindowsBridge {
+    async taskXml(name = "aba") { return name === "aba" ? actual : undefined; }
+    async stop() {}
+    async start() { return {} as BridgeApi; }
+    async registerTask() { if (changed) actual = original.replace("</Task>", "<Settings/></Task>"); throw new Error("UAC 授权取消"); }
+    async changeTasks(commands: string[][]) {
+      writes++;
+      assert.equal(commands.length, 1);
+      actual = (await readFile(commands[0][commands[0].indexOf("/XML") + 1], "utf16le")).replace(/^\uFEFF/, "");
+    }
+  }
+  await assert.rejects(new TaskBridge(f.context, f.log).install(), /UAC 授权取消/);
+  assert.equal(writes, changed ? 1 : 0, "没有实际变化时不能为回滚再次请求管理员授权");
+  assert.equal(actual, original);
+});
+
 test("任务迁移仅接受原有 Bridge 命令入口", async () => {
   const f = await fixture();
   try {

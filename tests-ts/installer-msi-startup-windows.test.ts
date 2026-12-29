@@ -7,6 +7,38 @@ import { randomUUID } from "node:crypto";
 import { Journal, paths, run, saveJson, systemExe } from "../installer/node/common";
 import { WindowsBridge } from "../installer/node/windows";
 
+test("Windows 重装复用真实登录任务，不再写任务或重复授权", { skip: process.platform !== "win32", timeout: 120_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-reuse-startup-")), prefix = "abreuse_" + randomUUID().replaceAll("-", "");
+  const context = paths(join(root, "隔离安装"), { USERPROFILE: join(root, "用户"), LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+  context.node = process.execPath;
+  context.host = resolve(process.env.MAB_INSTALLER_NATIVE_HELPER ?? "installer/native/windows-host.exe");
+  const changes: string[][] = [];
+  class TaskBridge extends WindowsBridge {
+    async syncMaintenance() {}
+    async taskXml(name = "aba") { return super.taskXml(prefix + "_" + name); }
+    async changeTasks(commands: string[][]) {
+      changes.push(...commands);
+      return super.changeTasks(commands.map(args => args.map((value, index) => index === args.indexOf("/TN") + 1 ? prefix + "_" + value : value)));
+    }
+  }
+  const bridge = new TaskBridge(context, new Journal(context));
+  try {
+    await mkdir(join(context.install, "node"), { recursive: true });
+    await writeFile(join(context.install, "node", "entry.js"), "process.exit(0);\n");
+    await bridge.registerTask();
+    const original = await bridge.taskXml();
+    assert.ok(original);
+    assert.equal(changes.length, 1);
+    await bridge.registerTask();
+    assert.equal(changes.length, 1, "Task Scheduler 归一化后的 XML 仍应被识别为原任务");
+    assert.equal(await bridge.taskXml(), original);
+    assert.equal(JSON.parse(await readFile(join(context.user, "paths.json"), "utf8")).cli, context.cli);
+  } finally {
+    if (await bridge.taskXml()) await run(systemExe("schtasks.exe"), ["/Delete", "/TN", prefix + "_aba", "/F"]);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Windows MSI 迁移真实计划任务，保留触发配置且不操作正在运行的后台", { skip: process.platform !== "win32", timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "bridge-msi-startup-")), prefix = "abmsi_" + randomUUID().replaceAll("-", "");
   const home = join(root, "用户 目录"), install = join(root, "原安装"), packageRoot = join(root, "node_modules", "agent-bridge-aun");
