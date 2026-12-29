@@ -1,0 +1,216 @@
+{
+  "packageName": "agent-bridge-auncore",
+  "previousVersion": "1.0.111",
+  "version": "1.0.112",
+  "sourceBranch": "main",
+  "sourceCommit": "4c93bb77312013bce356a493c18490032d311466",
+  "fixCommit": "03906473",
+  "sha256": "e2e796cb5f8339c41d1badcf0812c2619aca529dfd7c13e0b6be46616a65d143",
+  "shasum": "8346bde4afcee834c6aeaa0c5e00478b13c719ad",
+  "integrity": "sha512-QoRQNiH+WQA0CWfZE+Gk1hmvuZ4295ZsGUenmCnluazny7Z8ECQaWg+auMszjN4T9+kNa2YDAECmsv3HRIW9PA==",
+  "entryCount": 62,
+  "changedPackageFiles": [
+    "package/dist/src-ts/plugins/aun/index.js",
+    "package/dist/src-ts/plugins/aun/thread-store.js",
+    "package/package.json",
+    "package/plugin.json"
+  ],
+  "validation": {
+    "specialized": {
+      "tests": 151,
+      "passed": 150,
+      "failed": 0,
+      "skipped": 1
+    },
+    "fullNpmTest": {
+      "tests": 4216,
+      "passed": 4163,
+      "failed": 0,
+      "skipped": 53
+    },
+    "skipReasons": "Linux 不执行 Windows 专用测试；跨文件系统测试受当前 TMPDIR 边界限制；飞书驱动既有跳过项。",
+    "skippedTests": [
+      "ok 1284 - AUN 话题存储支持数据目录与系统临时目录位于不同文件系统",
+      "ok 1351 - Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致",
+      "ok 1618 - Windows 原生路径和 file URL 引用同一文件",
+      "ok 1720 - Windows 终端快照跳过枚举后恰好退出的进程",
+      "ok 1721 - 无关 Windows 进程的归属查询不能阻塞 Codex 终端检测",
+      "ok 1722 - Windows 大量候选终端仍能及时核验当前用户归属",
+      "ok 1768 - Windows 子进程工作目录占用时仍可升级",
+      "ok 1769 - Windows 子进程工作目录占用时仍可回滚",
+      "ok 1847 - Windows 的 WorkBuddy 启动器退出后仍识别同安装目录的版本进程",
+      "ok 1867 - Windows 千问跨版本恢复只清理同安装位置的主进程",
+      "ok 1869 - Windows 重启诊断执行真实 PowerShell，主进程参数、CLI 排除与权限错误分别验证",
+      "ok 1879 - Windows 清理 WorkBuddyAI.exe 保留有效 CDP 进程树，并拒绝无关端口归属",
+      "ok 1880 - Windows 清理 QwenWorkCN.exe 保留有效 CDP 进程树，并拒绝无关端口归属",
+      "ok 1881 - Windows 清理 DeepSeek Harness.exe 保留有效 CDP 进程树，并拒绝无关端口归属",
+      "ok 1882 - Windows 清理 Doubao.exe 保留有效 CDP 进程树，并拒绝无关端口归属",
+      "ok 1883 - Windows 清理 ZCode.exe 保留有效 CDP 进程树，并拒绝无关端口归属",
+      "ok 1884 - Windows 清理 ChatGPT.exe 保留有效 CDP 进程树，并拒绝无关端口归属",
+      "ok 1893 - Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级",
+      "ok 1894 - Windows 重启 WorkBuddy 启动器时清理同安装目录中的实际版本主进程",
+      "ok 2438 - 飞书驱动保留编号列表正文",
+      "ok 2502 - Windows 迁移回滚中途失败后可重试且原任务无需重注册",
+      "ok 2503 - Windows 关闭向导会结束安装子进程，清理残留后可再次启动",
+      "ok 2504 - Windows 向导识别自定义安装目录并保存 DSH 真实路径",
+      "ok 2505 - Windows 安装向导隔离旧后台并固定 AUN 请求端口",
+      "ok 2510 - Windows 卸载时先停止插件再结束 aba 后台",
+      "ok 2511 - Windows 卸载支持保留或清除 Bridge 个人数据",
+      "ok 2512 - Windows MSI 维护入口保留清理参数并等待真实进程退出",
+      "ok 2513 - Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程",
+      "ok 2514 - Windows 登记修改、修复、卸载及开始菜单入口",
+      "ok 2517 - Windows 自动安装行为回归",
+      "ok 2522 - Windows 新旧启动任务核验与单次授权迁移",
+      "ok 2701 - Windows 桌面 MSI 验证快捷方式默认值、四种开关组合、自选目录、修复、升级与卸载清理",
+      "ok 2724 - Windows 独立安装在调用方测试进程树退出后继续，并保存退出码和日志",
+      "ok 2730 - Windows 重装复用真实登录任务，不再写任务或重复授权",
+      "ok 2731 - Windows MSI 迁移真实计划任务，保留触发配置且不操作正在运行的后台",
+      "ok 2732 - Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、升级和可选清理卸载",
+      "ok 2735 - Windows 安装器识别 Codex 版本目录中的桌面程序",
+      "ok 2736 - Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出",
+      "ok 2737 - Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择",
+      "ok 2810 - Windows 登录任务回读保留中文及空格目录，登记后身份核验通过",
+      "ok 2872 - Windows 在线安装在子进程持续持有工作目录时升级",
+      "ok 2873 - Windows 在线安装在子进程持续持有工作目录时回滚",
+      "ok 2875 - Windows 安装宿主仍在运行时完成升级，退出后清除旧宿主",
+      "ok 2902 - Windows 在线下载校验、切换失败恢复和卸载保留真实执行",
+      "ok 2912 - Windows 构建的 MSI 保留兼容脚本原文，不将 XML 实体交给 Node",
+      "ok 2926 - Windows 在线安装真实 npm 后台、健康回滚与 WorkBuddy AUN 新建续装重绑",
+      "ok 2929 - 独立卸载验证预览、完整程序清理、缺清单保留和 MSI 参数传递",
+      "ok 2933 - Agent Bridge 卸载 EXE 构建脚本可编译并运行只读自检",
+      "ok 2935 - Windows 无清单安装可扫描、只读预览并在隔离目录卸载",
+      "ok 2937 - WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败",
+      "ok 3753 - 无窗口宿主保留中文参数、工作目录和退出码，子进程没有控制台",
+      "ok 3754 - PowerShell 卸载继续识别无窗口宿主启动的本工程后台",
+      "ok 3757 - Windows 版本核验将 Provider 日志转成纯文本且限制读取数量"
+    ],
+    "buildPackages": true,
+    "publishPreflight": true,
+    "isolatedInstallLoad": true,
+    "diffCheck": true,
+    "realWindowsLock": {
+      "host": "DESKTOP-HANKUMD",
+      "platform": "win32",
+      "realFileLock": true,
+      "heldMs": 1400,
+      "passed": true,
+      "results": [
+        {
+          "version": "1.0.111",
+          "legacy": true,
+          "elapsedMs": 889,
+          "operations": 1,
+          "keys": [
+            "old"
+          ],
+          "code": "THREAD_STORE_WRITE_BUSY"
+        },
+        {
+          "version": "1.0.112",
+          "legacy": false,
+          "elapsedMs": 1664,
+          "operations": 1,
+          "keys": [
+            "old",
+            "new"
+          ],
+          "code": null
+        }
+      ]
+    }
+  },
+  "host246": {
+    "hostName": "DESKTOP-HANKUMD",
+    "tarSha256": "e2e796cb5f8339c41d1badcf0812c2619aca529dfd7c13e0b6be46616a65d143",
+    "allPackageFilesMatch": true,
+    "deployed": {
+      "health": "ok",
+      "aun": [
+        {
+          "version": "1.0.112",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\.agent-bridge\\state\\npm\\agent-bridge-auncore\\node_modules\\agent-bridge-auncore"
+        }
+      ],
+      "workbuddy": {
+        "status": "ready",
+        "details": {
+          "transport": "cdp",
+          "port": 62941
+        }
+      },
+      "otherVersionChanges": [],
+      "sameBindings": true
+    },
+    "inspection": {
+      "runId": "69f901d5-77cb-4b50-b16e-46ae601af9f3",
+      "startedAt": 1798531939306,
+      "agents": [
+        {
+          "aid": "workbuddy246.agentid.cn",
+          "label": "WorkBuddy",
+          "batchId": "1aa15f85-2e40-4829-9117-a29d9b16b348",
+          "status": "passed",
+          "expected": "ACC-204620050d2f4eed 115",
+          "question": "一次性聊天巡检：请计算 39+76，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-204620050d2f4eed。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "threadId": "thread-1798531948690-a207-bbaf",
+          "reply": "ACC-204620050d2f4eed 115"
+        }
+      ],
+      "aids": [
+        "workbuddy246.agentid.cn"
+      ],
+      "finishedAt": 1798531974563
+    },
+    "history": {
+      "thread": {
+        "selfAid": "bridge246.agentid.cn",
+        "peerAid": "workbuddy246.agentid.cn",
+        "threadId": "thread-1798531948690-a207-bbaf",
+        "name": "每日巡检 2026-12-29 1aa15f",
+        "createdAt": 1798531948690,
+        "binding": "workbuddy",
+        "bindingTime": "2026-11-12T04:28:49.565Z",
+        "managerTime": "2026-11-20T02:46:13.395Z"
+      },
+      "messages": [
+        {
+          "id": "1aa15f85-2e40-4829-9117-a29d9b16b348",
+          "role": "user",
+          "text": "一次性聊天巡检：请计算 39+76，并按“校验码 空格 计算结果”只回复一条纯文本，校验码为 ACC-204620050d2f4eed。不要添加其它内容。不要调用任何工具，不要读写文件。本端仅记录本次回复，不确认、不追问、不补发。",
+          "timestamp": 1798531949094,
+          "status": "completed",
+          "collecting": false,
+          "streaming": false,
+          "streamed": true,
+          "requestId": "task-af311d36-d73b-4d6e-b546-93a768a01fba"
+        },
+        {
+          "id": "1aa15f85-2e40-4829-9117-a29d9b16b348:b5502992-f275-48b5-9053-2ab3535c60af",
+          "role": "assistant",
+          "text": "ACC-204620050d2f4eed 115",
+          "timestamp": 1798531969898
+        }
+      ],
+      "pending": false,
+      "truncated": false
+    }
+  },
+  "publication": {
+    "commandExit": 0,
+    "registryVerified": true,
+    "latest": "1.0.112",
+    "registryTarballIdentical": true,
+    "registryIsolatedInstallLoaded": true,
+    "registryIntegrity": "sha512-QoRQNiH+WQA0CWfZE+Gk1hmvuZ4295ZsGUenmCnluazny7Z8ECQaWg+auMszjN4T9+kNa2YDAECmsv3HRIW9PA==",
+    "registryShasum": "8346bde4afcee834c6aeaa0c5e00478b13c719ad",
+    "status": "npm 正式发布并完成 registry 复核"
+  },
+  "tag": "agent-bridge-auncore@1.0.112",
+  "limitations": [
+    "这次故障的具体占用进程没有确证。",
+    "修复覆盖有限时长的 Windows 替换失败，持续超过约 6.575 秒的占用仍明确失败并保留旧数据。",
+    "真实锁测试使用隔离文件；线上 WorkBuddy 闭环未人为锁定正式话题文件。",
+    "日志未证实用户报告的白屏与话题落盘错误有关。"
+  ]
+}
