@@ -39,7 +39,7 @@ public partial class MainWindow
     {
         var data = await client.RunAsync("scan", timeout: TimeSpan.FromMinutes(3));
         choices.Clear(); reconnectChoices.Clear(); AgentRows.Children.Clear();
-        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>().Where(agent => Flag(agent, "detected") || Flag(agent, "bound")))
+        foreach (var agent in (data["agents"] as JsonArray ?? []).OfType<JsonObject>().Where(agent => Flag(agent, "detected")))
         {
             var id = Text(agent, "id")!; var aid = Text(agent, "aid"); var detected = Flag(agent, "detected"); var bound = Flag(agent, "bound");
             var manualOnly = Text(agent, "status") == "manual-only";

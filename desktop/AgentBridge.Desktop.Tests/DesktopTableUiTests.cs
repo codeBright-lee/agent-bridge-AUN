@@ -42,7 +42,7 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             {
                 new JsonObject { ["id"] = "doubao", ["label"] = "豆包", ["bound"] = true, ["detected"] = true, ["aid"] = "doubao.agentid.cn", ["aids"] = new JsonArray("doubao.agentid.cn") },
                 new JsonObject { ["id"] = "dsh", ["label"] = "DSH", ["bound"] = false, ["detected"] = true, ["identityPrepared"] = true, ["aid"] = "dsh-abc123.agentid.cn" },
-                new JsonObject { ["id"] = "workbuddy", ["label"] = "WorkBuddy", ["bound"] = true, ["detected"] = false, ["aid"] = "wb12345.agentid.cn", ["connectionStatus"] = "unavailable", ["connectionError"] = "CDP 不可用", ["testPassed"] = false },
+                new JsonObject { ["id"] = "workbuddy", ["label"] = "WorkBuddy", ["bound"] = true, ["detected"] = true, ["aid"] = "wb12345.agentid.cn", ["connectionStatus"] = "unavailable", ["connectionError"] = "CDP 不可用", ["testPassed"] = false },
                 new JsonObject { ["id"] = "qwenwork", ["label"] = "千问", ["bound"] = false, ["detected"] = false }
             }};
             async Task Save() => await File.WriteAllTextAsync(stateFile, state.ToJsonString());
@@ -111,7 +111,8 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
             Check(discoveredRows.Length == 3 && discoveredRows[2].Children.OfType<CheckBox>().Single().IsChecked == true, "重新扫描发现原隐藏程序后显示并保留真实关联状态");
             foreach (var agent in state["agents"]!.AsArray().OfType<JsonObject>()) agent["detected"] = false;
             await Save(); await window.ScanAsync();
-            Check(agentRows.Children.OfType<Grid>().Count() == 2 && agentRows.Children.OfType<Grid>().All(row => row.Children.OfType<CheckBox>().Single().IsChecked == true), "没有检测到运行程序时仍显示已关联项，便于恢复 CDP 连接");
+            Check(agentRows.Children.OfType<Grid>().Count() == 0 && agentRows.Children.OfType<TextBlock>().Any(item => item.Text?.Contains("当前未发现") == true), "重新扫描未发现程序时从列表移除已卸载 Agent");
+            state["agents"]![2]!["detected"] = true; await Save(); await window.ScanAsync();
             window.Show(); await Task.Delay(30); await WaitAsync(window);
             var reconnect = (Task)Invoke(window, "ReconnectAgentsAsync", (object)new[] { "workbuddy" })!;
             var dialog = window.OwnedWindows.Single();
