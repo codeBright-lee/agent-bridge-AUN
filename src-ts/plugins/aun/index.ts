@@ -30,9 +30,9 @@ import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from
 import { aunLogId, AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
 import { AunCollaborationService, maskInvalidatedCollaborationResponse } from "./collaboration-service";
 import type { CollaborationSessionSnapshot } from "./collaboration-context";
-import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
+import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, OWNER_CONTACTS_PATH, readOwnerDirectory, readOwnerDirectorySnapshot, removeOwnerBridges, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
-import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
+import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, usableBridgeContact, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
 import { bridgeAgentMdProfile, retiredBridgeAgentMdProfile } from "./bridge-agentmd";
 import { bridgeHelpReply } from "./bridge-help";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
@@ -60,7 +60,8 @@ import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from ".
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 import { AunFriends, FriendError, type FriendBinding } from "./friends";
 import { AunGroupInvites } from "./group-invites";
-import { parseAunGroupMessage, aunGroupConversationKey, aunGroupMentionDecision } from "./group-messages";
+import { AunGroupCursors } from "./group-cursors";
+import { parseAunGroupMessage, aunGroupConversationKey, aunGroupLogFields, aunGroupMentionDecision } from "./group-messages";
 
 export interface AunSdk {
   normalizeGroupAid?: (raw: unknown) => string;
@@ -95,6 +96,8 @@ type AunConnection = {
   stateSubscription?: { unsubscribe(): void };
   groupSubscriptions?: Array<{ unsubscribe(): void }>;
   groupInvites?: AunGroupInvites;
+  groupCursors?: AunGroupCursors;
+  groupReady?: boolean;
   recoveryTimer?: ReturnType<typeof setTimeout>;
   recoveryDelay?: number;
   recoveryRequired?: boolean;
@@ -175,7 +178,7 @@ const cliCommands = [
   { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "aba aun disable <aid> [--json]", examples: ["aba aun disable legacy_aid.agentid.cn"] },
   { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "aba aun enable <aid> [--json]", examples: ["aba aun enable old.agentid.cn"] },
   { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
-  { name: "bridge", summary: "维护标准联系人备注路由，或精确定位桌面 Bridge", usage: AUN_BRIDGE_USAGE },
+  { name: "bridge", summary: "维护联系人备注、定位桌面 Bridge 或清理 Owner 名录中的离线桥接", usage: AUN_BRIDGE_USAGE },
   { name: "message", summary: "通过本工程 AUN 身份发送或查询已落账消息", usage: AUN_MESSAGE_USAGE },
   { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "aba aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
@@ -848,7 +851,7 @@ export class AunPlugin implements Plugin {
     } finally {
       this.bindingAids.delete(aid);
       const connection = this.clients.get(aid);
-      if (connection) this.refreshGroupInvites(aid, connection);
+      if (connection) this.refreshGroups(aid, connection);
     }
   }
 
@@ -1573,7 +1576,8 @@ export class AunPlugin implements Plugin {
     connection.subscription ??= connection.client.on("message.received", (payload) => {
       if (this.clients.get(aid) === connection) return this.enqueueMessage(payload, aid, !this.bindings[aid]);
     });
-    if (this.bindings[aid]) this.subscribeGroups(aid, connection);
+    this.subscribeGroups(aid, connection);
+    this.refreshGroups(aid, connection);
   }
 
   private groupBindingCurrent(aid: string, connection: AunConnection): boolean {
@@ -1581,22 +1585,51 @@ export class AunPlugin implements Plugin {
       && !this.bindingAids.has(aid) && !this.unbindingAids.has(aid) && !this.disabledAids.has(aid);
   }
 
-  private trackGroupWork(aid: string, work: Promise<void>, kind: "邀请" | "消息"): void {
+  private trackGroupWork(aid: string, work: Promise<void>, kind: "邀请" | "消息" | "游标"): void {
     this.inboundMessages.add(work);
-    void work.catch(error => this.context?.logger.warn(`AUN 群${kind}处理失败`, { aid, stage: kind === "邀请" ? "核对群邀请" : "处理群消息", error: safeError(errorDetails(error)) }))
+    const stage = { 邀请: "核对群邀请", 消息: "处理群消息", 游标: "核对群目录" }[kind];
+    void work.catch(error => this.context?.logger.warn(`AUN 群${kind}处理失败`, {
+      aid, stage, ...(kind === "游标" ? {} : { error: safeError(errorDetails(error)) }),
+    }))
       .finally(() => this.inboundMessages.delete(work));
   }
 
   private subscribeGroups(aid: string, connection: AunConnection): void {
     if (connection.groupSubscriptions || !this.bindings[aid] || !this.sdk?.normalizeGroupAid) return;
-    connection.groupInvites = new AunGroupInvites({ aid, client: connection.client,
+    const options = { aid, client: connection.client,
       current: () => this.groupBindingCurrent(aid, connection), normalizeGroupAid: this.sdk.normalizeGroupAid,
-      log: (message, fields) => this.context?.logger.info(message, fields),
+      log: (message: string, fields: Record<string, unknown>) => this.context?.logger.info(message, fields),
+    };
+    connection.groupInvites = new AunGroupInvites(options);
+    const cursors = connection.groupCursors = new AunGroupCursors({
+      ...options, current: () => options.current() && connection.client.state === "ready" && this.bindings[aid] !== "manager",
     });
-    connection.groupSubscriptions = [
-      connection.client.on("group.invite_received", () => { this.refreshGroupInvites(aid, connection); }),
-      connection.client.on("group.message_created", payload => { this.trackGroupWork(aid, this.receiveGroupMessage(payload, aid, connection), "消息"); }),
-    ];
+    const subscriptions: NonNullable<AunConnection["groupSubscriptions"]> = [];
+    connection.groupSubscriptions = subscriptions;
+    // 直接入群的事件可能已在 SDK 事件游标之前，原始通知只触发成员游标查询。
+    subscriptions.push(connection.client.on("_raw.group.changed", payload => {
+      const work = cursors.onGroupChanged(payload);
+      if (work) this.trackGroupWork(aid, work, "游标");
+    }));
+    for (const event of ["_raw.group.message_created", "_raw.group.v2.message_created"]) {
+      subscriptions.push(connection.client.on(event, payload => {
+        this.context?.logger.info("AUN SDK 群消息推送", { aid, ...aunGroupLogFields(payload), stage: "SDK原始推送", event });
+      }));
+    }
+    subscriptions.push(connection.client.on("group.invite_received", () => { this.refreshGroupInvites(aid, connection); }));
+    subscriptions.push(connection.client.on("group.message_created", payload => {
+      this.trackGroupWork(aid, this.receiveGroupMessage(payload, aid, connection), "消息");
+    }));
+    subscriptions.push(connection.client.on("group.message_undecryptable", payload => {
+      this.context?.logger.warn("AUN SDK 报告群消息解密失败", { aid, ...aunGroupLogFields(payload), stage: "SDK解密" });
+    }));
+  }
+
+  private refreshGroups(aid: string, connection: AunConnection): void {
+    if (!this.groupBindingCurrent(aid, connection) || connection.client.state !== undefined && connection.client.state !== "ready") return;
+    if (connection.groupReady) return;
+    connection.groupReady = true;
+    if (connection.groupCursors) this.trackGroupWork(aid, connection.groupCursors.refresh(), "游标");
     this.refreshGroupInvites(aid, connection);
   }
 
@@ -1606,25 +1639,31 @@ export class AunPlugin implements Plugin {
   }
 
   private async receiveGroupMessage(payload: unknown, aid: string, connection: AunConnection): Promise<void> {
-    if (!this.groupBindingCurrent(aid, connection) || !this.sdk?.normalizeGroupAid) return;
-    const message = parseAunGroupMessage(payload, aid, this.sdk.normalizeGroupAid);
-    if (!message) return;
-    const fields = { aid, groupAid: message.groupAid, senderAid: message.senderAid, messageId: message.messageId, threadId: message.threadId ?? "" };
+    const fields = { aid, ...aunGroupLogFields(payload) };
+    const ignored = (stage: string, reason: string) => {
+      this.context?.logger.info("AUN 群消息已忽略", { ...fields, stage, reason });
+    };
     this.context?.logger.info("AUN 群入站回调", { ...fields, stage: "SDK收到" });
+    if (!this.groupBindingCurrent(aid, connection) || !this.sdk?.normalizeGroupAid) {
+      return ignored("关联检查", "群收件关联不可用");
+    }
+    const message = parseAunGroupMessage(payload, aid, this.sdk.normalizeGroupAid, reason => ignored("群消息解析", reason));
+    if (!message) return;
+    const routeFields = { ...fields, groupAid: message.groupAid, threadId: aunLogId(message.threadId) ?? "" };
     const agentPlugin = this.bindings[aid], association = this.bindingTimes[aid];
     const current = () => this.groupBindingCurrent(aid, connection) && this.bindings[aid] === agentPlugin && this.bindingTimes[aid] === association;
     const allowed = async () => current() && (!this.menu || await this.menu.allowsChat(aid, message.senderAid)) && current();
     const normalized = normalizeAunMessage({ from: message.senderAid, message_id: message.messageId, payload: message.payload }, aid,
       typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
-    if (!normalized) return;
+    if (!normalized) return ignored("消息标准化", "发言人未通过 allow_from 或消息没有可处理内容");
     const mention = aunGroupMentionDecision(payload as Record<string, unknown>, aid, normalized.text);
     if (mention.reason) {
-      this.context?.logger.info("AUN 群消息已忽略", { ...fields, stage: "提及策略", mentionMode: mention.mentionMode, reason: mention.reason });
+      this.context?.logger.info("AUN 群消息已忽略", { ...routeFields, stage: "提及策略", mentionMode: mention.mentionMode, reason: mention.reason });
       return;
     }
     normalized.text = mention.text;
     // 管理通道只接受原有私聊授权，不能把群成员身份提升为 Bridge 管理权限。
-    if (agentPlugin === "manager") return;
+    if (agentPlugin === "manager") return ignored("关联检查", "管理身份仅处理私聊");
     const sourceKey = aunGroupConversationKey(aid, message);
     const personal = agentPlugin === "personal-assistant";
     const cancelPending = () => {
@@ -1647,14 +1686,14 @@ export class AunPlugin implements Plugin {
     };
     const send = async (body: Record<string, unknown>, replySignal?: AbortSignal) => {
       await guard(replySignal);
-      const sending = { ...fields, rpc: "group.send", stage: "发送群回复" };
+      const sending = { ...routeFields, rpc: "group.send", stage: "发送群回复" };
       this.context?.logger.info("AUN 群回复开始发送", sending);
       try {
         const result = await connection.client.call("group.send", { group_id: message.groupAid, payload: {
           ...body, role: "reply", ref_message_id: message.messageId, ...(message.threadId ? { thread_id: message.threadId } : {}),
         } }) as { status?: unknown; message_id?: unknown } | undefined;
         if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error("群回复发送状态未确认");
-        this.context?.logger.info("AUN 群回复发送已确认", { ...sending, status: result.status, replyMessageId: typeof result.message_id === "string" ? result.message_id : "" });
+        this.context?.logger.info("AUN 群回复发送已确认", { ...sending, status: result.status, replyMessageId: aunLogId(result.message_id) });
       } catch (error) {
         this.context?.logger.warn("AUN 群回复发送失败", { ...sending, error: safeError(errorDetails(error)) });
         throw error;
@@ -1674,7 +1713,7 @@ export class AunPlugin implements Plugin {
         }
       }
       await guard();
-      this.context?.logger.info("AUN 群消息开始路由", { ...fields, agentPlugin, stage: "投递Agent" });
+      this.context?.logger.info("AUN 群消息开始路由", { ...routeFields, agentPlugin, stage: "投递Agent" });
       await this.ingress!.publish({ channel: "aun", recipientId: aid, chatId: `group:${message.groupAid}`, peerId: message.groupAid,
         threadId: message.threadId, messageId: message.messageId, traceId: message.messageId, agentPlugin,
         text: control ? text : `群 ${message.groupAid}，发言人 ${message.senderAid}：\n${text}`,
@@ -1688,16 +1727,15 @@ export class AunPlugin implements Plugin {
         },
       });
     };
-    if (immediate) {
-      if (await allowed() && this.seen.add(JSON.stringify(["group", aid, message.groupAid, message.messageId]))) await execute();
-      return;
-    }
-    const previous = this.pendingMessages.get(sourceKey);
-    const pending = abortable((previous ?? Promise.resolve()).catch(() => undefined), signal).then(async () => {
-      if (!await allowed()) return;
+    const dispatch = async () => {
+      if (!await allowed()) return ignored("群消息准入", current() ? "发言人未获聊天准入" : "原关联已变化");
       signal?.throwIfAborted();
-      if (this.seen.add(JSON.stringify(["group", aid, message.groupAid, message.messageId]))) await execute();
-    });
+      if (!this.seen.add(JSON.stringify(["group", aid, message.groupAid, message.messageId]))) return ignored("消息去重", "群消息已处理");
+      await execute();
+    };
+    if (immediate) { await dispatch(); return; }
+    const previous = this.pendingMessages.get(sourceKey);
+    const pending = abortable((previous ?? Promise.resolve()).catch(() => undefined), signal).then(dispatch);
     this.pendingMessages.set(sourceKey, pending);
     try { await pending; }
     catch (error) { if (!signal?.aborted) throw error; }
@@ -1721,8 +1759,14 @@ export class AunPlugin implements Plugin {
 
   private stopConnectionRecovery(connection?: AunConnection): void {
     connection?.groupInvites?.close();
+    connection?.groupCursors?.close();
     for (const subscription of connection?.groupSubscriptions ?? []) subscription.unsubscribe();
-    if (connection) { connection.groupInvites = undefined; connection.groupSubscriptions = undefined; }
+    if (connection) {
+      connection.groupInvites = undefined;
+      connection.groupCursors = undefined;
+      connection.groupReady = false;
+      connection.groupSubscriptions = undefined;
+    }
     connection?.stateSubscription?.unsubscribe();
     if (connection?.recoveryTimer) clearTimeout(connection.recoveryTimer);
     if (connection) { connection.stateSubscription = undefined; connection.recoveryTimer = undefined; connection.recoveryRequired = false; }
@@ -1736,12 +1780,13 @@ export class AunPlugin implements Plugin {
       const fields = { aid, state: event?.state ?? "unknown", ...(event?.error ? { error: safeError(event.error) } : {}), stage: "AUN 连接状态" };
       if (event?.state === "connection_failed" || event?.state === "closed") this.context?.logger.warn("AUN SDK 连接状态改变", fields);
       else this.context?.logger.info("AUN SDK 连接状态改变", fields);
+      if (event?.state !== "ready") connection.groupReady = false;
       if (event?.state === "ready") {
         if (connection.recoveryTimer) clearTimeout(connection.recoveryTimer);
         connection.recoveryTimer = undefined;
         connection.recoveryRequired = false;
         connection.recoveryDelay = 30_000;
-        this.refreshGroupInvites(aid, connection);
+        this.refreshGroups(aid, connection);
       } else if (event?.state === "connection_failed" && isTransientAunConnectionFailure(event.error)) {
         connection.recoveryRequired = true;
         this.scheduleConnectionRecovery(aid, connection);
@@ -1801,14 +1846,24 @@ export class AunPlugin implements Plugin {
         : undefined;
       const connection: AunConnection = { client, subscription, ownedSubscription };
       this.clients.set(aid, connection);
-      this.watchConnection(aid, connection);
       try {
+        this.watchConnection(aid, connection);
+        // SDK 可在 connect 返回前投递群消息，先安装订阅，再等待连接就绪。
+        this.subscribeGroups(aid, connection);
         await client.connect();
         this.context?.logger.info("AUN SDK 连接调用已完成", { aid, state: client.state ?? "unknown", subscribed: Boolean(subscription), boundAgent: this.bindings[aid] ?? "unbound-passive-receive", stage: "连接完成" });
         if (!current()) throw new Error("原关联或通道状态已改变，已关闭恢复连接");
       }
-      catch (error) { this.clients.delete(aid); this.stopConnectionRecovery(connection); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
-      if (this.bindings[aid] && !this.bindingAids.has(aid)) this.subscribeGroups(aid, connection);
+      catch (error) {
+        if (this.clients.get(aid) === connection) this.clients.delete(aid);
+        this.stopConnectionRecovery(connection);
+        subscription?.unsubscribe();
+        ownedSubscription?.unsubscribe();
+        await client.close();
+        throw error;
+      }
+      // 兼容直接返回就绪的 SDK，已收到 ready 事件时不重复查询。
+      this.refreshGroups(aid, connection);
       this.status = "ready";
       this.healthMessage = "已连接";
     } catch (error) {
@@ -2716,9 +2771,10 @@ export class AunPlugin implements Plugin {
     }
     if (command === "disable" && args.length === 1) {
       const [aid] = args;
+      if (aid === "--help" || aid === "help") return { message: cliCommands.find(item => item.name === "disable")!.usage };
       // 禁用只做长度与字符层面的基本校验：历史上登记过的非法 AID 也必须能被禁用，
       // 否则收紧规则后这些身份将无法通过任何入口解除关联。
-      if (!aid || /[\s\x00-\x1f\x7f]/.test(aid)) throw new AunCommandError("AID 格式无效");
+      if (!aid || aid.startsWith("-") || /[\s\x00-\x1f\x7f]/.test(aid)) throw new AunCommandError("AID 格式无效");
       return { message: await this.disableAid(aid), data: { aid, disabled: true } };
     }
     if (command === "enable" && args.length === 1) {
@@ -2744,10 +2800,11 @@ export class AunPlugin implements Plugin {
     };
     guard();
     if (!this.store) throw new AunFsError("AUN_NOT_READY", "AUN 身份存储尚未就绪，请先启动 AUN 插件");
+    const selfVerified = await readAunOwnership(this.store, ownerConnection, query.selfAid);
+    const ownerAid = selfVerified.ownership.status === "consensus" ? selfVerified.ownership.owner_aid
+      : ["human", "agent"].includes(selfVerified.type) && ["unbound", "not_applicable"].includes(selfVerified.ownership.status) && !selfVerified.declaredOwner ? query.selfAid : undefined;
+    guard();
     if (query.action === "register") {
-      const current = await readAunOwnership(this.store, ownerConnection, query.selfAid);
-      const ownerAid = current.ownership.status === "consensus" ? current.ownership.owner_aid
-        : ["human", "agent"].includes(current.type) && ["unbound", "not_applicable"].includes(current.ownership.status) && !current.declaredOwner ? query.selfAid : undefined;
       if (ownerAid !== query.selfAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "只有当前 Owner AID 可登记 Bridge 联系人备注");
       const verify = async (contact: Record<string, any>) => {
         guard();
@@ -2759,11 +2816,8 @@ export class AunPlugin implements Plugin {
       const data = await addOwnerBridgeRemark(ownerConnection.storage, query.aid!, ownerAid, query.alias!, verify);
       return { message: "Bridge 已验签；Owner 联系人描述和主机备注已同步，没有创建管家绑定或修改访问权限", data };
     }
-    const selfVerified = await readAunOwnership(this.store, ownerConnection, query.selfAid);
-    const ownerAid = selfVerified.ownership.status === "consensus" ? selfVerified.ownership.owner_aid
-      : ["human", "agent"].includes(selfVerified.type) && ["unbound", "not_applicable"].includes(selfVerified.ownership.status) && !selfVerified.declaredOwner ? query.selfAid : undefined;
     if (!ownerAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "本端的 Owner 归属尚未确认");
-    guard();
+    if (query.action === "cleanup") return this.cleanupBridges(ownerConnection, query.selfAid, ownerAid, query.remove!, guard);
     const directory = await readOwnerDirectory(ownerConnection.storage, ownerAid);
     const entry = resolveBridgeDirectory(directory, ownerAid, query.hostAlias!);
     let verified;
@@ -2780,6 +2834,52 @@ export class AunPlugin implements Plugin {
     if (latestEntry.aid !== entry.aid || latestEntry.name !== entry.name || latestEntry.remark !== entry.remark || latestEntry.description !== entry.description) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Bridge 联系人资料已变化，请重新解析当前路由");
     guard();
     return { message: `Bridge 路由已解析：${entry.aid}`, data: { ...bridgeResolutionData(latest, entry.aid, ownerAid, query.hostAlias!), bridge: latestEntry } };
+  }
+
+  private async cleanupBridges(client: AunConnection["client"], selfAid: string, ownerAid: string, remove: string[], guard: () => void) {
+    const snapshot = await readOwnerDirectorySnapshot(client.storage!, ownerAid);
+    const { directory, version } = snapshot;
+    const blocked = new Set(directory.blocked_aids.map((item: { target_id: string }) => item.target_id));
+    const aids: string[] = directory.entries
+      .filter((entry: { aid: string }) => entry.aid.startsWith("bridge") && usableBridgeContact(entry, ownerAid, blocked))
+      .map((entry: { aid: string }) => entry.aid);
+    const access = await client.call("storage.check_access", {
+      owner_aid: ownerAid, bucket: "default", path: OWNER_CONTACTS_PATH.slice(1), operation: "write",
+    }) as { allowed?: boolean; reason?: string };
+    const canWrite = access?.allowed === true;
+    const protectedAids = new Set([selfAid, ownerAid, directory.personal_assistant?.aid]);
+    for (const record of await this.bridgeBindings?.list() ?? []) {
+      if (["created", "pending", "applying", "bound"].includes(record.state)) protectedAids.add(record.bridgeAid);
+    }
+    const isProtected = (aid: string) => protectedAids.has(aid) || this.bindings[aid] || this.clients.has(aid)
+      || this.ownerClients.has(aid) || this.bindingAids.has(aid) || this.unbindingAids.has(aid);
+    const status = aids.length ? await client.call("message.query_online", { aids }) as { online?: Record<string, boolean> } : undefined;
+    const bridges = aids.map(aid => {
+      const online = status?.online?.[aid];
+      return { aid, online: typeof online === "boolean" ? online : null, protected: Boolean(isProtected(aid)) };
+    });
+    const eligible = bridges.filter(item => item.online === false && !item.protected).map(item => item.aid);
+    const data = { selfAid, ownerAid, version, bridges, eligible, canWrite, reason: access?.reason, removed: [] as string[] };
+    guard();
+    if (!remove.length) {
+      const rows = bridges.map(item => `${item.aid} ${item.online === true ? "在线" : item.online === false ? "离线" : "状态未知"}${item.protected ? "（保留）" : ""}`);
+      return { message: [`Owner ${ownerAid} 名录第 ${version} 版，${canWrite ? "可写" : "无写权限"}`, ...rows].join("\n"), data };
+    }
+    if (remove.some(aid => !eligible.includes(aid))) throw new AunCommandError("指定 Bridge 未确认离线、仍有关联或不属于当前 Owner，已取消整批移除", 409, data);
+    if (!canWrite) throw new AunCommandError(`当前身份无权修改 ${ownerAid} 的名录，请使用有写权限的 Owner 身份或在 Owner 的联系人中删除`, 403, data);
+    await Promise.all(remove.map(async aid => {
+      const verified = await readAunOwnership(this.store!, client, aid);
+      if (verified.type !== "agent" || verified.ownership.status !== "consensus" || verified.ownership.lock !== "locked" || verified.ownership.owner_aid !== ownerAid) {
+        throw new AunCommandError(`无法确认 ${aid} 的当前归属，已取消整批移除`, 409, data);
+      }
+    }));
+    const latest = await client.call("message.query_online", { aids: remove }) as { online?: Record<string, boolean> };
+    guard();
+    if (this.bridgeBindingUnavailable || remove.some(aid => latest?.online?.[aid] !== false || isProtected(aid))) {
+      throw new AunCommandError("桥接状态或关联已变化，请重新核对", 409, data);
+    }
+    const newVersion = await removeOwnerBridges(client.storage!, ownerAid, snapshot, remove);
+    return { message: `已从 ${ownerAid} 的共享名录移除 ${remove.join("、")}，回读确认第 ${newVersion} 版`, data: { ...data, version: newVersion, removed: remove } };
   }
 
   private async directoryCommand(args: string[]): Promise<{ message: string; data?: unknown }> {

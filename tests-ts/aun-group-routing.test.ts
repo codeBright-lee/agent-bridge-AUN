@@ -6,6 +6,136 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+test("AUN 在连接返回前接收群消息，连接完成后仍只派发一次", async () => {
+  const aid = "self.agentid.cn", group = "room.agentid.cn", sender = "sender.agentid.cn";
+  const handlers = new Map<string, (payload: unknown) => void>();
+  const logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  const published: Array<string | undefined> = [];
+  const groupEvent = { group_id: group, from: sender, message_id: "group-1", seq: 3,
+    envelope: { group_id: group, from: sender, encrypted: true },
+    mention_mode: "mention-only", payload: { type: "text", text: "不记录正文", mentions: [{ aid }] } };
+  let inviteChecks = 0;
+  let failConnect = false;
+  class Client {
+    state = "standby";
+    on(name: string, handler: (payload: unknown) => void) {
+      assert.ok(!handlers.has(name), `重复订阅 ${name}`);
+      handlers.set(name, handler);
+      return { unsubscribe() { handlers.delete(name); } };
+    }
+    async connect() {
+      if (failConnect) throw new Error("测试连接失败");
+      assert.equal(inviteChecks, 0, "连接就绪前不查询邀请");
+      this.state = "ready";
+      handlers.get("state_change")?.({ state: this.state });
+      handlers.get("group.message_created")?.(groupEvent);
+      handlers.get("group.message_created")?.({ ...groupEvent, message_id: "group-2", seq: 4, envelope: undefined });
+      handlers.get("group.message_undecryptable")?.({ ...groupEvent, message_id: "group-3", seq: 5, _decrypt_error: "不记录解密错误原文" });
+      await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+      assert.deepEqual(published, ["group-1"]);
+    }
+    async call(method: string) {
+      if (method === "group.list_my") return { items: [] };
+      assert.equal(method, "group.list_my_invites");
+      assert.equal(this.state, "ready");
+      inviteChecks++;
+      return { items: [] };
+    }
+    async close() { this.state = "closed"; }
+  }
+  const plugin: any = new AunPlugin({ ingress: { async publish(message) { published.push(message.messageId); } } });
+  plugin.sdk = { ...await new Function("return import('@agentunion/fastaun')")(), AUNClient: Client };
+  plugin.store = { load: () => ({ ok: true, data: { aid } }) };
+  plugin.prepareTrustRoots = async () => {};
+  plugin.acceptingMessages = true;
+  plugin.bindings = { [aid]: "qwenwork" };
+  const log = (message: string, fields: Record<string, unknown>) => logs.push({ message, fields });
+  plugin.context = { logger: { info: log, warn: log } };
+  assert.equal(await plugin.connectAid(aid), undefined);
+  assert.equal(inviteChecks, 1);
+  handlers.get("group.message_created")!(groupEvent);
+  await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+  assert.deepEqual(published, ["group-1"]);
+  plugin.bindings = {};
+  handlers.get("group.message_created")!({ ...groupEvent, message_id: "group-4", seq: 6 });
+  await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+  const stages = (id: string) => logs.filter(row => row.fields.messageId === id).map(row => [row.fields.stage, row.fields.seq]);
+  assert.deepEqual(stages("group-2"), [["SDK收到", 4], ["群消息解析", 4]]);
+  assert.deepEqual(stages("group-3"), [["SDK解密", 5]]);
+  assert.deepEqual(stages("group-4"), [["SDK收到", 6], ["关联检查", 6]]);
+  assert.doesNotMatch(JSON.stringify(logs), /不记录/);
+  const connection = plugin.clients.get(aid);
+  plugin.stopConnectionRecovery(connection);
+  connection.subscription.unsubscribe();
+  await connection.client.close();
+  plugin.clients.delete(aid);
+  // connectAid 的失败清理也必须撤销已安装的全部订阅。
+  plugin.bindings = { [aid]: "qwenwork" };
+  failConnect = true;
+  assert.match(await plugin.connectAid(aid), /测试连接失败/);
+  assert.equal(plugin.clients.has(aid), false);
+  assert.equal(handlers.size, 0);
+});
+
+test("待机唤醒和直接入群时先确认设备游标，旧群失败不影响新群收件", async () => {
+  const aid = "self.agentid.cn", room = "room.agentid.cn", other = "another.agentid.cn";
+  const handlers = new Map<string, (payload: unknown) => void>();
+  const calls: string[] = [];
+  const logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  const plugin: any = new AunPlugin({ ingress: { async publish() { assert.fail("游标查询不应触发桌面任务"); } } });
+  plugin.sdk = await new Function("return import('@agentunion/fastaun')")();
+  plugin.acceptingMessages = true;
+  plugin.bindings = { [aid]: "qwenwork" };
+  plugin.context = { logger: { info: (message: string, fields: Record<string, unknown>) => logs.push({ message, fields }) } };
+  const client = {
+    state: "standby",
+    on(event: string, handler: (payload: unknown) => void) {
+      handlers.set(event, handler);
+      return { unsubscribe() { handlers.delete(event); } };
+    },
+    async call(method: string, params: Record<string, unknown>) {
+      assert.equal(this.state, "ready");
+      if (method === "group.list_my_invites") return { items: [] };
+      if (method === "group.list_my") {
+        return params.cursor === "" ? { items: [{ group_id: "old.agentid.cn" }], has_more: true, next_cursor: "page2" }
+          : { items: [{ group_aid: room, status: "active" }, { group_id: "closed.agentid.cn", status: "dissolved" }] };
+      }
+      assert.equal(method, "group.get_cursor");
+      assert.deepEqual(Object.keys(params), ["group_id"]);
+      calls.push(String(params.group_id));
+      if (params.group_id === "old.agentid.cn") throw new Error("旧群已解散");
+      return { msg_cursor: { join_seq: 1, current_seq: 1 } };
+    },
+  };
+  const connection = { client };
+  plugin.clients.set(aid, connection);
+  plugin.watchConnection(aid, connection);
+  plugin.subscribeAid(aid);
+  const change = handlers.get("_raw.group.changed")!;
+  const join = { group_id: other, action: "member_added", joined_aid: aid };
+  change(join);
+  assert.deepEqual(calls, []);
+  client.state = "ready";
+  handlers.get("state_change")!({ state: "ready" });
+  await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+  assert.deepEqual(calls, ["old.agentid.cn", room]);
+  assert.ok(logs.some(row => row.fields.groupAid === room && row.fields.joinSeq === 1));
+  change({ ...join, joined_aid: "peer.agentid.cn" });
+  change({ ...join, group_id: "invalid" });
+  change(join);
+  change(join);
+  await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
+  assert.deepEqual(calls, ["old.agentid.cn", room, other]);
+  handlers.get("_raw.group.message_created")!({ group_id: room, seq: 3, sender_aid: "peer.agentid.cn",
+    inline_message: { message_id: "msg-3", payload: { text: "不记录正文" } } });
+  assert.ok(logs.some(row => row.fields.messageId === "msg-3" && row.fields.stage === "SDK原始推送"));
+  assert.doesNotMatch(JSON.stringify(logs), /不记录正文/);
+  plugin.bindings = {};
+  change({ ...join, group_id: room });
+  assert.equal(calls.length, 3);
+  plugin.stopConnectionRecovery(connection);
+});
+
 test("群提及遵循 SDK 策略，群命令必须结构化提及本机或全体", async () => {
   const aid = "self.agentid.cn", group = "room.agentid.cn", messages: any[] = [];
   const plugin: any = new AunPlugin({ ingress: { async publish(message) { messages.push(message); } } });
@@ -59,7 +189,7 @@ test("邀请失败与群回复失败分开记录，并保留群消息和 RPC 线
     async call(method: string) { throw new Error(method === "group.send" ? "发送失败" : "邀请查询失败"); },
   } };
   plugin.clients.set(aid, connection);
-  plugin.subscribeGroups(aid, connection);
+  plugin.subscribeAid(aid);
   await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
   assert.ok(logs.some(row => row.message === "AUN 群邀请处理失败" && row.fields.stage === "核对群邀请"));
   handlers.get("group.message_created")!({ envelope: { group_id: group, from: "sender.agentid.cn", encrypted: true },
@@ -93,7 +223,7 @@ test("群邀请独立接受，群对话按本机、群及话题隔离，不按�
   plugin.bindings = { [aid]: "doubao" };
   plugin.clients.set(aid, connection);
   plugin.menu = { allowsChat: async (_aid: string, sender: string) => sender !== "denied.agentid.cn" };
-  plugin.subscribeGroups(aid, connection);
+  plugin.subscribeAid(aid);
   await handlers.get("group.invite_received")!({ group_id: group });
   await plugin.waitForPendingMessages("aun", AbortSignal.timeout(3000));
   assert.deepEqual(accepted, ["one"]);
@@ -130,6 +260,7 @@ test("群邀请独立接受，群对话按本机、群及话题隔离，不按�
   plugin.bindings = {};
   await assert.rejects(messages[0].reply("旧任务"), /关联|绑定|失效/);
   plugin.stopConnectionRecovery(connection);
+  handlers.delete("message.received");
   assert.equal(handlers.size, 0);
 });
 
