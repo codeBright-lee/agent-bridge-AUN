@@ -35,6 +35,7 @@ export async function archiveDesktopSetup(output) {
 
 export async function buildDesktopNpm(project, desktop, output, sourceCommit, portable) {
   const manifest = await verifyDesktopPayload(project, desktop, sourceCommit);
+  if (manifest.runtimeBundled !== true) throw new Error("桌面正式发布包必须包含完整兼容运行时。");
   const portableManifest = portable ? await verifyDesktopPortable(project, portable, sourceCommit) : undefined;
   if (portableManifest && !portableManifest.mobile) throw new Error("首次在线安装必须提供完整手机共享配套。");
   await mkdir(output, { recursive: true });
@@ -48,15 +49,15 @@ export async function buildDesktopNpm(project, desktop, output, sourceCommit, po
   }
   const metadata = {
     name: "agent-bridge-desktop-win32-x64", version: manifest.version,
-    description: manifest.runtimeBundled ? "Agent Bridge Windows x64 桌面兼容过渡版，临时保留 .NET 10 以便旧更新器升级。" : "Agent Bridge Windows x64 精简桌面，复用独立 .NET 10 Runtime。",
+    description: "Agent Bridge Windows x64 桌面，包含兼容旧版升级所需的 .NET 10 运行时。",
     os: ["win32"], cpu: ["x64"], license: "ISC", files: ["payload/", ...(portableManifest ? ["setup.zip"] : []), "README.md"],
-    publishConfig: { access: "public", registry: "https://registry.npmjs.org", tag: manifest.runtimeBundled ? "latest" : "stable" },
+    publishConfig: { access: "public", registry: "https://registry.npmjs.org", tag: "latest" },
     repository: { type: "git", url: "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
     gitHead: sourceCommit,
-    agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", runtime: manifest.runtime, runtimeBundled: Boolean(manifest.runtimeBundled), sourceCommit, ...(portableManifest ? { onlineSetup: "setup.zip" } : {}) }
+    agentBridge: { type: "desktop", rid: "win-x64", executable: "payload/agent-bridge-desktop.exe", runtime: manifest.runtime, runtimeBundled: true, sourceCommit, ...(portableManifest ? { onlineSetup: "setup.zip" } : {}) }
   };
   await writeFile(join(output, "package.json"), JSON.stringify(metadata, null, 2) + "\n");
-  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n${manifest.runtimeBundled ? "这是供旧更新器使用的 latest 兼容过渡版。payload/ 临时保留完整 .NET 10 Runtime 和四个旧版必需文件；升级 stable 前保留运行时到安装根目录的 dotnet-runtime/。" : "这是 stable 精简桌面，payload/ 不含 .NET Runtime。首次安装复用系统 .NET 10 或由 MSI 单独下载；后续升级沿用安装根目录的独立运行时。"}\n\n首次安装应使用本工程在线 Windows 安装包；MSI 检测系统 .NET 10，缺少时单独下载并保留。setup.zip 提供首次安装所需维护模块、手机共享、生产依赖和辅助程序。桌面和配套经 SHA 校验，不含后台或 Agent 插件，也不运行 npm 安装脚本。Node.js 由在线安装器复用 22.16.0 及以上版本，缺少时从官方网站下载。\n`);
+  await writeFile(join(output, "README.md"), `# Agent Bridge Windows 桌面\n\n版本：${manifest.version}。源码提交：${sourceCommit}。\n\n桌面更新和在线安装统一使用 npm latest。payload/ 包含完整 .NET 10 运行时及旧更新器要求的文件，setup.zip 提供维护模块、手机共享、生产依赖和辅助程序。\n\n首次安装请使用本工程在线 Windows 安装包。安装器复用 Node.js 22.16.0 及以上版本，缺少时从官方网站下载。桌面和配套均校验文件完整性，后台及 Agent 插件分别安装。\n`);
   return metadata;
 }
 

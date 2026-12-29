@@ -146,7 +146,7 @@ internal static class DesktopUpdateTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (!request.RequestUri!.AbsolutePath.EndsWith(".tgz"))
-                Check(request.RequestUri.AbsolutePath == "/" + DesktopUpdates.PackageName + "/stable", "完成兼容过渡的桌面应查询精简稳定版入口");
+                Check(request.RequestUri.AbsolutePath == "/" + DesktopUpdates.PackageName + "/latest", "桌面更新与在线安装使用同一个正式版本入口");
             var content = request.RequestUri!.AbsolutePath.EndsWith(".tgz")
                 ? archive
                 : Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = DesktopUpdates.PackageName, version = "1.0.145", dist = new { tarball = "https://registry.npmjs.org/desktop.tgz", integrity } }));

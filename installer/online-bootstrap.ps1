@@ -335,8 +335,8 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
         New-Item -ItemType Directory $download | Out-Null
         [IO.File]::WriteAllText(([IO.Path]::Combine($download, 'package.json')), '{"name":"agent-bridge-online-download","version":"1.0.0","private":true}')
         $releaseFile = [IO.Path]::Combine($stage, 'latest.json')
-        Write-BootstrapStatus '正在查询 agent-bridge-desktop-win32-x64@stable。'
-        Invoke-BootstrapDownload 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/stable' $releaseFile
+        Write-BootstrapStatus '正在查询 agent-bridge-desktop-win32-x64@latest。'
+        Invoke-BootstrapDownload 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/latest' $releaseFile
         $release = [IO.File]::ReadAllText($releaseFile) | ConvertFrom-Json
         if ($release.name -ne 'agent-bridge-desktop-win32-x64' -or $release.version -notmatch '^\d+\.\d+\.\d+$') { throw 'npm 最新桌面元数据名称或版本无效。' }
         $expectedUrl = 'https://registry.npmjs.org/agent-bridge-desktop-win32-x64/-/agent-bridge-desktop-win32-x64-' + $release.version + '.tgz'
@@ -360,22 +360,26 @@ function Install-OnlineDesktop([string]$Root, [string]$Version) {
             if ($manifest.protocolVersion -ne 1 -or $manifest.version -ne $metadata.version -or $manifest.rid -ne 'win-x64' -or $manifest.sourceCommit -notmatch '^[a-f0-9]{40}$') { throw '桌面与安装配套清单版本无效。' }
         }
         if ($desktopManifest.sourceCommit -ne $setupManifest.sourceCommit) { throw '桌面与安装配套源码不一致。' }
+        Write-BootstrapStatus ('正在校验桌面 {0} 与全部配套文件。' -f $metadata.version)
+        Test-BootstrapFiles $desktop $desktopManifest.files
+        Test-BootstrapFiles $setup $setupManifest.files
         $dotnetRoot = $null; $dotnetLocal = $false; $dotnetDownload = $null
         if ($desktopManifest.runtime) {
             if ($desktopManifest.runtime.framework -ne 'Microsoft.NETCore.App' -or $desktopManifest.runtime.minimumVersion -ne '10.0.0') { throw '桌面运行时要求清单无效。' }
             $dotnetRoot = Find-InstalledDotnet10 $Root
             if (-not $dotnetRoot) {
-                $dotnetDownload = [IO.Path]::Combine($stage, 'dotnet-runtime')
-                Install-DotnetRuntime $dotnetDownload $stage
+                if ($desktopManifest.runtimeBundled -eq $true) {
+                    $dotnetDownload = [IO.Path]::Combine($desktop, 'dotnet-runtime')
+                } else {
+                    $dotnetDownload = [IO.Path]::Combine($stage, 'dotnet-runtime')
+                    Install-DotnetRuntime $dotnetDownload $stage
+                }
                 $dotnetLocal = $true
             } else {
                 $standardRoots = @((Join-Path $env:ProgramFiles 'dotnet')) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') }
                 $dotnetLocal = -not ($standardRoots -contains [IO.Path]::GetFullPath($dotnetRoot).TrimEnd('\'))
             }
         }
-        Write-BootstrapStatus ('正在校验桌面 {0} 与全部配套文件。' -f $metadata.version)
-        Test-BootstrapFiles $desktop $desktopManifest.files
-        Test-BootstrapFiles $setup $setupManifest.files
         foreach ($name in @('agent-bridge-desktop.exe', 'agent-bridge-desktop.dll', 'maintenance/entry.js', 'maintenance/desktop.js')) {
             if (-not $desktopManifest.files.PSObject.Properties[$name]) { throw "桌面包缺少必需入口：$name" }
         }

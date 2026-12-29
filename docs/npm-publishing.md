@@ -58,6 +58,16 @@ NPM_TOKEN=在这里填写令牌
 
 ## 发布者流程
 
+Windows 桌面包 `agent-bridge-desktop-win32-x64` 统一发布到 `latest`，桌面更新和在线 MSI 均从此入口获取。用 `scripts/build-desktop.mjs`、`scripts/build-desktop-portable.mjs` 和 `scripts/build-desktop-npm.mjs` 构建同一版本，正式归档同时包含完整 .NET 10 兼容运行时与 `setup.zip`。旧版升级和首次安装验收通过后，按以下顺序发布已验收的归档，等 registry 可读取新版后同步旧客户端的别名。
+
+```sh
+npm publish <已验收的桌面归档.tgz> --access public --tag latest
+npm dist-tag add agent-bridge-desktop-win32-x64@<本次正式版本> stable
+npm view agent-bridge-desktop-win32-x64 dist-tags --json
+```
+
+`stable` 供已发行的桌面和安装器继续升级，每次与 `latest` 指向同一版本和归档。核对两个标签、registry 完整性和隔离安装后，再创建对应的正式 Git 附注标签并记录发布。
+
 在仓库根目录先执行：
 
 ```powershell
