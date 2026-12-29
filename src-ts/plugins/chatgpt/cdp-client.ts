@@ -376,6 +376,7 @@ export class ChatgptCdpClient implements ChatgptClient {
           reject(new Error("ChatGPT CDP WebSocket 连接失败"));
         };
       });
+      await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(this.selector("input", editorSelector))}))`, "ChatGPT 桌面端界面输入框未就绪", this.connectionTimeoutMs);
     } catch (error) {
       this.close();
       throw error;
@@ -815,8 +816,8 @@ export class ChatgptCdpClient implements ChatgptClient {
     return output;
   }
 
-  private async waitFor(expression: string, message: string): Promise<void> {
-    const deadline = Date.now() + this.timeoutMs;
+  private async waitFor(expression: string, message: string, timeoutMs = this.timeoutMs): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (await this.evaluate(expression)) return;
       await sleep(200);

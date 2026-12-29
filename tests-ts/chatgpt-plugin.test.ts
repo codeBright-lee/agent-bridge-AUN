@@ -178,7 +178,10 @@ test("ChatGPT CDP 客户端选择 ChatGPT 页面并建立 WebSocket", async () =
     onerror: undefined as ((event: Event) => void) | undefined,
     onclose: undefined as ((event: Event) => void) | undefined,
     onmessage: undefined as ((event: MessageEvent) => void) | undefined,
-    send() {},
+    send(raw: string) {
+      const command = JSON.parse(raw);
+      queueMicrotask(() => fakeSocket.onmessage?.({ data: JSON.stringify({ id: command.id, result: { result: { value: true } } }) } as MessageEvent));
+    },
     close() {},
   } as unknown as WebSocket & { onopen?: (event: Event) => void };
   const client = new ChatgptCdpClient({
@@ -193,12 +196,20 @@ test("ChatGPT CDP 客户端选择 ChatGPT 页面并建立 WebSocket", async () =
 
 test("ChatGPT/Codex 桌面端使用 app 页面 target 时可以连接", async () => {
   let connectedUrl = "";
+  let onMessage: ((event: MessageEvent) => void) | undefined;
   const client = new ChatgptCdpClient({
     timeoutMs: 100,
     fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "请只回复：CDP连通测试成功", url: "app://-/index.html", webSocketDebuggerUrl: "ws://127.0.0.1:9230/devtools/page/2" }])),
     webSocketFactory: (url) => {
       connectedUrl = url.toString();
-      return { set onmessage(_: unknown) {}, set onclose(_: unknown) {}, set onerror(_: unknown) {}, set onopen(handler: () => void) { queueMicrotask(handler); }, close() {}, send() {} } as unknown as WebSocket;
+      return {
+        set onmessage(handler: (event: MessageEvent) => void) { onMessage = handler; },
+        set onclose(_: unknown) {}, set onerror(_: unknown) {}, set onopen(handler: () => void) { queueMicrotask(handler); }, close() {},
+        send(raw: string) {
+          const command = JSON.parse(raw);
+          queueMicrotask(() => onMessage?.({ data: JSON.stringify({ id: command.id, result: { result: { value: true } } }) } as MessageEvent));
+        },
+      } as unknown as WebSocket;
     },
   });
   await client.connect();
@@ -216,6 +227,41 @@ test("ChatGPT CDP 建连使用独立于任务的超时", async () => {
   const started = Date.now();
   await assert.rejects(() => client.connect(), /ChatGPT CDP 连接超时/);
   assert.ok(Date.now() - started < 1_000);
+});
+
+test("ChatGPT CDP 重启后等待输入框挂载，页面未就绪时关闭连接", async () => {
+  for (const ready of [true, false]) {
+    let checks = 0, closed = false, onMessage: ((event: MessageEvent) => void) | undefined;
+    const expressions: string[] = [];
+    const client = new ChatgptCdpClient({
+      timeoutMs: 10,
+      connectionTimeoutMs: ready ? 1_000 : 30,
+      fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "app://-/index.html", webSocketDebuggerUrl: "ws://localhost:9230/task" }])),
+      webSocketFactory: () => ({
+        set onopen(handler: () => void) { queueMicrotask(handler); },
+        set onmessage(handler: (event: MessageEvent) => void) { onMessage = handler; },
+        set onclose(_: unknown) {}, set onerror(_: unknown) {},
+        close() { closed = true; },
+        send(raw: string) {
+          const command = JSON.parse(raw);
+          expressions.push(command.params.expression);
+          const value = ready && ++checks >= 2;
+          queueMicrotask(() => onMessage?.({ data: JSON.stringify({ id: command.id, result: { result: { value } } }) } as MessageEvent));
+        },
+      }) as unknown as WebSocket,
+    });
+    if (ready) {
+      await client.connect();
+      assert.equal(checks, 2);
+      assert.ok(expressions.every(expression => expression.includes("data-codex-composer") && expression.includes("[hidden]")));
+      assert.equal(client.connected(), true);
+    } else {
+      await assert.rejects(client.connect(), /界面|输入框.*就绪/);
+      assert.equal(client.connected(), false);
+      assert.equal(closed, true);
+    }
+    client.close();
+  }
 });
 
 test("ChatGPT CDP 新建会话必须确认空编辑页", async () => {
