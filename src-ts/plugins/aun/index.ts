@@ -2580,9 +2580,9 @@ export class AunPlugin implements Plugin {
       const connection = this.clients.get(aid), managerConnection = this.clients.get(manager);
       if (!["list", "read"].includes(verb) || args.length !== (verb === "list" ? 3 : 4)
         || !aidPattern.test(manager ?? "") || !aidPattern.test(aid ?? "") || manager === aid
-        || !["doubao", "workbuddy"].includes(agentPlugin) || this.bindings[manager] !== "manager"
+        || !["doubao", "workbuddy", "dsh"].includes(agentPlugin) || this.bindings[manager] !== "manager"
         || !threads || !nativeTopics || !context || !connection || !managerConnection
-        || verb === "read" && !isTopicId(threadId)) throw new AunThreadError("NOT_ALLOWED", "需要已连接的本机管理员及豆包或 WorkBuddy 历史目标");
+        || verb === "read" && !isTopicId(threadId)) throw new AunThreadError("NOT_ALLOWED", "需要已连接的本机管理员及豆包、WorkBuddy 或 DSH 历史目标");
       const guard = () => {
         signal?.throwIfAborted();
         if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
@@ -2610,6 +2610,7 @@ export class AunPlugin implements Plugin {
       if (!selected) throw new AunThreadError("TOPIC_NOT_FOUND", "原生会话不在当前可读取目录，请在桌面加载后刷新");
       const history = await nativeTopics.loadHistory(nativeContext, selected.id, budget, guard, guard);
       guard();
+      if (!history.turns.some(turn => turn.text.trim())) throw new AunThreadError("TOPIC_NOT_FOUND", "该原生会话没有可读取的对话正文，请在桌面确认后重试");
       await threads.importNativeTask({ self: aid, peer: manager, threadId }, selected.title,
         { agentPlugin, association, state: "ready", sessionId: selected.id }, guard);
       guard();

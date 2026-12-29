@@ -7,14 +7,15 @@ import type { Api } from "../installer/node/common";
 import { paths } from "../installer/node/common";
 import { DesktopChat } from "../installer/node/desktop-chat";
 
-const self = "manager.agentid.cn", peer = "doubao.agentid.cn", threadId = "thread-1794473502578-6332-0e1d";
-test("桌面目录仅查询指定 Agent，导入保留重复原文及范围说明，身份改变不采用历史", async () => {
+const self = "manager.agentid.cn", threadId = "thread-1794473502578-6332-0e1d";
+for (const binding of ["doubao", "dsh"]) test(`${binding} 桌面目录仅查询指定 Agent，导入保留重复原文，身份改变不采用历史`, async () => {
+  const peer = `${binding}.agentid.cn`;
   const root = await mkdtemp(join(tmpdir(), "desktop-native-history-"));
   try {
     const calls: string[][] = [];
     let bindingTime = "d1", invalidate = false, historyUnavailable = false;
     const api: Api = {
-      request: async <T>() => ({ bindings: { [self]: "manager", [peer]: "doubao", "other.agentid.cn": "workbuddy" }, bindingTimes: { [self]: "m1", [peer]: bindingTime } }) as T,
+      request: async <T>() => ({ bindings: { [self]: "manager", [peer]: binding, "other.agentid.cn": "workbuddy" }, bindingTimes: { [self]: "m1", [peer]: bindingTime } }) as T,
       command: async <T>(argv: string[]) => {
         calls.push(argv);
         if (argv[0] === "desktop-history") {
@@ -35,6 +36,7 @@ test("桌面目录仅查询指定 Agent，导入保留重复原文及范围说�
     const directory = await chat.run("chat-list", { peerAid: peer, nativeHistory: true });
     assert.equal(directory.agents.length, 1);
     assert.equal(directory.agents[0].threads[0].nativeSessionId, "old-native");
+    assert.equal(directory.agents[0].threads[0].updatedAt, undefined);
     assert.equal(calls.some(call => call[1] === "read"), false);
     await chat.run("chat-import", { peerAid: peer, threadId, nativeSessionId: "old-native" });
     const read = await chat.run("chat-read", { peerAid: peer, threadId });

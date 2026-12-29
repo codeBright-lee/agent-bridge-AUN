@@ -237,12 +237,13 @@ export class DesktopChat {
             if (page === 50 || Buffer.byteLength(JSON.stringify([...agents, agent])) > 750 * 1024) { agent.error = "会话较多，当前显示最近目录；其余记录仍保留在后台。"; break; }
           }
         } catch (error) { agent.error = String(error); }
-        if (input.nativeHistory && ["doubao", "workbuddy"].includes(id)) {
+        if (input.nativeHistory && ["doubao", "workbuddy", "dsh"].includes(id)) {
           const page = (await this.api.command<any>(["desktop-history", "list", identity.selfAid, aid])).data;
           if (!Array.isArray(page?.sessions)) throw new Error("原生历史目录无效，请升级本机 Agent Bridge。");
           for (const item of page.sessions) {
             if (!threadPattern.test(item.threadId) || typeof item.id !== "string" || typeof item.title !== "string") throw new Error("原生目录包含无效会话。");
-            const entry = { threadId: item.threadId, nativeSessionId: item.id, name: item.title, updatedAt: Date.parse(item.updatedAt) || 0 };
+            const updatedAt = Date.parse(item.updatedAt);
+            const entry = { threadId: item.threadId, nativeSessionId: item.id, name: item.title, ...(Number.isFinite(updatedAt) ? { updatedAt } : {}) };
             const index = agent.threads.findIndex((thread: any) => thread.threadId === item.threadId);
             if (index >= 0) agent.threads[index] = entry; else agent.threads.push(entry);
           }

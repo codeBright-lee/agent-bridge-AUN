@@ -30,30 +30,32 @@ import { AunPlugin } from "../src-ts/plugins/aun";
 import { AunNativeTopics } from "../src-ts/plugins/aun/native-topics";
 import type { PluginContext } from "../src-ts/plugin";
 
-test("桌面历史需管理认证，列目录不切换任务，导入固定原生编号并阻止改绑", async () => {
+for (const binding of ["doubao", "dsh"]) test(`${binding} 桌面历史需管理认证，导入固定原生编号并阻止改绑`, async () => {
+  const self = `${binding}.agentid.cn`;
   const root = await mkdtemp(join(tmpdir(), "managed-history-api-"));
   try {
     const calls: string[] = [];
-    let selected = "", allowed = false, invalidate: (() => void) | undefined;
+    let selected = "", allowed = false, empty = true, invalidate: (() => void) | undefined;
     const plugin = new AunPlugin() as any;
     const context = {
       managementActor: () => allowed ? { id: "local" } : undefined,
       pluginStatus: () => "ready",
       listPluginAbilities: async () => ["recent", "switch", "read", "run"].map(action => ({ path: `agent/task/${action}` })),
-      callPluginAbility: async (_id: string, path: string, params: any) => {
+      callPluginAbility: async (id: string, path: string, params: any) => {
+        assert.equal(id, binding);
         calls.push(path);
         if (path.endsWith("recent")) return { sessions: [{ id: "native-old", title: "昨天的讨论" }], scope: "sidebar", complete: false, missingReasons: ["仅可见目录"], readAt: new Date().toISOString() };
         if (path.endsWith("switch")) { selected = params.sessionId; return { sessionId: selected, title: "昨天的讨论" }; }
         if (path.endsWith("read")) {
           assert.equal(selected, params.sessionId);
           invalidate?.();
-          return { session: { id: selected, title: "昨天的讨论" }, turns: [{ role: "user", text: "昨天" }, { role: "assistant", text: "回答" }], scope: "sidebar", complete: false, missingReasons: ["已加载内容"], readAt: new Date().toISOString() };
+          return { session: { id: selected, title: "昨天的讨论" }, turns: empty ? [] : [{ role: "user", text: "昨天" }, { role: "assistant", text: "回答" }], scope: "sidebar", complete: false, missingReasons: ["已加载内容"], readAt: new Date().toISOString() };
         }
         throw new Error("不得发送任务");
       },
     } as unknown as PluginContext;
-    Object.assign(plugin, { context, acceptingMessages: true, bindings: { [self]: "doubao", [peer]: "manager" }, bindingTimes: { [self]: "d1", [peer]: "m1" },
-      nativeTopics: new AunNativeTopics(context), threads: new AunThreadService(new AunThreadStore(join(root, "threads.json")), { plugin: () => "doubao", association: () => "d1", send: async () => {} }) });
+    Object.assign(plugin, { context, acceptingMessages: true, bindings: { [self]: binding, [peer]: "manager" }, bindingTimes: { [self]: "d1", [peer]: "m1" },
+      nativeTopics: new AunNativeTopics(context), threads: new AunThreadService(new AunThreadStore(join(root, "threads.json")), { plugin: () => binding, association: () => "d1", send: async () => {} }) });
     plugin.clients.set(self, { client: {} }); plugin.clients.set(peer, { client: {} });
     const argv = ["desktop-history", "list", peer, self];
     const request = Object.assign(Readable.from([JSON.stringify({ protocolVersion: 1, argv })]), { socket: { remoteAddress: "127.0.0.1" } });
@@ -70,6 +72,9 @@ test("桌面历史需管理认证，列目录不切换任务，导入固定原�
     assert.deepEqual(calls, ["agent/task/recent", "agent/task/recent"]);
     assert.equal((await plugin.threads.store.read()).records.length, 0);
     const id = listed.sessions[0].threadId;
+    await assert.rejects(plugin.executeCommand(["desktop-history", "read", peer, self, id]), /没有可读取的对话正文/);
+    assert.equal((await plugin.threads.store.read()).records.length, 0);
+    empty = false;
     const history = (await plugin.executeCommand(["desktop-history", "read", peer, self, id])).data;
     assert.equal(history.sessionId, "native-old");
     assert.deepEqual(history.turns.map((turn: any) => turn.role), ["user", "assistant"]);
