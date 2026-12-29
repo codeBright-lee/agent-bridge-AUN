@@ -94,6 +94,15 @@ function currentSelector(selector: string): string {
 export class ChatgptCdpClient implements ChatgptClient {
   readonly attachmentInput = true;
   private layoutProfile?: LayoutProfile;
+  // 已证明的正式 ID 对外保持稳定，侧栏尚未替换临时 ID 时只在当前客户端内保留定位别名。
+  private readonly sessionAliases = new Map<string, string>();
+  private normalizeSession(session: ChatgptSession): ChatgptSession {
+    const id = session.host === "local" ? this.sessionAliases.get(session.id) : undefined;
+    return id ? { ...session, id } : session;
+  }
+  private sidebarIds(session: ChatgptSession): string[] {
+    return [session.id, ...[...this.sessionAliases].filter(([, id]) => session.host === "local" && id === session.id).map(([id]) => id)];
+  }
   setLayoutProfile(profile?: LayoutProfile): void {
     if (profile && profile.identity.pluginId !== "chatgpt") throw new Error("不能将其他插件布局应用到 ChatGPT");
     this.layoutProfile = profile ? structuredClone(profile) : undefined;
@@ -122,7 +131,7 @@ export class ChatgptCdpClient implements ChatgptClient {
       const host = selected[0]?.getAttribute('data-app-action-sidebar-thread-host-id');
       const blank = selected.length === 0 && !document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ', [data-content-search-turn-key]'))}).length;
       return { blank, matches: [...document.querySelectorAll(${JSON.stringify(currentSelector(buildControlSelector(profile.controls.input)))})].length,
-        identity: selected.length === 1 && Boolean(id && host) && id === ${JSON.stringify(nativeSession?.id ?? "")} && host === ${JSON.stringify(nativeSession?.host ?? "")},
+        identity: selected.length === 1 && Boolean(id && host) && ${JSON.stringify(nativeSession ? this.sidebarIds(nativeSession) : [])}.includes(id) && host === ${JSON.stringify(nativeSession?.host ?? "")},
         draft: editor?.innerText?.replace(/[\\u200b\\ufeff]/g, '').trim() || '',
         busy: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})),
         attachments: Boolean(editor?.parentElement?.querySelector('[aria-label^="Remove "]')) };
@@ -173,7 +182,7 @@ export class ChatgptCdpClient implements ChatgptClient {
       }));
     })()`);
     if (!Array.isArray(entries)) throw new Error("ChatGPT 侧栏会话列表格式无效");
-    return [...new Map(entries.filter(validSession).map(item => [JSON.stringify([item.host, item.id]), item])).values()];
+    return [...new Map(entries.filter(validSession).map(item => this.normalizeSession(item)).map(item => [JSON.stringify([item.host, item.id]), item])).values()];
   }
 
   async activeSession(): Promise<ChatgptSession | undefined> {
@@ -185,7 +194,7 @@ export class ChatgptCdpClient implements ChatgptClient {
         title: item.getAttribute('data-app-action-sidebar-thread-title')
       } : null;
     })()`);
-    return validSession(entry) ? entry : undefined;
+    return validSession(entry) ? this.normalizeSession(entry) : undefined;
   }
 
   async blankTaskToken(): Promise<string | undefined> {
@@ -218,7 +227,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     if (await this.historyBusy()) return { supported: false, reason: "ChatGPT 正在生成回复，暂不读取历史" };
     const raw = await this.evaluate(`(() => {
       const selected = document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]');
-      if (selected?.getAttribute('data-app-action-sidebar-thread-id') !== ${JSON.stringify(session.id)}
+      if (!${JSON.stringify(this.sidebarIds(session))}.includes(selected?.getAttribute('data-app-action-sidebar-thread-id'))
         || selected?.getAttribute('data-app-action-sidebar-thread-host-id') !== ${JSON.stringify(session.host)}) return { supported: false, reason: '读取期间活动会话身份发生变化' };
       if (document.querySelector(${JSON.stringify(stopButtonSelector)})) return { supported: false, reason: 'ChatGPT 正在生成回复，暂不读取历史' };
       const legacyTurns = [...document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector))})];
@@ -278,7 +287,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   async switchSession(session: ChatgptSession, preserveDraft = false): Promise<void> {
     if (!preserveDraft) { await this.waitForGeneration(); await this.recoverDraft(); }
     const locate = `[...document.querySelectorAll(${JSON.stringify(sidebarSelector)})].find(item =>
-      item.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(session.id)}
+      ${JSON.stringify(this.sidebarIds(session))}.includes(item.getAttribute('data-app-action-sidebar-thread-id'))
       && item.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(session.host)})`;
     const clicked = await this.evaluate(`(() => {
       const editor = document.querySelector(${JSON.stringify(this.selector("input", editorSelector))});
@@ -439,7 +448,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(this.selector("input", editorSelector))}))`, "ChatGPT 桌面端输入框未就绪");
     if (!preserveDraft) { await this.waitForGeneration(); await this.recoverDraft(); }
     const selected = `document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]')`;
-    const matches = expectedSession === undefined ? "true" : expectedSession === null ? `!${selected}` : `(${selected})?.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(expectedSession.id)} && (${selected})?.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(expectedSession.host)}`;
+    const matches = expectedSession === undefined ? "true" : expectedSession === null ? `!${selected}` : `${JSON.stringify(this.sidebarIds(expectedSession))}.includes((${selected})?.getAttribute('data-app-action-sidebar-thread-id')) && (${selected})?.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(expectedSession.host)}`;
     const guard = `if (!(${matches})${expectedBlankTaskToken ? ` || globalThis.__agentBridgeChatgptBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeChatgptBlankTask.editor !== document.querySelector(${JSON.stringify(this.selector("input", editorSelector))})` : ""}) throw new Error('ChatGPT 任务或空白页身份已变化，未输入或发送消息');`;
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ", [data-content-search-turn-key]"))})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}) || turn.getAttribute('data-content-search-turn-key'), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
@@ -524,7 +533,10 @@ export class ChatgptCdpClient implements ChatgptClient {
       await sleep(800);
       const raw = await this.evaluate(`(() => {
         const selected = ${selected};
-        const session = selected ? { id: selected.getAttribute('data-app-action-sidebar-thread-id'), host: selected.getAttribute('data-app-action-sidebar-thread-host-id'), title: selected.getAttribute('data-app-action-sidebar-thread-title') } : undefined;
+        const sidebarId = selected?.getAttribute('data-app-action-sidebar-thread-id');
+        const host = selected?.getAttribute('data-app-action-sidebar-thread-host-id');
+        const aliases = ${JSON.stringify(Object.fromEntries(this.sessionAliases))};
+        const session = selected ? { id: host === 'local' ? aliases[sidebarId] ?? sidebarId : sidebarId, host, title: selected.getAttribute('data-app-action-sidebar-thread-title') } : undefined;
         const pinned = ${JSON.stringify(verifiedSession ?? null)};
         if (pinned && (session?.id !== pinned.id || session?.host !== pinned.host)${expectedBlankTaskToken ? ` || globalThis.__agentBridgeChatgptBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}` : ""}) throw new Error('ChatGPT 生成期间任务身份发生变化，未返回其他任务内容');
         const previous = new Set(${JSON.stringify(Array.isArray(beforeMessages) ? beforeMessages : [])}.map(item => JSON.stringify(item)));
@@ -576,12 +588,15 @@ export class ChatgptCdpClient implements ChatgptClient {
         });
         const provisional = session?.host === 'local' && /^local:client-new-thread:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(session.id);
         const provisionalIds = [...new Set(turnArtifacts.filter(item => artifacts.some(artifact => artifact.conversationId === item.conversationId && artifact.messageId === item.messageId)).map(item => item.conversationId))];
-        const verifiedSession = session && (artifacts.some(item => item.conversationId === session.id?.replace(/^local:/, ''))
-          || provisional && provisionalIds.length === 1 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(provisionalIds[0])) ? session : undefined;
-        return JSON.stringify({ reply, active, artifacts, hasArtifacts, submitted: true, verifiedSession });
+        const verifiedSession = session && artifacts.some(item => item.conversationId === session.id?.replace(/^local:/, '')) ? session
+          : provisional && provisionalIds.length === 1 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(provisionalIds[0]) ? { ...session, id: 'local:' + provisionalIds[0] } : undefined;
+        return JSON.stringify({ reply, active, artifacts, hasArtifacts, submitted: true, verifiedSession, sidebarId });
       })()`);
-      const state = JSON.parse(String(raw)) as { reply: string; active: boolean; artifacts?: ArtifactMessage[]; hasArtifacts?: boolean; submitted?: boolean; verifiedSession?: ChatgptSession };
-      if (!verifiedSession && validSession(state.verifiedSession)) verifiedSession = state.verifiedSession;
+      const state = JSON.parse(String(raw)) as { reply: string; active: boolean; artifacts?: ArtifactMessage[]; hasArtifacts?: boolean; submitted?: boolean; verifiedSession?: ChatgptSession; sidebarId?: string };
+      if (validSession(state.verifiedSession)) {
+        verifiedSession = state.verifiedSession;
+        if (state.sidebarId && state.sidebarId !== verifiedSession.id) this.sessionAliases.set(state.sidebarId, verifiedSession.id);
+      }
       const reply = state.reply.trim();
       seenActive ||= state.active === true;
       inactivePolls = seenActive && state.submitted === true && state.active === false ? inactivePolls + 1 : 0;
@@ -698,7 +713,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     const scoped = messages.filter(message => typeof message.conversationId === "string" && typeof message.messageId === "string"
       && message.conversationId === conversationId);
     const sessionGuard = `const selected = document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]');
-      if (selected?.getAttribute('data-app-action-sidebar-thread-id') !== ${JSON.stringify(active.id)}
+      if (!${JSON.stringify(this.sidebarIds(active))}.includes(selected?.getAttribute('data-app-action-sidebar-thread-id'))
         || selected?.getAttribute('data-app-action-sidebar-thread-host-id') !== ${JSON.stringify(active.host)}) throw new Error('ChatGPT 会话已变化，未读取输出附件');`;
     const references = await this.evaluate(`(() => {
       ${sessionGuard}
