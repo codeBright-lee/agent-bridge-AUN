@@ -496,7 +496,7 @@ export class DesktopAcp {
       return { sessions, ...(start + sessions.length < entries.length ? { nextCursor: `${revision}:${start + sessions.length}` } : {}) };
     }
     if (method === "session/new") {
-      const listed = await this.chat.run("chat-list", {});
+      const listed = await this.chat.run("chat-list", this.peerAids.length === 1 ? { peerAid: this.peerAids[0] } : {});
       if (!object(listed) || !aidPattern.test(listed.bridgeAid) || !Array.isArray(listed.agents)
         || this.peerAids.some(aid => aid === listed.bridgeAid || !listed.agents.some((agent: any) => agent?.aid === aid)))
         throw new AcpError("ACP 目标必须是当前已绑定 Agent，不能选择管理员。");

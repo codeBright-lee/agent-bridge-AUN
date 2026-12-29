@@ -7,6 +7,27 @@ import { paths } from "../installer/node/common";
 import { DesktopAcp } from "../installer/node/desktop-acp";
 
 const peerAid = "doubao.agentid.cn", selfAid = "manager.agentid.cn", threadId = "thread-1794473502578-6332-0e1d";
+test("ACP 单 Agent 初始化仅查询目标目录，不被其他 Agent 历史阻塞", async () => {
+  const root = await mkdtemp(join(tmpdir(), "acp-history-scope-"));
+  try {
+    const context = paths(join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const calls: string[] = [];
+    const chat = { run: async (operation: string, input: any) => {
+      calls.push(operation);
+      if (operation === "chat-list") {
+        assert.deepEqual(input, { peerAid }, "探测单个 Agent 不得遍历其他 Agent 的目录");
+        return { bridgeAid: selfAid, agents: [{ aid: peerAid }] };
+      }
+      assert.equal(operation, "chat-create");
+      assert.equal(input.peerAid, peerAid);
+      return { bridgeAid: selfAid, thread: { selfAid, peerAid, threadId, binding: "doubao" } };
+    } };
+    const result = await new DesktopAcp(chat, context, peerAid).request("session/new");
+    assert.match(result.sessionId, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(calls, ["chat-list", "chat-create"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("ACP 两次列目录稳定去重，加载回放双方历史，续聊使用原话题并拒绝改绑", async () => {
   const root = await mkdtemp(join(tmpdir(), "acp-history-"));
   try {
