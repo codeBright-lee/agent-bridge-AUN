@@ -13,7 +13,7 @@ import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../deskt
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.21",
+  version: "1.0.22",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",

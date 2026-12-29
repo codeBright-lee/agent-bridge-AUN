@@ -2,7 +2,9 @@
 
 ## 安装与源码
 
-通过本机 CDP 或 SSH 转发连接 ChatGPT/Codex 桌面。先按下文配置本机或远端连接、登录和 CDP 端口。
+通过本机 CDP 或 SSH 转发连接 ChatGPT/Codex 桌面。本机模式由后台定位并启动已安装的桌面程序、分配 CDP 端口；用户需先完成 Codex 登录。下文手工启动脚本用于 SSH 远端模式。
+
+Windows Store 版 Codex 的桌面扫描需要 Agent Bridge 桌面 `1.0.184` 或更新版本；只升级本插件不会替换旧桌面随包的扫描器。
 
 先完成[后台安装及环境检查](../../docs/手动安装与源码构建.md#方式一从-npm-安装已发布版本)，再在后台所在主机的 PowerShell 中按需运行。已有插件不重复安装，升级请用 ABWeb 的“插件设置”；需要配置时先填写配置再启动。
 
@@ -21,7 +23,7 @@ Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/chatgpt/start" -Method Post -Time
 
 ## 使用说明
 
-插件通过 SSH 本地转发和 CDP，向远程 Windows 上已登录的 ChatGPT 桌面端发送消息并读取回复。插件不会保存 ChatGPT 账号或密码。
+插件通过本机 CDP 或 SSH 本地转发，向已登录的 ChatGPT/Codex 桌面端发送消息并读取回复。支持中文发送控件、新会话首轮的正式身份确认，以及桌面重启后的同会话续聊。插件不会保存 ChatGPT 账号或密码。
 
 ## 远程桌面准备
 
