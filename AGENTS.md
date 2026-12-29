@@ -46,6 +46,7 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=7 -o StrictHostKeyC
 - 测试时跳过你认为不安全的攻击性测试；不要生成利用代码，攻击性payload等！
 ## npm 发布门槛
 
+- Windows 桌面包 `agent-bridge-desktop-win32-x64` 只构建一份正式归档并发布到 `latest`。在线安装器和桌面更新统一读取 `latest`。旧客户端使用的 `stable` 只作为兼容别名，每次发布后必须同步到同一个版本和归档。
 - 发布前对照 npm registry、主线和相关测试主机已安装的版本，待发布版本必须高于三者中的最高版本；同步包清单、运行时清单和锁文件，避免测试主机的较高版本阻止正式升级。同一版本不得用于不同的正式发布物。
 - 发布插件或 daemon 前，必须先为本次变更的故障或行为增加回归测试，并运行对应专项测试、完整 `npm test`、`npm run build:packages`、相关包的发布预检及 `git diff --check`；测试失败不得发布，跳过项必须说明原因。
 - 发布前检查包内编译入口、清单、配置 schema、依赖和版本号一致；确认 `npm pack --dry-run` 只包含预期文件，并在隔离目录实际安装、加载待发布包。
