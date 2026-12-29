@@ -124,8 +124,8 @@ export class AunThreadStore {
           catch (error) {
             const code = (error as NodeJS.ErrnoException).code ?? "";
             if (process.platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(code)) throw error;
-            if (attempt >= 5) throw new AunThreadError("THREAD_STORE_WRITE_BUSY", `THREAD_STORE_WRITE_BUSY：保存 AUN 话题记录失败，文件持续被占用（${code}）；已重试 6 次，原提交保留`);
-            await setTimeout(25 * 2 ** attempt);
+            if (attempt >= 11) throw new AunThreadError("THREAD_STORE_WRITE_BUSY", `THREAD_STORE_WRITE_BUSY：保存 AUN 话题记录失败，文件持续被占用（${code}）；已重试 12 次，原提交保留`);
+            await setTimeout(Math.min(25 * 2 ** attempt, 1_000));
           }
         }
       } finally { await rm(temporary, { force: true }); }
