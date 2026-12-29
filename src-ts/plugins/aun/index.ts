@@ -30,9 +30,9 @@ import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from
 import { aunLogId, AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
 import { AunCollaborationService, maskInvalidatedCollaborationResponse } from "./collaboration-service";
 import type { CollaborationSessionSnapshot } from "./collaboration-context";
-import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, OWNER_CONTACTS_PATH, readOwnerDirectory, readOwnerDirectorySnapshot, removeOwnerBridges, type OwnerDirectorySyncResult } from "./owner-directory";
+import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
-import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, usableBridgeContact, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
+import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
 import { bridgeAgentMdProfile, retiredBridgeAgentMdProfile } from "./bridge-agentmd";
 import { bridgeHelpReply } from "./bridge-help";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
@@ -178,7 +178,7 @@ const cliCommands = [
   { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "aba aun disable <aid> [--json]", examples: ["aba aun disable legacy_aid.agentid.cn"] },
   { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "aba aun enable <aid> [--json]", examples: ["aba aun enable old.agentid.cn"] },
   { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
-  { name: "bridge", summary: "维护联系人备注、定位桌面 Bridge 或清理 Owner 名录中的离线桥接", usage: AUN_BRIDGE_USAGE },
+  { name: "bridge", summary: "维护标准联系人备注路由，或精确定位桌面 Bridge", usage: AUN_BRIDGE_USAGE },
   { name: "message", summary: "通过本工程 AUN 身份发送或查询已落账消息", usage: AUN_MESSAGE_USAGE },
   { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "aba aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
@@ -2771,10 +2771,9 @@ export class AunPlugin implements Plugin {
     }
     if (command === "disable" && args.length === 1) {
       const [aid] = args;
-      if (aid === "--help" || aid === "help") return { message: cliCommands.find(item => item.name === "disable")!.usage };
       // 禁用只做长度与字符层面的基本校验：历史上登记过的非法 AID 也必须能被禁用，
       // 否则收紧规则后这些身份将无法通过任何入口解除关联。
-      if (!aid || aid.startsWith("-") || /[\s\x00-\x1f\x7f]/.test(aid)) throw new AunCommandError("AID 格式无效");
+      if (!aid || /[\s\x00-\x1f\x7f]/.test(aid)) throw new AunCommandError("AID 格式无效");
       return { message: await this.disableAid(aid), data: { aid, disabled: true } };
     }
     if (command === "enable" && args.length === 1) {
@@ -2800,11 +2799,10 @@ export class AunPlugin implements Plugin {
     };
     guard();
     if (!this.store) throw new AunFsError("AUN_NOT_READY", "AUN 身份存储尚未就绪，请先启动 AUN 插件");
-    const selfVerified = await readAunOwnership(this.store, ownerConnection, query.selfAid);
-    const ownerAid = selfVerified.ownership.status === "consensus" ? selfVerified.ownership.owner_aid
-      : ["human", "agent"].includes(selfVerified.type) && ["unbound", "not_applicable"].includes(selfVerified.ownership.status) && !selfVerified.declaredOwner ? query.selfAid : undefined;
-    guard();
     if (query.action === "register") {
+      const current = await readAunOwnership(this.store, ownerConnection, query.selfAid);
+      const ownerAid = current.ownership.status === "consensus" ? current.ownership.owner_aid
+        : ["human", "agent"].includes(current.type) && ["unbound", "not_applicable"].includes(current.ownership.status) && !current.declaredOwner ? query.selfAid : undefined;
       if (ownerAid !== query.selfAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "只有当前 Owner AID 可登记 Bridge 联系人备注");
       const verify = async (contact: Record<string, any>) => {
         guard();
@@ -2816,8 +2814,11 @@ export class AunPlugin implements Plugin {
       const data = await addOwnerBridgeRemark(ownerConnection.storage, query.aid!, ownerAid, query.alias!, verify);
       return { message: "Bridge 已验签；Owner 联系人描述和主机备注已同步，没有创建管家绑定或修改访问权限", data };
     }
+    const selfVerified = await readAunOwnership(this.store, ownerConnection, query.selfAid);
+    const ownerAid = selfVerified.ownership.status === "consensus" ? selfVerified.ownership.owner_aid
+      : ["human", "agent"].includes(selfVerified.type) && ["unbound", "not_applicable"].includes(selfVerified.ownership.status) && !selfVerified.declaredOwner ? query.selfAid : undefined;
     if (!ownerAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "本端的 Owner 归属尚未确认");
-    if (query.action === "cleanup") return this.cleanupBridges(ownerConnection, query.selfAid, ownerAid, query.remove!, guard);
+    guard();
     const directory = await readOwnerDirectory(ownerConnection.storage, ownerAid);
     const entry = resolveBridgeDirectory(directory, ownerAid, query.hostAlias!);
     let verified;
@@ -2834,52 +2835,6 @@ export class AunPlugin implements Plugin {
     if (latestEntry.aid !== entry.aid || latestEntry.name !== entry.name || latestEntry.remark !== entry.remark || latestEntry.description !== entry.description) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Bridge 联系人资料已变化，请重新解析当前路由");
     guard();
     return { message: `Bridge 路由已解析：${entry.aid}`, data: { ...bridgeResolutionData(latest, entry.aid, ownerAid, query.hostAlias!), bridge: latestEntry } };
-  }
-
-  private async cleanupBridges(client: AunConnection["client"], selfAid: string, ownerAid: string, remove: string[], guard: () => void) {
-    const snapshot = await readOwnerDirectorySnapshot(client.storage!, ownerAid);
-    const { directory, version } = snapshot;
-    const blocked = new Set(directory.blocked_aids.map((item: { target_id: string }) => item.target_id));
-    const aids: string[] = directory.entries
-      .filter((entry: { aid: string }) => entry.aid.startsWith("bridge") && usableBridgeContact(entry, ownerAid, blocked))
-      .map((entry: { aid: string }) => entry.aid);
-    const access = await client.call("storage.check_access", {
-      owner_aid: ownerAid, bucket: "default", path: OWNER_CONTACTS_PATH.slice(1), operation: "write",
-    }) as { allowed?: boolean; reason?: string };
-    const canWrite = access?.allowed === true;
-    const protectedAids = new Set([selfAid, ownerAid, directory.personal_assistant?.aid]);
-    for (const record of await this.bridgeBindings?.list() ?? []) {
-      if (["created", "pending", "applying", "bound"].includes(record.state)) protectedAids.add(record.bridgeAid);
-    }
-    const isProtected = (aid: string) => protectedAids.has(aid) || this.bindings[aid] || this.clients.has(aid)
-      || this.ownerClients.has(aid) || this.bindingAids.has(aid) || this.unbindingAids.has(aid);
-    const status = aids.length ? await client.call("message.query_online", { aids }) as { online?: Record<string, boolean> } : undefined;
-    const bridges = aids.map(aid => {
-      const online = status?.online?.[aid];
-      return { aid, online: typeof online === "boolean" ? online : null, protected: Boolean(isProtected(aid)) };
-    });
-    const eligible = bridges.filter(item => item.online === false && !item.protected).map(item => item.aid);
-    const data = { selfAid, ownerAid, version, bridges, eligible, canWrite, reason: access?.reason, removed: [] as string[] };
-    guard();
-    if (!remove.length) {
-      const rows = bridges.map(item => `${item.aid} ${item.online === true ? "在线" : item.online === false ? "离线" : "状态未知"}${item.protected ? "（保留）" : ""}`);
-      return { message: [`Owner ${ownerAid} 名录第 ${version} 版，${canWrite ? "可写" : "无写权限"}`, ...rows].join("\n"), data };
-    }
-    if (remove.some(aid => !eligible.includes(aid))) throw new AunCommandError("指定 Bridge 未确认离线、仍有关联或不属于当前 Owner，已取消整批移除", 409, data);
-    if (!canWrite) throw new AunCommandError(`当前身份无权修改 ${ownerAid} 的名录，请使用有写权限的 Owner 身份或在 Owner 的联系人中删除`, 403, data);
-    await Promise.all(remove.map(async aid => {
-      const verified = await readAunOwnership(this.store!, client, aid);
-      if (verified.type !== "agent" || verified.ownership.status !== "consensus" || verified.ownership.lock !== "locked" || verified.ownership.owner_aid !== ownerAid) {
-        throw new AunCommandError(`无法确认 ${aid} 的当前归属，已取消整批移除`, 409, data);
-      }
-    }));
-    const latest = await client.call("message.query_online", { aids: remove }) as { online?: Record<string, boolean> };
-    guard();
-    if (this.bridgeBindingUnavailable || remove.some(aid => latest?.online?.[aid] !== false || isProtected(aid))) {
-      throw new AunCommandError("桥接状态或关联已变化，请重新核对", 409, data);
-    }
-    const newVersion = await removeOwnerBridges(client.storage!, ownerAid, snapshot, remove);
-    return { message: `已从 ${ownerAid} 的共享名录移除 ${remove.join("、")}，回读确认第 ${newVersion} 版`, data: { ...data, version: newVersion, removed: remove } };
   }
 
   private async directoryCommand(args: string[]): Promise<{ message: string; data?: unknown }> {
