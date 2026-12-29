@@ -12,11 +12,45 @@
 
 “巡检历史”复用已保存的 JSON 记录，按开始时间从新到旧分页，每页 20 批，显示全部六种状态的数量和批次级错误。“查看详情”展示每个目标的问题、预期、实际回复、错误、AID、消息批次号和话题编号，可复制全部，也可打开原始报告。“打开日志目录”打开当前状态目录对应的巡检根目录；“刷新结果”同时刷新最近结果与当前历史页，查询失败保留已显示内容。缺失或损坏的报告仍在列表显示明确错误，不删除原文件。
 
-Agent 可以通过当前桌面实际使用的维护入口离线读取同一份历史。以下命令的标准输入为 JSON，输出沿用版本化桌面协议；应同时核对退出码为 0 和 `ok=true`，结果位于 `data`。桌面更新后优先使用该桌面相邻的 `maintenance/entry.js`，并通过 `AGENT_BRIDGE_INSTALL_ROOT` 保留原安装根；不要固定调用旧安装的 `node/entry.js`。
+### 供其他 Agent 使用的命令行
 
-```sh
-echo '{"page":1}' | node <当前维护入口> desktop inspection-list
-echo '{"runId":"既有批次的 UUID"}' | node <当前维护入口> desktop inspection-read
+能在安装 Agent Bridge 的 Windows 主机上以桌面用户身份执行命令的 Agent，可以直接调用桌面使用的维护 CLI。启动巡检需要后台在线。查询状态、列表和报告可以离线执行。远程 Agent 可通过已授权的 SSH 执行相同命令。
+
+以下 PowerShell 示例中的 `$installRoot` 是原安装根目录，`$desktopExe` 是当前使用的桌面程序完整路径。若后台使用了自定义 `AGENT_BRIDGE_STATE_DIR`，调用时也使用同一目录，确保与桌面读取相同的关联和报告。
+
+```powershell
+$env:AGENT_BRIDGE_INSTALL_ROOT = $installRoot
+$node = Join-Path $installRoot 'runtime\node.exe'
+$env:NODE_PATH = Join-Path $installRoot 'node_modules'
+$entry = Join-Path (Split-Path -Parent $desktopExe) 'maintenance\entry.js'
+if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) {
+    $entry = Join-Path $installRoot 'node\entry.js'
+}
+
+function Invoke-BridgeDesktop($operation, $json = '{}') {
+    $response = $json | & $node $entry desktop $operation | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $response.protocolVersion -ne 1 -or $response.ok -ne $true) {
+        throw "维护命令 $operation 失败：$($response.message)"
+    }
+    $response.data
+}
+```
+
+全量巡检先从 `chat-list` 取出当前已关联的 AID，再显式传入 `aids`。该列表已排除桥接自身和管理员，包含已关联的个人助理。省略 `aids` 会沿用已保存的名单，无保存名单时默认跳过个人助理。
+
+```powershell
+$aids = @((Invoke-BridgeDesktop chat-list).agents | ForEach-Object { $_.aid })
+if ($aids.Count -eq 0) { throw '当前没有关联的巡检目标。' }
+$batch = Invoke-BridgeDesktop inspection-run (@{ aids = $aids } | ConvertTo-Json -Compress)
+$runId = $batch.report.runId
+```
+
+`inspection-run` 启动后台批次并返回 `data.report.runId`。已有批次运行时会拒绝再次启动。调用方可以用 `inspection-status` 刷新运行状态，并用 `inspection-read` 按原批次号查询，直到 `report.finishedAt` 有值。最终查看 `report.error` 和各个 `report.agents[].status`，其中 `passed` 表示该目标通过。
+
+```powershell
+Invoke-BridgeDesktop inspection-status
+Invoke-BridgeDesktop inspection-list '{"page":1}'
+Invoke-BridgeDesktop inspection-read (@{ runId = $runId } | ConvertTo-Json -Compress)
 ```
 
 历史查询不读取巡检配置、不依赖 daemon 在线、不发送消息，也不领取或重启批次。详情输出原始 `report.json`、worker 日志及启动、退出回执路径；预览有截断时标明，完整内容仍保存在原文件。记录属于当前用户和后台状态目录，不聚合其它安装实例。本机 10:15 自动修复任务的阶段日志仍在本机 `~/.agent-bridge/daily-repair-loop/days/`，与 `.246` 桌面巡检历史分别保存。
