@@ -75,7 +75,7 @@
     "@larksuiteoapi/node-sdk": "1.74.0"
   },
   "dependencies": {
-    "@agentunion/fastaun": "0.5.47",
+    "@agentunion/fastaun": "0.5.57",
     "ajv": "^8.20.0",
     "qrcode": "^1.5.4",
     "semver": "^7.8.5",
