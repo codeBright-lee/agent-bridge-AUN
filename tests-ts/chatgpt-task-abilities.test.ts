@@ -243,7 +243,7 @@ test("ChatGPT CDP 空白首轮只接受本轮用户和助理标记证明的身�
     const assistants = scenario === "provisional-ambiguous" ? [reply, otherReply] : [reply];
     const nodes = <T>(items: T[]) => Object.assign(items, { item: (index: number) => items[index] });
     const modern = scenario === "modern" || isProvisional;
-    const turn = { getAttribute: (name: string) => name === (modern ? "data-content-search-turn-key" : "data-chatgpt-conversation-turn-id") ? "new-turn" : null, querySelectorAll: (selector: string) => selector === "[data-user-message-bubble]" ? nodes([user]) : selector.includes("assistant") ? nodes(scenario === "provisional-unrelated" && selector.includes("assistant-message") ? [] : assistants) : nodes([]) };
+    const turn = { getAttribute: (name: string) => name === (modern ? "data-content-search-turn-key" : "data-chatgpt-conversation-turn-id") ? "new-turn" : null, querySelectorAll: (selector: string) => selector === "[data-user-message-bubble]" ? nodes([user]) : selector.includes("data-message-author-role") && scenario === "provisional" ? nodes([{ innerText: "ChatGPT 说：\n\n真实回复\n\n17:20" }]) : selector.includes("assistant") ? nodes(scenario === "provisional-unrelated" && selector.includes("assistant-message") ? [] : assistants) : nodes([]) };
     const button = { disabled: false, click: () => { for (const listener of [...listeners]) listener(); sent = true; selected = scenario === "early" ? unrelated : isProvisional ? provisional : original; editor.innerText = ""; } };
     let switches = 0;
     const sidebarItem = { getAttribute: (name: string) => name.endsWith("host-id") ? selected?.host : name.endsWith("thread-id") ? selected?.id : selected?.title, click: () => { switches++; } };

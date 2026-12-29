@@ -237,7 +237,7 @@ export class AutomaticSetup {
       return (await this.api.command<any>(["ownership", aid])).data;
     }
   }
-  private async testDesktop(state: Progress, id: string, label: string, file: string, connectionVerified = false): Promise<string> {
+  private async testDesktop(state: Progress, id: string, label: string, file: string, connectionVerified = false, retryFailed = false): Promise<string> {
     const entry = state.agents[id], aid = entry.aid!;
     const current = await this.identities(`测试 ${id} 前核验`);
     if (current.bindings?.[aid] !== id) throw new Error("测试前桌面关联已改变，未发送消息。");
@@ -248,6 +248,17 @@ export class AutomaticSetup {
     if (check && check.reply === check.token) return check.reply;
     this.ui.progress({ id, label, status: "running", detail: `${state.bridgeAid} → ${aid}；正在发送或查询测试消息，等待桌面 Agent 回复。` });
     let record: any;
+    if (retryFailed && check?.requestId) {
+      record = (await this.api.command<any>(["message", "query", check.requestId, "--self", check.selfAid, "--to", aid])).data?.record;
+      if (!record || record.selfAid !== check.selfAid || record.peerAid !== aid || record.requestId !== check.requestId || record.payload?.thread_id !== check.threadId) throw new Error("原测试消息身份、请求号或话题不一致，未开始新测试。");
+      if (record.status === "failed") {
+        const archive = join(this.context.state, "installer-message-tests", `${id}-${randomUUID()}.json`);
+        await saveJson(archive, { ...check, aid, status: "failed" });
+        this.log.write(`用户重新测试 ${id}：原请求 ${check.requestId} 已明确失败，凭证已保存至 ${archive}；本次建立独立新请求。`);
+        delete entry.messageTest; check = undefined; record = undefined;
+        await saveJson(file, state);
+      }
+    }
     if (!check) {
       const first = randomUUID().replace(/-/g, ""), second = randomUUID().replace(/-/g, "");
       check = entry.messageTest = { selfAid: state.bridgeAid, threadId: `thread-${Date.now()}-${first.slice(0, 4)}-${second.slice(0, 4)}`, token: `安装测试通过-${randomUUID().replace(/-/g, "").slice(0, 12)}`, bindingTime };
@@ -372,7 +383,7 @@ export class AutomaticSetup {
     const health = await this.api.request<any>(`/api/plugins/${id}/health`);
     if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
       throw new Error(`${id} 的桌面连接未就绪，本次未发送连通性消息；请先执行“重启并连接”。`);
-    const reply = await this.testDesktop(state, id, plugin.displayName ?? id, file, true);
+    const reply = await this.testDesktop(state, id, plugin.displayName ?? id, file, true, true);
     this.ui.progress({ id, label: plugin.displayName ?? id, status: "done", detail: `${aid}；连通性消息测试通过，回复：${reply}` });
     return { pluginId: id, aid, reply };
   }

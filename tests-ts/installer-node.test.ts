@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -493,6 +493,46 @@ test("桌面页连通性测试复用当前绑定，单独发送一次消息", as
     assert.equal(api.messages[0].record.peerAid, aid);
     assert.ok(api.bindings[aid], "测试不得改动原关联");
   } finally { await f.close(); }
+});
+
+test("桌面明确重试失败的消息测试时保留旧凭证并发送新请求，未知请求只查询", async () => {
+  for (const status of ["failed", "pending", "unknown"]) {
+    const f = await fixture(), api = new FakeApi(), aid = "qw12345.agentid.cn";
+    const bridgeAid = "bridge.agentid.cn", original = { selfAid: bridgeAid, threadId: "thread-1798530671885-72ce-0d79", token: "安装测试通过-165b1127b407", requestId: "task-failed" };
+    api.owners.set(bridgeAid, bridgeAid); api.bindings[bridgeAid] = "manager";
+    api.owners.set(aid, bridgeAid); api.bindings[aid] = "qwenwork";
+    await saveJson(join(f.context.state, "installer-onboarding.json"), { schemaVersion: 1, bridgeAid, ownerAid: bridgeAid, agents: { qwenwork: { aid, status: "bound", messageTest: original } }, completed: false });
+    const command = api.command.bind(api);
+    let queries = 0;
+    api.command = async <T = any>(argv: string[]): Promise<T> => {
+      if (argv[0] === "message" && argv[1] === "query" && argv[2] === original.requestId) {
+        queries++;
+        if (status !== "failed") throw new Error("原请求仍在等待，仅核对原记录");
+        return { data: { record: { selfAid: bridgeAid, peerAid: aid, requestId: original.requestId, status, payload: { thread_id: original.threadId } } } } as T;
+      }
+      return command<T>(argv);
+    };
+    try {
+      const service = desktopService(f, api);
+      if (status === "failed") {
+        await service.work("agent-test", { pluginId: "qwenwork" }, f.ui);
+        const saved = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
+        assert.equal(api.messages.length, 1);
+        assert.notEqual(saved.agents.qwenwork.messageTest.requestId, original.requestId);
+        assert.notEqual(saved.agents.qwenwork.messageTest.threadId, original.threadId);
+        assert.equal(saved.agents.qwenwork.messageTest.reply, api.messages[0].token);
+        const archive = join(f.context.state, "installer-message-tests");
+        assert.deepEqual(await readJson(join(archive, (await readdir(archive))[0])), { ...original, aid, status: "failed" });
+        assert.match(await readFile(f.log.file, "utf8"), /task-failed/);
+      } else {
+        await assert.rejects(service.work("agent-test", { pluginId: "qwenwork" }, f.ui), /原请求仍在等待/);
+        assert.equal(api.messages.length, 0);
+        assert.deepEqual((await readJson<any>(join(f.context.state, "installer-onboarding.json"))).agents.qwenwork.messageTest, original);
+      }
+      assert.equal(queries, 1);
+      assert.equal(api.bindings[aid], "qwenwork");
+    } finally { await f.close(); }
+  }
 });
 
 test("桌面批量重连逐项执行，权限失败不丢失关联且继续其它客户端", async () => {

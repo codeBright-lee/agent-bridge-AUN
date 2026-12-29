@@ -577,10 +577,16 @@ export class ChatgptCdpClient implements ChatgptClient {
         const index = unit ? units.indexOf(unit) : -1;
         const replies = index < 0 ? [] : units.slice(index + 1).map(item => item.innerText.trim()).filter(Boolean);
         const legacyReplies = [...turn.querySelectorAll('[data-message-author-role="assistant"]')].map(item => item.innerText.trim()).filter(Boolean);
-        const reply = replies.at(-1) ?? legacyReplies.at(-1) ?? "";
+        const assistantNodes = [...turn.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
+        const assistantReplies = assistantNodes.filter(node => {
+          const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
+          return message && artifacts.some(item => item.conversationId === message.getAttribute('data-response-annotation-conversation') && item.messageId === message.getAttribute('data-response-annotation-target'))
+            && !node.closest('[data-message-author-role="tool"], [data-message-author-role="system"], [data-message-channel="analysis"], [data-message-channel="commentary"], [data-reasoning]');
+        }).map(node => node.innerText.trim()).filter(Boolean);
+        const reply = assistantReplies.at(-1) ?? replies.at(-1) ?? legacyReplies.at(-1) ?? "";
         const active = Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}));
         // Codex 侧栏可能保留临时 ID，只接受本轮新用户 turn 内唯一的新回复会话标记。
-        const turnArtifacts = [...turn.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].flatMap(node => {
+        const turnArtifacts = assistantNodes.flatMap(node => {
           const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
           const conversationId = message?.getAttribute('data-response-annotation-conversation');
           const messageId = message?.getAttribute('data-response-annotation-target');
