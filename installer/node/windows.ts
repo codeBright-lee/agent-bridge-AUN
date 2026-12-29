@@ -463,6 +463,15 @@ export class WindowsBridge {
       while (directory !== dirname(directory)) { if (product.pattern.test(basename(directory))) { roots.push(directory); break; } directory = dirname(directory); }
       roots.push(dirname(resolve(configured)));
     }
+    if (id === "chatgpt" && process.platform === "win32") {
+      // Store 应用不一定登记卸载项；只检查当前用户注册的桌面包，避开内部 CLI。
+      const script = "$ErrorActionPreference='Stop'; $paths=@(foreach ($package in (Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object { [version]$_.Version } -Descending)) { foreach ($name in @('ChatGPT.exe','Codex.exe')) { $path=Join-Path $package.InstallLocation ('app\\'+$name); if (Test-Path -LiteralPath $path -PathType Leaf) { $path } } }); ConvertTo-Json -Compress -InputObject $paths";
+      try {
+        const candidates: unknown = JSON.parse(await run(systemExe("WindowsPowerShell\\v1.0\\powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]));
+        if (!Array.isArray(candidates) || candidates.some(file => typeof file !== "string")) throw new Error("Codex Store 安装路径格式无效。");
+        for (const file of candidates) if (await isDesktopExecutable(file)) return file;
+      } catch (error) { this.log.write(`Codex Store 安装信息读取失败，继续检查其它安装位置：${String(error)}`); }
+    }
     const apps = JSON.parse(await run(this.nativeHost, ["applications"])) as Array<{ DisplayName?: string; InstallLocation?: string; DisplayIcon?: string }>;
     for (const app of apps) if (product.pattern.test(app.DisplayName ?? "")) {
       if (app.InstallLocation) roots.push(app.InstallLocation.replace(/^"|"$/g, ""));

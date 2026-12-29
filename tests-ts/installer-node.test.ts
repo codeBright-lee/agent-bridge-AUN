@@ -116,6 +116,36 @@ test("Codex 桌面发现排除同名 CLI，并修复原先误选的程序路径"
   } finally { await f.close(); }
 });
 
+test("Codex Store 安装无需卸载注册表即可发现，优先桌面入口并排除 CLI", async t => {
+  const f = await fixture();
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  try {
+    const directory = join(f.root, "WindowsApps", "OpenAI.Codex_26.1218.14179.0", "app");
+    const desktop = join(directory, "ChatGPT.exe"), cli = join(directory, "resources", "codex.exe");
+    const bytes = Buffer.alloc(256);
+    bytes.write("MZ"); bytes.writeUInt32LE(64, 60); bytes.write("PE\0\0", 64);
+    bytes.writeUInt16LE(0x20b, 88); bytes.writeUInt16LE(2, 156);
+    await mkdir(join(cli, ".."), { recursive: true });
+    await writeFile(desktop, bytes);
+    bytes.writeUInt16LE(3, 156); await writeFile(cli, bytes);
+    t.mock.method(common, "run", async (file: string, args: string[]) => {
+      if (file === f.context.host) { assert.deepEqual(args, ["applications"]); return "[]"; }
+      assert.match(file, /powershell\.exe$/i);
+      const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+      assert.match(script, /Get-AppxPackage/);
+      return JSON.stringify([desktop, cli]);
+    });
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const bridge = new WindowsBridge(f.context, f.log);
+    assert.equal(await bridge.findExecutable("chatgpt"), desktop);
+    await rm(desktop);
+    assert.equal(await bridge.findExecutable("chatgpt"), undefined, "失效 Store 桌面入口不能回退到 CLI");
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    await f.close();
+  }
+});
+
 test("安装初始化显示后台返回的实际端口，不使用配置端口代替", async () => {
   const f = await fixture();
   const api: Api = {
