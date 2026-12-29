@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SetupStep, Wizard } from "./automatic";
@@ -208,7 +208,17 @@ export class DesktopTasks {
     const controller = new AbortController(), cancellation = join(directory, "cancel");
     const persist = () => {
       const file = join(directory, "status.json"), temporary = file + "." + process.pid + ".new";
-      writeFileSync(temporary, JSON.stringify(record)); renameSync(temporary, file);
+      try {
+        writeFileSync(temporary, JSON.stringify(record));
+        // Windows 轮询或安全扫描可能短暂占用状态文件，只重试替换，不重做业务。
+        for (let attempt = 0; ; attempt++) {
+          try { renameSync(temporary, file); break; }
+          catch (error) {
+            if (attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * 2 ** attempt);
+          }
+        }
+      } finally { rmSync(temporary, { force: true }); }
     };
     const checkCancel = () => {
       // 后台切换和回滚必须完整执行，setup 在整段安装结束后接受取消。
@@ -231,9 +241,9 @@ export class DesktopTasks {
       async ask(_message, initial) { return initial ?? ""; },
       async identity(initial) { return { bridgeAid: initial.bridgeAid, ownerAid: initial.ownerAid }; },
     };
-    persist();
     const timer = setInterval(checkCancel, 200);
     try {
+      persist();
       if (existsSync(cancellation)) throw new Error("任务已取消。");
       checkCancel();
       const result = await operation(request.operation, request.input, wizard);
@@ -247,7 +257,11 @@ export class DesktopTasks {
       record.task.error = error instanceof Error ? error.message : String(error); record.task.message = record.task.error;
       appendEvent(record.task, record.task.status === "failed" ? "error" : "info", record.task.message);
       this.log.error(error);
-    } finally { clearInterval(timer); persist(); await rm(claim, { force: true }); await this.release(id); }
+    } finally {
+      clearInterval(timer);
+      try { persist(); }
+      finally { try { await rm(claim, { force: true }); } finally { await this.release(id); } }
+    }
   }
 }
 export async function desktopWorker(context: Paths, id: string): Promise<void> {

@@ -654,6 +654,35 @@ test("桌面绑定后通过管理员 AID 发送测试，必须收到原请求的
   } finally { await f.close(); }
 });
 
+for (const mode of ["分片完成", "分片尚未完成", "混入其它请求", "重复分片"] as const) test(`安装消息测试${mode}时仅核验原请求的完整回复`, async t => {
+  const f = await fixture(), api = new FakeApi(), command = api.command.bind(api);
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  api.command = async <T = any>(argv: string[]): Promise<T> => {
+    const result: any = await command(argv);
+    if (argv[0] === "message") {
+      const record = result.data.record, token = api.messages[0].token;
+      const payload = (text: string, chunk_id: string, reply_state: string) => ({ type: "text", role: "reply", thread_id: record.payload.thread_id, request_id: record.requestId, text, chunk_id, reply_state });
+      const first = { payload: payload(token.slice(0, 2), "chunk-1", "streaming") };
+      record.replies = [first, ...(mode === "重复分片" ? [structuredClone(first)] : []), { payload: payload(token.slice(2), "chunk-2", "streaming") }];
+      if (mode === "混入其它请求") record.replies[1].payload.request_id = "other-request";
+      record.response = payload("", "chunk-3", "completed");
+      if (mode === "分片尚未完成") delete record.response;
+      record.status = mode === "分片尚未完成" ? "pending" : "completed";
+      if (argv[1] === "query") now += 180_001;
+    }
+    return result;
+  };
+  try {
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async id => id === "workbuddy" ? "客户端.exe" : undefined, { selectedAgentIds: ["workbuddy"] });
+    const result = await setup.run(), complete = mode === "分片完成" || mode === "重复分片";
+    assert.equal(result.completed, complete);
+    assert.equal(result.agents.workbuddy.messageTest?.reply, complete ? api.messages[0].token : undefined);
+    assert.equal(api.messages.length, 1);
+    if (complete) { assert.equal((await setup.run()).completed, true); assert.equal(api.messages.length, 1, "验收恢复不重复发消息"); }
+  } finally { await f.close(); }
+});
+
 test("桌面按显式选择范围配置，不触碰未选择的客户端", async () => {
   const f = await fixture(), api = new FakeApi();
   try {

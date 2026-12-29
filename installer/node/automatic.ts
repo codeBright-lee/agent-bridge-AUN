@@ -273,11 +273,20 @@ export class AutomaticSetup {
       this.ui.signal.throwIfAborted();
       if (!record) record = (await this.api.command<any>(["message", "query", check.requestId!, "--self", check.selfAid, "--to", aid])).data?.record;
       if (!record || record.selfAid !== check.selfAid || record.peerAid !== aid || record.requestId !== check.requestId || record.payload?.thread_id !== check.threadId) throw new Error("测试消息身份、请求号或话题不一致，未确认连通。");
-      const replies = [...(Array.isArray(record.replies) ? record.replies.map((item: any) => item?.payload) : []), record.response];
-      for (const reply of replies) {
-        if (reply?.type !== "text" || reply.thread_id !== check.threadId || reply.request_id !== check.requestId || typeof reply.text !== "string") continue;
-        lastReply = reply.text.trim().slice(0, 500);
-        if (reply.text.trim() !== check.token) continue;
+      const replies = [...(Array.isArray(record.replies) ? record.replies.map((item: any) => item?.payload) : []), record.response]
+        .filter(reply => reply?.type === "text" && reply.thread_id === check.threadId && reply.request_id === check.requestId && typeof reply.text === "string" && (reply.role === undefined || reply.role === "reply"));
+      const candidates = replies.filter(reply => reply.reply_state === undefined || reply.reply_state === "completed").map(reply => reply.text);
+      if (record.status === "completed" && replies.some(reply => reply.reply_state === "completed")) {
+        const seen = new Set<string>();
+        // 流式回复按原请求拼接并按 chunk_id 去重，空完成帧只作为结束凭证。
+        candidates.push(replies.filter(reply => {
+          if (!["streaming", "completed"].includes(reply.reply_state) || typeof reply.chunk_id !== "string" || !reply.chunk_id || seen.has(reply.chunk_id)) return false;
+          seen.add(reply.chunk_id); return true;
+        }).map(reply => reply.text).join(""));
+      }
+      for (const text of candidates) {
+        lastReply = text.trim().slice(0, 500) || lastReply;
+        if (text.trim() !== check.token) continue;
         const actual = await this.identities(`测试 ${id} 后核验`);
         if (actual.bindings?.[aid] !== id || actual.bindingTimes?.[aid] !== bindingTime) throw new Error("测试期间桌面关联已改变，原回复不作为当前测试结果。");
         check.reply = check.token; await saveJson(file, state);

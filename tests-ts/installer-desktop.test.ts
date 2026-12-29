@@ -163,6 +163,45 @@ test("任务持久化步骤结果并互斥，取消不会强杀安装切换", as
     assert.equal((await tasks.latest())?.id, second.id);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+for (const failure of ["短暂占用", "持续占用", "非占用错误"] as const) test(`桌面任务状态${failure}时不重复业务且释放领取记录与维护锁`, async t => {
+  const { DesktopTasks } = await import("../installer/node/desktop-tasks");
+  const { Journal, readJson } = await import("../installer/node/common");
+  const fs: typeof import("node:fs") = require("node:fs");
+  const root = await mkdtemp(join(process.env.TMPDIR!, "desktop-status-busy-"));
+  try {
+    const context = await fixturePaths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), TMPDIR: root });
+    const tasks = new DesktopTasks(context, new Journal(context), async () => {}), task = await tasks.start("agent-test", { pluginId: "workbuddy" });
+    const directory = tasks.directory(task.id), status = join(directory, "status.json"), rename = fs.renameSync;
+    let failures = 0, business = 0;
+    t.mock.method(Atomics, "wait", () => "timed-out" as const);
+    const mocked = t.mock.method(fs, "renameSync", (...args: Parameters<typeof fs.renameSync>) => {
+      if (String(args[1]) === status && (failure === "短暂占用" ? failures < 2 : business > 0)) {
+        failures++; throw Object.assign(new Error("模拟状态替换失败"), { code: failure === "非占用错误" ? "EIO" : "EPERM" });
+      }
+      return rename(...args);
+    });
+    const work = tasks.work(task.id, async (_operation, _input, ui) => {
+      business++;
+      ui.progress({ id: "workbuddy", label: "WorkBuddy", status: "done", detail: "已收到原消息回复" });
+      return { message: "消息测试通过" };
+    });
+    if (failure === "短暂占用") {
+      await work;
+      assert.equal((await tasks.get(task.id)).status, "completed");
+      assert.equal((await readJson<any>(join(directory, "result.json"))).message, "消息测试通过");
+      assert.equal(failures, 2);
+    } else {
+      await assert.rejects(work, /模拟状态替换失败/);
+      if (failure === "非占用错误") assert.equal(failures, 2, "业务中的进度写入及最终写入各失败一次，不重试其它错误");
+      else assert.ok(failures <= 12, "持续占用必须有界退出");
+    }
+    mocked.mock.restore();
+    assert.equal(business, 1, "保存状态重试不能重复执行消息测试");
+    assert.equal(fs.existsSync(join(directory, "worker.claim")), false);
+    assert.equal(fs.existsSync(tasks.lockDirectory), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("任务目录按安装与状态隔离，死亡进程锁可恢复", async () => {
   const { DesktopTasks } = await import("../installer/node/desktop-tasks");
   const { Journal, paths, readJson, saveJson } = await import("../installer/node/common");
