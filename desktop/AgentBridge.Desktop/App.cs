@@ -51,7 +51,7 @@ public sealed class App : Application
             Item("在浏览器中打开 ABWeb", window.OpenWeb);
             Item("关于 Agent Bridge 桌面…", () => { Show(); window.ShowAbout(); });
             Separator();
-            Item("退出桌面（后台继续运行）", Exit);
+            Item("关闭托盘（后台会自动恢复）", Exit);
             Item("停止后台并退出", async () => { if (await window.ControlAsync("stop")) Exit(); });
             using var image = new MemoryStream();
             using (var resource = AssetLoader.Open(new Uri("avares://agent-bridge-desktop/Assets/agent-bridge-tray.png"))) resource.CopyTo(image);

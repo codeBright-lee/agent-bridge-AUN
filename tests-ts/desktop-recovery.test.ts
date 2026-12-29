@@ -5,6 +5,23 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { desktopRecoveryFile, recoverDesktop } from "../installer/node/desktop-recovery";
 
+test("没有恢复记录时由后台启动标准安装的托盘桌面", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ab-desktop-start-"));
+  try {
+    const executable = join(root, "desktop", "agent-bridge-desktop.exe");
+    await mkdir(dirname(executable), { recursive: true });
+    await writeFile(executable, "测试文件");
+    const launches: Array<[string, string | undefined]> = [];
+    await recoverDesktop(root, root, "", async () => { throw new Error("没有恢复记录时不检查旧 PID"); },
+      async (file, token) => { launches.push([file, token]); });
+    assert.deepEqual(launches, [[executable, undefined]]);
+    await rm(executable);
+    await recoverDesktop(root, root, "", async () => { throw new Error("没有恢复记录时不检查旧 PID"); },
+      async (file, token) => { launches.push([file, token]); });
+    assert.equal(launches.length, 1, "没有桌面载荷时保持后台可用且不启动空进程");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("后台只恢复同一登录会话中已异常退出的桌面", async t => {
   const root = await mkdtemp(join(tmpdir(), "ab-desktop-recovery-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -16,14 +33,13 @@ test("后台只恢复同一登录会话中已异常退出的桌面", async t => 
   const record = { pid: 123, started: "134000000000000000", session: 2, executable, token: "a".repeat(32) };
   let inspection = { session: 2, started: record.started };
   let duringCheck: (() => Promise<void>) | undefined;
-  const launches: Array<[string, string]> = [];
+  const launches: Array<[string, string | undefined]> = [];
   const recover = () => recoverDesktop(root, root, "", async pid => {
     assert.equal(pid, record.pid);
     await duringCheck?.();
     return inspection;
   }, async (file, token) => { launches.push([file, token]); });
 
-  await recover();
   await writeFile(marker, JSON.stringify(record));
   await recover();
   inspection = { session: 3, started: "" };

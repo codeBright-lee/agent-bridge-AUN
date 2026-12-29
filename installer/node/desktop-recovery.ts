@@ -18,14 +18,19 @@ export function desktopRecoveryFile(installRoot: string, local: string, stateOve
 
 export async function recoverDesktop(installRoot: string, local: string, stateOverride: string,
   inspect: (pid: number) => Promise<{ session: number; started: string }>,
-  launch: (executable: string, token: string) => Promise<void>): Promise<void> {
+  launch: (executable: string, token?: string) => Promise<void>): Promise<void> {
   const file = desktopRecoveryFile(installRoot, local, stateOverride);
   const read = () => readFile(file, "utf8").catch(error => {
     if (error.code === "ENOENT") return undefined;
     throw error;
   });
   const data = await read();
-  if (!data) return;
+  if (!data) {
+    const executable = resolve(join(installRoot, "desktop", "agent-bridge-desktop.exe"));
+    const actual = await realpath(executable).catch(error => { if (error.code !== "ENOENT") throw error; });
+    if (actual && relative(actual, executable) === "" && (await stat(actual)).isFile()) await launch(executable);
+    return;
+  }
   let record: DesktopRecord;
   try { record = JSON.parse(data) as DesktopRecord; }
   catch { return; }
@@ -64,10 +69,11 @@ export async function recoverDesktopInSession(context: Paths, report: (message: 
     const runtimeRoot = isAbsolute(runtime) ? runtime : join(installRoot, "dotnet-runtime");
     const env: NodeJS.ProcessEnv = { ...process.env, DOTNET_ROOT: runtimeRoot, DOTNET_ROOT_X64: runtimeRoot };
     delete env.AGENT_BRIDGE_TOKEN;
-    const child = spawn(executable, ["--install-root", installRoot, "--tray", "--recover-desktop", token],
+    const args = ["--install-root", installRoot, "--tray", ...(token ? ["--recover-desktop", token] : [])];
+    const child = spawn(executable, args,
       { cwd: installRoot, env, detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
     await new Promise<void>((ok, fail) => { child.once("spawn", ok); child.once("error", fail); });
-    report("桌面进程已结束，已请求启动托盘，PID=" + child.pid);
+    report("已请求启动 Agent Bridge 桌面托盘，PID=" + child.pid);
   });
 }
