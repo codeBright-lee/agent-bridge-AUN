@@ -607,8 +607,8 @@ test("ChatGPT 折叠长用户消息只按正文确认提交，忽略展开控件
   const scope = { document: {
     querySelector: () => null,
     querySelectorAll: (selector: string) => {
-      if (selector === '[data-user-message-bubble]') return [bubble];
-      if (selector === '[data-markdown-text-style="assistant-message"]') return [{
+      if (selector.includes('[data-user-message-bubble]')) return [bubble];
+      if (selector.includes('[data-markdown-text-style="assistant-message"]')) return [{
         innerText: "本轮完成",
         closest: () => ({ getAttribute: (key: string) => key.endsWith("conversation") ? "01a1590b-7a2a-7022-981c-34668be9ad8e" : "new" }),
         querySelector: () => ({}),

@@ -61,6 +61,31 @@ test("ChatGPT 布局只读检查保留草稿、生成状态和原生侧栏身份
   }
 });
 
+test("Codex 首页保留隐藏旧会话时只探测当前控件并确认空白任务", async () => {
+  const client = new ChatgptCdpClient() as any;
+  const hidden = { innerText: "旧会话草稿", getClientRects: () => [], closest: () => null };
+  const editor = { innerText: "", getClientRects: () => [{}], closest: () => null };
+  const send = { getClientRects: () => [{}], closest: () => null };
+  const document = {
+    querySelectorAll: (selector: string) => {
+      const current = selector.includes('[style*="display: none"]');
+      if (selector.includes("contenteditable") || selector.includes("current-editor")) return current ? [editor] : [hidden, editor];
+      if (selector.includes("Send")) return current ? [send] : [hidden, send];
+      if (selector.includes("conversation-turn") || selector.includes("data-content-search-turn-key")) return current ? [] : [hidden];
+      return [];
+    },
+    querySelector: (selector: string) => document.querySelectorAll(selector)[0] ?? null,
+    addEventListener() {}, removeEventListener() {},
+  };
+  client.connected = () => true;
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document, getComputedStyle: () => ({ visibility: "visible" }) });
+  assert.equal((await client.probeLayout(profile, "chat")).ok, true);
+  assert.ok(await client.blankTaskToken());
+  editor.innerText = "当前用户草稿";
+  assert.equal((await client.probeLayout(profile, "chat")).ok, false);
+  assert.equal(await client.blankTaskToken(), undefined);
+});
+
 test("ChatGPT 切换前后使用同一布局，切换后不符时不登记验收也不发送", async () => {
   for (const changed of [false, true]) {
     const plugin = new ChatgptPlugin() as any;

@@ -28,8 +28,9 @@ export function buildControlSelector(control: LayoutControl): string {
 }
 
 /** 仅生成定位和可见性探测表达式，不包含点击、输入、提交或其它副作用。 */
-export function buildControlProbeExpression(control: LayoutControl): string {
-  const selector = JSON.stringify(buildControlSelector(control));
+export function buildControlProbeExpression(control: LayoutControl, scopedSelector?: string): string {
+  const validatedSelector = buildControlSelector(control);
+  const selector = JSON.stringify(scopedSelector ?? validatedSelector);
   return `(() => { const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"],[inert]'); const matches = [...document.querySelectorAll(${selector})]; return { matches: matches.length, visible: matches.some(visible), blocked: matches.some(node => node.closest('[disabled],[aria-disabled="true"]')) }; })()`;
 }
 

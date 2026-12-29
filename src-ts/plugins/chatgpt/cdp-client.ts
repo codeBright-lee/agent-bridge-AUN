@@ -80,10 +80,16 @@ const assistantMessageSelector = '[data-markdown-text-style="assistant-message"]
 const turnIdAttribute = "data-chatgpt-conversation-turn-id";
 const contentUnitSelector = "[data-content-search-unit-key]";
 const sendButtonSelector = 'button[aria-label="Send"], button[aria-label="发送"]';
-const stopButtonSelector = 'button[aria-label="Stop"], button[aria-label="停止"]';
+const stopButtonSelector = currentSelector('button[aria-label="Stop"], button[aria-label="停止"]');
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const sidebarSelector = "[data-app-action-sidebar-thread-id]";
 const newSessionSelector = 'button,[role="button"]';
+
+// Codex 首页会保留隐藏的旧会话及输入框，定位必须排除这些缓存节点。
+function currentSelector(selector: string): string {
+  const hidden = ':is([hidden],[aria-hidden="true"],[inert],[style*="display: none"],[style*="display:none"])';
+  return `:is(${selector}):not(${hidden}, ${hidden} *)`;
+}
 
 export class ChatgptCdpClient implements ChatgptClient {
   readonly attachmentInput = true;
@@ -92,7 +98,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     if (profile && profile.identity.pluginId !== "chatgpt") throw new Error("不能将其他插件布局应用到 ChatGPT");
     this.layoutProfile = profile ? structuredClone(profile) : undefined;
   }
-  private selector(name: string, fallback: string): string { return this.layoutProfile?.controls[name] ? buildControlSelector(this.layoutProfile.controls[name]) : fallback; }
+  private selector(name: string, fallback: string): string { return currentSelector(this.layoutProfile?.controls[name] ? buildControlSelector(this.layoutProfile.controls[name]) : fallback); }
   async desktopIdentity(): Promise<LayoutIdentity | undefined> {
     if (!this.connected() || this.ssh) return;
     const ua = await this.evaluate("window.electronBridge?.desktopUserAgent || navigator.userAgent");
@@ -105,17 +111,17 @@ export class ChatgptCdpClient implements ChatgptClient {
     if (profile.identity.pluginId !== "chatgpt" || !this.connected() || this.ssh || !["chat", "attachment", "new-session", "resume-session"].includes(operation)) return { ok: false, reason: "ChatGPT 布局身份、连接或操作不符", controls };
     for (const name of ["input", "send"]) {
       if (!profile.controls[name]) return { ok: false, reason: `ChatGPT 布局缺少控件：${name}`, controls };
-      controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
+      controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name], currentSelector(buildControlSelector(profile.controls[name])))) as LayoutProbe["controls"][string];
       signal?.throwIfAborted();
     }
     const nativeSession = await this.activeSession();
     const state = await this.evaluate(`(() => {
-      const editor = document.querySelector(${JSON.stringify(buildControlSelector(profile.controls.input))});
+      const editor = document.querySelector(${JSON.stringify(currentSelector(buildControlSelector(profile.controls.input)))});
       const selected = [...document.querySelectorAll('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]')];
       const id = selected[0]?.getAttribute('data-app-action-sidebar-thread-id');
       const host = selected[0]?.getAttribute('data-app-action-sidebar-thread-host-id');
-      const blank = selected.length === 0 && !document.querySelectorAll(${JSON.stringify(turnSelector)}).length && !document.querySelectorAll('[data-content-search-turn-key]').length;
-      return { blank, matches: [...document.querySelectorAll(${JSON.stringify(buildControlSelector(profile.controls.input))})].length,
+      const blank = selected.length === 0 && !document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ', [data-content-search-turn-key]'))}).length;
+      return { blank, matches: [...document.querySelectorAll(${JSON.stringify(currentSelector(buildControlSelector(profile.controls.input)))})].length,
         identity: selected.length === 1 && Boolean(id && host) && id === ${JSON.stringify(nativeSession?.id ?? "")} && host === ${JSON.stringify(nativeSession?.host ?? "")},
         draft: editor?.innerText?.replace(/[\\u200b\\ufeff]/g, '').trim() || '',
         busy: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})),
@@ -186,7 +192,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     const token = randomUUID();
     return await this.evaluate(`(() => {
       const editor = document.querySelector(${JSON.stringify(this.selector("input", editorSelector))});
-      if (!editor || editor.innerText.trim() || document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]') || document.querySelector(${JSON.stringify(stopButtonSelector)}) || document.querySelectorAll(${JSON.stringify(turnSelector)}).length || document.querySelectorAll('[data-content-search-turn-key]').length) return undefined;
+      if (!editor || editor.innerText.trim() || document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]') || document.querySelector(${JSON.stringify(stopButtonSelector)}) || document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ', [data-content-search-turn-key]'))}).length) return undefined;
       const previous = globalThis.__agentBridgeChatgptBlankTask;
       if (previous?.editor === editor) return previous.token;
       previous?.clear();
@@ -215,8 +221,8 @@ export class ChatgptCdpClient implements ChatgptClient {
       if (selected?.getAttribute('data-app-action-sidebar-thread-id') !== ${JSON.stringify(session.id)}
         || selected?.getAttribute('data-app-action-sidebar-thread-host-id') !== ${JSON.stringify(session.host)}) return { supported: false, reason: '读取期间活动会话身份发生变化' };
       if (document.querySelector(${JSON.stringify(stopButtonSelector)})) return { supported: false, reason: 'ChatGPT 正在生成回复，暂不读取历史' };
-      const legacyTurns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
-      const turns = legacyTurns.length ? legacyTurns : [...document.querySelectorAll('[data-content-search-turn-key]')];
+      const legacyTurns = [...document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector))})];
+      const turns = legacyTurns.length ? legacyTurns : [...document.querySelectorAll(${JSON.stringify(currentSelector('[data-content-search-turn-key]'))})];
       const output = [];
       const missingReasons = [];
       let chars = 0;
@@ -295,7 +301,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   async createSession(_name?: string, preserveDraft = false): Promise<ChatgptSession | undefined> {
     if (!preserveDraft) { await this.waitForGeneration(); await this.recoverDraft(); }
     const before = await this.activeSession();
-    const state = await this.evaluate(`JSON.stringify({ editor: document.querySelector(${JSON.stringify(this.selector("input", editorSelector))})?.innerText ?? null, turns: document.querySelectorAll(${JSON.stringify(turnSelector)}).length, generating: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) })`);
+    const state = await this.evaluate(`JSON.stringify({ editor: document.querySelector(${JSON.stringify(this.selector("input", editorSelector))})?.innerText ?? null, turns: document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ', [data-content-search-turn-key]'))}).length, generating: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) })`);
     const initial = JSON.parse(String(state)) as { editor: string | null; turns: number; generating: boolean };
     if (initial.editor?.trim() || initial.generating) throw new Error("ChatGPT 当前有未发送内容或正在生成回复，不能新建会话");
     const clicked = await this.evaluate(`(() => {
@@ -314,7 +320,7 @@ export class ChatgptCdpClient implements ChatgptClient {
       const id = selected?.getAttribute('data-app-action-sidebar-thread-id');
       const beforeId = ${JSON.stringify(before?.id ?? null)};
       const editor = document.querySelector(${JSON.stringify(this.selector("input", editorSelector))});
-      const turns = document.querySelectorAll(${JSON.stringify(turnSelector)}).length;
+      const turns = document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ', [data-content-search-turn-key]'))}).length;
       return Boolean(editor && !editor.innerText.trim() && turns === 0 && (!beforeId || id !== beforeId));
     })()`, "ChatGPT 新会话状态校验失败");
     return this.activeSession();
@@ -435,10 +441,10 @@ export class ChatgptCdpClient implements ChatgptClient {
     const selected = `document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]')`;
     const matches = expectedSession === undefined ? "true" : expectedSession === null ? `!${selected}` : `(${selected})?.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(expectedSession.id)} && (${selected})?.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(expectedSession.host)}`;
     const guard = `if (!(${matches})${expectedBlankTaskToken ? ` || globalThis.__agentBridgeChatgptBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeChatgptBlankTask.editor !== document.querySelector(${JSON.stringify(this.selector("input", editorSelector))})` : ""}) throw new Error('ChatGPT 任务或空白页身份已变化，未输入或发送消息');`;
-    const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector + ", [data-content-search-turn-key]")})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}) || turn.getAttribute('data-content-search-turn-key'), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
+    const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector + ", [data-content-search-turn-key]"))})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}) || turn.getAttribute('data-content-search-turn-key'), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
-    const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length`));
-    const baseline = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(node => {
+    const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(currentSelector(assistantMessageSelector))}).length`));
+    const baseline = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(currentSelector(assistantMessageSelector))})].map(node => {
       const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
       return message ? [message.getAttribute('data-response-annotation-conversation'), message.getAttribute('data-response-annotation-target')] : null;
     }).filter(Boolean))`);
@@ -523,7 +529,7 @@ export class ChatgptCdpClient implements ChatgptClient {
         if (pinned && (session?.id !== pinned.id || session?.host !== pinned.host)${expectedBlankTaskToken ? ` || globalThis.__agentBridgeChatgptBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}` : ""}) throw new Error('ChatGPT 生成期间任务身份发生变化，未返回其他任务内容');
         const previous = new Set(${JSON.stringify(Array.isArray(beforeMessages) ? beforeMessages : [])}.map(item => JSON.stringify(item)));
         let hasArtifacts = false;
-        const artifacts = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].flatMap(node => {
+        const artifacts = [...document.querySelectorAll(${JSON.stringify(currentSelector(assistantMessageSelector))})].flatMap(node => {
           const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
           if (!message) return [];
           const conversationId = message.getAttribute('data-response-annotation-conversation');
@@ -533,8 +539,8 @@ export class ChatgptCdpClient implements ChatgptClient {
           return [{ conversationId, messageId }];
         });
         const before = ${JSON.stringify(beforeTurns)};
-        const legacyTurns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
-        const turns = legacyTurns.length ? legacyTurns : [...document.querySelectorAll('[data-content-search-turn-key]')];
+        const legacyTurns = [...document.querySelectorAll(${JSON.stringify(currentSelector(turnSelector))})];
+        const turns = legacyTurns.length ? legacyTurns : [...document.querySelectorAll(${JSON.stringify(currentSelector('[data-content-search-turn-key]'))})];
         const userText = node => (node?.querySelector('[data-markdown-text-tone="user-message"]') ?? node)?.innerText.trim().replace(/\\s+/g, ' ');
         const expectedUserText = ${JSON.stringify(text.trim().replace(/\s+/g, " "))};
         const turn = turns.findLast((item, index) => {
@@ -546,11 +552,11 @@ export class ChatgptCdpClient implements ChatgptClient {
           return fresh && userText(users.item(users.length - 1)) === expectedUserText;
         });
         if (!turn) {
-          const assistants = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
+          const assistants = [...document.querySelectorAll(${JSON.stringify(currentSelector(assistantMessageSelector))})];
           const fallback = assistants.length > ${beforeAssistantCount}
             ? assistants.at(-1)?.innerText.trim() ?? ""
             : "";
-          const submitted = [...document.querySelectorAll(${JSON.stringify(userBubbleSelector)})].some(node => userText(node) === expectedUserText);
+          const submitted = [...document.querySelectorAll(${JSON.stringify(currentSelector(userBubbleSelector))})].some(node => userText(node) === expectedUserText);
           return JSON.stringify({ reply: fallback, artifacts, hasArtifacts, submitted, active: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) });
         }
         const user = turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).item(turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length - 1);
@@ -698,7 +704,7 @@ export class ChatgptCdpClient implements ChatgptClient {
       ${sessionGuard}
       const messages = ${JSON.stringify(scoped)};
       const references = [];
-      for (const node of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
+      for (const node of document.querySelectorAll(${JSON.stringify(currentSelector(assistantMessageSelector))})) {
         const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
         if (!message || !messages.some(item => item.conversationId === message.getAttribute('data-response-annotation-conversation') && item.messageId === message.getAttribute('data-response-annotation-target'))) continue;
         for (const link of node.querySelectorAll('a[href], img[src], video[src], source[src], [data-file-reference][data-prompt-link-href]')) {

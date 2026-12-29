@@ -148,7 +148,7 @@ test("ChatGPT CDP 历史脚本只读真实正文选择器，排除推理工具�
   const document = {
     querySelector: (selector: string) => selector.includes("sidebar-thread-selected") ? { getAttribute: (name: string) => name.endsWith("host-id") ? active.host : name.endsWith("thread-id") ? active.id : active.title }
       : selector.includes("Stop") && generating ? {} : null,
-    querySelectorAll: (selector: string) => selector === '[data-chatgpt-conversation-turn="true"]' ? [turn] : [],
+    querySelectorAll: (selector: string) => selector.includes('[data-chatgpt-conversation-turn="true"]') ? [turn] : [],
   };
   Object.assign(client, { connected: () => true, evaluate: async (expression: string) => {
     expressions.push(expression);
@@ -177,7 +177,7 @@ test("ChatGPT 历史正文缺少专用用户正文或 turn 身份时跳过，不
     querySelector: (selector: string) => selector.includes("sidebar-thread-selected") ? {
       getAttribute: (name: string) => name.endsWith("host-id") ? "h" : name.endsWith("thread-id") ? "local:one" : "当前任务",
     } : null,
-    querySelectorAll: (selector: string) => selector === '[data-chatgpt-conversation-turn="true"]' ? messages.map(message => ({
+    querySelectorAll: (selector: string) => selector.includes('[data-chatgpt-conversation-turn="true"]') ? messages.map(message => ({
       getAttribute: (name: string) => name === "data-chatgpt-conversation-turn-id" ? message.id : null,
       querySelectorAll: (nested: string) => nested === "[data-user-message-bubble]" ? [{
         innerText: "附件秘密 + 控件文案",
@@ -211,7 +211,7 @@ test("ChatGPT 新版桌面通过搜索轮次身份读取用户正文与当前会
     querySelector: (selector: string) => selector.includes("sidebar-thread-selected") ? {
       getAttribute: (name: string) => name.endsWith("host-id") ? active.host : name.endsWith("thread-id") ? active.id : active.title,
     } : null,
-    querySelectorAll: (selector: string) => selector === "[data-content-search-turn-key]" ? [turn] : [],
+    querySelectorAll: (selector: string) => selector.includes("[data-content-search-turn-key]") ? [turn] : [],
   };
   Object.assign(client, { connected: () => true, evaluate: async (expression: string) => {
     assert.doesNotMatch(expression, /\.click\(|\.focus\(|Input\.|fetch\(|import\(|innerText\s*=/);
