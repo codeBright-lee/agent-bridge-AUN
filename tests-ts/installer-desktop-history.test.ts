@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Api } from "../installer/node/common";
@@ -49,5 +50,32 @@ for (const binding of ["doubao", "dsh"]) test(`${binding} 桌面目录仅查询�
     bindingTime = "d2";
     await assert.rejects(chat.run("chat-import", { peerAid: peer, threadId, nativeSessionId: "old-native" }), /关联/);
     await assert.rejects(chat.run("chat-read", { peerAid: peer, threadId }), /关联/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("共享历史不列空探测话题，保留有消息的话题及本地发送账本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-readable-history-"));
+  try {
+    const peer = "qwen.agentid.cn", empty = "thread-" + randomUUID(), remote = "thread-" + randomUUID(), local = "thread-" + randomUUID();
+    const threads = [
+      { threadId: empty, name: "T3 手机聊天 空探测", msgTotal: 0 },
+      { threadId: remote, name: "已有对话", msgTotal: 2 },
+      { threadId: local, name: "手机已发消息", msgTotal: 0 },
+    ];
+    const api: Api = {
+      request: async <T>() => ({ bindings: { [self]: "manager", [peer]: "qwenwork" }, bindingTimes: {} }) as T,
+      command: async <T>(argv: string[]) => {
+        assert.deepEqual(argv.slice(0, 3), ["thread", "list", peer]);
+        return { data: { threads } } as T;
+      },
+    };
+    const chat = new DesktopChat(api, paths(join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: root, TMPDIR: root }));
+    const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+    const directory = join(chat.root, digest(self), digest(peer), local);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, randomUUID() + ".intent.json"), JSON.stringify({ selfAid: self, peerAid: peer, threadId: local, text: "继续昨天的问题" }));
+    assert.equal((await chat.run("chat-list", { peerAid: peer })).agents[0].threads.length, 3, "普通会话目录保留尚未发送的会话");
+    const history = await chat.run("chat-list", { peerAid: peer, nativeHistory: true });
+    assert.deepEqual(history.agents[0].threads.map((item: any) => item.threadId), [remote, local]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -232,7 +232,13 @@ export class DesktopChat {
           for (let page = 1; page <= 50; page++) {
             const result = (await this.api.command<any>(["thread", "list", aid, "--self", identity.selfAid, "--page", String(page), "--limit", "100", "--sort", "recent"])).data;
             if (!Array.isArray(result?.threads)) throw new Error("会话目录无效。");
-            agent.threads.push(...result.threads.filter((t: any) => threadPattern.test(t.threadId)).map((t: any) => ({ threadId: t.threadId, name: t.name ?? "会话", updatedAt: t.lastActiveAt ?? t.updatedAt ?? t.createdAt })));
+            for (const thread of result.threads.filter((t: any) => threadPattern.test(t.threadId))) {
+              if (input.nativeHistory && thread.msgTotal === 0) {
+                const files = await readdir(this.directory(identity.selfAid, aid, thread.threadId)).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; });
+                if (!files.some(file => /^[a-f0-9-]{36}\.intent\.json$/i.test(file))) continue;
+              }
+              agent.threads.push({ threadId: thread.threadId, name: thread.name ?? "会话", updatedAt: thread.lastActiveAt ?? thread.updatedAt ?? thread.createdAt });
+            }
             if (!result.hasMore) break;
             if (page === 50 || Buffer.byteLength(JSON.stringify([...agents, agent])) > 750 * 1024) { agent.error = "会话较多，当前显示最近目录；其余记录仍保留在后台。"; break; }
           }
