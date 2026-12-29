@@ -37,6 +37,68 @@ test("AUN 话题：参数、字面文本、主话题身份与远端白名单", (
   assert.equal(threadTime("5m", 600000), 300000);
   assert.equal(threadTime("1794473502"), 1794473502000);
   assert.throws(() => threadTime("2026-02-30"));
+  assert.equal(parseThreadCommand(["storage", "--self", self]).command, "storage show");
+  assert.throws(() => parseThreadCommand(["storage", "clean"]));
+  assert.throws(() => parseThreadCommand(["storage", "show"], true));
+});
+
+test("存储清理先预览，隔离本端和对端，保留映射、摘要、墓碑与去重凭证", async () => {
+  const f = await fixture();
+  try {
+    const old = Date.now() - 30 * 86400000;
+    await f.service.register(context, { message: message("old", old) });
+    await f.service.execute(["summary", "set", thread, "保留摘要", "--name", "-"], context, false, { key: "retained-operation" });
+    await f.service.remove(context, thread, false);
+    await f.service.store.transaction(file => {
+      const item = file.records[0]; item.lastActiveAt = old;
+      item.nativeTask = { agentPlugin: "workbuddy", association: "a", state: "ready", sessionId: "native-keep" };
+      file.records.push({ ...structuredClone(item), self: "another.agentid.cn", deleted: false });
+      file.records.push({ ...structuredClone(item), peer: "another.agentid.cn", deleted: false });
+    });
+    const before = await f.service.store.read();
+    const args = ["storage", "clean", "--before", String(Date.now() - 14 * 86400000)];
+    const preview: any = await f.service.execute(args, context);
+    assert.equal(preview.dryRun, true); assert.equal(preview.messages, 1);
+    assert.deepEqual(await f.service.store.read(), before);
+    await f.service.execute([...args, "--execute"], context);
+    const after = await f.service.store.read();
+    assert.equal(after.records[0].messages.length, 0);
+    assert.equal(after.records[0].deleted, true);
+    assert.equal(after.records[0].nativeTask?.sessionId, "native-keep");
+    assert.deepEqual(after.records[0].summaries, before.records[0].summaries);
+    assert.deepEqual(after.receipts, before.receipts);
+    assert.equal(after.records[1].messages.length, 1); assert.equal(after.records[2].messages.length, 1);
+    const replay = await f.service.register(context, { message: message("old", old) });
+    assert.equal(replay.deleted, true, "清理后的旧投递不得复活墓碑");
+    const revived = await f.service.register(context, { message: message("fresh", Date.now()) });
+    assert.equal(revived.deleted, false); assert.equal(revived.firstMessageId, "fresh");
+    assert.equal(f.sent.length, 0, "清理不向桌面发送消息");
+    const usage: any = await f.service.execute(["storage", "show"], context);
+    assert.equal(usage.engine, "sqlite"); assert.equal(usage.topics, 3);
+  } finally { await f.close(); }
+});
+
+test("清理跳过活跃、新近和运行中的话题，并在取消时回滚", async () => {
+  const f = await fixture();
+  try {
+    const old = Date.now() - 30 * 86400000;
+    const item = await f.service.register(context, { message: message("old", old) });
+    const args = ["storage", "clean", "--before", String(Date.now() - 14 * 86400000), "--execute"];
+    assert.equal((await f.service.execute(args, context) as any).messages, 0);
+    await f.service.setField(context, thread, "topicStatus", "closed");
+    const lease = f.service.runtime.begin(item);
+    assert.equal((await f.service.execute(args, context) as any).messages, 0); lease.finish();
+    await f.service.store.transaction(file => { file.records[0].lastActiveAt = Date.now(); });
+    assert.equal((await f.service.execute(args, context) as any).messages, 0);
+    await f.service.store.transaction(file => { file.records[0].lastActiveAt = old; });
+    let checks = 0;
+    await assert.rejects(f.service.execute(args, context, false, { guard: () => { if (++checks === 2) throw new Error("已取消清理"); } }), /已取消清理/);
+    assert.equal((await f.service.store.read()).records[0].messages.length, 1);
+    await assert.rejects(f.service.execute(["storage", "clean", "--before", "now", "--execute"], context), { code: "INVALID_ARGUMENT" });
+    await f.service.execute(args, context);
+    await f.service.register(context, { message: message("new", Date.now()) });
+    assert.equal((await f.service.store.read()).records[0].firstMessageId, "old");
+  } finally { await f.close(); }
 });
 
 test("AUN 话题存储支持数据目录与系统临时目录位于不同文件系统", async t => {
@@ -53,7 +115,7 @@ test("AUN 话题存储支持数据目录与系统临时目录位于不同文件�
   try {
     const path = join(destinationRoot, "threads.json");
     await new AunThreadStore(path).transaction(file => { file.records = []; });
-    assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, 1);
+    assert.equal((await new AunThreadStore(path).read()).schemaVersion, 1);
   } finally { await rm(destinationRoot, { recursive: true, force: true }); }
 });
 
@@ -375,11 +437,11 @@ test("AUN 话题：可靠标题事件、版本顺序、重复请求及失败原�
     assert.equal(sent[0].data.name_updated_at, version);
     await f.service.inboundRename(context, thread, "迟到旧名", version - 1);
     assert.equal((await f.service.query(context, thread)).name, "新名");
-    const before = await readFile(f.path, "utf8");
+    const before = await f.service.store.read();
     await assert.rejects(f.service.rename(context, thread, "无效更新", { guard: () => { throw new Error("Owner 已变更"); } }));
-    assert.equal(await readFile(f.path, "utf8"), before);
-    await writeFile(f.path, "损坏的存储");
+    assert.deepEqual(await f.service.store.read(), before);
+    await writeFile(f.service.store.databasePath, "损坏的存储");
     await assert.rejects(f.service.options(context, {}), { code: "THREAD_STORE_CORRUPT" });
-    assert.equal(await readFile(f.path, "utf8"), "损坏的存储");
+    assert.equal(await readFile(f.service.store.databasePath, "utf8"), "损坏的存储");
   } finally { await f.close(); }
 });

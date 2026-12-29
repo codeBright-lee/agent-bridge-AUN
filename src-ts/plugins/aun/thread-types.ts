@@ -79,6 +79,7 @@ export interface ThreadRecord {
   createdAt: number; lastActiveAt: number; generation: number; runtimeThreadId?: string;
   deleted: boolean; summaries: ThreadSummary[]; messages: ThreadHistoryMessage[];
   firstMessageId?: string;
+  prunedMessages?: Array<Pick<ThreadHistoryMessage, "msgId" | "dir">>;
   nativeProjection?: true; agentPlugin?: string; agentSessionId?: string; agentSessionUpdatedAt?: number;
   nativeAssociation?: string; nativeTitle?: string;
   nativeCwd?: string;

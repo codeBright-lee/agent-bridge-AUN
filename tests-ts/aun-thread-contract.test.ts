@@ -9,6 +9,7 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 import { runPluginCommand } from "../src-ts/cli-commands";
 import { receiveAunMessage } from "./aun-test-helpers";
+import { AunThreadStore } from "../src-ts/plugins/aun/thread-store";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const thread = "thread-1794473502577-6332-0e1d", secondThread = "thread-1794473502578-6332-0e1d";
@@ -257,8 +258,8 @@ test("Codex 默认会话复用新话题创建流程，已有失败记录也能�
     await f.raw({ type: "text", text: "重载续聊" });
     assert.deepEqual(tasks, ["agent/task/new", "agent/task/run", "agent/task/switch", "agent/task/run", "agent/task/switch", "agent/task/run"]);
     assert.equal(f.calls.length, 0, "默认会话必须进入已有原生新话题入口");
-    const stored = JSON.parse(await readFile(join(f.root, "aun", "threads.json"), "utf8"));
-    assert.equal(stored.records.find((item: any) => item.threadId === main).nativeTask.sessionId, "native-default");
+    const stored = await new AunThreadStore(join(f.root, "aun", "threads.json")).read();
+    assert.equal(stored.records.find(item => item.threadId === main)?.nativeTask?.sessionId, "native-default");
     const replies = f.sent.filter(item => item.payload?.text?.includes("原生回复："));
     assert.equal(replies.length, 3);
     assert.ok(replies.every(item => item.encrypt === true && item.payload.thread_id === undefined));
@@ -387,10 +388,10 @@ test("豆包草稿明确阻止新建后恢复未开始状态，重启后同话�
     return { sessionId: "123456", text: "恢复成功" };
   });
   try {
-    const stored = async () => JSON.parse(await readFile(join(f.root, "aun/threads.json"), "utf8")).records.find((r: any) => r.threadId === thread);
+    const stored = async () => (await new AunThreadStore(join(f.root, "aun/threads.json")).read()).records.find((r: any) => r.threadId === thread)!;
     await f.raw({ type: "text", text: "原来被阻止的消息", thread_id: thread });
     assert.deepEqual(paths, ["agent/task/new"]);
-    assert.equal((await stored()).nativeTask.state, "unstarted");
+    assert.equal((await stored()).nativeTask?.state, "unstarted");
     assert.ok(f.sent.some(item => /处理草稿/.test(item.payload?.text ?? "")));
     await f.restart();
     draft = false;
@@ -398,8 +399,8 @@ test("豆包草稿明确阻止新建后恢复未开始状态，重启后同话�
     await f.raw({ type: "text", text: "继续原任务", thread_id: thread });
     assert.deepEqual(paths, ["agent/task/new", "agent/task/new", "agent/task/run", "agent/task/switch", "agent/task/run"]);
     assert.deepEqual(tasks, ["清理后新发消息", "继续原任务"]);
-    assert.equal((await stored()).nativeTask.state, "ready");
-    assert.equal((await stored()).nativeTask.sessionId, "123456");
+    assert.equal((await stored()).nativeTask?.state, "ready");
+    assert.equal((await stored()).nativeTask?.sessionId, "123456");
   } finally { await f.close(); }
 });
 
@@ -414,8 +415,8 @@ for (const scenario of ["新建超时", "只有相似错误文字", "首轮返�
     await f.raw({ type: "text", text: "首条", thread_id: thread });
     await f.raw({ type: "text", text: "再次尝试", thread_id: thread });
     assert.deepEqual(paths, scenario === "首轮返回草稿码" ? ["agent/task/new", "agent/task/run"] : ["agent/task/new"]);
-    const saved = JSON.parse(await readFile(join(f.root, "aun/threads.json"), "utf8"));
-    assert.equal(saved.records[0].nativeTask.state, "unknown");
+    const saved = await new AunThreadStore(join(f.root, "aun/threads.json")).read();
+    assert.equal(saved.records[0].nativeTask?.state, "unknown");
     assert.ok(f.sent.some(item => /NATIVE_TASK_STATE_UNKNOWN/.test(item.payload?.text ?? "")));
   } finally { await f.close(); }
 });
@@ -434,8 +435,8 @@ test("AUN 新话题同会话并发只新建一次，排队消息恢复首轮落�
     const second = f.raw({ type: "text", text: "第二条", thread_id: thread });
     release(); await Promise.all([first, second]);
     assert.equal(created, 1); assert.equal(f.calls.length, 0);
-    const saved = JSON.parse(await readFile(join(f.root, "aun/threads.json"), "utf8"));
-    assert.equal(saved.records[0].nativeTask.sessionId, "native-one");
+    const saved = await new AunThreadStore(join(f.root, "aun/threads.json")).read();
+    assert.equal(saved.records[0].nativeTask?.sessionId, "native-one");
   } finally { release(); await f.close(); }
 });
 

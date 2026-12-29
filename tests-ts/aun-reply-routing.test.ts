@@ -7,6 +7,7 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { normalizeAunMessage } from "../src-ts/plugins/aun/messages";
 import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
 import { receiveAunMessage } from "./aun-test-helpers";
+import { AunThreadStore } from "../src-ts/plugins/aun/thread-store";
 
 const self = "local.agentid.cn", peer = "peer.agentid.cn";
 
@@ -50,7 +51,7 @@ for (const agent of ["codex-tunnel", "manager", "qwenwork"]) test(`${agent} 忽�
     ].entries()) await receive(payload, `reply-${index}`);
     assert.deepEqual(tasks, [], "回复不能进入桌面任务");
     assert.equal(sent.length, 0, "回复不能触发命令回执或互答");
-    const state = await readFile(join(root, "threads.json"), "utf8").then(JSON.parse).catch(error => { if (error.code === "ENOENT") return { records: [] }; throw error; });
+    const state = await new AunThreadStore(join(root, "threads.json")).read();
     assert.deepEqual(state.records, [], "回复不能注册新话题");
 
     const store = await AunPeerMessagingStore.open(join(root, "caller-requests.json"));

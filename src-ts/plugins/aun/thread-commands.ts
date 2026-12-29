@@ -1,6 +1,6 @@
 import { AunThreadError, topicStatus, type ThreadContext } from "./thread-types";
 
-export const AUN_THREAD_USAGE = "用法：aba aun thread <peers|list|show|history|create|rename|label|status|delete|summary|check-index|rebuild-index> [参数] --self <AID>；summary 支持 show/log/set/clear，set 必须传 --name <名称或->。";
+export const AUN_THREAD_USAGE = "用法：aba aun thread <peers|list|show|history|create|rename|label|status|delete|summary|storage|check-index|rebuild-index> [参数] --self <AID>；summary 支持 show/log/set/clear，set 必须传 --name <名称或->；storage 支持 show/clean/compact，clean 先预览，加 --execute 才清理。";
 export interface ThreadCommand { command: string; values: string[]; options: Record<string, string | boolean>; }
 const common = ["self", "format", "json"];
 const allowed: Record<string, string[]> = {
@@ -8,11 +8,13 @@ const allowed: Record<string, string[]> = {
   history: ["limit", "before", "after", "direction"], create: ["name", "label", "status", "group", "private"], rename: [],
   label: ["clear"], status: [], delete: [], "check-index": ["agent"], "rebuild-index": ["dry-run", "check", "agent"],
   "summary show": [], "summary log": [], "summary set": ["name", "if-rev"], "summary clear": [],
+  "storage show": [], "storage clean": ["before", "execute"], "storage compact": [],
 };
 export function parseThreadCommand(argv: string[], remote = false): ThreadCommand {
   const args = [...argv];
   let command = args.shift() ?? "";
   if (command === "summary") command += ` ${args.shift() ?? ""}`;
+  if (command === "storage") command += ` ${args[0] && !args[0].startsWith("--") ? args.shift() : "show"}`;
   if (!Object.hasOwn(allowed, command)) throw new AunThreadError("INVALID_ARGUMENT", AUN_THREAD_USAGE);
   if (remote && !["summary show", "summary log"].includes(command)) throw new AunThreadError("NOT_ALLOWED", "远端 CLI 仅支持话题摘要读取");
   const values: string[] = [], options: Record<string, string | boolean> = {};
@@ -21,14 +23,14 @@ export function parseThreadCommand(argv: string[], remote = false): ThreadComman
     if (!arg.startsWith("--")) { values.push(arg); continue; }
     const key = arg.slice(2);
     if (![...common, ...allowed[command]].includes(key) || Object.hasOwn(options, key)) throw new AunThreadError("INVALID_ARGUMENT", `不支持或重复的参数：${arg}`);
-    if (["clear", "unlabeled", "dry-run", "check", "json", "group", "private"].includes(key)) options[key] = true;
+    if (["clear", "unlabeled", "dry-run", "check", "json", "group", "private", "execute"].includes(key)) options[key] = true;
     else {
       const value = args[++i];
       if (value === undefined || value.startsWith("--") || !value) throw new AunThreadError("INVALID_ARGUMENT", `${arg} 需要参数`);
       options[key] = value;
     }
   }
-  const count = ["peers", "check-index", "rebuild-index"].includes(command) ? 0
+  const count = ["peers", "check-index", "rebuild-index"].includes(command) || command.startsWith("storage ") ? 0
     : command === "rename" || command === "status" || command === "summary set" || command === "label" && !options.clear ? 2 : 1;
   if (command === "summary set" && values.length > 2) values.splice(1, values.length - 1, values.slice(1).join(" "));
   if (values.length !== count) throw new AunThreadError("INVALID_ARGUMENT", `${command} 需要 ${count} 个位置参数`);
@@ -43,6 +45,7 @@ export function parseThreadCommand(argv: string[], remote = false): ThreadComman
   if (command === "status") topicStatus(values[1]);
   if (options.format !== undefined && options.format !== "json") throw new AunThreadError("INVALID_ARGUMENT", "format 仅支持 json");
   if (command === "summary set" && !options.name) throw new AunThreadError("INVALID_ARGUMENT", "summary set 必须传 --name，保留标题请传 --name -");
+  if (command === "storage clean" && options.before === undefined) throw new AunThreadError("INVALID_ARGUMENT", "storage clean 必须传 --before，限定清理时间");
   if (command === "create" && !options.name) throw new AunThreadError("INVALID_ARGUMENT", "create 必须传 --name");
   if (options.group) throw new AunThreadError("NOT_SUPPORTED", "群话题的协议与成员授权尚未接入");
   if (options.agent !== undefined) {

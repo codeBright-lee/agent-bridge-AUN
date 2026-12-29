@@ -16,6 +16,8 @@ export interface ThreadPort {
 }
 const key = (r: Pick<ThreadRecord, "self" | "peer" | "threadId">) => JSON.stringify([r.self, r.peer, r.threadId]);
 const latest = (record: ThreadRecord) => { const summary = record.summaries.at(-1); return summary?.content === null ? null : summary ?? null; };
+const hasMessage = (record: ThreadRecord, message: ThreadHistoryMessage) => [...record.messages, ...(record.prunedMessages ?? [])]
+  .some(item => item.msgId === message.msgId && item.dir === message.dir);
 const publicThread = (record: ThreadRecord) => ({ threadId: record.threadId, peer: record.peer, sessionId: record.sessionId,
   channelType: "aun", peerKind: "private", name: topicDisplayName(record), nameUpdatedAt: record.nameUpdatedAt, label: record.label,
   ...(isTopicId(record.threadId) ? { topicStatus: topicStatus(record.topicStatus) } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
@@ -243,7 +245,7 @@ export class AunThreadService {
         if (input.status !== undefined && isTopicId(id)) record.topicStatus = topicStatus(input.status);
         file.records.push(record);
       } else if (record.deleted) {
-        if (input.message && record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) return record;
+        if (input.message && hasMessage(record, input.message)) return record;
         const replacement = this.make(context.self, context.peer, id, name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
         delete record.nativeTask;
         delete record.nativeCwd;
@@ -253,8 +255,8 @@ export class AunThreadService {
         if (input.message) record.firstMessageId = input.message.msgId;
         if (input.status !== undefined) record.topicStatus = topicStatus(input.status);
       }
-      if (input.message && !record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) {
-        if (!record.messages.length) record.firstMessageId = input.message.msgId;
+      if (input.message && !hasMessage(record, input.message)) {
+        if (!record.messages.length && !record.firstMessageId) record.firstMessageId = input.message.msgId;
         record.messages.push(input.message); record.lastActiveAt = Math.max(record.lastActiveAt, input.message.timestamp);
       }
       return record;
@@ -264,7 +266,7 @@ export class AunThreadService {
     await this.store.transaction(file => {
       const current = file.records.find(r => key(r) === key(record));
       if (!current || current.deleted || current.sessionId !== record.sessionId) return;
-      if (!current.messages.some(m => m.msgId === message.msgId && m.dir === message.dir)) current.messages.push(message);
+      if (!hasMessage(current, message)) current.messages.push(message);
       current.lastActiveAt = Math.max(current.lastActiveAt, message.timestamp);
     });
   }
@@ -403,6 +405,32 @@ export class AunThreadService {
   async execute(argv: string[], context: ThreadContext, remote = false, op?: ThreadOperation): Promise<unknown> {
     const parsed = parseThreadCommand(argv, remote); commandContext(parsed, context);
     const { command, values, options } = parsed;
+    if (command === "storage show") return this.store.usage();
+    if (command === "storage compact") { await op?.guard?.(); return this.store.compact(); }
+    if (command === "storage clean") {
+      const cutoff = Number(options.before);
+      if (cutoff > Date.now() - 7 * 86400000) throw new AunThreadError("INVALID_ARGUMENT", "清理仅允许七天以前的已关闭、已归档或已删除话题历史");
+      let selected: ThreadRecord[] = [];
+      const clean = (file: ThreadFile) => {
+        const records = file.records.filter(record => record.self === context.self && (!context.peer || record.peer === context.peer)
+          && (record.deleted || ["closed", "archived"].includes(record.topicStatus)) && record.lastActiveAt < cutoff && !this.runtime.count(record));
+        selected = records;
+        const result = { dryRun: !options.execute, self: context.self, peer: context.peer, before: cutoff,
+          topics: records.filter(record => record.messages.length).length, messages: records.reduce((count, record) => count + record.messages.length, 0),
+          contentBytes: records.reduce((count, record) => count + record.messages.reduce((sum, item) => sum + Buffer.byteLength(item.content), 0), 0) };
+        if (options.execute) for (const record of records) {
+          // 清理正文不清理消息身份，旧投递不能复活已删除的话题。
+          record.firstMessageId ??= record.messages[0]?.msgId;
+          record.prunedMessages = [...(record.prunedMessages ?? []), ...record.messages.map(({ msgId, dir }) => ({ msgId, dir }))];
+          record.messages = [];
+        }
+        return result;
+      };
+      return options.execute ? this.store.transaction(clean, async () => {
+        await op?.guard?.();
+        if (selected.some(record => this.runtime.count(record))) throw new AunThreadError("TOPIC_BUSY", "清理期间话题开始执行，已取消本次清理");
+      }) : clean(await this.store.read());
+    }
     const prior = await this.store.read();
     const dryRun = command === "rebuild-index" && Boolean(options.check || options["dry-run"]);
     const bindings = await this.refresh(context.self, !dryRun && command !== "check-index");
