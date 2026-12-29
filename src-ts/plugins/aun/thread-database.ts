@@ -140,11 +140,14 @@ export class AunThreadDatabase {
     const topic = db.prepare("INSERT INTO topics VALUES (?,?,?,?,?) ON CONFLICT(self,peer,thread_id) DO UPDATE SET ordinal=excluded.ordinal,data=excluded.data");
     for (const [ordinal, record] of after.records.entries()) {
       const previous = old.get(key(record));
+      // 容量触顶后仍能清理：先释放历史页，再保存较小的去重元数据。
+      for (const table of ["messages", "summaries"] as const) if (previous && previous[table].length > record[table].length) {
+        db.prepare(`DELETE FROM ${table} WHERE self=? AND peer=? AND thread_id=? AND ordinal>=?`).run(record.self, record.peer, record.threadId, record[table].length);
+      }
       if (!previous || encode(metadata(previous)) !== encode(metadata(record)) || before.records[ordinal] !== previous) topic.run(record.self, record.peer, record.threadId, ordinal, encode(metadata(record)));
       for (const table of ["messages", "summaries"] as const) {
         const put = db.prepare(`INSERT INTO ${table} VALUES (?,?,?,?,?) ON CONFLICT(self,peer,thread_id,ordinal) DO UPDATE SET data=excluded.data`);
         for (const [i, item] of record[table].entries()) if (!previous || encode(previous[table][i]) !== encode(item)) put.run(record.self, record.peer, record.threadId, i, encode(item));
-        if (previous && previous[table].length > record[table].length) db.prepare(`DELETE FROM ${table} WHERE self=? AND peer=? AND thread_id=? AND ordinal>=?`).run(record.self, record.peer, record.threadId, record[table].length);
       }
     }
     const oldReceipts = new Map(before.receipts.map(receipt => [receipt.key, receipt]));

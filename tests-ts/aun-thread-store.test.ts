@@ -209,3 +209,24 @@ test("只改标题和追加消息不会重写既有历史行", async t => {
     assert.deepEqual(db.prepare("SELECT action FROM audit").all().map(row => row.action), ["insert"]);
   } finally { db.close(); }
 });
+
+test("容量触顶后仍可先释放历史页再保存去重编号", async t => {
+  const { store } = await fixture(t, { maxBytes: 65536 });
+  await store.transaction(file => file.records.push(record()));
+  let full = false;
+  for (let i = 0; i < 30; i++) {
+    try {
+      await store.transaction(file => file.records[0].messages.push({ msgId: `m-${i}`, dir: "in", from: "peer", to: "self", time: "旧时间", timestamp: i, msgType: "text", content: "正文".repeat(900) }));
+    } catch (error) { assert.equal((error as any).code, "THREAD_STORE_LIMIT"); full = true; break; }
+  }
+  assert.equal(full, true);
+  const count = (await store.read()).records[0].messages.length;
+  assert.ok(count > 0);
+  await store.transaction(file => {
+    const item = file.records[0];
+    item.prunedMessages = item.messages.map(({ msgId, dir }) => ({ msgId, dir })); item.messages = [];
+  });
+  const saved = (await store.read()).records[0];
+  assert.equal(saved.messages.length, 0); assert.equal(saved.prunedMessages?.length, count);
+  assert.ok((await store.compact()).databaseBytes as number <= 65536);
+});
