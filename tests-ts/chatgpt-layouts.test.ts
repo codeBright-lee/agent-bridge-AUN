@@ -4,10 +4,45 @@ import { ChatgptCdpClient } from "../src-ts/plugins/chatgpt/cdp-client";
 import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
 import { builtinLayoutCandidates } from "../src-ts/desktop-layouts/builtin";
 import type { LayoutProfile } from "../src-ts/desktop-layouts/profile";
+import { runInNewContext } from "node:vm";
 
 const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "lihui7.agentid.cn", revision: 1, min_plugin_version: "1.0.0",
   identity: { pluginId: "chatgpt", desktopVersion: "1.0.0", platform: "win32", channel: "stable", language: "zh-CN" },
   controls: { input: { attributes: { "data-testid": "current-editor" } }, send: { tag: "button", attributes: { "aria-label": "Send" } } } };
+
+test("Codex 普通浏览器 UA 从原生桥读取桌面版本，保留旧 UA 兼容", async () => {
+  for (const native of [true, false]) {
+    const client = new ChatgptCdpClient() as any;
+    client.connected = () => true;
+    client.evaluate = async (expression: string) => runInNewContext(expression, {
+      navigator: { userAgent: native ? "Mozilla/5.0 (Windows NT 10.0) Chrome/159.0.0.0" : "ChatGPT/1.2.3 (Windows NT 10.0)" },
+      window: native ? { electronBridge: { desktopUserAgent: "Codex Desktop/26.1218.102019 (Windows NT 10.0; x64)" } } : {},
+    });
+    assert.equal((await client.desktopIdentity())?.desktopVersion, native ? "26.1218.102019" : "1.2.3");
+  }
+});
+
+test("ChatGPT 中文发送控件参与内置及本机布局探测", async () => {
+  assert.ok(builtinLayoutCandidates(profile.identity).some(item => item.profile.controls.send.attributes["aria-label"] === "发送"));
+  const client = new ChatgptCdpClient() as any;
+  client.desktopIdentity = async () => profile.identity;
+  client.probeLayout = async (candidate: LayoutProfile) => ({ ok: candidate.controls.send.attributes["aria-label"] === "发送" });
+  assert.equal((await client.captureLayout())?.send.attributes["aria-label"], "发送");
+});
+
+test("Codex 在项目外开启新聊天入口按单个标签匹配", async () => {
+  const client = new ChatgptCdpClient() as any;
+  let clicked = 0;
+  client.activeSession = async () => undefined;
+  client.waitFor = async () => undefined;
+  const button = { getAttribute: (name: string) => name === "aria-label" ? "在项目外开启新聊天" : name === "title" ? "新聊天 Ctrl+N" : null, textContent: "", click: () => { clicked++; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelector: (selector: string) => selector.includes("contenteditable") ? { innerText: "" } : null,
+    querySelectorAll: () => [button],
+  } });
+  await client.createSession(undefined, true);
+  assert.equal(clicked, 1);
+});
 
 test("ChatGPT 布局只读检查保留草稿、生成状态和原生侧栏身份", async () => {
   for (const issue of ["ok", "draft", "busy", "identity", "ambiguous"] as const) {

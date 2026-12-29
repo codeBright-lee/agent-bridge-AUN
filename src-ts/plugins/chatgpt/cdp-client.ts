@@ -95,8 +95,8 @@ export class ChatgptCdpClient implements ChatgptClient {
   private selector(name: string, fallback: string): string { return this.layoutProfile?.controls[name] ? buildControlSelector(this.layoutProfile.controls[name]) : fallback; }
   async desktopIdentity(): Promise<LayoutIdentity | undefined> {
     if (!this.connected() || this.ssh) return;
-    const ua = await this.evaluate("navigator.userAgent");
-    const version = typeof ua === "string" ? /(?:Codex|ChatGPT)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
+    const ua = await this.evaluate("window.electronBridge?.desktopUserAgent || navigator.userAgent");
+    const version = typeof ua === "string" ? /(?:Codex(?: Desktop)?|ChatGPT)\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
     if (!version) return;
     return { pluginId: "chatgpt", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
   }
@@ -127,9 +127,11 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
   async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
     const identity = await this.desktopIdentity(); if (!identity) return;
-    const controls: LayoutProfile["controls"] = { input: { attributes: { "data-codex-composer": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "Send" } } };
-    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls };
-    return (await this.probeLayout(profile, "chat", signal)).ok ? controls : undefined;
+    for (const label of ["Send", "发送"]) {
+      const controls: LayoutProfile["controls"] = { input: { attributes: { "data-codex-composer": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": label } } };
+      const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls };
+      if ((await this.probeLayout(profile, "chat", signal)).ok) return controls;
+    }
   }
   private socket?: WebSocket;
   private tunnel?: ChildProcess;
@@ -298,10 +300,9 @@ export class ChatgptCdpClient implements ChatgptClient {
     if (initial.editor?.trim() || initial.generating) throw new Error("ChatGPT 当前有未发送内容或正在生成回复，不能新建会话");
     const clicked = await this.evaluate(`(() => {
       if (document.querySelector(${JSON.stringify(this.selector("input", editorSelector))})?.innerText.trim() || document.querySelector(${JSON.stringify(stopButtonSelector)})) throw new Error('ChatGPT 当前有未发送内容或正在生成回复，不能新建会话');
-      const labels = /^(?:新聊天|新对话|new chat|new conversation)$/i;
+      const labels = /^(?:新聊天|新对话|在项目外开启新聊天|new chat|new conversation)$/i;
       const item = [...document.querySelectorAll(${JSON.stringify(newSessionSelector)})].find((node) => {
-        const label = [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent].filter(Boolean).join(' ').trim();
-        return labels.test(label);
+        return [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent].some(label => label && labels.test(label.trim()));
       });
       if (!item || item.getAttribute('disabled') !== null || item.getAttribute('aria-disabled') === 'true') return false;
       item.click();

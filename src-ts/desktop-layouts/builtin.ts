@@ -21,7 +21,9 @@ export function builtinLayoutCandidates(identity: LayoutIdentity): CachedLayoutC
       for (const value of ["true", ""]) controls.push({ input: { attributes: { "data-composer-input": value, contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } } });
       break;
     case "zcode": controls.push({ "zcode-workspace": { attributes: { "data-testid": "v4-pane-shell-workspace-main" } }, session: { attributes: { "data-testid": "v4-session-pane-workspace-main" } }, input: { attributes: { "data-testid": "v4-composer-input" } }, send: { attributes: { "data-testid": "v4-composer-send" } } }); break;
-    case "chatgpt": controls.push({ input: { attributes: { "data-codex-composer": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "Send" } } }); break;
+    case "chatgpt":
+      for (const label of ["Send", "发送"]) controls.push({ input: { attributes: { "data-codex-composer": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": label } } });
+      break;
     case "feishu-desktop": controls.push({ input: { attributes: { "uia-class-name": "ProseMirror" } }, "new-session": { attributes: { "uia-control-type": "Button", "uia-name": "新工作任务 Ctrl J" } } }); break;
   }
   return controls.map(value => {
