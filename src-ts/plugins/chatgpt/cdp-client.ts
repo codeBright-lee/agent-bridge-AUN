@@ -561,7 +561,17 @@ export class ChatgptCdpClient implements ChatgptClient {
         const legacyReplies = [...turn.querySelectorAll('[data-message-author-role="assistant"]')].map(item => item.innerText.trim()).filter(Boolean);
         const reply = replies.at(-1) ?? legacyReplies.at(-1) ?? "";
         const active = Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}));
-        const verifiedSession = session && artifacts.some(item => item.conversationId === session.id?.replace(/^local:/, '')) ? session : undefined;
+        // Codex 侧栏可能保留临时 ID，只接受本轮新用户 turn 内唯一的新回复会话标记。
+        const turnArtifacts = [...turn.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].flatMap(node => {
+          const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
+          const conversationId = message?.getAttribute('data-response-annotation-conversation');
+          const messageId = message?.getAttribute('data-response-annotation-target');
+          return conversationId && messageId ? [{ conversationId, messageId }] : [];
+        });
+        const provisional = session?.host === 'local' && /^local:client-new-thread:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(session.id);
+        const provisionalIds = [...new Set(turnArtifacts.filter(item => artifacts.some(artifact => artifact.conversationId === item.conversationId && artifact.messageId === item.messageId)).map(item => item.conversationId))];
+        const verifiedSession = session && (artifacts.some(item => item.conversationId === session.id?.replace(/^local:/, ''))
+          || provisional && provisionalIds.length === 1 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(provisionalIds[0])) ? session : undefined;
         return JSON.stringify({ reply, active, artifacts, hasArtifacts, submitted: true, verifiedSession });
       })()`);
       const state = JSON.parse(String(raw)) as { reply: string; active: boolean; artifacts?: ArtifactMessage[]; hasArtifacts?: boolean; submitted?: boolean; verifiedSession?: ChatgptSession };

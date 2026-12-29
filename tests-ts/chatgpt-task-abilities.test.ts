@@ -229,21 +229,27 @@ test("ChatGPT 保留草稿模式原子检查后输入，发送前再次核对正
 });
 
 test("ChatGPT CDP 空白首轮只接受本轮用户和助理标记证明的身份，钉住后切换立即拒绝", async () => {
-  for (const scenario of ["early", "late", "modern"] as const) {
+  for (const scenario of ["early", "late", "modern", "provisional", "provisional-switched", "provisional-foreign", "provisional-unrelated", "provisional-ambiguous"] as const) {
     const original = { host: "h1", id: "actual-created", title: "真正任务" };
+    const provisional = { host: scenario === "provisional-foreign" ? "foreign" : "local", id: "local:client-new-thread:4d62ea19-41cd-4b26-a17e-520a18569779", title: "真正任务" };
+    const canonical = "01a2c0d1-7f03-76d0-b4f4-ac5a8de69c8c";
     const unrelated = { host: "h1", id: "unrelated-new", title: "其他新任务" };
     let selected: ChatgptSession | undefined, sent = false, polls = 0;
     const listeners = new Set<() => void>();
     const user = { innerText: "首轮任务", querySelector: () => undefined, closest: () => null };
-    const reply = { innerText: "真实回复", closest: () => ({ getAttribute: (name: string) => name.endsWith("conversation") ? selected?.id : "new-message" }), querySelector: () => null };
+    const isProvisional = scenario.startsWith("provisional");
+    const reply = { innerText: "真实回复", closest: () => ({ getAttribute: (name: string) => name.endsWith("conversation") ? isProvisional ? canonical : selected?.id : "new-message" }), querySelector: () => null };
+    const otherReply = { ...reply, closest: () => ({ getAttribute: (name: string) => name.endsWith("conversation") ? "11a2c0d1-7f03-76d0-b4f4-ac5a8de69c8c" : "other-message" }) };
+    const assistants = scenario === "provisional-ambiguous" ? [reply, otherReply] : [reply];
     const nodes = <T>(items: T[]) => Object.assign(items, { item: (index: number) => items[index] });
-    const turn = { getAttribute: (name: string) => name === (scenario === "modern" ? "data-content-search-turn-key" : "data-chatgpt-conversation-turn-id") ? "new-turn" : null, querySelectorAll: (selector: string) => selector === "[data-user-message-bubble]" ? nodes([user]) : selector.includes("assistant") ? nodes([reply]) : nodes([]) };
-    const button = { disabled: false, click: () => { for (const listener of [...listeners]) listener(); sent = true; selected = scenario === "early" ? unrelated : original; editor.innerText = ""; } };
+    const modern = scenario === "modern" || isProvisional;
+    const turn = { getAttribute: (name: string) => name === (modern ? "data-content-search-turn-key" : "data-chatgpt-conversation-turn-id") ? "new-turn" : null, querySelectorAll: (selector: string) => selector === "[data-user-message-bubble]" ? nodes([user]) : selector.includes("assistant") ? nodes(scenario === "provisional-unrelated" && selector.includes("assistant-message") ? [] : assistants) : nodes([]) };
+    const button = { disabled: false, click: () => { for (const listener of [...listeners]) listener(); sent = true; selected = scenario === "early" ? unrelated : isProvisional ? provisional : original; editor.innerText = ""; } };
     const editor = { innerText: "", querySelectorAll: () => [button], parentElement: undefined, focus: () => { document.activeElement = editor; } };
     const document = {
       body: {}, activeElement: undefined as unknown,
       querySelector: (selector: string): unknown => selector.includes("contenteditable") ? editor : selector.includes("sidebar-thread-selected") && selected ? { getAttribute: (name: string) => name.endsWith("host-id") ? selected?.host : name.endsWith("thread-id") ? selected?.id : selected?.title } : null,
-      querySelectorAll: (selector: string): unknown[] => !sent ? [] : selector.includes("assistant-message") ? [reply] : selector.includes("conversation-turn") && scenario === "late" || selector.includes("data-content-search-turn-key") && scenario === "modern" ? [turn] : [],
+      querySelectorAll: (selector: string): unknown[] => !sent ? [] : selector.includes("assistant-message") ? assistants : selector.includes("conversation-turn") && scenario === "late" || selector.includes("data-content-search-turn-key") && modern ? [turn] : [],
       createRange: () => ({ selectNodeContents() {}, collapse() {} }),
       execCommand: (_command: string, _ui: boolean, text: string) => { editor.innerText = text; return true; },
       addEventListener: (_type: string, listener: () => void) => { listeners.add(listener); },
@@ -253,14 +259,15 @@ test("ChatGPT CDP 空白首轮只接受本轮用户和助理标记证明的身�
     const client = new ChatgptCdpClient() as any;
     client.waitFor = async () => true;
     client.evaluate = async (expression: string) => {
-      if (expression.includes("const previous = new Set") && ++polls === 2 && scenario === "late") selected = unrelated;
+      if (expression.includes("const previous = new Set") && ++polls === 2 && (scenario === "late" || scenario === "provisional-switched")) selected = unrelated;
       return runInNewContext(expression, context);
     };
     client.cdp = async () => { throw new Error("保留草稿模式应在页面内检查并输入"); };
     const token = await client.blankTaskToken();
     const result = client.direct("首轮任务", 5000, undefined, undefined, true, null, token);
     if (scenario === "modern") assert.deepEqual(await result, { text: "真实回复", sessionId: sourceId(original.host, original.id) });
-    else await assert.rejects(result, /身份|归属|确认/);
+    else if (scenario === "provisional") assert.deepEqual(await result, { text: "真实回复", sessionId: sourceId(provisional.host, provisional.id) });
+    else await assert.rejects(result, /身份|归属|确认/, scenario);
   }
 });
 
