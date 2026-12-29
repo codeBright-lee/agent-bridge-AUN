@@ -21,6 +21,27 @@ Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/aun/start" -Method Post -TimeoutS
 
 ## 使用说明
 
+## 公共话题数据库与历史维护
+
+所有桌面 Agent 共用 AUNCore 的 `state/aun/threads.sqlite`，桌面插件不分别保存 AUN 话题。数据库使用 Node.js 内置 SQLite，按话题、消息、摘要和命令幂等凭证分表，事务提交不再整体替换 `threads.json`。WAL 模式允许读写并行；写锁最多等待约五秒，等待期间让出事件循环，业务回调只执行一次。
+
+首次访问自动严格校验并迁移已有 `threads.json`，保留原文件作为迁移时备份。完成后只读写 SQLite，生成 `.sqlite.migrated` 标记；数据库损坏或已迁移数据库丢失时明确报错，不以空库或过期 JSON 覆盖。初次迁移需要可用磁盘空间和原 JSON 读取权限；它无法修复永久磁盘故障。旧版文件替换时的 EPERM 发生在 AUN 收件登记阶段，尚未提交 CDP；桌面白屏不能据此归因。
+
+主库最大 64 MiB；WAL 超过 16 MiB 时先尝试截断，仍被长期读者占用则暂缓新增写入。WAL 阈值是写入前压力门槛，单次事务或长期读取可能使日志暂时越界，不能将主库上限解释为整个目录的硬上限。主库、WAL、SHM、旧 JSON 备份和其他插件日志分别占空间。容量用尽时保留原提交并返回 `THREAD_STORE_LIMIT`，不自动删除历史、映射或幂等凭证。普通业务仍通过兼容快照校验，身份检查按主键读取元数据；不是所有历史查询都已改为 SQL 分页。
+
+以下是本机管理员维护命令，远端摘要读取接口不开放清理。统计为整个共享库，清理只作用于指定 `--self`，可信当前上下文有对端时进一步限制该对端。
+
+```text
+aba aun thread storage show --self <本端AID> --json
+aba aun thread storage clean --before 30d --self <本端AID> --json
+aba aun thread storage clean --before 30d --execute --self <本端AID> --json
+aba aun thread storage compact --self <本端AID> --json
+```
+
+`clean` 默认只预览，`--execute` 才清理：仅删除七天以前、已关闭／归档／删除且未在运行的话题正文。保留话题身份、桌面会话映射、摘要、墓碑、首条消息身份、已清正文的消息编号与方向，以及命令幂等凭证。它不会清理 WorkBuddy 等客户端自身数据，也不发送或重发桌面任务。清理后空闲页可供新消息复用，需要减小主文件时显式执行 `compact`；数据库忙时压缩会报错，稍后再试。幂等账本仍受原有一万项上限约束，不自动丢弃旧凭证。
+
+备份时先通过正常管理入口停止 AUN 插件、确认无本机 CLI 正在访问，再一并复制 `threads.sqlite`、存在的 `-wal`／`-shm` 和 `.migrated`；不能只复制仍在写入的主文件。恢复前保留故障副本，使用同一时刻的整套数据库文件，不混用不同时间的日志。迁移后的旧 JSON 不再更新，禁止直接降回仅识别 JSON 的 1.0.112 及以前版本，否则会遗漏迁移后的消息。回退应保留 SQLite 并修复兼容版本；需要导出旧格式时必须停写后从当前库完整导出，不能直接启用迁移备份。数据库维护不会重启桌面客户端。
+
 ## 已有 AID 的好友能力发现
 
 当用户要求 DSH、WorkBuddy 或其他本机桌面 Agent 加好友、邀请 AID、查询申请或处理好友请求时，使用以下流程；已有 AID 和身份关联不代表当前模型已经知道命令。
