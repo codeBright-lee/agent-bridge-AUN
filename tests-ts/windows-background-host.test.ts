@@ -62,6 +62,13 @@ test("重装复用正确的登录任务，只有配置变化时才再次登记",
   await bridge.registerTask();
   assert.equal(changes, 1, "任务未变化时不得重写，避免再次触发管理员授权");
   assert.equal(actual, saved);
+  const environment = { USERDOMAIN: process.env.USERDOMAIN, COMPUTERNAME: process.env.COMPUTERNAME, USERNAME: process.env.USERNAME };
+  Object.assign(process.env, { USERDOMAIN: "WORKGROUP", COMPUTERNAME: "测试电脑", USERNAME: "测试用户" });
+  t.after(() => { for (const [key, value] of Object.entries(environment)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  actual = original.replace(/<LogonTrigger>.*?<\/LogonTrigger>/, "<LogonTrigger><UserId>测试电脑\\测试用户</UserId></LogonTrigger>")
+    .replace("<RunLevel>LeastPrivilege</RunLevel>", "");
+  await bridge.registerTask();
+  assert.equal(changes, 1, "工作组用户被 Task Scheduler 转换为计算机名时仍复用任务");
   for (const changed of [
     original.replace(/<WorkingDirectory>.*?<\/WorkingDirectory>/, "<WorkingDirectory>C:\\其它目录</WorkingDirectory>"),
     original.replace(/<LogonTrigger>.*?<\/LogonTrigger>/, ""),

@@ -177,7 +177,7 @@ export class WindowsBridge {
       && normalize(value(current, "WorkingDirectory")) === normalize(this.context.install)
       && value(principal, "UserId") === sid && value(principal, "LogonType") === "InteractiveToken"
       && ["", "LeastPrivilege"].includes(value(principal, "RunLevel")) && !!login && !!timer
-      && (loginUser === sid.toLowerCase() || !!process.env.USERDOMAIN && !!process.env.USERNAME && loginUser === `${process.env.USERDOMAIN}\\${process.env.USERNAME}`.toLowerCase())
+      && (loginUser === sid.toLowerCase() || !!process.env.USERNAME && [process.env.USERDOMAIN, process.env.COMPUTERNAME].some(domain => !!domain && loginUser === `${domain}\\${process.env.USERNAME}`.toLowerCase()))
       && !/<Enabled>\s*false\s*<\/Enabled>/.test(current) && !/<(?:EndBoundary|Duration)>/.test(timer)
       && Number.isFinite(Date.parse(value(timer, "StartBoundary"))) && value(value(timer, "Repetition"), "Interval") === "PT1M"
       && value(settings, "MultipleInstancesPolicy") === "IgnoreNew" && value(settings, "ExecutionTimeLimit") === "PT0S"
