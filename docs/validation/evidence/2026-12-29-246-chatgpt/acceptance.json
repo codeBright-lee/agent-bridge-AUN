@@ -1,0 +1,144 @@
+{
+  "sourceCommits": [
+    "b33bfcb8",
+    "86ce6873",
+    "dd3a8a65",
+    "efef7fe4",
+    "a2906f1b"
+  ],
+  "peerAid": "chatgpt-qmf3j4.agentid.cn",
+  "selfAid": "bridge246.agentid.cn",
+  "threadId": "thread-1798534299542-1b50-994e",
+  "startedAt": "2026-12-29T08:51:39.805Z",
+  "rounds": [
+    {
+      "batchId": "4ff3d852-4c82-4696-8f6f-3d669625a49f",
+      "marker": "AB-STABLE-bdd85fdb5379",
+      "text": "这是通信验收，请记住这个校验串，不调用工具、不修改文件，只原样回复：AB-STABLE-bdd85fdb5379",
+      "sent": {
+        "results": [
+          {
+            "peerAid": "chatgpt-qmf3j4.agentid.cn",
+            "threadId": "thread-1798534299542-1b50-994e",
+            "status": "pending",
+            "requestId": "task-4e1eb395-05e9-4a4b-9f68-a18cf8095a2c"
+          }
+        ]
+      },
+      "read": {
+        "thread": {
+          "selfAid": "bridge246.agentid.cn",
+          "peerAid": "chatgpt-qmf3j4.agentid.cn",
+          "threadId": "thread-1798534299542-1b50-994e",
+          "name": "ChatGPT 正式会话重启验收",
+          "createdAt": 1798534299543,
+          "binding": "chatgpt",
+          "bindingTime": "2026-12-29T07:49:29.505Z",
+          "managerTime": "2026-11-20T02:46:13.395Z"
+        },
+        "messages": [
+          {
+            "id": "4ff3d852-4c82-4696-8f6f-3d669625a49f",
+            "role": "user",
+            "text": "这是通信验收，请记住这个校验串，不调用工具、不修改文件，只原样回复：AB-STABLE-bdd85fdb5379",
+            "timestamp": 1798534300015,
+            "status": "completed",
+            "collecting": false,
+            "streaming": false,
+            "streamed": false,
+            "requestId": "task-4e1eb395-05e9-4a4b-9f68-a18cf8095a2c"
+          },
+          {
+            "id": "4ff3d852-4c82-4696-8f6f-3d669625a49f:252f0713-48b5-4b5b-9ac6-3186617c5125",
+            "role": "assistant",
+            "text": "ChatGPT 说：\n\nAB-STABLE-bdd85fdb5379\n\n16:51",
+            "timestamp": 1798534317728
+          }
+        ],
+        "pending": false,
+        "truncated": false
+      },
+      "verified": true
+    },
+    {
+      "batchId": "d89d939a-13a7-4206-8f2d-f827adc76b86",
+      "marker": "AB-STABLE-bdd85fdb5379",
+      "text": "不要调用工具或修改文件。请只回复本会话上一条用户消息要求记住的 AB-STABLE 校验串，不要输出其它内容。",
+      "sent": {
+        "results": [
+          {
+            "peerAid": "chatgpt-qmf3j4.agentid.cn",
+            "threadId": "thread-1798534299542-1b50-994e",
+            "status": "pending",
+            "requestId": "task-2cdb117d-000b-4489-94d0-d4c080e419d0"
+          }
+        ]
+      },
+      "read": {
+        "thread": {
+          "selfAid": "bridge246.agentid.cn",
+          "peerAid": "chatgpt-qmf3j4.agentid.cn",
+          "threadId": "thread-1798534299542-1b50-994e",
+          "name": "ChatGPT 正式会话重启验收",
+          "createdAt": 1798534299543,
+          "binding": "chatgpt",
+          "bindingTime": "2026-12-29T07:49:29.505Z",
+          "managerTime": "2026-11-20T02:46:13.395Z"
+        },
+        "messages": [
+          {
+            "id": "d89d939a-13a7-4206-8f2d-f827adc76b86",
+            "role": "user",
+            "text": "不要调用工具或修改文件。请只回复本会话上一条用户消息要求记住的 AB-STABLE 校验串，不要输出其它内容。",
+            "timestamp": 1798534463445,
+            "status": "completed",
+            "collecting": false,
+            "streaming": false,
+            "streamed": false,
+            "requestId": "task-2cdb117d-000b-4489-94d0-d4c080e419d0"
+          },
+          {
+            "id": "d89d939a-13a7-4206-8f2d-f827adc76b86:628d8f38-ebe7-4ee7-9dff-d3ed03e4d478",
+            "role": "assistant",
+            "text": "ChatGPT 说：\n\nAB-STABLE-bdd85fdb5379\n\n16:54",
+            "timestamp": 1798534475725
+          }
+        ],
+        "pending": false,
+        "truncated": false
+      },
+      "verified": true
+    }
+  ],
+  "nativeTask": {
+    "agentPlugin": "chatgpt",
+    "association": "2026-12-29T07:49:29.505Z",
+    "state": "ready",
+    "sessionId": "[\"local\",\"local:01a2c0ff-9e9c-7663-b8f1-c24c1af2b4c4\"]"
+  },
+  "restart": {
+    "startedAt": "2026-12-29T08:52:20.347Z",
+    "stop": {
+      "ok": true
+    },
+    "start": {
+      "ok": true
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "remote": false
+      }
+    },
+    "completedAt": "2026-12-29T08:53:27.321Z",
+    "formalIdFound": true,
+    "sameNativeSession": true
+  },
+  "nativeTaskAfterRestart": {
+    "agentPlugin": "chatgpt",
+    "association": "2026-12-29T07:49:29.505Z",
+    "state": "ready",
+    "sessionId": "[\"local\",\"local:01a2c0ff-9e9c-7663-b8f1-c24c1af2b4c4\"]"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "verifiedAt": "2026-12-29T08:55:19.367Z",
+  "health": {
+    "status": "ok",
+    "plugins": 10
+  },
+  "chatgptHealth": {
+    "status": "ready",
+    "details": {
+      "transport": "cdp",
+      "remote": false
+    }
+  },
+  "plugins": [
+    {
+      "id": "chatgpt",
+      "version": "1.0.21",
+      "status": "ready"
+    },
+    {
+      "id": "aun",
+      "version": "1.0.112",
+      "status": "ready"
+    }
+  ],
+  "bindings": {
+    "bridge246.agentid.cn": "manager",
+    "chatgpt-qmf3j4.agentid.cn": "chatgpt"
+  },
+  "desktopCdp": {
+    "preferredPort": 9230,
+    "port": 9230
+  },
+  "runtimeFiles": [
+    {
+      "name": "cdp-client",
+      "sha256": "63fa80dbb4384575833072a946880341aef1c923c2346bbc1114e8d23237fb79"
+    },
+    {
+      "name": "controls",
+      "sha256": "504505347dc419e394cfc5212ad71a09feb8c833b49d9496c6c5b2e2b6f30c31"
+    }
+  ],
+  "desktopProcess": {
+    "ProcessId": 20400,
+    "SessionId": 2,
+    "ExecutablePath": "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1218.14179.0_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe"
+  }
+}
