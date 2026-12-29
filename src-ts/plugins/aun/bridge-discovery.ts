@@ -3,10 +3,11 @@ import { parseDocument } from "yaml";
 import { BridgeDirectoryError, normalizeBridgeHostAlias, OWNER_CONTACTS_PATH } from "./owner-directory";
 import type { readAunOwnership } from "./ownership";
 
-export const AUN_BRIDGE_USAGE = "aba aun bridge register <BridgeAID> --alias <联系人备注名> --self <已连接OwnerAID> [--json]\n      aba aun bridge resolve --host <主机标识> --self <本工程已连接AID> [--json]";
+export const AUN_BRIDGE_USAGE = "aba aun bridge register <BridgeAID> --alias <联系人备注名> --self <已连接OwnerAID> [--json]\n      aba aun bridge resolve --host <主机标识> --self <本工程已连接AID> [--json]\n      aba aun bridge cleanup --self <已连接AID> [--remove <完整BridgeAID>]... [--json]（省略 --remove 只查询）";
 
 export interface BridgeCommand {
-  action: "resolve" | "register";
+  action: "resolve" | "register" | "cleanup";
+  remove?: string[];
   selfAid: string;
   hostAlias?: string;
   aid?: string;
@@ -15,9 +16,10 @@ export interface BridgeCommand {
 
 export function parseBridgeCommand(args: string[]): BridgeCommand {
   const action = args[0];
-  if (action !== "resolve" && action !== "register") throw new BridgeDirectoryError("INVALID_REQUEST", AUN_BRIDGE_USAGE);
+  if (action !== "resolve" && action !== "register" && action !== "cleanup") throw new BridgeDirectoryError("INVALID_REQUEST", AUN_BRIDGE_USAGE);
   const flags = new Map<string, string>();
   const positional: string[] = [];
+  const remove = new Set<string>();
   let json = false;
   for (let index = 1; index < args.length; index++) {
     const key = args[index];
@@ -27,6 +29,12 @@ export function parseBridgeCommand(args: string[]): BridgeCommand {
       continue;
     }
     if (!key.startsWith("--")) { positional.push(key); continue; }
+    if (action === "cleanup" && key === "--remove") {
+      const aid = args[++index];
+      if (!aid?.startsWith("bridge") || !AID_PATTERN.test(aid) || remove.has(aid)) throw new BridgeDirectoryError("INVALID_REQUEST", "请逐个指定完整且不重复的 Bridge AID");
+      remove.add(aid);
+      continue;
+    }
     if (!["--self", "--host", "--alias", "--format"].includes(key) || flags.has(key) || key === "--format" && json
       || !args[index + 1] || args[index + 1].startsWith("--")) throw new BridgeDirectoryError("INVALID_REQUEST", `Bridge 参数无效：${key}`);
     flags.set(key, args[++index]);
@@ -34,6 +42,10 @@ export function parseBridgeCommand(args: string[]): BridgeCommand {
   if (flags.has("--format") && flags.get("--format") !== "json") throw new BridgeDirectoryError("INVALID_REQUEST", "Bridge 仅支持 json 输出格式");
   const selfAid = flags.get("--self") ?? "";
   if (!AID_PATTERN.test(selfAid)) throw new BridgeDirectoryError("INVALID_REQUEST", "Bridge 命令需要 --self 指定本工程已连接的身份");
+  if (action === "cleanup") {
+    if (positional.length || flags.has("--host") || flags.has("--alias") || remove.has(selfAid)) throw new BridgeDirectoryError("INVALID_REQUEST", AUN_BRIDGE_USAGE);
+    return { action, selfAid, remove: [...remove] };
+  }
   if (action === "register") {
     const aid = positional[0], alias = flags.get("--alias");
     if (positional.length !== 1 || !aid || !AID_PATTERN.test(aid) || aid === selfAid || !alias || flags.has("--host")) throw new BridgeDirectoryError("INVALID_REQUEST", AUN_BRIDGE_USAGE);
@@ -69,14 +81,14 @@ function describesDesktopBridge(description: unknown): description is string {
   return /(桌面.{0,16}(?:桥接|中继|转接)|(?:桥接|中继|转接).{0,16}桌面|desktop.{0,16}bridge|bridge.{0,16}desktop)/i.test(text);
 }
 
-function usable(entry: Record<string, any>, ownerAid: string, blocked: Set<unknown>): boolean {
+export function usableBridgeContact(entry: Record<string, any>, ownerAid: string, blocked: Set<unknown>): boolean {
   return entry.owner_aid === ownerAid && String(entry.type).trim().toLowerCase() === "agent"
     && String(entry.ownership_status).trim().toLowerCase() === "owned" && !blocked.has(entry.aid);
 }
 
 export function resolveBridgeDirectory(directory: Record<string, any>, ownerAid: string, host: string): Record<string, any> {
   const hostAlias = normalizeBridgeHostAlias(host), blocked = new Set(directory.blocked_aids.map((item: Record<string, unknown>) => item.target_id));
-  const inScope = directory.entries.filter((entry: Record<string, any>) => usable(entry, ownerAid, blocked));
+  const inScope = directory.entries.filter((entry: Record<string, any>) => usableBridgeContact(entry, ownerAid, blocked));
   const hostMatches = inScope.filter((entry: Record<string, any>) => mentionsHost(entry.name, hostAlias) || mentionsHost(entry.remark, hostAlias));
   const candidates = hostMatches.filter((entry: Record<string, any>) => describesDesktopBridge(entry.description));
   if (!candidates.length) throw new BridgeDirectoryError(hostMatches.length ? "BRIDGE_PURPOSE_MISMATCH" : "BRIDGE_NOT_REGISTERED", hostMatches.length ? "Owner 联系人描述未说明桌面桥接用途" : "Owner 内部联系人名称或备注中没有匹配的桌面 Bridge");

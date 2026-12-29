@@ -132,6 +132,8 @@ aba aun agentmd get bridge246.agentid.cn --json
 
 Owner 名录或其 `directory.md` 投影可显示 `bridge246 桌面桥接 | bridge246.agentid.cn`，它是发现和展示资料。本工程 `aba aun bridge resolve --host 246 --self <已连接AID> --json` 支持按标准名称或 Owner 备注唯一定位，再核验当前签名名称、描述和归属。数字称呼 `246` 可命中 `bridge246`，不会命中 `1246` 或 `2460`。Owner `remark` 是可选称呼；其登记仍需 Owner 身份，不能用它的写权限要求阻断 Bridge 自身的名片发布。
 
+使用 `aba aun bridge cleanup --self <已连接AID> --json` 查询该 Owner 名录中以 `bridge` 开头的自有 Agent、在线状态、本机保护和写权限。仅在明确指定 `--remove <完整BridgeAID>` 时才尝试清理，可重复指定多个目标。执行时核验签名归属和离线状态，保护当前身份、个人助理和本机已关联的桥接，按名录版本整批写入并回读。其他主机的离线绑定需要单独核实。若 Owner 通过 App 同步联系人，需在 App 删除对应联系人以防重新加入。
+
 已连接的 Agent 身份在连接前订阅 SDK 的 `owned_agentmd.changed`。子 AID 使用 SDK `AIDStore.uploadAgentMd()` 更新名片后，SDK 自动通知其当前 Owner；插件以 Owner 身份刷新 `/data/directories/v2/contacts.json` 中的资料，保留用户自定义名称、备注、屏蔽项、PA 权限和未知字段。签名时间及 `agent_md_etag` 表示已同步版本；更新后的能力说明仍由对应 AID 的 `agent.md` 提供，不把名片正文混入联系人权限。
 
 Owner 没有关联 Agent 时，可在 AUN 插件配置增加 `"owner_watch_aids": ["owner.agentid.cn"]`，重载 AUN 插件生效。默认空列表；仅能加载本地已有身份，不下载私钥。专用监听使用独立稳定 slot，不注册普通聊天处理器，不出现在 Agent 的已连接 AID 列表。健康详情的 `ownerWatchAids` 显示已连接的监听身份，初次连接失败每 30 秒重试。

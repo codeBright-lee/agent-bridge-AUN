@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AunStorage } from "./attachments";
-import { AunFsError, readAuthoritativeAunFsBytes, type AunFsStorage } from "./fs";
+import { AunFsError, readAuthoritativeAunFsObject, type AunFsStorage } from "./fs";
 
 export const OWNER_CONTACTS_PATH = "/data/directories/v2/contacts.json";
 
@@ -132,17 +132,21 @@ function newDirectory(ownerAid: string, now: number): Directory {
 }
 
 export async function readOwnerDirectory(storage: AunFsStorage, ownerAid: string): Promise<Directory> {
-  let bytes: Uint8Array;
-  try { bytes = await readAuthoritativeAunFsBytes(storage, OWNER_CONTACTS_PATH, { owner: ownerAid, maxBytes: 128 * 1024 }); }
+  return (await readOwnerDirectorySnapshot(storage, ownerAid)).directory;
+}
+
+export async function readOwnerDirectorySnapshot(storage: AunFsStorage, ownerAid: string) {
+  let snapshot;
+  try { snapshot = await readAuthoritativeAunFsObject(storage, OWNER_CONTACTS_PATH, { owner: ownerAid, maxBytes: 128 * 1024 }); }
   catch (error) {
     if (error instanceof AunFsError) throw error;
     const sdkCode = record(error) ? error.stringCode || error.code : undefined;
     throw new AunFsError(missing(error) ? "DIRECTORY_MISSING" : "DIRECTORY_READ_FAILED", `读取 Owner 名录失败：${error instanceof Error ? error.message : String(error)}`, typeof sdkCode === "string" || typeof sdkCode === "number" ? sdkCode : undefined);
   }
   try {
-    const directory: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const directory: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(snapshot.bytes));
     validate(directory, ownerAid);
-    return directory;
+    return { directory, version: snapshot.version };
   } catch (error) { throw new AunFsError("DIRECTORY_INVALID", `Owner 名录校验失败：${error instanceof Error ? error.message : String(error)}`); }
 }
 
@@ -227,6 +231,30 @@ export async function addOwnerContact(storage: DirectoryStorage, aid: string, ow
 
 export class BridgeDirectoryError extends AunFsError {
   constructor(code: string, message: string, readonly details: Record<string, unknown> = {}) { super(code, message); }
+}
+
+export async function removeOwnerBridges(storage: DirectoryStorage, ownerAid: string, snapshot: { directory: Directory; version: number }, aids: string[]) {
+  const { directory, version } = snapshot;
+  const targets = new Set(aids);
+  directory.entries = directory.entries.filter((entry: { aid: string }) => !targets.has(entry.aid));
+  directory.total = directory.entries.length;
+  directory.updated_at_ms = directory.source_observed_at_ms = Date.now();
+  directory.content_digest = directory.source_revision = digest(directory);
+  const bytes = Buffer.from(JSON.stringify(directory));
+  if (bytes.length > 128 * 1024) throw new BridgeDirectoryError("DIRECTORY_LIMIT", "更新后的 Owner 名录超过 128 KiB");
+  try {
+    await storage.writeBytes(OWNER_CONTACTS_PATH, bytes, {
+      owner: ownerAid, bucket: "default", contentType: "application/json", overwrite: true, expectedVersion: version,
+    });
+  } catch (error) {
+    if (conflict(error)) throw new BridgeDirectoryError("DIRECTORY_CONFLICT", "Owner 名录版本已变化，请重新核对");
+    throw new BridgeDirectoryError("DIRECTORY_WRITE_UNKNOWN", "Owner 名录写入结果未知，请先重新查询");
+  }
+  const latest = await readOwnerDirectorySnapshot(storage, ownerAid);
+  if (latest.version <= version || latest.directory.entries.some((entry: { aid: string }) => targets.has(entry.aid))) {
+    throw new BridgeDirectoryError("DIRECTORY_WRITE_UNKNOWN", "回读未能确认指定 Bridge 已从 Owner 名录移除");
+  }
+  return latest.version;
 }
 
 function contactRemarkTokens(value: unknown): string[] {

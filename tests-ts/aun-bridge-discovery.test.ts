@@ -34,24 +34,35 @@ function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
   const value = directory(entries), calls: Array<{ action: string; aid?: string }> = [];
   let authenticated = true, targetOwner = owner, signedDescription = description, signedName = "bridge246 桌面桥接", readFailure = false, signature = "verified";
   let afterTargetRead: (() => void) | undefined;
-  let writable = false;
+  let writable = false, version = 1;
+  const online: Record<string, boolean> = {};
   const storage = {
-    async stat() { return { version: 1 }; },
+    async stat() { return { version }; },
     async readBytes() { return Buffer.from(JSON.stringify(value)); },
-    async writeBytes(_path: string, bytes: Uint8Array) {
+    async writeBytes(_path: string, bytes: Uint8Array, options: { expectedVersion: number }) {
       calls.push({ action: "write" });
       if (!writable) throw new Error("发现期间不能写联系人");
+      if (options.expectedVersion !== version) throw Object.assign(new Error("版本冲突"), { code: 409 });
       Object.assign(value, JSON.parse(Buffer.from(bytes).toString("utf8")));
-      return { version: 2 };
+      return { version: ++version };
     },
     lowlevel: { async call(_method: string, options: Record<string, unknown> = {}) {
       calls.push({ action: "directory" });
       if (readFailure) throw new Error("Storage 暂不可读");
       const bytes = Buffer.from(JSON.stringify(value));
-      return { ...options, version: 1, size_bytes: bytes.length, content: bytes.toString("base64"), sha256: createHash("sha256").update(bytes).digest("hex") };
+      return { ...options, version, size_bytes: bytes.length, content: bytes.toString("base64"), sha256: createHash("sha256").update(bytes).digest("hex") };
     } },
   };
-  const client = { storage, async checkOwnershipConsensus() { throw new Error("由 SDK resolve fixture 返回共识"); }, async call() { calls.push({ action: "message" }); throw new Error("发现期间不能发消息"); } };
+  const client = {
+    storage,
+    async checkOwnershipConsensus() { throw new Error("由 SDK resolve fixture 返回共识"); },
+    async call(method: string) {
+      if (method === "message.query_online") return { online };
+      if (method === "storage.check_access") return { allowed: writable };
+      calls.push({ action: "message" });
+      throw new Error("发现期间不能发消息");
+    },
+  };
   const plugin = new AunPlugin(), internal = plugin as any;
   internal.acceptingMessages = true;
   internal.context = { managementActor: () => authenticated ? "local" : undefined };
@@ -66,12 +77,14 @@ function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
         "owner: " + currentOwner, "ownership:", "  statement:", "    owner_aid: " + currentOwner, "    sub_aid: " + aid, "---", ""].join("\n");
       return { ok: true, data: {
         agent_md: { aid, verification: { status: aid === self ? "verified" : signature }, content },
-        ownership: { status: "consensus", sub_aid: aid, owner_aid: currentOwner, cached: false },
+        ownership: { status: "consensus", sub_aid: aid, owner_aid: currentOwner, cached: false, lock: "locked" },
       } };
     },
   };
   return {
-    value, calls,
+    value, calls, online,
+    bind(aid: string) { internal.bindings[aid] = "manager"; },
+    changeVersion() { version++; },
     change(change: (value: Record<string, any>) => void) { change(value); value.content_digest = createHash("sha256").update(canonical(value.entries)).digest("hex"); },
     ownership(next: string) { targetOwner = next; },
     description(next: string) { signedDescription = next; },
@@ -312,4 +325,51 @@ test("Owner 登记同步签名用途，保留原权限且不重复追加已有�
   const again = await f.run(["register", bridge, "--alias", "246桌面桥接", "--self", owner]);
   assert.equal(again.body.data.changed, false);
   assert.equal(f.calls.filter(call => call.action === "write").length, 1);
+});
+
+test("清理只预览当前 Owner 的桥接，拒绝无权限、在线、已绑定或状态未知的整批移除", async () => {
+  const other = "bridge-other.agentid.cn";
+  const f = commandFixture([bridgeEntry(), bridgeEntry(other), { ...bridgeEntry("bridge-foreign.agentid.cn"), owner_aid: self }]);
+  const args = ["cleanup", "--self", self];
+  f.online[bridge] = false;
+  const preview = await f.run(args);
+  assert.deepEqual(preview.body.data.eligible, [bridge]);
+  assert.equal(preview.body.data.bridges.length, 2);
+  assert.equal((await f.run([...args, "--remove", bridge])).statusCode, 403);
+  f.allowRemarkWrite();
+  const batch = [...args, "--remove", bridge, "--remove", other];
+  assert.equal((await f.run(batch)).statusCode, 409);
+  f.online[other] = true;
+  assert.equal((await f.run(batch)).statusCode, 409);
+  f.online[other] = false;
+  f.bind(other);
+  assert.equal((await f.run(batch)).statusCode, 409);
+  assert.equal((await f.run([...args, "--remove", bridge, "--remove", bridge])).statusCode, 400);
+  assert.equal(f.calls.filter(call => call.action === "write").length, 0);
+});
+
+test("清理重新校验归属、在线状态及名录版本，成功后回读并保留其他联系人", async () => {
+  const kept = bridgeEntry("bridge-live.agentid.cn");
+  const f = commandFixture([bridgeEntry(), kept]);
+  const args = ["cleanup", "--self", self, "--remove", bridge];
+  f.allowRemarkWrite();
+  f.online[bridge] = false;
+  f.online[kept.aid] = true;
+  f.ownership("another.agentid.cn");
+  assert.equal((await f.run(args)).statusCode, 409);
+  f.ownership(owner);
+  f.afterTargetRead(() => { f.online[bridge] = true; });
+  assert.equal((await f.run(args)).statusCode, 409);
+  assert.equal(f.calls.filter(call => call.action === "write").length, 0);
+  f.online[bridge] = false;
+  f.afterTargetRead(() => f.changeVersion());
+  assert.equal((await f.run(args)).body.data.code, "DIRECTORY_CONFLICT");
+  f.afterTargetRead(() => {});
+  const result = await f.run(args);
+  assert.equal(result.body.ok, true, result.body.message);
+  assert.deepEqual(result.body.data.removed, [bridge]);
+  assert.equal(result.body.data.version, 3);
+  assert.deepEqual(f.value.entries, [kept]);
+  assert.equal(f.value.total, 1);
+  assert.equal(f.value.content_digest, f.value.source_revision);
 });

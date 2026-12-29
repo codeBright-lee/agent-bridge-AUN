@@ -21,6 +21,17 @@ Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/aun/start" -Method Post -TimeoutS
 
 ## 使用说明
 
+## 清理 Owner 名录中的离线桥接
+
+```sh
+aba aun bridge cleanup --self bridge246.agentid.cn --json
+aba aun bridge cleanup --self owner.agentid.cn --remove bridge-old.agentid.cn --json
+```
+
+第一条命令查询当前身份所属 Owner 的共享名录和 Gateway 在线状态。第二条命令要求名录写权限，逐个指定完整 AID，批量移除时重复使用 `--remove`。任一目标在线、状态未知、仍有本机绑定或归属核验失败时，整批取消。写入使用读取时的版本号，成功后回读确认。此操作只移除名录条目，保留 AID 和密钥。
+
+如果 Owner 使用 App 同步联系人，请在 App 内删除旧联系人，防止之后的同步重新发布旧条目。
+
 ## 公共话题数据库与历史维护
 
 所有桌面 Agent 共用 AUNCore 的 `state/aun/threads.sqlite`，桌面插件不分别保存 AUN 话题。数据库使用 Node.js 内置 SQLite，按话题、消息、摘要和命令幂等凭证分表，事务提交不再整体替换 `threads.json`。WAL 模式允许读写并行；写锁最多等待约五秒，等待期间让出事件循环，业务回调只执行一次。

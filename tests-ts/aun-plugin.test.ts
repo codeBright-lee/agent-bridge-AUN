@@ -967,6 +967,10 @@ test("禁用 AID 会解除关联并停止连接，但保留本地密钥", async 
     } as any);
     assert.deepEqual((await plugin.health()).details?.bindings, { [active]: "qwenwork" });
 
+    const help = await runAunCommand(routes, commandResponse(), ["disable", "--help"]);
+    assert.equal(help.statusCode, 200);
+    assert.match(help.body.message, /aba aun disable <aid>/);
+    assert.equal((await runAunCommand(routes, commandResponse(), ["disable", "--unknown"])).statusCode, 400);
     const disabled = await runAunCommand(routes, commandResponse(), ["disable", active]);
     assert.equal(disabled.statusCode, 200);
     assert.equal(disabled.body.data.disabled, true);

@@ -242,6 +242,10 @@ export async function readAunFsBytes(storage: AunFsStorage, path: string, option
 }
 
 export async function readAuthoritativeAunFsBytes(storage: AunFsStorage, path: string, options: { owner: string; maxBytes: number; token?: string }): Promise<Uint8Array> {
+  return (await readAuthoritativeAunFsObject(storage, path, options)).bytes;
+}
+
+export async function readAuthoritativeAunFsObject(storage: AunFsStorage, path: string, options: { owner: string; maxBytes: number; token?: string }) {
   if (!AID.test(options.owner) || parseAunFsPath(`${options.owner}:${path}`).path !== path) throw new AunFsError("INVALID_PATH", "authoritative 读取路径无效");
   if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1 || options.maxBytes > 32 * 1024 * 1024) throw new AunFsError("INVALID_REQUEST", "FS 读取预算无效");
   if (options.token !== undefined) throw new AunFsError("INVALID_REQUEST", "authoritative 读取不能与 Storage token 同时使用");
@@ -258,7 +262,7 @@ export async function readAuthoritativeAunFsBytes(storage: AunFsStorage, path: s
   if (Buffer.from(data).toString("base64") !== content) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取内容编码无效");
   if (!Number.isSafeInteger(raw.size_bytes) || raw.size_bytes !== data.byteLength) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取大小不一致");
   if (typeof raw.sha256 !== "string" || raw.sha256 !== digest(data)) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取哈希不一致");
-  return data;
+  return { bytes: data, version: Number(raw.version) };
 }
 
 async function callPersonal(client: AunFsClient, method: keyof AunFsStorage, parsed: ParsedPath, args: unknown[], extra: Record<string, unknown> = {}): Promise<unknown> {
