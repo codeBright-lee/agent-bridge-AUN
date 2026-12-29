@@ -10,6 +10,7 @@ public partial class MainWindow
     private bool desktopUpdateBusy;
     private TextBlock? desktopUpdateStatus;
     private Button? desktopUpdateButton;
+    internal bool CanAutomaticallyUpdateDesktop => !IsVisible || WindowState == WindowState.Minimized;
 
     private void InitializeDesktopUpdates()
     {
@@ -39,7 +40,7 @@ public partial class MainWindow
             desktopRelease = await updates.CheckAsync(DesktopVersion, deadline.Token);
             if (desktopRelease is null) { desktopUpdateTimer.Interval = TimeSpan.FromHours(6); SetDesktopUpdateStatus("当前桌面已是最新版本。"); return; }
             if (busy || HasActiveTask) { SetDesktopUpdateStatus("发现桌面新版本，等待当前维护任务结束。"); return; }
-            if (!installing && !(automatic && !IsVisible))
+            if (!installing && !(automatic && CanAutomaticallyUpdateDesktop))
             {
                 SetDesktopUpdateStatus("发现桌面新版本 " + desktopRelease.Version + "，点击下载并重启更新。"); return;
             }

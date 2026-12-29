@@ -162,6 +162,14 @@ console.log(JSON.stringify({protocolVersion:1,ok:true,data}));
                 }
             });
             var window = Window();
+            Check(window.CanAutomaticallyUpdateDesktop, "托盘隐藏时允许自动更新桌面");
+            window.Show();
+            Check(!window.CanAutomaticallyUpdateDesktop, "正在查看主窗口时保留更新确认");
+            window.WindowState = WindowState.Minimized;
+            Check(window.CanAutomaticallyUpdateDesktop, "最小化窗口时继续自动更新桌面");
+            window.WindowState = WindowState.Normal;
+            Check(!window.CanAutomaticallyUpdateDesktop, "恢复主窗口后重新保留更新确认");
+            window.Hide();
             var updateTimer = (DispatcherTimer)Field(window, "desktopUpdateTimer")!;
             updateTimer.Interval = TimeSpan.FromHours(6);
             window.GetType().GetField("busy", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, true);
