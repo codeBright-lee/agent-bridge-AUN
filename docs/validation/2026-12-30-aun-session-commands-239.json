@@ -1,0 +1,165 @@
+{
+  "sourceCommit": "2dd65326b8dac43fe5c99af25835a62e3e9ae787",
+  "host": "239",
+  "mocked": false,
+  "ok": true,
+  "stage": "验收通过",
+  "checks": [
+    "真实 Codex 返回服务商、模型和推理强度目录",
+    "真实 Owner 加密菜单展示服务商、模型目录、当前选择和写权限",
+    "真实加密模型更新及强度更新返回保存回执并回读一致",
+    "选定模型和强度实际用于独立线程的原生推理回复",
+    "原线程改换模型及强度、插件重载与续聊均确认生效，历史口令保持",
+    "App 同形的真实加密 /stop 中断当前任务、取消待发消息，原话题保留历史续聊，其它话题不受影响，未支持命令不进入模型"
+  ],
+  "cleanup": [
+    {
+      "name": "AUN 隔离连接",
+      "ok": true
+    },
+    {
+      "name": "测试终端",
+      "ok": true
+    },
+    {
+      "name": "Codex 隔离连接",
+      "ok": true
+    },
+    {
+      "name": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "name": "在线配置完整性",
+      "ok": true
+    }
+  ],
+  "directory": {
+    "provider": "evol",
+    "model": "gpt-6.2-sol",
+    "effort": "xhigh",
+    "providers": [
+      {
+        "id": "evol",
+        "name": "evol"
+      },
+      {
+        "id": "openai",
+        "name": "OpenAI"
+      }
+    ],
+    "modelCount": 12
+  },
+  "identities": {
+    "self": "model-agent-912b048f-498.agentid.cn",
+    "owner": "model-owner-912b048f-498.agentid.cn"
+  },
+  "created": [
+    {
+      "aid": "model-owner-912b048f-498.agentid.cn",
+      "status": "已创建",
+      "connection": "ready",
+      "directorySync": {
+        "status": "synced"
+      }
+    },
+    {
+      "aid": "model-agent-912b048f-498.agentid.cn",
+      "status": "已创建",
+      "connection": "ready",
+      "operation_id": "95ff5c94-c2cc-4a7d-9ed8-0562064ec235",
+      "directorySync": {
+        "status": "synced"
+      }
+    }
+  ],
+  "health": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "model-agent-912b048f-498.agentid.cn",
+      "connected": true,
+      "connectionStates": {
+        "model-owner-912b048f-498.agentid.cn": "ready",
+        "model-agent-912b048f-498.agentid.cn": "ready"
+      },
+      "ownerConnectionStates": {},
+      "pendingBindings": {},
+      "aids": [
+        "model-owner-912b048f-498.agentid.cn",
+        "model-agent-912b048f-498.agentid.cn"
+      ],
+      "identities": [
+        "model-owner-912b048f-498.agentid.cn",
+        "model-agent-912b048f-498.agentid.cn"
+      ],
+      "bindings": {
+        "model-agent-912b048f-498.agentid.cn": "codex-tunnel"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0,
+      "bridgeAgentMd": {},
+      "bridgeBindings": "ready",
+      "identityStorePath": "/home/lihui/.ab-model-912b048f/identities",
+      "identityStoreSource": "config"
+    }
+  },
+  "healthAfterReply": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "model-agent-912b048f-498.agentid.cn",
+      "connected": true,
+      "connectionStates": {
+        "model-owner-912b048f-498.agentid.cn": "ready",
+        "model-agent-912b048f-498.agentid.cn": "ready"
+      },
+      "ownerConnectionStates": {},
+      "pendingBindings": {},
+      "aids": [
+        "model-owner-912b048f-498.agentid.cn",
+        "model-agent-912b048f-498.agentid.cn"
+      ],
+      "identities": [
+        "model-owner-912b048f-498.agentid.cn",
+        "model-agent-912b048f-498.agentid.cn"
+      ],
+      "bindings": {
+        "model-agent-912b048f-498.agentid.cn": "codex-tunnel"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0,
+      "bridgeAgentMd": {},
+      "bridgeBindings": "ready",
+      "identityStorePath": "/home/lihui/.ab-model-912b048f/identities",
+      "identityStoreSource": "config"
+    }
+  },
+  "selection": {
+    "provider": "evol",
+    "model": "gpt-6.3-astra",
+    "effort": "low"
+  },
+  "first": {
+    "model": "gpt-6.3-astra",
+    "effort": "low",
+    "replySha256": "c0fff89b0c8763eb3d048ddcde4cadf2336f88e149c89409eb981b040fe2a74a"
+  },
+  "continued": {
+    "model": "gpt-6.2-sol",
+    "effort": "xhigh",
+    "replySha256": "c0fff89b0c8763eb3d048ddcde4cadf2336f88e149c89409eb981b040fe2a74a"
+  },
+  "nativeVerified": true,
+  "lastWarning": "AUN 原生 Agent 能力调用失败",
+  "sessionControl": {
+    "topicId": "thread-df3beda5-c424-41fe-8832-454f76514b48",
+    "sessionId": "01a2c6a4-f626-7691-931c-c2400c86e924",
+    "stopped": true,
+    "resumed": true,
+    "queueCancelled": true,
+    "otherThreadPreserved": true
+  }
+}
