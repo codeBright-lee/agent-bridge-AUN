@@ -1,0 +1,61 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "2dd65326b8dac43fe5c99af25835a62e3e9ae787",
+  "packages": [
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.11",
+      "latest": "1.0.11",
+      "integrity": "sha512-CxeFxDBvlf06xbpJ4A83qhuNBV9cWNRqHgxRR+nQaEdQEamRgX4lM+1jct8bVsKsrnZLa+3J68G4Divz6qDtyQ==",
+      "shasum": "5ba532bd75efe46db6cde7e5cef61d9d9c47aca3",
+      "tarballSha256": "bb4845d6df1a96e43d9a19085392b57810a01d2c5c39d9ecee8b733bc0b35639",
+      "loaded": true
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.116",
+      "latest": "1.0.116",
+      "integrity": "sha512-ZZEQP6ifvEfG8te2ZSO8zGPeLvPbcXOvMFCYDr1yMzZcHH3J86MCKc1vp50JvSYqXR53MjTIeTiGbV48vE34Kg==",
+      "shasum": "368e6c8f4b7d16790ede953ee4f339ce37c220b9",
+      "tarballSha256": "7ca298635fbfffa6769541149bcc88cc2761d05a31d9ae51c19216d54e692e99",
+      "loaded": true
+    }
+  ],
+  "previousVersions": {
+    "agent-bridge-codex-tunnel": "1.0.10",
+    "agent-bridge-auncore": "1.0.115"
+  },
+  "validation": {
+    "fullTest": {
+      "pass": 4221,
+      "fail": 0,
+      "skipped": 52,
+      "command": "TMPDIR=/tmp taskset -c 0-3 npm test",
+      "skipReason": "既有 Windows、PowerShell 等平台条件；没有新增跳过"
+    },
+    "focusedTest": {
+      "pass": 321,
+      "fail": 0
+    },
+    "storageTest": {
+      "pass": 16,
+      "fail": 0
+    },
+    "candidateInstallation": "编译入口、清单、schema 和包内所有文件与源码一致",
+    "registryVerification": "两包 latest、SHA512 及归档字节一致，registry 隔离安装加载通过",
+    "host246": "真实加密模型菜单、停止、取消排队消息及原线程续聊通过",
+    "host239": "同一候选的真实加密协议隔离测试通过；在线 Codex 已更新为 1.0.11，配置及绑定完整"
+  },
+  "evidence": [
+    "docs/validation/2026-12-30-aun-session-commands-246.json",
+    "docs/validation/2026-12-30-aun-session-commands-239.json"
+  ],
+  "host239Deployment": {
+    "codexVersion": "1.0.11",
+    "codexStatus": "ready",
+    "aunAttempt": "1.0.116 在线启动时第二身份为 standby，健康检查失败，已恢复 1.0.85-test.20261203.4",
+    "rollback": "保留原后台 PID、话题及配置，原身份目录已还原；未把该次在线 AUN 升级记作成功",
+    "followup": "AUN 1.0.117 候选使用每身份独立接收模式，真实验收及正式发布结果另记"
+  },
+  "publishResult": "两包 npm 发布及 registry 完整性复核通过；AUN 多身份在线验收需由后续版本完成"
+}
