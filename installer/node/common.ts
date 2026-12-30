@@ -179,9 +179,23 @@ export class BridgeApiError extends Error {
 export class BridgeApi implements Api {
   constructor(readonly port: number, readonly signal?: AbortSignal) { if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("后台端口无效"); }
   async request<T = any>(path: string, method = "GET", body?: unknown, timeout = 120_000): Promise<T> {
+    const deadline = AbortSignal.timeout(timeout);
+    const signal = this.signal ? AbortSignal.any([this.signal, deadline]) : deadline;
+    for (let attempt = 0; ; attempt++) {
+      try { return await this.requestOnce<T>(path, method, body, signal); }
+      catch (error) {
+        // 后台切换时只重试读取，避免重复执行结果未知的写请求。
+        if (method !== "GET" || signal.aborted || attempt >= 3 || !(error instanceof BridgeApiError)
+          || !error.retryable || error.cause instanceof BridgeApiError) throw error;
+        await pause(250 * 2 ** attempt);
+        if (signal.aborted) throw error;
+      }
+    }
+  }
+  private async requestOnce<T>(path: string, method: string, body: unknown, signal: AbortSignal): Promise<T> {
     const url = `http://127.0.0.1:${this.port}${path}`;
     try {
-      const response = await fetch(url, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: this.signal ? AbortSignal.any([this.signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout) });
+      const response = await fetch(url, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal });
       const text = await response.text();
       if (!response.ok) {
         let data: unknown;

@@ -2189,6 +2189,24 @@ test("后台接口保留 HTTP 状态并区分临时故障、授权失败和无�
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
+test("后台读取连接中断后重试，写请求只发送一次", async () => {
+  let reads = 0, writes = 0;
+  const server = createServer((request, response) => {
+    if (request.method === "POST") { writes++; request.socket.destroy(); return; }
+    if (++reads === 1) { request.socket.destroy(); return; }
+    response.end(JSON.stringify({ plugins: [] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address(); assert.ok(address && typeof address !== "string");
+    const api = new BridgeApi(address.port);
+    assert.deepEqual(await api.request("/api/plugins"), { plugins: [] });
+    assert.equal(reads, 2);
+    await assert.rejects(api.request("/api/plugins/install", "POST", {}), BridgeApiError);
+    assert.equal(writes, 1);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
 
 test("清除个人数据同时清除对应手机共享，普通卸载保留授权", async () => {
   const previous = process.env.APPDATA;
