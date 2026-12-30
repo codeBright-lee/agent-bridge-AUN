@@ -233,8 +233,8 @@ export async function maintainDesktop(context: Paths, progress: Progress): Promi
     const runtimeFor = (directory: string) => runtime === join(payload, "dotnet-runtime") ? join(directory, "dotnet-runtime") : runtime;
     await mkdir(cache, { recursive: true });
     if (!installed && !active) {
-      const source = await readJson<{ packaging?: string }>(join(context.install, "install-source.json"), {});
-      if (source.packaging === "msi-online") throw new Error("MSI 安装的桌面基准文件缺失，请从 MSI 修复。");
+      const bundle = await readJson<{ packaging?: string }>(join(context.install, "bundle.json"));
+      if (bundle.packaging === "msi-online") throw new Error("MSI 安装的桌面基准文件缺失，请从 MSI 修复。");
       signal.throwIfAborted();
       await rename(payload, base);
       await saveJson(join(context.install, "desktop-install.json"), { version: latest.version, packageName });

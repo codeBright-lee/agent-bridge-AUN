@@ -2,7 +2,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { CoreUpdaterOptions } from "../../src-ts/core-updater";
 import { acquireCoreUpdateLock } from "./core-update-lock";
-import { BridgeApi, isNpmExecPackage, Journal, paths, readJson, saveJson, verifyPayload, type Paths } from "./common";
+import { BridgeApi, isNpmExecPackage, Journal, paths, readJson, run, saveJson, systemExe, verifyPayload, type Paths } from "./common";
 import { ConsoleWizard } from "./console";
 import { DesktopTasks } from "./desktop-tasks";
 import { maintainDesktop } from "./desktop-package";
@@ -37,7 +37,17 @@ function equalPath(a: string, b: string): boolean {
   return process.platform === "win32" ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
 }
 
-export async function findUpdateInstall(defaultContext: Paths): Promise<Paths | undefined> {
+async function registeredMsi(install: string): Promise<boolean> {
+  for (const name of ["agent-bridge-aun", "mu-agent-bridge"]) {
+    const entry = await run(systemExe("reg.exe"), ["query", `HKCU\\Software\\${name}`], 5000).catch(() => "");
+    const location = /^\s*InstallLocation\s+REG_SZ[ \t]+([^\r\n]+)/mi.exec(entry)?.[1].trim();
+    const product = /^\s*ProductCode\s+REG_SZ[ \t]+\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}\s*$/mi.test(entry);
+    if (location && product && equalPath(location, install)) return true;
+  }
+  return false;
+}
+
+export async function findUpdateInstall(defaultContext: Paths, isRegisteredMsi = registeredMsi): Promise<Paths | undefined> {
   const saved = await readJson<{ node: string; cli: string } | undefined>(join(defaultContext.user, "paths.json"), undefined);
   if (saved === undefined) return undefined;
   if (!saved || typeof saved.node !== "string" || typeof saved.cli !== "string" || !isAbsolute(saved.node) || !isAbsolute(saved.cli))
@@ -52,9 +62,11 @@ export async function findUpdateInstall(defaultContext: Paths): Promise<Paths | 
   }
   const bundle = await readJson<{ packaging?: string }>(join(context.install, "bundle.json"));
   const source = await readJson<{ packaging?: string } | undefined>(join(context.install, "install-source.json"), undefined);
-  if (bundle.packaging !== "script" && !(bundle.packaging === "msi-online" && source?.packaging === "msi-online"))
+  const onlineMsi = bundle.packaging === "msi-online" && (source?.packaging === "msi-online"
+    || source?.packaging === "desktop-portable" && await isRegisteredMsi(context.install));
+  if (bundle.packaging !== "script" && !onlineMsi)
     throw new Error("旧版 MSI 请使用对应的 MSI 升级。");
-  if (bundle.packaging === "script" && source?.packaging === "msi-online") throw new Error("安装来源与后台清单不一致。");
+  if (bundle.packaging === "script" && ["msi-online", "desktop-portable"].includes(source?.packaging ?? "")) throw new Error("安装来源与后台清单不一致。");
   await verifyPayload(context);
   return context;
 }

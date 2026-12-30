@@ -63,6 +63,7 @@ export async function checkNpmInstall(context: Paths, source: string, ownerAid?:
   const installedSource = await readJson<any>(join(context.install, "install-source.json"), {});
   const bundle = await readJson<any>(join(context.install, "bundle.json"), undefined);
   if (bundle && !bundle.packaging && installedSource.packaging !== "msi-online") throw new Error("检测到旧版 MSI 安装，请先双击新版 MSI 升级；脚本不会覆盖由 Windows Installer 管理的运行时。");
+  if (bundle?.packaging === "msi-online" && installedSource.packaging !== "msi-online") throw new Error("MSI 安装来源待修复，请使用 aba update 维护受管组件，或通过 MSI 修复安装。");
   const metadata = await readJson<any>(join(source, "install-source.json"));
   const actual = createHash("sha256").update(await readFile(join(source, "windows-host.exe"))).digest("hex");
   if (!/^\d+\.\d+\.\d+$/.test(metadata.installerVersion ?? "") || !/^[a-f0-9]{40}$/.test(metadata.sourceCommit ?? "") || metadata.nativeSha256 !== actual) throw new Error("技能工具的来源清单或完整性校验失败。");

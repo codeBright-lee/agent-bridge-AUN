@@ -45,6 +45,10 @@ test("按 paths.json 选择自定义正式安装，并拒绝指向其它包的�
   const registration = join(defaultContext.user, "paths.json");
   await saveJson(registration, { node: actual.node, cli: actual.cli });
   assert.equal((await findUpdateInstall(defaultContext))?.install, actual.install);
+  await saveJson(join(actual.install, "bundle.json"), { packaging: "msi-online", version: "1.0.1" });
+  await saveJson(join(actual.install, "install-source.json"), { packaging: "desktop-portable" });
+  await assert.rejects(findUpdateInstall(defaultContext, async () => false), /旧版 MSI/);
+  assert.equal((await findUpdateInstall(defaultContext, async root => root === actual.install))?.install, actual.install);
   await saveJson(registration, { node: actual.node, cli: defaultContext.cli });
   await assert.rejects(findUpdateInstall(defaultContext), /不属于同一正式安装/);
 });
