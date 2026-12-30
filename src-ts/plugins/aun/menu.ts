@@ -434,13 +434,7 @@ export class AunMenu {
           { cmd: "/effort", label: "推理强度", desc: "读取当前关联 Agent 的推理强度" },
           { cmd: "/chatmode", label: "对话模式", desc: "读取当前私聊对话模式" },
         ] : []),
-      ] }, ...(this.port.baseagent(aid) === "codex" ? [{ group: "会话管理", commands: [
-        { cmd: "/stop", label: "停止当前任务", desc: "取消当前话题任务和待发消息，保留终端与历史" },
-        { cmd: "/status", label: "会话状态", desc: "查看当前话题任务、终端与工作目录" },
-        { cmd: "/hs", label: "会话历史", desc: "/history、/resume 为同义命令" },
-        { cmd: "/goal", label: "原生目标", desc: "查询或管理当前话题目标" },
-        { cmd: "/help session", label: "会话命令帮助" },
-      ] }] : [])];
+      ] }];
     }
     const name = req.name ?? (typeof req.cmd === "string" ? req.cmd.replace(/^\//, "") : undefined);
     if (req.name !== undefined && req.cmd !== undefined && req.cmd !== `/${req.name}`) throw new MenuError("INVALID_ARGUMENT", "菜单名称与命令不一致");
