@@ -23,7 +23,6 @@ interface DesktopMessageTest { selfAid: string; threadId: string; token: string;
 interface OwnerRequest { operationId: string; submittedAt: string; }
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; generatedBridgeAid?: boolean; ownerRequest?: OwnerRequest; agents: Record<string, { aid?: string; status: string; mode?: DesktopSelection["mode"]; messageTest?: DesktopMessageTest }>; completed: boolean; failures?: string[]; }
-export type DesktopProcessStop = (executable: string) => Promise<unknown>;
 class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id}-${randomInt(36 ** 6).toString(36).padStart(6, "0")}.agentid.cn`; }
 export function isCurrentAgentAid(id: string, aid: string): boolean { return aid.startsWith(id + "-") && /^[a-z0-9]{6}\.agentid\.cn$/.test(aid.slice(id.length + 1)); }
@@ -32,11 +31,7 @@ export function hasHermesBackend(context: Paths, config: Record<string, any>): b
   return existsSync(join(typeof config.hermesHome === "string" ? config.hermesHome : process.env.HERMES_HOME ?? join(context.local, "hermes"), "backend"));
 }
 export class AutomaticSetup {
-  constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}, readonly stopDesktop: DesktopProcessStop = async executable => {
-    // 复用实际安装后台中的同用户、同程序路径核验，避免按进程名结束其它客户端。
-    const { terminateWindowsDesktop } = require(join(context.install, "app", "node_modules", "agent-bridge-aun", "dist", "src-ts", "plugins", "desktop-launch.js"));
-    return terminateWindowsDesktop(executable);
-  }) {}
+  constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>, readonly options: SetupOptions = {}) {}
   async renewLegacyAids(): Promise<void> {
     const file = join(this.context.state, "installer-aid-renewal.json"), progressFile = join(this.context.state, "installer-onboarding.json");
     type Entry = { pluginId: string; oldAid: string; aid: string; ownerAid: string; done?: boolean };
@@ -244,7 +239,7 @@ export class AutomaticSetup {
     const bindingTime = current.bindingTimes?.[aid];
     if (entry.messageTest && (entry.messageTest.selfAid !== state.bridgeAid || entry.messageTest.bindingTime !== bindingTime)) delete entry.messageTest;
     let check = entry.messageTest;
-    if (!connectionVerified) await this.initialize(id);
+    if (!connectionVerified) await this.initialize(id, aid);
     if (check && check.reply === check.token) return check.reply;
     this.ui.progress({ id, label, status: "running", detail: `${state.bridgeAid} → ${aid}；正在发送或查询测试消息，等待桌面 Agent 回复。` });
     let record: any;
@@ -348,23 +343,11 @@ export class AutomaticSetup {
     if (!executable) throw new Error(`没有找到 ${id} 的桌面程序，未重启；请在 ABWeb 中核对程序路径。`);
     this.ui.progress({ id, label: plugin.displayName ?? id, status: "running", detail: `正在重启 ${aid} 对应的桌面客户端；用户数据和 AID 关联保留。` });
     this.ui.signal.throwIfAborted();
-    this.log.write(`桌面重启诊断：Agent=${id}；AID=${aid}；程序=${executable}；仅处理当前 Windows 用户的同路径主进程。`);
-    await this.api.request(`/api/plugins/${id}/stop`, "POST");
-    this.log.write(`桌面重启诊断：Agent=${id}；后台停止请求已返回。`);
-    this.ui.signal.throwIfAborted();
-    const stopped = await this.stopDesktop(executable);
-    const processIds = Array.isArray(stopped) ? stopped.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
-    this.log.write(`桌面重启诊断：Agent=${id}；AID=${aid}；程序=${executable}；当前登录用户范围；结束 PID=${processIds.join(",") || "未发现同用户待结束进程"}`);
-    this.ui.signal.throwIfAborted();
-    if (id === "workbuddy" && config.transport !== "cdp") {
-      await this.api.request(`/api/plugins/${id}/config`, "PATCH", { transport: "cdp", executablePath: executable });
-    } else if (executable.toLowerCase() !== String(config.executablePath ?? "").toLowerCase()) {
-      await this.api.request(`/api/plugins/${id}/config`, "PATCH", { executablePath: executable });
-      this.log.write(`桌面重启诊断：Agent=${id}；程序路径配置已更新。`);
-    }
-    await this.api.request(`/api/plugins/${id}/start`, "POST");
-    this.log.write(`桌面重启诊断：Agent=${id}；后台启动请求已返回。`);
-    const health = await this.api.request<any>(`/api/plugins/${id}/health`);
+    const result = await this.api.request<{ executable: string; processIds: number[]; health: any }>(`/api/plugins/${id}/restart-bound-desktop`, "POST", { aid, executable });
+    if (!result?.health || result.executable?.toLowerCase() !== executable.toLowerCase() || !Array.isArray(result.processIds))
+      throw new Error("后台未返回已核验的桌面重启结果，请检查后台版本及运行日志。");
+    const { processIds, health } = result;
+    this.log.write(`桌面重启诊断：Agent=${id}；结束 PID=${processIds.join(",") || "无"}。`);
     this.log.write(`桌面重启诊断：Agent=${id}；健康检查：status=${health.status ?? "未知"}；transport=${health.details?.transport ?? "未知"}；message=${health.message ?? "无"}。`);
     if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp")
       throw new Error(`${id} 重启后 CDP 仍未就绪：${health.message ?? health.details?.transport ?? health.status ?? "后台未返回状态"}；已保留 AID ${aid}，可查看维护日志中的 PID 与权限诊断后重试。`);
@@ -387,7 +370,7 @@ export class AutomaticSetup {
     this.ui.progress({ id, label: plugin.displayName ?? id, status: "done", detail: `${aid}；连通性消息测试通过，回复：${reply}` });
     return { pluginId: id, aid, reply };
   }
-  async initialize(id: string): Promise<void> {
+  async initialize(id: string, aid?: string): Promise<void> {
     if (this.options.deferDesktopConnection) {
       const health = await this.api.request<any>(`/api/plugins/${id}/health`);
       if (health.status !== "ready" || id === "workbuddy" && health.details?.transport !== "cdp") {
@@ -413,9 +396,8 @@ export class AutomaticSetup {
     if (id === "workbuddy" && (current?.status !== "ready" || config.transport !== "cdp")) {
       if (this.options.noDesktopRestart) throw new Error("本次禁止办公客户端重启，未切换 WorkBuddy CDP，身份进度已保留。");
       this.ui.status("WorkBuddy 需要切换为 CDP，按安装默认设置关闭并重新打开客户端，用户数据和原身份保留。");
-      await this.api.request("/api/plugins/workbuddy/stop", "POST");
-      await this.api.request("/api/plugins/workbuddy/config", "PATCH", { transport: "cdp", ...(executablePath ? { executablePath } : {}) });
-      await this.api.request("/api/plugins/workbuddy/restart-desktop", "POST");
+      const path = aid ? "/api/plugins/workbuddy/restart-bound-desktop" : "/api/plugins/workbuddy/restart-desktop";
+      await this.api.request(path, "POST", { ...(aid ? { aid } : {}), ...(executablePath ? { executable: executablePath } : {}) });
       needsStart = false;
     } else if (executablePath && executablePath.toLowerCase() !== String(config.executablePath ?? "").toLowerCase()) {
       await this.api.request(`/api/plugins/${id}/config`, "PATCH", { executablePath }); needsStart = true;
@@ -426,17 +408,14 @@ export class AutomaticSetup {
       catch (error) {
         const executable = executablePath;
         const detail = inspect(error, { depth: 6 });
-        const diagnostic = (cause: unknown) => id === "chatgpt" ? new Error(`ChatGPT（Codex）桌面连接未就绪。请通过后台健康接口查询实际调试地址；程序：${executable ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause }) : cause;
+        const diagnostic = (cause: unknown) => id === "chatgpt" ? new Error(`ChatGPT（Codex）CDP 桌面连接未就绪。请通过后台健康接口查询实际调试地址；程序：${executable ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause }) : cause;
         if (!this.options.noDesktopRestart && config.autoStart !== false && config.sshHost === undefined && config.sshUser === undefined && executable && ["qwenwork", "doubao", "dsh", "chatgpt", "zcode"].includes(id) && /HTTP 400\b/.test(detail) && /DOUBAO_CDP_UNAVAILABLE|客户端已运行但 CDP 不可用|CDP(?: WebSocket)? 连接(?:失败|超时)|ECONNREFUSED/i.test(detail)) {
           this.ui.signal.throwIfAborted();
           this.log.write(`客户端首次启动失败，准备重启一次：${detail}`);
           this.ui.status(`${id} 调试连接未就绪，按安装默认设置重启对应办公客户端；程序：${executable}。`);
           try {
-            await this.api.request(`/api/plugins/${id}/stop`, "POST");
-            this.ui.signal.throwIfAborted();
-            await this.stopDesktop(executable);
-            this.ui.signal.throwIfAborted();
-            await this.api.request(`/api/plugins/${id}/start`, "POST");
+            const path = aid ? `/api/plugins/${id}/restart-bound-desktop` : `/api/plugins/${id}/restart-desktop`;
+            await this.api.request(path, "POST", { ...(aid ? { aid } : {}), executable });
           } catch (restartError) {
             throw diagnostic(new Error(`重启 ${id} 后仍未连接：${String(restartError)}`, { cause: new AggregateError([error, restartError], "首次连接与重启错误") }));
           }

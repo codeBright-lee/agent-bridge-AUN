@@ -55,6 +55,7 @@ export class ZcodePlugin {
   private delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity, nativeInput: false });
   private active = false;
   private process?: ManagedDesktopProcess;
+  private activePort?: number;
 
   constructor(private readonly options: ZcodePluginOptions = {}) {}
 
@@ -66,16 +67,24 @@ export class ZcodePlugin {
     this.identity = undefined;
     const preferredPort = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
     let activePort = this.options.client ? preferredPort : await readDesktopPort(context.dataDir, preferredPort);
+    this.activePort = activePort;
     const args = context.config.startupArgs ?? [];
     if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || /^--remote-debugging-(?:port|address)(?:=|$)/i.test(arg))) throw new Error("startupArgs 必须为字符串数组，CDP 地址和端口由插件配置管理");
-    const client = this.options.client ?? new ZcodeCdpClient({ port: activePort, attachmentDirectory: context.dataDir ? join(context.dataDir, "attachments") : undefined });
+    const client = this.options.client ?? new ZcodeCdpClient({ port: activePort, attachmentDirectory: context.dataDir ? join(context.dataDir, "attachments") : undefined,
+      createCdp: context.desktop?.createCdp,
+      windowsExecutable: () => findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined),
+    });
     let activating = true;
     if (!this.options.client) {
       const connect = client.connect.bind(client);
-      client.connect = async () => {
+      client.connect = async (requestSignal, sameTarget) => {
+        const signal = requestSignal && context.signal ? AbortSignal.any([requestSignal, context.signal]) : requestSignal ?? context.signal;
+        if (sameTarget) return connect(signal, sameTarget);
         let executable: string | undefined;
-        try { await connect(); }
+        try { await connect(signal); }
         catch (error) {
+          signal?.throwIfAborted();
+          if (client.pendingInteractionSessionId?.()) throw error;
           if (activating && context.desktopStartup === "connect-only") throw error;
           const failure = error as { code?: string; cause?: { code?: string }; message?: string };
           const occupied = /ZCode CDP \/json HTTP [45]\d{2}/.test(`${failure.message ?? ""} ${failure.cause instanceof Error ? failure.cause.message : ""}`);
@@ -88,13 +97,14 @@ export class ZcodePlugin {
           try {
             await recoverDesktopForPlugin(context.desktop, {
               executable, preferredPort: activePort,
+              ...(context.desktop?.createCdp ? { preserveOtherInstances: true } : {}),
               args: port => [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
-              beforeLaunch: async port => { activePort = port; client.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); }, connect,
+              beforeLaunch: async port => { this.activePort = activePort = port; client.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); }, connect: () => connect(signal),
               timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000,
               onProcess: child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
               launch: (file, argv, signal) => process.platform === "win32"
                 ? launchWindowsDesktopInteractive(file, argv, {}, ["ELECTRON_RUN_AS_NODE"], signal)
-                : spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal: context.signal,
+                : spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal,
             });
           } catch (cause) {
             if (cause instanceof Error && cause.message.startsWith("桌面恢复前")) throw cause;
@@ -103,14 +113,14 @@ export class ZcodePlugin {
             throw new Error(`ZCode 已启动，但 CDP ${activePort} 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效`, { cause });
           }
         }
-        if ((!activating || context.desktopStartup !== "connect-only") && context.config.autoStart !== false && process.platform === "win32") {
+        if (!context.desktop?.createCdp && (!activating || context.desktopStartup !== "connect-only") && context.config.autoStart !== false && process.platform === "win32") {
           executable ??= await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
         }
       };
     }
-    this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity, nativeInput: false });
     // 内部复用 WorkBuddy 适配器时，不能继承宿主注入的 WorkBuddy 端口。
+    this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity, nativeInput: false, desktopRecoveryWatch: !this.options.client });
     await this.delegate.activate({ ...context, runtime: { ...context.runtime, ports: { ...context.runtime?.ports, workbuddy: activePort } }, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
     activating = false;
     this.active = true;
@@ -134,7 +144,9 @@ export class ZcodePlugin {
   }
 
   async health(): Promise<PluginHealth> {
-    return this.active ? this.delegate.health() : { status: "failed", message: "ZCode 插件尚未激活" };
+    if (!this.active) return { status: "failed", message: "ZCode 插件尚未激活" };
+    const health = await this.delegate.health();
+    return { ...health, details: { ...health.details, port: this.activePort } };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {

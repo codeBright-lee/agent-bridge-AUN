@@ -271,7 +271,7 @@ export class DoubaoPlugin {
   private startupSignal?: AbortSignal;
   private registerDesktopProcess?: PluginContext["registerDesktopProcess"];
   private desktop?: PluginContext["desktop"];
-  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; desktopStartup?: PluginContext["desktopStartup"]; desktopLayouts?: DesktopLayoutsContext; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; desktopStartup?: PluginContext["desktopStartup"]; desktopLayouts?: DesktopLayoutsContext; logger?: Partial<PluginContext["logger"]>; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
     this.layouts = context.desktopLayouts;
     this.runningLayoutIdentity = undefined;
     this.taskAbilities.reset();
@@ -380,6 +380,7 @@ export class DoubaoPlugin {
         },
         enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
         onError: error => context.logger?.warn?.(`豆包桌面只读健康检查失败（CDP 端口 ${this.activeCdpPort}）：${errorDetails(error)}；等待下一次用户请求恢复`),
+        onCheck: health => context.logger?.info?.("桌面 CDP 探活", { ...health, port: this.activeCdpPort }),
       });
     } catch (error) {
       this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;

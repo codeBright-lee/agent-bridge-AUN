@@ -104,9 +104,10 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
   }
   const doubao = JSON.parse(await readFile(join(process.cwd(), "packages", "doubao", "package.json"), "utf8"));
   assert.equal(doubao.dependencies?.yaml, "2.9.1", "豆包独立包需声明共享技能的 YAML 解析依赖");
-  const workbuddy = JSON.parse(await readFile(join(process.cwd(), "packages", "workbuddy", "package.json"), "utf8"));
-  for (const plugin of [doubao, workbuddy]) {
-    assert.equal(plugin.agentBridge.requires["agent-bridge-aun"], ">=1.0.131", "迁移后的桌面插件需要提供共享 CDP 的后台");
+  for (const id of ["doubao", "workbuddy", "qwenwork", "dsh", "dsh-chrome", "zcode", "chatgpt"]) {
+    const plugin = JSON.parse(await readFile(join(process.cwd(), "packages", id, "package.json"), "utf8"));
+    const minimum = ["doubao", "workbuddy"].includes(id) ? ">=1.0.131" : ">=1.0.132";
+    assert.equal(plugin.agentBridge.requires["agent-bridge-aun"], minimum, `${id} 需要提供共享 CDP 的后台`);
   }
   await access(join(process.cwd(), "packages", "doubao", "dist/src-ts/plugins/personal-assistant/skill-files.js"));
   for (const root of ["packages", "plugins"]) {

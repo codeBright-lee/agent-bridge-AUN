@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { EventEmitter } from "node:events";
+import { DesktopCdp } from "../src-ts/desktop-cdp";
 import { ChatgptCdpClient, ChatgptPlugin, chatgptManifest } from "../src-ts/plugins/chatgpt";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 
@@ -227,6 +229,39 @@ test("ChatGPT CDP 建连使用独立于任务的超时", async () => {
   const started = Date.now();
   await assert.rejects(() => client.connect(), /ChatGPT CDP 连接超时/);
   assert.ok(Date.now() - started < 1_000);
+});
+
+test("ChatGPT 的共享 CDP 在 SSH 隧道启动失败后可以重新建立转发", async t => {
+  let launches = 0, connectedUrl = "";
+  const processes = require("node:child_process");
+  t.mock.method(processes, "spawn", () => {
+    const child = Object.assign(new EventEmitter(), { kill: () => true });
+    if (++launches === 1) queueMicrotask(() => child.emit("exit"));
+    return child;
+  });
+  const client = new ChatgptCdpClient({
+    ssh: { host: "windows.example", user: "tester", localPort: 9233, remotePort: 9230 },
+    connectionTimeoutMs: 1_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "ChatGPT", webSocketDebuggerUrl: "ws://127.0.0.1:9230/devtools/page/1" }])),
+    createCdp: options => new DesktopCdp(options, new AbortController().signal),
+    webSocketFactory: url => {
+      connectedUrl = url.href;
+      const socket = {
+        readyState: 1, onopen: () => {}, onmessage: (_: { data: string }) => {},
+        send(raw: string) { socket.onmessage({ data: JSON.stringify({ id: JSON.parse(raw).id, result: { result: { value: true } } }) }); },
+        close() { socket.readyState = 3; },
+      };
+      queueMicrotask(() => socket.onopen());
+      return socket as unknown as WebSocket;
+    },
+  });
+  try {
+    await assert.rejects(client.connect(), /SSH CDP 隧道已关闭/);
+    await client.connect();
+    assert.equal(launches, 2);
+    assert.equal(connectedUrl, "ws://127.0.0.1:9233/devtools/page/1");
+    assert.equal(client.connected(), true);
+  } finally { client.close(); }
 });
 
 test("ChatGPT CDP 重启后等待输入框挂载，页面未就绪时关闭连接", async () => {

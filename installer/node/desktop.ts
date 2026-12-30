@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { AutomaticSetup, DesktopProcessStop, DesktopSelection, hasHermesBackend, SetupOptions } from "./automatic";
+import { AutomaticSetup, DesktopSelection, hasHermesBackend, SetupOptions } from "./automatic";
 import { aidPattern, Api, BridgeApi, isValidOnboardingProgress, Journal, officeIds, Paths, readJson, saveJson } from "./common";
 import { installNpmBackend, npmInstallOptions, updatePlugins } from "./npm-install";
 import { WindowsBridge } from "./windows";
@@ -91,14 +91,12 @@ export async function readDesktopInput(input: Readable): Promise<unknown> {
 
 export class DesktopMaintenance {
   readonly tasks: DesktopTasks;
-  constructor(readonly context: Paths, readonly log: Journal, readonly windows = new WindowsBridge(context, log), readonly platform = process.platform, readonly stopDesktop?: DesktopProcessStop) {
+  constructor(readonly context: Paths, readonly log: Journal, readonly windows = new WindowsBridge(context, log), readonly platform = process.platform) {
     this.tasks = new DesktopTasks(context, log);
   }
   private automaticSetup(api: Api, wizard: import("./automatic").Wizard, options: SetupOptions): AutomaticSetup {
     const find = (id: string, configured?: string) => this.windows.findExecutable(id, configured);
-    return this.stopDesktop
-      ? new AutomaticSetup(api, this.context, this.log, wizard, find, options, this.stopDesktop)
-      : new AutomaticSetup(api, this.context, this.log, wizard, find, options);
+    return new AutomaticSetup(api, this.context, this.log, wizard, find, options);
   }
   async api(signal?: AbortSignal): Promise<BridgeApi | undefined> {
     if (this.platform !== "win32") return undefined;
@@ -343,7 +341,7 @@ export class DesktopMaintenance {
       executablePaths.set(id, actual);
     }
     const find = (id: string, configured?: string) => this.windows.findExecutable(id, executablePaths.get(id) ?? configured);
-    const result = await new AutomaticSetup(api, this.context, this.log, wizard, find, options, this.stopDesktop).run();
+    const result = await new AutomaticSetup(api, this.context, this.log, wizard, find, options).run();
     return { ...result, partial: !result.completed, message: options.identitiesOnly
       ? `身份准备已完成${result.failures?.length ? "；部分身份待核对" : ""}；未执行桌面关联或重启。请在桌面 Agent 页选择“关联并连接”。`
       : `身份发现与关联已完成${result.failures?.length ? "；部分客户端连接待处理" : ""}，可在“桌面 Agent”中确认重启连接并单独执行连通性测试。` };

@@ -1,3 +1,5 @@
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../../desktop-cdp";
+import { errorHasCode } from "../desktop-launch";
 import { randomUUID, createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -116,7 +118,7 @@ export const zcodeReplyArtifactsScript = `(expected, rowId) => {
 }`;
 
 type Pending = { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout };
-export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; attachmentDirectory?: string }
+export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; attachmentDirectory?: string; createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection; windowsExecutable?: DesktopCdpOptions["windowsExecutable"] }
 
 export class ZcodeCdpClient implements WorkbuddyClient {
   private layoutReadyUntil = 0;
@@ -178,6 +180,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   }
   readonly attachmentInput = true;
   private socket?: WebSocket;
+  private readonly transport?: DesktopCdpConnection;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
   private port: number;
@@ -191,20 +194,35 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.attachmentDirectory = options.attachmentDirectory ?? tmpdir();
+    this.transport = options.createCdp?.({
+      label: "ZCode", port: this.port, fetchImpl: this.fetchImpl, windowsExecutable: options.windowsExecutable,
+      select: targets => targets.find(target => target.type === "page" && /zcode/i.test(`${target.title} ${target.url}`)),
+      onTarget: () => { this.layoutReadyUntil = Date.now() + Math.min(this.timeoutMs, 30_000); },
+      onDisconnect: () => { this.layoutReadyUntil = 0; },
+    });
   }
-  setPort(port: number): void { this.port = port; }
-  connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+  setPort(port: number): void { this.transport?.setPort(port); this.port = port; }
+  connected(): boolean { return this.transport?.connected() ?? this.socket?.readyState === WebSocket.OPEN; }
   pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.turn.sessionId; }
 
-  async connect(): Promise<void> {
+  async healthCheck(): Promise<void> {
+    if (await this.evaluate("document.readyState !== 'loading'") !== true) throw new Error("ZCode 页面尚未就绪");
+  }
+
+  async connect(signal?: AbortSignal, sameTarget?: true): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.transport) return this.transport.connect({ timeoutMs: this.timeoutMs, signal, sameTarget, attempts: 2,
+      retry: error => errorHasCode(error, "ECONNRESET"),
+    });
     if (this.connected()) return;
     this.close();
     const url = `http://127.0.0.1:${this.port}/json`;
-    const signal = AbortSignal.timeout(this.timeoutMs);
-    const response = await this.fetchImpl(url, { signal }).catch(error => {
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const discoverySignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const response = await this.fetchImpl(url, { signal: discoverySignal }).catch(error => {
       // 重载桌面后连接池可能残留旧连接，仅重试只读发现请求。
       if ((error as { cause?: { code?: string } }).cause?.code !== "ECONNRESET") throw error;
-      return this.fetchImpl(url, { signal });
+      return this.fetchImpl(url, { signal: discoverySignal });
     });
     if (!response.ok) throw new Error(`ZCode CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Array<{ type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string }>;
@@ -236,6 +254,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
 
   close(): void {
     this.layoutReadyUntil = 0;
+    if (this.transport) { this.transport.disconnect(); return; }
     const socket = this.socket;
     this.socket = undefined;
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("ZCode CDP 已关闭")); }
@@ -635,6 +654,11 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     throw new Error(message);
   }
   private async cdp(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    if (this.transport) {
+      const response = await this.transport.command(method, params, this.timeoutMs);
+      if (response.error) throw new Error(`ZCode CDP 调用失败：${response.error.message ?? response.error.code}`);
+      return response.result;
+    }
     if (!this.connected()) throw new Error("ZCode CDP 尚未连接");
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {

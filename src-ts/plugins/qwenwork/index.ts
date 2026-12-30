@@ -384,6 +384,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         const client = this.injectedClient ?? new QwenCdpClient({
           port: this.activeCdpPort,
           dataDir: context.dataDir,
+          createCdp: context.desktop?.createCdp,
+          windowsExecutable: () => findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined),
           subChatId: typeof config.subChatId === "string" ? config.subChatId : undefined,
           chatId: typeof config.chatId === "string" ? config.chatId : undefined,
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
@@ -391,12 +393,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         this.client = client;
         if (context.desktopCollaboration) await client.configureCollaboration?.(context.desktopCollaboration);
         client.setLayoutProfile?.(undefined);
-        try { await client.connect(); }
+        try { await client.connect(context.signal); }
         catch (first) {
           if (context.desktopStartup === "connect-only") {
             startupError = "千问办公当前离线，收到任务后按需连接或启动桌面";
           } else {
-            if (!this.canStartDesktop()) throw first;
+            if (!this.canStartDesktop() || context.desktop?.createCdp && !isDesktopCdpUnavailable(first)) throw first;
             try { await this.startDesktop(client); }
             catch (error) {
               if (!(error instanceof AgentOperationError) || error.code !== "QWEN_CDP_START_FAILED") throw error;
@@ -407,7 +409,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
             }
           }
         }
-        if (!startupError && context.desktopStartup !== "connect-only" && config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+        if (!context.desktop?.createCdp && !startupError && context.desktopStartup !== "connect-only" && config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
           const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
           if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, this.activeCdpPort!);
         }
@@ -430,10 +432,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         eligible: () => process.platform === "win32" && !this.injectedClient && !this.relayTarget && !this.stopped && !this.busy && !this.recovery && !this.pendingAbilityTask && !!this.client && !this.client.pendingInteractionSessionId?.(),
         probe: async () => {
           if (!this.client?.connected()) throw new Error("千问 CDP 未连接");
-          await this.client.healthCheck?.();
+          try { await this.client.healthCheck?.(); }
+          catch (error) { this.client.close(); throw error; }
         },
         enqueue: work => this.enqueue(work),
-        onError: error => { this.client?.close(); this.context?.logger?.error(`千问桌面只读健康检查失败：${error instanceof Error ? error.message : String(error)}；等待下一次用户请求恢复`); },
+        onError: error => { this.context?.logger?.error(`千问桌面只读健康检查失败：${error instanceof Error ? error.message : String(error)}；等待下一次用户请求恢复`); },
+        onCheck: health => context.logger?.info("桌面 CDP 探活", { ...health, port: this.activeCdpPort }),
         intervalMs: this.healthIntervalMs,
       });
     } catch (error) {
@@ -464,7 +468,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   async health(): Promise<PluginHealth> {
-    const details = { cdpPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, httpPort: this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort, lastHeartbeat: this.lastHeartbeat, restarts: this.restarts, recovering: Boolean(this.recovery) };
+    const details = { cdpPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, httpPort: this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort, lastHeartbeat: this.lastHeartbeat, restarts: this.restarts, recovering: Boolean(this.recovery), ...(this.recoveryWatch ? { cdpHealth: { ...this.recoveryWatch.health } } : {}) };
     if (this.state === "ready" && this.relayTarget && this.pluginStatus?.(this.relayTarget) !== "ready") return { status: "degraded", message: "DSH 中继目标未就绪", details: { ...details, relayTarget: this.relayTarget } };
     if (this.state === "ready" && this.client && !this.client.connected()) return { status: "degraded", message: "千问 CDP 已断开", details };
     return { status: this.state, ...(this.message ? { message: this.message } : {}), details };
@@ -482,8 +486,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.busy || this.recovery) throw new Error("千问办公当前忙，无法创建新会话");
     if (!this.client?.createSession) throw new Error("千问办公当前传输不支持新建会话");
     return this.enqueueTask(async () => {
-      await this.ensureConnected();
-      await this.prepareLayout("new-session");
+      await this.ensureConnected(request.signal);
+      await this.prepareLayout("new-session", request.signal);
       await this.releaseStaleTask();
       if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，请先完成首条消息");
       await this.client!.createSession!(request.name);
@@ -808,12 +812,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private async ensureConnected(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     if (this.stopped || !this.client) throw new Error("qwenwork 插件未就绪");
-    await this.reconnect();
+    await this.reconnect(false, signal);
     signal?.throwIfAborted();
     if (this.stopped) throw new Error("qwenwork 插件未就绪");
   }
 
-  private async reconnect(automatic = false): Promise<void> {
+  private async reconnect(automatic = false, signal?: AbortSignal): Promise<void> {
     if (this.recovery) return this.recovery;
     if (this.stopped) return;
     const client = this.client;
@@ -822,20 +826,22 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.state = "starting";
       this.context?.logger?.info("千问 CDP 自动重连开始", { reason: this.message });
       client.close();
-      try { await client.connect(); }
+      try { await client.connect(signal); }
       catch (first) {
         if (this.stopped) { client.close(); return; }
-        if (automatic && !isDesktopCdpUnavailable(first)) throw first;
+        signal?.throwIfAborted();
+        if ((automatic || this.context?.desktop?.createCdp) && !isDesktopCdpUnavailable(first)) throw first;
+        if (this.pendingAbilityTask || client.pendingInteractionSessionId?.()) throw first;
         if (!this.canStartDesktop()) throw first;
         this.context?.logger?.info("千问 CDP 重连失败，准备重启桌面", { error: first instanceof Error ? first.message : String(first) });
-        try { await this.startDesktop(client); }
+        try { await this.startDesktop(client, signal); }
         catch (restartError) {
           throw new Error(`${first instanceof Error ? first.message : String(first)}；千问桌面重启失败：${restartError instanceof Error ? restartError.message : String(restartError)}`);
         }
       }
       await this.verifyConnection(client);
       if (this.stopped) { client.close(); return; }
-      if (automatic && !this.busy) {
+      if (automatic && !this.busy && !this.context?.desktop?.createCdp) {
         const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined);
         if (executable && !this.stopped && !this.busy) await (this.context?.desktop ?? { retain: retainDesktop }).retain(executable, this.activeCdpPort!);
       }
@@ -860,9 +866,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     return this.context?.config.autoStart !== false && Boolean(this.restartDesktopHook || (!this.injectedClient && process.platform === "win32"));
   }
 
-  private async startDesktop(client: QwenClient): Promise<void> {
+  private async startDesktop(client: QwenClient, requestSignal?: AbortSignal): Promise<void> {
+    const lifecycle = this.context?.signal;
+    const signal = requestSignal && lifecycle ? AbortSignal.any([requestSignal, lifecycle]) : requestSignal ?? lifecycle;
+    signal?.throwIfAborted();
     if (this.restartDesktopHook) {
-      try { await this.restartDesktopHook(); await client.connect(); }
+      try { await this.restartDesktopHook(); await client.connect(signal); }
       catch (error) { throw new AgentOperationError("QWEN_CDP_START_FAILED", "启动千问办公 CDP", error); }
       return;
     }
@@ -872,6 +881,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.stopped) return;
     try { await recoverDesktopForPlugin(this.context?.desktop, {
       executable, preferredPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, ownedProcess: this.ownedProcess,
+      ...(this.context?.desktop?.createCdp ? { preserveOtherInstances: true } : {}),
       args: port => [`--remote-debugging-port=${port}`],
       beforeLaunch: async port => {
         this.activeCdpPort = port;
@@ -884,8 +894,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         }
         this.context?.logger?.info(`正在启动千问办公，等待 CDP ${port}`, { executablePath: executable });
       },
-      connect: () => client.connect(), timeoutMs: typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 60_000,
-      onProcess: child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, signal: this.context?.signal,
+      connect: () => client.connect(signal), timeoutMs: typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 60_000,
+      onProcess: child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, signal,
     }); }
     catch (error) { throw new AgentOperationError("QWEN_CDP_START_FAILED", "启动千问办公 CDP", error); }
   }

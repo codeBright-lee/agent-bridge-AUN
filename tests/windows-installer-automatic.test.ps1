@@ -83,6 +83,8 @@ function Invoke-RestMethod {
     }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/stop') { $script:desktopStops++; return @{} }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/restart-desktop') {
+        $inputConfig = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+        if ($inputConfig.executable -ne $script:foundExecutable) { throw '未向后台提交已发现的 WorkBuddy 路径。' }
         $script:desktopRestarts++
         $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
         return @{}
@@ -139,7 +141,7 @@ $script:configReads = 0; $script:agentStarts = 0; $script:executableSearches = 0
 if ($script:desktopConfirmations -or $script:desktopStops -or $script:desktopRestarts -or $script:configReads -or $script:executableSearches -or $script:agentStarts) { throw '实际 CDP 已就绪时仍关闭桌面或改写配置。' }
 $script:workbuddyTransport = 'cli'; $script:foundExecutable = 'C:\WorkBuddy.exe'
 & $automaticAgent -Id 'workbuddy' -Port 53123
-if ($script:desktopConfirmations -ne 1 -or $script:desktopStops -ne 1 -or $script:desktopRestarts -ne 1 -or $script:agentStarts) { throw 'CLI 切换 CDP 时未确认并重启，或重启后又重复启动。' }
+if ($script:desktopConfirmations -ne 1 -or $script:desktopStops -or $script:desktopRestarts -ne 1 -or $script:agentStarts) { throw 'CLI 切换 CDP 应确认后只请求后台重启一次。' }
 $script:failUri = 'http://127.0.0.1:53123/api/plugins/workbuddy/restart-desktop'
 $detail = ''
 try { & $automaticAgent -Id 'workbuddy' -Port 53123 } catch { $detail = $_.Exception.Message }

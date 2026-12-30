@@ -274,7 +274,13 @@ export class ControlServer {
         if (method === "POST" && parts[3] === "start") { await this.options.manager.start(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "stop") { await this.options.manager.stop(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "reload") { await this.options.manager.reload(id); return this.json(res, 200, { ok: true }); }
-        if (method === "POST" && parts[3] === "restart-desktop") { await this.options.manager.restartDesktop(id); return this.json(res, 200, { ok: true }); }
+        if (method === "POST" && (parts[3] === "restart-desktop" || parts[3] === "restart-bound-desktop")) {
+          const input = await this.body(req, 64 * 1024);
+          if (!input || typeof input !== "object" || Array.isArray(input) || (parts[3] === "restart-bound-desktop" && typeof input.aid !== "string"))
+            throw new Error("桌面重启参数无效");
+          const result = await this.options.manager.restartDesktop(id, input);
+          return this.json(res, 200, { ok: true, ...result });
+        }
         if (method === "POST" && parts[3] === "update") { const body = await this.body(req) as { packageName?: string; version?: string }; return this.json(res, 200, { ok: true, plugin: await this.options.manager.upgradePackage(id, body.packageName, body.version) }); }
         if (method === "POST" && parts[3] === "download") { const body = await this.body(req) as { packageName?: string; version?: string }; const packageName = body.packageName ?? this.options.manager.packageInfo(id).packageName ?? `agent-bridge-${id}`; return this.json(res, 200, { ok: true, path: await this.options.manager.downloadPackage(packageName, body.version) }); }
         if (method === "DELETE" && parts.length === 3) { await this.options.manager.uninstall(id); return this.json(res, 200, { ok: true }); }

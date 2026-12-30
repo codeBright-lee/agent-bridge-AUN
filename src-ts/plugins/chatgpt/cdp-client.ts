@@ -1,3 +1,4 @@
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../../desktop-cdp";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { AgentAttachment, AgentResponse } from "../../agent";
@@ -39,7 +40,8 @@ export interface ChatgptClient {
   captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
   setLayoutProfile?(profile?: LayoutProfile): void;
-  connect(): Promise<void>;
+  connect(signal?: AbortSignal): Promise<void>;
+  healthCheck?(): Promise<void>;
   close(): void;
   connected(): boolean;
   setPort?(port: number): void;
@@ -62,6 +64,8 @@ export interface ChatgptCdpOptions {
   fetchImpl?: typeof fetch;
   webSocketFactory?: (url: URL) => WebSocket;
   ssh?: SshOptions;
+  createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection;
+  windowsExecutable?: DesktopCdpOptions["windowsExecutable"];
 }
 
 export interface SshOptions {
@@ -159,19 +163,30 @@ export class ChatgptCdpClient implements ChatgptClient {
   private readonly webSocketFactory: (url: URL) => WebSocket;
   private readonly ssh?: SshOptions;
   private readonly dataDir?: string;
+  private readonly transport?: DesktopCdpConnection;
+  private tunnelOpening?: Promise<void>;
 
   constructor(options: ChatgptCdpOptions = {}) {
-    this.port = options.port ?? options.ssh?.localPort ?? 9230;
+    this.port = options.ssh?.localPort ?? options.port ?? 9230;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.connectionTimeoutMs = options.connectionTimeoutMs ?? Math.min(this.timeoutMs, 30_000);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
     this.ssh = options.ssh;
     this.dataDir = options.dataDir;
+    this.transport = options.createCdp?.({
+      label: "ChatGPT", port: this.port, forwardedPort: this.ssh?.remotePort, windowsExecutable: this.ssh ? undefined : options.windowsExecutable,
+      fetchImpl: this.fetchImpl, webSocket: url => this.webSocketFactory(new URL(url)), select: targets => this.selectPage(targets),
+      initialize: (signal, command) => this.waitForEditor(signal, command),
+    });
   }
 
-  connected(): boolean { return Boolean(this.socket); }
-  setPort(port: number): void { this.port = port; }
+  connected(): boolean { return this.transport?.connected() ?? Boolean(this.socket); }
+  setPort(port: number): void { this.transport?.setPort(port); this.port = port; }
+
+  async healthCheck(): Promise<void> {
+    if (await this.evaluate("document.readyState !== 'loading'") !== true) throw new Error("ChatGPT 页面尚未就绪");
+  }
 
   async listSessions(): Promise<ChatgptSession[]> {
     const entries = await this.evaluate(`(() => {
@@ -335,7 +350,21 @@ export class ChatgptCdpClient implements ChatgptClient {
     return this.activeSession();
   }
 
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.transport) {
+      if (this.ssh && (!this.tunnel || this.tunnelOpening)) {
+        this.tunnelOpening ??= this.startTunnel().finally(() => { this.tunnelOpening = undefined; });
+        await this.tunnelOpening;
+        signal?.throwIfAborted();
+      }
+      const deadline = AbortSignal.timeout(this.connectionTimeoutMs);
+      await this.transport.connect({ timeoutMs: this.connectionTimeoutMs,
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline, attempts: Math.ceil(this.connectionTimeoutMs / 500),
+        retryDelayMs: 500, retry: () => true,
+      });
+      return;
+    }
     if (this.socket) return;
     try {
       if (this.ssh) {
@@ -383,6 +412,22 @@ export class ChatgptCdpClient implements ChatgptClient {
     }
   }
 
+  private selectPage(targets: readonly Target[]): Target | undefined {
+    return targets.find(target => target.type === "page" && (/chatgpt|codex/i.test(`${target.title} ${target.url}`) || target.url === "app://-/index.html"));
+  }
+
+  private async waitForEditor(signal: AbortSignal, command?: DesktopCdpConnection["command"]): Promise<void> {
+    const expression = `Boolean(document.querySelector(${JSON.stringify(this.selector("input", editorSelector))}))`;
+    while (!signal.aborted) {
+      const value = command
+        ? (await command("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, this.connectionTimeoutMs, signal)).result?.result?.value
+        : await this.evaluate(expression);
+      if (value === true) return;
+      await sleep(100);
+    }
+    signal.throwIfAborted();
+  }
+
   private async findPage(): Promise<Target> {
     const deadline = Date.now() + this.connectionTimeoutMs;
     let last: unknown;
@@ -393,10 +438,7 @@ export class ChatgptCdpClient implements ChatgptClient {
         });
         if (!response.ok) throw new Error(`ChatGPT CDP /json HTTP ${response.status}`);
         const targets = await response.json() as Target[];
-        const page = targets.find((target) => target.type === "page" && (
-          /chatgpt|codex/i.test(`${target.title} ${target.url}`)
-          || target.url === "app://-/index.html"
-        ));
+        const page = this.selectPage(targets);
         if (page?.webSocketDebuggerUrl) return page;
         last = new Error(`未找到 ChatGPT/Codex 页面 target（端口 ${this.port}）`);
       } catch (error) {
@@ -408,6 +450,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   close(): void {
+    this.transport?.disconnect();
     this.socket?.close();
     this.socket = undefined;
     this.tunnel?.kill();
@@ -638,13 +681,14 @@ export class ChatgptCdpClient implements ChatgptClient {
     await new Promise<void>((resolve, reject) => {
       let ready = false;
       const fail = (error: Error) => {
-        if (!ready) reject(error);
-        else if (this.tunnel === tunnel) {
+        if (this.tunnel === tunnel) {
           this.tunnel = undefined;
+          this.transport?.disconnect(error);
           this.socket?.close();
           this.socket = undefined;
           this.rejectPending(error);
         }
+        if (!ready) reject(error);
       };
       const timer = setTimeout(() => {
         ready = true;
@@ -850,6 +894,11 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    if (this.transport) {
+      const response = await this.transport.command(method, params, this.timeoutMs);
+      if (response.error) throw new Error(response.error.message ?? "CDP 调用失败");
+      return response;
+    }
     if (!this.socket) throw new Error("ChatGPT CDP 尚未连接");
     const id = ++this.sequence;
     const socket = this.socket;

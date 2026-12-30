@@ -64,19 +64,30 @@ test("ABWeb 后台升级调用当前安装的统一升级器并记录启动错�
 });
 
 test("桌面重启请求交给 aba 后台执行并保留失败原因", async () => {
-  const calls: string[] = [];
-  const manager = { restartDesktop: async (id: string) => { calls.push(id); if (id !== "workbuddy") throw new Error("不支持桌面重启"); } } as any;
+  const calls: Array<[string, unknown]> = [];
+  const result = { executable: "WorkBuddy.exe", processIds: [123], health: { status: "ready" } };
+  const manager = { restartDesktop: async (id: string, input: unknown) => {
+    calls.push([id, input]); if (id !== "workbuddy") throw new Error("不支持桌面重启");
+    return result;
+  } } as any;
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
   const base = `http://${address.host}:${address.port}`;
   try {
     const response = await fetch(`${base}/api/plugins/workbuddy/restart-desktop`, { method: "POST" });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true });
+    assert.deepEqual(await response.json(), { ok: true, ...result });
+    const bound = { aid: "workbuddy.agentid.cn", executable: result.executable };
+    const boundUrl = `${base}/api/plugins/workbuddy/restart-bound-desktop`;
+    const missingAid = await fetch(boundUrl, { method: "POST" });
+    assert.equal(missingAid.status, 400);
+    const restarted = await fetch(boundUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(bound) });
+    assert.equal(restarted.status, 200);
+    assert.deepEqual(await restarted.json(), { ok: true, ...result });
     const failed = await fetch(`${base}/api/plugins/other/restart-desktop`, { method: "POST" });
     assert.equal(failed.status, 400);
     assert.deepEqual(await failed.json(), { error: "不支持桌面重启" });
-    assert.deepEqual(calls, ["workbuddy", "other"]);
+    assert.deepEqual(calls, [["workbuddy", {}], ["workbuddy", bound], ["other", {}]]);
   } finally { await server.stop(); }
 });
 

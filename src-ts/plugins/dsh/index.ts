@@ -47,7 +47,7 @@ export class DshPlugin {
   readonly manifest: typeof dshManifest;
   protected readonly taskAbilities = new DshTaskAbilities((signal, work, running, requestId) => this.enqueue(async () => {
     signal.throwIfAborted();
-    await this.ensureTaskConnection(requestId);
+    await this.ensureTaskConnection(requestId, signal);
     signal.throwIfAborted();
     if (running) this.activeRequests++;
     try { return await work(this.client!, this.sessionHistory, this.desktopSelection); }
@@ -148,6 +148,8 @@ export class DshPlugin {
     });
     this.client = this.options.client ?? new DshCdpClient({
       port: this.port,
+      createCdp: context.desktop?.createCdp,
+      ...(this.manifest.id === "dsh" ? { windowsExecutable: () => findWindowsExecutable("DeepSeek Harness.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined) } : {}),
       pageUrlPrefix: typeof context.config.pageUrlPrefix === "string" ? context.config.pageUrlPrefix : this.options.pageUrlPrefix,
       timeoutMs: typeof context.config.timeoutMs === "number" && context.config.timeoutMs > 0 ? context.config.timeoutMs : undefined,
       connectionTimeoutMs: typeof context.config.startupTimeoutMs === "number" && context.config.startupTimeoutMs > 0 ? context.config.startupTimeoutMs : undefined,
@@ -164,8 +166,8 @@ export class DshPlugin {
       onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }),
     });
     try {
-      if (context.desktopStartup === "connect-only") await this.client.connect();
-      else await this.connectOrStart();
+      if (context.desktopStartup === "connect-only") await this.client.connect(context.signal);
+      else await this.connectOrStart(context.signal);
       this.status = "ready";
       this.message = "";
     } catch (error) {
@@ -217,7 +219,7 @@ export class DshPlugin {
     return {
       status: connected ? "ready" : this.status === "failed" ? "failed" : "degraded",
       ...(!connected ? { message: this.message || "DSH CDP 已断开" } : {}),
-      details: { transport: "cdp", port: this.port, connected },
+      details: { transport: "cdp", port: this.port, connected, ...(this.recoveryWatch && this.recoveryWatch.health.status !== "unknown" ? { cdpHealth: { ...this.recoveryWatch.health } } : {}) },
     };
   }
 
@@ -225,7 +227,8 @@ export class DshPlugin {
     if (request.operation !== "new") throw new Error(`DSH 不支持会话操作：${String(request.operation)}`);
     if (!request.sessionId?.trim()) throw new Error("DSH 新会话缺少 sessionId");
     return this.enqueue(async () => {
-      await this.ensureConnected();
+      await this.ensureConnected(request.signal);
+      request.signal?.throwIfAborted();
       const current = await this.client!.activeSession();
       const sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
       this.pendingSessions.add(sessionId);
@@ -237,7 +240,8 @@ export class DshPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
       request.signal?.throwIfAborted();
-      await this.ensureTaskConnection(request.aunExecution?.requestId);
+      await this.ensureTaskConnection(request.aunExecution?.requestId, request.signal);
+      request.signal?.throwIfAborted();
       this.activeRequests++;
       try {
         const current = await this.client!.activeSession();
@@ -349,22 +353,24 @@ export class DshPlugin {
   private startRecoveryWatch(): void {
     if (this.recoveryWatch) return;
     this.recoveryWatch = startDesktopRecoveryWatch({
-      eligible: () => this.manifest.id === "dsh" && process.platform === "win32" && !this.options.client && this.status !== "failed" && !!this.client && !this.recovery && !this.activeRequests && !this.pendingSessions.size,
+      eligible: () => !this.options.client && this.status !== "failed" && !!this.client && !this.recovery && !this.activeRequests && !this.pendingSessions.size,
       probe: async () => {
         if (!this.client?.connected()) throw new Error("DSH CDP 未连接");
-        await this.client.healthCheck?.();
+        try { await this.client.healthCheck?.(); }
+        catch (error) { this.client.close(); throw error; }
       },
       enqueue: work => this.enqueue(work),
-      onError: error => { this.client?.close(); this.context?.logger?.warn?.("DSH 桌面只读健康检查失败，等待下一次用户请求恢复", { error: errorDetails(error) }); },
+      onError: error => { this.context?.logger?.warn?.("DSH 桌面只读健康检查失败，等待下一次用户请求恢复", { error: errorDetails(error) }); },
+      onCheck: health => this.context?.logger?.info?.("桌面 CDP 探活", { ...health, port: this.port }),
       intervalMs: this.recoveryIntervalMs,
     });
   }
 
-  private async ensureTaskConnection(requestId?: string): Promise<void> {
-    if (!requestId) return this.ensureConnected();
+  private async ensureTaskConnection(requestId?: string, signal?: AbortSignal): Promise<void> {
+    if (!requestId) return this.ensureConnected(signal);
     const startedAt = Date.now(), trace = { traceId: requestId, requestId, agentPlugin: this.manifest.id, port: this.port, stage: "检查 CDP" };
     this.context?.logger?.info?.("DSH 开始检查任务 CDP", trace);
-    try { await this.ensureConnected(); }
+    try { await this.ensureConnected(signal); }
     catch (error) {
       this.context?.logger?.warn?.("DSH 任务 CDP 检查失败", { ...trace, durationMs: Date.now() - startedAt });
       throw error;
@@ -372,7 +378,8 @@ export class DshPlugin {
     this.context?.logger?.info?.("DSH 任务 CDP 可用", { ...trace, port: this.port, durationMs: Date.now() - startedAt });
   }
 
-  private async ensureConnected(automatic = false): Promise<void> {
+  private async ensureConnected(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (!this.client || this.status === "failed") throw new Error(this.message || "DSH 插件未就绪");
     if (this.client.connected()) {
       try {
@@ -393,7 +400,7 @@ export class DshPlugin {
       this.recovery = (async () => {
         try {
           client.close();
-          await this.connectOrStart(automatic);
+          await this.connectOrStart(signal);
           if (this.status === "failed") { client.close(); return; }
           this.status = "ready";
           this.message = "";
@@ -414,24 +421,27 @@ export class DshPlugin {
     if (this.status !== "ready" || !this.client.connected()) throw new Error(this.message || "DSH CDP 连接恢复失败");
   }
 
-  private async connectOrStart(automatic = false): Promise<void> {
-    try { await this.client!.connect(); }
+  private async connectOrStart(requestSignal?: AbortSignal): Promise<void> {
+    const lifecycle = this.context?.signal;
+    const signal = requestSignal && lifecycle ? AbortSignal.any([requestSignal, lifecycle]) : requestSignal ?? lifecycle;
+    try { await this.client!.connect(signal); }
     catch (error) {
+      signal?.throwIfAborted();
       const details = errorDetails(error);
-      if (automatic && !isDesktopCdpUnavailable(error)) throw error;
       const occupied = /DSH CDP \/json HTTP [45]\d{2}|未找到 DSH 桌面会话页/.test(details);
-      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !/ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET/.test(details) && !occupied && !(automatic && isDesktopCdpUnavailable(error))) throw error;
+      const recoverable = this.context?.desktop?.createCdp ? isDesktopCdpUnavailable(error) : /ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET/.test(details) || occupied;
+      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !recoverable) throw error;
       this.autoStartAttempted = true;
-      try { await this.startDesktop(error); }
+      try { await this.startDesktop(error, signal); }
       finally { this.autoStartAttempted = false; }
     }
-    if (this.manifest.id === "dsh" && process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client) {
+    if (!this.context?.desktop?.createCdp && this.manifest.id === "dsh" && process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client) {
       const executable = await findWindowsExecutable("DeepSeek Harness.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined);
       if (executable) await (this.context?.desktop ?? { retain: retainDesktop }).retain(executable, this.port);
     }
   }
 
-  protected async startDesktop(error: unknown): Promise<void> {
+  protected async startDesktop(error: unknown, signal?: AbortSignal): Promise<void> {
     if (process.platform !== "win32") throw error;
     const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
     const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
@@ -441,6 +451,7 @@ export class DshPlugin {
     const startedAt = Date.now();
     await recoverDesktopForPlugin(this.context?.desktop, {
       executable, preferredPort, ownedProcess: this.ownedProcess,
+      ...(this.context?.desktop?.createCdp ? { preserveOtherInstances: true } : {}),
       args: port => ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
       beforeLaunch: async port => {
         this.port = port;
@@ -453,9 +464,9 @@ export class DshPlugin {
         }
         this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port });
       },
-      connect: () => this.client!.connect(), timeoutMs,
+      connect: () => this.client!.connect(signal), timeoutMs,
       onProcess: child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); },
-      signal: this.context?.signal,
+      signal,
     });
     this.context?.logger?.info?.("DSH 桌面 CDP 会话已就绪", { port: this.port, elapsedMs: Date.now() - startedAt });
   }

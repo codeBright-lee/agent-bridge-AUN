@@ -6,6 +6,8 @@ export interface DesktopCdpTarget { id?: string; type?: string; title?: string; 
 export interface DesktopCdpOptions {
   label: string;
   port: number;
+  forwardedPort?: number;
+  initialize?(signal: AbortSignal, command: DesktopCdpConnection["command"]): Promise<void>;
   windowsExecutable?(): string | undefined | Promise<string | undefined>;
   select(targets: readonly DesktopCdpTarget[]): DesktopCdpTarget | undefined;
   onTarget?(target: DesktopCdpTarget): void;
@@ -27,6 +29,7 @@ export interface DesktopCdpConnect {
 export interface DesktopCdpConnection {
   connect(options: DesktopCdpConnect): Promise<void>;
   connected(): boolean;
+  connectionToken(): object | undefined;
   disconnect(error?: Error): void;
   setPort(port: number): void;
   command(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<any>;
@@ -53,6 +56,7 @@ export class DesktopCdp implements DesktopCdpConnection {
   }
 
   connected(): boolean { return this.targetIdentity !== undefined && this.socket?.readyState === WebSocket.OPEN; }
+  connectionToken(): object | undefined { return this.connected() ? this.socket : undefined; }
 
   setPort(port: number): void {
     if (port === this.port) return;
@@ -72,7 +76,7 @@ export class DesktopCdp implements DesktopCdpConnection {
       try {
         if (!this.connected() || this.opening) {
           const deadline = AbortSignal.timeout(options.timeoutMs);
-          await this.joinOpening(signal ? AbortSignal.any([signal, deadline]) : deadline, original);
+          await this.joinOpening(signal ? AbortSignal.any([signal, deadline]) : deadline, original, attempt);
         }
       }
       catch (error) {
@@ -87,15 +91,16 @@ export class DesktopCdp implements DesktopCdpConnection {
     }
   }
 
-  private async joinOpening(signal: AbortSignal, original?: string): Promise<void> {
+  private async joinOpening(signal: AbortSignal, original: string | undefined, attempt: number): Promise<void> {
     if (!this.opening) {
       const controller = new AbortController();
       const started = Date.now();
       const port = this.port;
-      const pending = this.open(controller.signal, original).then(() => {
-        this.log?.("CDP 连接成功", { port, durationMs: Date.now() - started });
+      let phase = "目标发现";
+      const pending = this.open(controller.signal, original, value => { phase = value; }).then(() => {
+        this.log?.("CDP 连接成功", { port, attempt, durationMs: Date.now() - started, sameTarget: original !== undefined });
       }, error => {
-        this.log?.("CDP 连接失败", { port, durationMs: Date.now() - started });
+        this.log?.("CDP 连接失败", { port, attempt, phase, durationMs: Date.now() - started, sameTarget: original !== undefined, cancelled: controller.signal.aborted });
         throw error;
       }).finally(() => {
         if (this.opening?.controller === controller) this.opening = undefined;
@@ -121,7 +126,7 @@ export class DesktopCdp implements DesktopCdpConnection {
     return new DesktopCdpTransportError(`${this.options.label} CDP ${message}（端口 ${this.port}）`, { cause });
   }
 
-  private async open(signal: AbortSignal, original?: string): Promise<void> {
+  private async open(signal: AbortSignal, original: string | undefined, setPhase: (phase: string) => void): Promise<void> {
     const endpoint = `127.0.0.1:${this.port}`;
     let response: Response;
     try { response = await (this.options.fetchImpl ?? fetch)(`http://${endpoint}/json`, { signal, redirect: "error" }); }
@@ -138,11 +143,13 @@ export class DesktopCdp implements DesktopCdpConnection {
     try { url = new URL(target.webSocketDebuggerUrl); }
     catch (cause) { throw this.failure("WebSocket 地址无效", cause); }
     if (url.protocol !== "ws:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-      || Number(url.port || 80) !== this.port || url.username || url.password || !url.pathname.startsWith("/devtools/page/")) {
+      || ![this.port, this.options.forwardedPort].includes(Number(url.port || 80)) || url.username || url.password || !url.pathname.startsWith("/devtools/page/")) {
       throw this.failure("WebSocket 地址与本机调试端点不符");
     }
     url.hostname = "127.0.0.1";
+    url.port = String(this.port);
     signal.throwIfAborted();
+    setPhase("WebSocket");
     const socket = (this.options.webSocket ?? (address => new WebSocket(address)))(url.href);
     this.socket = socket;
     try {
@@ -152,16 +159,17 @@ export class DesktopCdp implements DesktopCdpConnection {
         socket.onclose = () => failed(this.failure("已断开"));
         socket.onerror = () => failed(this.failure("WebSocket 连接失败"));
         socket.onmessage = event => {
-          if (this.socket !== socket || !this.connected()) return;
+          if (this.socket !== socket) return;
           let message: { id?: number; method?: string; params?: unknown };
           try { message = JSON.parse(String(event.data)); } catch { return; }
           if (!message || typeof message !== "object") return;
           if (typeof message.id === "number") this.pending.get(message.id)?.resolve(message);
-          else if (typeof message.method === "string") this.options.onEvent?.(message.method, message.params);
+          else if (this.connected() && typeof message.method === "string") this.options.onEvent?.(message.method, message.params);
         };
       }), signal);
       let owner: string | undefined;
       if (process.platform === "win32" && this.options.windowsExecutable) {
+        setPhase("进程归属");
         try {
           const executable = await this.options.windowsExecutable();
           signal.throwIfAborted();
@@ -173,10 +181,16 @@ export class DesktopCdp implements DesktopCdpConnection {
       if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) throw this.failure("WebSocket 已断开");
       const identity = JSON.stringify([owner, this.port, url.pathname]);
       if (original !== undefined && identity !== original) throw this.failure("原桌面实例或页面目标已变化");
+      setPhase("页面初始化");
+      if (original === undefined) await this.options.initialize?.(signal, (method, params, timeoutMs, commandSignal) =>
+        this.send(socket, method, params, timeoutMs, commandSignal ? AbortSignal.any([signal, commandSignal]) : signal));
+      signal.throwIfAborted();
+      if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) throw this.failure("初始化期间连接已变更");
       this.options.onTarget?.(target);
-      this.lastTargetIdentity = this.targetIdentity = identity;
+      this.targetIdentity = identity;
+      this.lastTargetIdentity = identity;
     } catch (cause) {
-      const error = cause instanceof DesktopCdpTransportError ? cause : this.failure("WebSocket 连接失败或超时", cause);
+      const error = cause instanceof DesktopCdpTransportError ? cause : this.failure("连接或页面初始化失败", cause);
       this.drop(socket, error);
       throw error;
     }
@@ -196,19 +210,29 @@ export class DesktopCdp implements DesktopCdpConnection {
     signal?.throwIfAborted();
     const socket = this.socket;
     if (!socket || !this.connected()) throw this.failure(`尚未连接（方法 ${method}）`);
+    return this.send(socket, method, params, timeoutMs, signal);
+  }
+
+  private send(socket: WebSocket, method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<any> {
+    signal?.throwIfAborted();
+    if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) throw this.failure("连接已断开");
     const id = ++this.sequence;
     const request = JSON.stringify({ id, method, params });
+    const started = Date.now();
     return new Promise((resolve, reject) => {
       const done = () => { clearTimeout(timer); this.pending.delete(id); signal?.removeEventListener("abort", abort); };
       const abort = () => { done(); reject(signal?.reason); };
       const timer = setTimeout(() => {
-        this.log?.("CDP 命令超时", { port: this.port, method, timeoutMs });
+        this.log?.("CDP 命令超时", { port: this.port, method, timeoutMs, durationMs: Date.now() - started });
         this.drop(socket, this.failure(`${method} 超时`));
       }, timeoutMs);
       this.pending.set(id, { resolve: value => { done(); resolve(value); }, reject: error => { done(); reject(error); } });
       signal?.addEventListener("abort", abort, { once: true });
       try { socket.send(request); }
-      catch (cause) { this.drop(socket, this.failure(`${method} 发送失败`, cause)); }
+      catch (cause) {
+        this.log?.("CDP 命令发送失败", { port: this.port, method, durationMs: Date.now() - started });
+        this.drop(socket, this.failure(`${method} 发送失败`, cause));
+      }
     });
   }
 }

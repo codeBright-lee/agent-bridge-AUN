@@ -1,4 +1,5 @@
 import { isDesktopAgent, isDesktopSessionCommand } from "./desktop-agents";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { agentAvailability } from "./agent-availability";
 import { cp, lstat, mkdir, readFile, readdir, rm, rmdir, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -13,7 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { abortable, AgentError, AgentOperationError } from "./agent";
 import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement, DesktopCollaborationPort } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
-import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
+import { aunLogId, type AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { CatalogItem, resolvePluginId, searchPluginCatalog, searchProviderPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
@@ -26,7 +27,7 @@ import { maskInvalidatedCollaborationResponse } from "./plugins/aun/collaboratio
 import type { RemoteAbilityResponse } from "./plugins/aun/remote-ability-cli";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
-import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./plugins/desktop-launch";
+import { findChatgptExecutable, findWindowsExecutable, isWindowsExecutableRunning, terminateOwnedProcess, terminateWindowsDesktop, windowsDesktopEndpointIdentity, type ManagedDesktopProcess } from "./plugins/desktop-launch";
 import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy/executable";
 import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
@@ -85,6 +86,8 @@ export class PluginManager {
   private readonly manuallyStopped = new Set<string>();
   private readonly desktopProcesses = new Map<string, { instance: Plugin; process: ManagedDesktopProcess }>();
   private readonly desktopManager = new DesktopProcessManager();
+  private readonly desktopRestarts = new Set<string>();
+  private readonly desktopTrace = new AsyncLocalStorage<{ pluginId: string; requestId: string; abilityPath?: string } | undefined>();
   private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
   private readonly pendingPublisherLookups = new Set<Promise<void>>();
   readonly versions: VersionManager;
@@ -284,6 +287,7 @@ export class PluginManager {
     })]);
   }
   async upgradePackage(id: string, packageName?: string, version?: string): Promise<PluginRecord> {
+    if (this.desktopRestarts.has(id)) throw new AgentError("桌面正在重启，请稍后升级插件");
     packageName ??= this.plugins.get(id)?.record.packageName ?? (id === "aun" ? "agent-bridge-auncore" : `agent-bridge-${id}`);
     const pending = this.upgrades.get(id);
     if (pending) {
@@ -491,6 +495,10 @@ export class PluginManager {
     await this.discover(); return this.plugins.get(manifest.id)!.record;
   }
   async start(id: string, options: { automatic?: boolean } = {}): Promise<void> {
+    if (this.desktopRestarts.has(id)) throw new AgentError("桌面正在重启，请稍后重试");
+    return this.startPlugin(id, options);
+  }
+  private async startPlugin(id: string, options: { automatic?: boolean } = {}): Promise<void> {
     if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (!options.automatic) this.manuallyStopped.delete(id);
@@ -520,6 +528,7 @@ export class PluginManager {
     if (loaded.instance) {
       loaded.revokeDesktopLayouts?.();
       if (id === "aun") this.desktopLayouts.invalidatePort();
+      if (isDesktopAgent(id)) loaded.cancellation?.abort(new AgentError("插件已重载，旧任务已撤销"));
       try { await loaded.instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
       loaded.desktopCancellation?.abort(new AgentError("插件已重载，旧桌面恢复调用已取消"));
       this.unregisterHttpRoutes(id); loaded.instance = undefined;
@@ -553,8 +562,15 @@ export class PluginManager {
       loaded.revokeDesktopLayouts = layoutBinding?.revoke;
       loaded.layoutRepairPending = false;
       loaded.layoutRepairRetry = undefined;
+      let lastProbeFailure: { lastCheckedAt: number; consecutiveFailures: number } | undefined;
       const pluginLogger: PluginLogger = {
-        info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
+        info: (message, fields) => {
+          if (message === "桌面 CDP 探活" && fields?.status === "degraded" && typeof fields.lastCheckedAt === "number" && typeof fields.consecutiveFailures === "number")
+            lastProbeFailure = { lastCheckedAt: fields.lastCheckedAt, consecutiveFailures: fields.consecutiveFailures };
+          this.log("info", message, fields, id);
+          this.options.logger?.info(message, fields);
+          if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined);
+        },
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
         error: (message, fields) => { this.log("error", message, fields, id); (this.options.logger ?? logger).error(message, fields); },
       };
@@ -591,7 +607,13 @@ export class PluginManager {
           loaded.layoutRepairPending = true;
           // 空闲恢复没有业务任务收尾；异步采集，恢复调用本身不等待插件锁。
           if (loaded.instance === instance) void this.repairDesktopLayout(loaded, layoutRepairSignal);
-        }, { signal: abilityContext.signal, log: (stage, fields) => pluginLogger.info("后台桌面 CDP", { stage, ...fields }) }),
+        }, { signal: abilityContext.signal, log: (stage, fields) => {
+          const trace = this.desktopTrace.getStore();
+          pluginLogger.info("后台桌面 CDP", { pluginId: id, stage, ...fields,
+          ...(stage.startsWith("CDP 连接") && lastProbeFailure ? { lastProbeFailure } : {}),
+            ...(trace?.pluginId === id ? { requestId: trace.requestId, traceId: trace.requestId, abilityPath: trace.abilityPath } : {}),
+          });
+        } }),
         ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
         ...(desktopCollaboration ? { desktopCollaboration } : {}),
         ...(id === "aun" ? { desktopLayoutPublication: this.desktopLayouts.publicationHost } : {}),
@@ -662,7 +684,7 @@ export class PluginManager {
         } : {}),
         callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid,
           invocation?.signal ? this.taskSignal(invocation.signal, this.taskSignal(cancellation.signal, abilityContext.signal)) : this.taskSignal(cancellation.signal, abilityContext.signal),
-          invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage, invocation?.aunExecution),
+          invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage, invocation?.aunExecution, invocation?.diagnosticRequestId),
         ingress: {
           publish: message => this.calls.track({ direction: "inbound", channel: id, pluginId: message.agentPlugin || "qwenwork", peerAid: message.peerId, agentAid: message.recipientId, requestId: message.messageId, threadId: message.threadId, request: message.text }, () => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -847,11 +869,12 @@ export class PluginManager {
     }
   }
   async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
+    if (this.desktopRestarts.has(id)) throw new AgentError("桌面正在重启，请稍后重试");
     this.lifecycleOperations++;
     try { await this.stopImpl(id, reason, deadline); }
     finally { this.lifecycleOperations--; }
   }
-  private async stopImpl(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
+  private async stopImpl(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal, preserveDesktop = false): Promise<void> {
     if (reason === "stop") {
       this.manuallyStopped.add(id);
       if (this.initialStartup && isDesktopAgent(id)) this.stopPendingDesktopStarts = true;
@@ -891,7 +914,7 @@ export class PluginManager {
     loaded.revokeDesktopLayouts?.();
     if (id === "aun") this.desktopLayouts.invalidatePort();
     loaded.abilityContext?.abort(new AgentError(`插件已${reason === "reload" ? "重载" : reason === "uninstall" ? "卸载" : "停止"}，Ability 上下文已撤销`));
-    if (reason !== "reload" && isDesktopAgent(id)) loaded.cancellation?.abort(new AgentError("插件已停止，当前调用已取消"));
+    if (isDesktopAgent(id) && !deadline) loaded.cancellation?.abort(new AgentError("插件已停止，当前调用已取消"));
     if (loaded.instance) {
       loaded.record.status = "stopping";
       const instance = loaded.instance;
@@ -899,8 +922,8 @@ export class PluginManager {
         if (deadline) await Promise.allSettled([...(loaded.tasks ?? [])]);
         const manualStop = this.manuallyStopped.has(id);
         const desktop = this.desktopProcesses.get(id);
-        if ((manualStop || reason !== "reload") && desktop && desktop.instance !== instance) await terminateOwnedProcess(desktop.process);
-        await instance.deactivate(manualStop ? "stop" : reason, deadline && !manualStop ? { preserveDesktop: true } : undefined);
+        if (!preserveDesktop && (manualStop || reason !== "reload") && desktop && desktop.instance !== instance) await terminateOwnedProcess(desktop.process);
+        await instance.deactivate(manualStop && !preserveDesktop ? "stop" : reason, preserveDesktop || deadline && !manualStop ? { preserveDesktop: true } : undefined);
       });
       try {
         try { if (this.dataMigration) await stopping; else await abortable(stopping, deadline); }
@@ -947,18 +970,101 @@ export class PluginManager {
     await this.logs.flush();
   }
   async reload(id: string): Promise<void> { this.lifecycleOperations++; try { await this.stop(id, "reload"); await this.start(id); } finally { this.lifecycleOperations--; } }
-  async restartDesktop(id: string): Promise<void> {
-    if (id !== "workbuddy") throw new AgentError(`不支持桌面重启：${id}`);
-    const config = await this.config(id);
-    if (config.transport !== "cdp") throw new AgentError("请先将 WorkBuddy 设置为 CDP 模式");
-    const executable = findWorkbuddyExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined);
-    if (!executable) throw new AgentError("未找到 WorkBuddy 桌面程序，无法重启");
-    await this.stop(id);
-    const processIds = await terminateWindowsDesktop(executable);
-    this.log("info", "后台已清理 WorkBuddy 旧进程，将以 CDP 模式启动", { processIds, executable }, id);
-    await this.start(id);
+  async restartDesktop(id: string, input: { aid?: string; executable?: string } = {}): Promise<{ executable: string; processIds: number[]; health: Awaited<ReturnType<Plugin["health"]>> }> {
+    const names: Record<string, string[]> = { workbuddy: ["WorkBuddy.exe", "WorkBuddyAI.exe"], qwenwork: ["QwenWorkCN.exe"],
+      doubao: ["Doubao.exe"], dsh: ["DeepSeek Harness.exe", "DSH NEXT.exe"], zcode: ["ZCode.exe"], chatgpt: ["ChatGPT.exe", "Codex.exe"] };
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => key !== "aid" && key !== "executable"))
+      throw new AgentError("桌面重启参数无效");
+    if (!Object.hasOwn(names, id)) throw new AgentError(`不支持桌面重启：${id}`);
+    if (process.platform !== "win32") throw new AgentError("本机桌面重启仅支持 Windows");
+    if (input.aid !== undefined && (typeof input.aid !== "string" || !AID_PATTERN.test(input.aid))) throw new AgentError("桌面关联 AID 无效");
+    if (input.executable !== undefined && typeof input.executable !== "string") throw new AgentError("桌面程序路径无效");
+    const executableFor = async (config: Record<string, unknown>) => {
+      if (config.autoStart === false || config.sshHost !== undefined || config.sshUser !== undefined || config.relayTarget)
+        throw new AgentError("当前桌面由外部管理或配置禁止自动启动");
+      const configured = typeof config.executablePath === "string" ? config.executablePath : undefined;
+      const executable = id === "workbuddy" ? findWorkbuddyExecutable(configured) ?? findWorkbuddyExecutable()
+        : id === "chatgpt" ? await findChatgptExecutable(configured) : await findWindowsExecutable(names[id][0], configured);
+      if (!executable || !names[id].some(name => name.toLowerCase() === basename(executable).toLowerCase())
+        || input.executable && resolve(input.executable).toLowerCase() !== resolve(executable).toLowerCase())
+        throw new AgentError("桌面程序路径未能核验");
+      return resolve(executable);
+    };
+    const before = await this.config(id);
+    const executable = await executableFor(before);
+    const signal = AbortSignal.timeout(120_000);
+    if (this.desktopRestarts.has(id)) throw new AgentError("桌面已经在重启");
+    this.desktopRestarts.add(id);
+    this.lifecycleOperations++;
+    return this.desktopManager.restart(executable, signal, async () => {
+      const loaded = this.plugins.get(id);
+      if (!loaded) throw new AgentError(`桌面插件已卸载：${id}`);
+      const instance = loaded.instance;
+      const assertIdle = () => {
+        signal.throwIfAborted();
+        if (this.dataMigration || this.starts.has(id) || this.upgrades.has(id) || this.configWrites.has(id) || this.desktopExecutions.has(id)
+          || loaded.tasks?.size || loaded.instance !== instance || loaded.record.status === "stopping")
+          throw new AgentError("桌面仍有任务或维护操作，已保留当前进程");
+      };
+      assertIdle();
+      const checkBinding = async () => {
+        const aun = this.plugins.get("aun")?.instance;
+        if (!this.plugins.has("aun") && !input.aid) return;
+        const config = await this.config("aun");
+        const state = aun?.aunManagement ? await aun.aunManagement.list() as { bindings?: Record<string, unknown> } : config;
+        const bindings = Object.entries(state.bindings ?? {}).filter(([, plugin]) => plugin === id);
+        if (bindings.length > 1 || input.aid && (bindings.length !== 1 || bindings[0][0] !== input.aid)
+          || id !== "workbuddy" && !input.aid && bindings.length) throw new AgentError("桌面 AID 关联缺失、已变化或不唯一");
+        const times = config.binding_times as Record<string, unknown> | undefined;
+        return bindings[0] ? [bindings[0][0], times?.[bindings[0][0]]] : undefined;
+      };
+      const binding = await checkBinding();
+      const config = await this.config(id);
+      if (configRevision(before) !== configRevision(config) || (await executableFor(config)).toLowerCase() !== executable.toLowerCase())
+        throw new AgentError("桌面配置或程序路径已变化，请重新确认");
+      await this.plugins.get("aun")?.instance?.waitForPendingMessages?.(id, AbortSignal.any([signal, AbortSignal.timeout(5_000)]));
+      let identity: string | undefined;
+      let port: number | undefined;
+      if (await isWindowsExecutableRunning(executable)) {
+        const health = await instance?.health();
+        const reportedPort = health?.details?.port ?? health?.details?.cdpPort;
+        if (health?.status !== "ready" || typeof reportedPort !== "number" || !instance?.desktopLayoutAdapter)
+          throw new AgentError("无法核验运行中桌面的 CDP 归属与空闲状态，请保存工作并退出客户端后重试");
+        port = reportedPort;
+        identity = await windowsDesktopEndpointIdentity(executable, port, signal);
+        const inspection = await instance.desktopLayoutAdapter.inspect(signal);
+        if (inspection.state !== "idle" || !Object.keys(inspection.controls).length) throw new AgentError("桌面未确认空闲，已保留当前进程");
+      }
+      if (JSON.stringify(await checkBinding()) !== JSON.stringify(binding)) throw new AgentError("桌面 AID 关联已变化，请重新确认");
+      if (identity && port !== undefined && await windowsDesktopEndpointIdentity(executable, port, signal) !== identity) throw new AgentError("桌面进程已变化，请重新确认");
+      assertIdle();
+      const processIds = identity ? await terminateWindowsDesktop(executable, undefined, process.platform, undefined, identity) : [];
+      if (JSON.stringify(await checkBinding()) !== JSON.stringify(binding)) throw new AgentError("桌面 AID 关联已变化，请重新确认");
+      await this.stopImpl(id, "reload", undefined, true);
+      this.desktopProcesses.delete(id);
+      signal.throwIfAborted();
+      const changes = {
+        ...(id === "workbuddy" && config.transport !== "cdp" ? { transport: "cdp" } : {}),
+        ...(typeof config.executablePath !== "string" || resolve(config.executablePath).toLowerCase() !== executable.toLowerCase() ? { executablePath: executable } : {}),
+      };
+      if (Object.keys(changes).length) await this.writeConfig(id, changes, configRevision(config));
+      signal.throwIfAborted();
+      await this.startPlugin(id);
+      const health = await this.plugins.get(id)?.instance?.health();
+      const readyPort = health?.details?.port ?? health?.details?.cdpPort;
+      if (health?.status !== "ready" || typeof readyPort !== "number" || id === "workbuddy" && health.details?.transport !== "cdp")
+        throw new AgentError(`重启后 CDP 仍未就绪：${health?.message ?? "页面或调试端口未确认"}`);
+      await windowsDesktopEndpointIdentity(executable, readyPort, signal);
+      if (JSON.stringify(await checkBinding()) !== JSON.stringify(binding)) throw new AgentError("桌面重启期间 AID 关联已变化");
+      this.log("info", "桌面重启后 CDP 已就绪", { processIds, port: readyPort }, id);
+      return { executable, processIds, health };
+    }).finally(() => {
+      this.desktopRestarts.delete(id);
+      this.lifecycleOperations--;
+    });
   }
   async uninstall(id: string): Promise<void> {
+    if (this.desktopRestarts.has(id)) throw new AgentError("桌面正在重启，请稍后卸载插件");
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     const users = [...this.plugins.values()].filter(({ record }) => Object.prototype.hasOwnProperty.call(record.manifest.dependencies ?? {}, id)).map(({ record }) => record.id);
     if (users.length) throw new AgentError(`插件 ${id} 仍被依赖：${users.join("、")}`);
@@ -984,6 +1090,7 @@ export class PluginManager {
     return this.enqueueConfigSave(id, changes, expectedRevision);
   }
   private async enqueueConfigSave(id: string, config: Record<string, unknown>, expectedRevision?: string): Promise<ConfigSaveResult> {
+    if (this.desktopRestarts.has(id)) throw new AgentError("桌面正在重启，请稍后保存配置");
     if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const pending = (this.configWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.writeConfig(id, config, expectedRevision));
     this.configWrites.set(id, pending);
@@ -1465,6 +1572,7 @@ export class PluginManager {
     }
   }
   private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (this.desktopRestarts.has(loaded.record.id)) throw new AgentError("桌面正在重启，请稍后重试");
     if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
     const local = loaded.cancellation!.signal;
     const layoutRepairSignal = loaded.layoutRepairSignal ?? local;
@@ -1575,7 +1683,7 @@ export class PluginManager {
     if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready" && !isDesktopAgent(targetId)) return [];
     return this.abilityDefinitions(target);
   }
-  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void | Promise<void>, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext): Promise<unknown> {
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void | Promise<void>, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext, diagnosticRequestId?: string): Promise<unknown> {
     const issued = aunExecution ? this.requireAunExecution(aunExecution, targetId) : undefined;
     let deadline: ReturnType<typeof collaborationDeadlineSignal> | undefined;
     try {
@@ -1595,7 +1703,9 @@ export class PluginManager {
       const aun = this.plugins.get(callerId)!;
       const aunInstance = aun.instance!;
       const targetInstance = target.instance;
-      return await this.calls.track({ direction: "inbound", channel: callerId, pluginId: targetId, agentAid: providerAid, peerAid: callerAid, requestId: aunExecution?.requestId, abilityPath: path, request: typeof (params as { task?: unknown }).task === "string" ? (params as { task: string }).task : JSON.stringify(params) }, async () => {
+      const requestId = aunLogId(aunExecution?.requestId ?? diagnosticRequestId);
+      const trace = requestId ? { pluginId: targetId, requestId, abilityPath: path } : undefined;
+      return await this.calls.track({ direction: "inbound", channel: callerId, pluginId: targetId, agentAid: providerAid, peerAid: callerAid, requestId, abilityPath: path, request: typeof (params as { task?: unknown }).task === "string" ? (params as { task: string }).task : JSON.stringify(params) }, () => this.desktopTrace.run(trace, async () => {
       const result = await this.runDesktopExecution(targetId, !!aunExecution?.chain, () => this.runPluginTask(target, abilitySignal, async taskSignal => {
         if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
         taskSignal.throwIfAborted();
@@ -1631,7 +1741,7 @@ export class PluginManager {
       }));
       if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
       return structuredClone(result);
-      });
+      }));
     } finally { deadline?.dispose(); if (issued) issued.active = false; }
   }
   async handle(id: string, request: import("./agent").AgentRequest) {
@@ -1652,13 +1762,14 @@ export class PluginManager {
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
     const instance = loaded.instance;
-    const run = () => this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, async signal => {
+    const requestId = aunLogId(request.aunExecution?.requestId);
+    const run = () => this.desktopTrace.run(requestId ? { pluginId: id, requestId } : undefined, () => this.runDesktopExecution(id, !!request.aunExecution?.chain, () => this.runPluginTask(loaded, request.signal, async signal => {
       await this.prepareDesktopLayout(id, signal);
       return instance.handle({
         ...request, signal,
         ...(request.onMessage ? { onMessage: async (text, options) => { signal.throwIfAborted(); await request.onMessage!(text, options); } } : {}),
       });
-    }));
+    })));
     if (request.aunMessage) return run();
     return this.calls.track({ direction: "local", channel: "local", pluginId: id, request: request.task, sessionId: request.sessionId }, run);
   }

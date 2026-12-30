@@ -782,20 +782,90 @@ test("同版新旧 AUN 托管包并存时重启选择 auncore", async () => {
   } finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("后台桌面重启先停止插件再启动，拒绝无关插件", { skip: process.platform === "win32" }, async () => {
+test("后台只在桌面归属明确且任务空闲时重启原实例", async t => {
   const root = await mkdtemp(join(tmpdir(), "mab-desktop-restart-"));
+  const desktop = require("../src-ts/plugins/desktop-launch");
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
   const calls: string[] = [];
-  (manager as any).config = async () => ({ transport: "cdp", executablePath: join(root, "WorkBuddyAI.exe") });
-  (manager as any).stop = async (id: string) => { calls.push(`stop:${id}`); };
-  (manager as any).start = async (id: string) => { calls.push(`start:${id}`); };
+  const executable = join(root, "WorkBuddyAI.exe");
+  const aid = "workbuddy.agentid.cn";
+  const health = { status: "ready", details: { port: 9231, transport: "cdp" } };
+  let busy = true;
+  let pending = false;
+  const loaded = { record: { id: "workbuddy", status: "ready" }, tasks: new Set(), instance: {
+    health: async () => health,
+    desktopLayoutAdapter: { inspect: async () => busy ? { state: "busy" } : { state: "idle", controls: { input: {} } } },
+  } };
+  (manager as any).plugins.set("workbuddy", loaded);
+  (manager as any).plugins.set("aun", { instance: { waitForPendingMessages: async () => { if (pending) throw new Error("原 AUN 请求未结束"); } } });
+  (manager as any).config = async (id: string) => id === "aun" ? { bindings: { [aid]: "workbuddy" } } : { transport: "cdp", executablePath: executable };
+  (manager as any).stopImpl = async () => { calls.push("停止插件"); };
+  (manager as any).startPlugin = async () => { calls.push("启动插件"); };
+  t.mock.method(desktop, "isWindowsExecutableRunning", async () => true);
+  t.mock.method(desktop, "windowsDesktopEndpointIdentity", async () => "123:456");
+  t.mock.method(desktop, "terminateWindowsDesktop", async (_file: string, _port: number, _platform: string, _run: unknown, identity: string) => {
+    assert.equal(identity, "123:456"); calls.push("结束已核验进程"); return [123];
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
   try {
-    await writeFile(join(root, "WorkBuddyAI.exe"), "");
-    await (manager as any).restartDesktop("workbuddy");
-    assert.deepEqual(calls, ["stop:workbuddy", "start:workbuddy"]);
-    await assert.rejects(() => (manager as any).restartDesktop("other"), /不支持桌面重启/);
-    assert.equal(calls.length, 2);
-  } finally { await rm(root, { recursive: true, force: true }); }
+    await writeFile(executable, "");
+    await assert.rejects(manager.restartDesktop("dsh-chrome", { aid }), /不支持桌面重启/);
+    await assert.rejects(manager.restartDesktop("workbuddy", { aid: "another.agentid.cn" }), /关联缺失、已变化或不唯一/);
+    await assert.rejects(manager.restartDesktop("workbuddy"), /桌面未确认空闲/);
+    busy = false;
+    pending = true;
+    await assert.rejects(manager.restartDesktop("workbuddy", { aid, executable }), /原 AUN 请求未结束/);
+    assert.deepEqual(calls, []);
+    pending = false;
+    assert.deepEqual(await manager.restartDesktop("workbuddy", { aid, executable }), { executable, processIds: [123], health });
+    assert.deepEqual(calls, ["结束已核验进程", "停止插件", "启动插件"]);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("尚未关联 AID 的桌面可以首次恢复，已有绑定时必须明确传入原 AID", async t => {
+  const root = await mkdtemp(join(tmpdir(), "mab-first-desktop-restart-"));
+  const desktop = require("../src-ts/plugins/desktop-launch");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  const executable = join(root, "QwenWorkCN.exe");
+  const aid = "qwenwork.agentid.cn";
+  const health = { status: "ready", details: { port: 9228 } };
+  const calls: string[] = [];
+  let bindings: Record<string, string> = {};
+  const loaded = { record: { id: "qwenwork", status: "ready" }, tasks: new Set(), instance: {
+    health: async () => health,
+    desktopLayoutAdapter: { inspect: async () => ({ state: "idle", controls: { input: {} } }) },
+  } };
+  (manager as any).plugins.set("qwenwork", loaded);
+  (manager as any).plugins.set("aun", { instance: {
+    waitForPendingMessages: async () => {},
+    aunManagement: { list: async () => ({ bindings }) },
+  } });
+  (manager as any).config = async (id: string) => id === "aun" ? { bindings, binding_times: { [aid]: "binding-1" } } : { executablePath: executable };
+  (manager as any).stopImpl = async () => { calls.push("停止插件"); };
+  (manager as any).startPlugin = async () => { calls.push("启动插件"); };
+  t.mock.method(desktop, "isWindowsExecutableRunning", async () => true);
+  t.mock.method(desktop, "windowsDesktopEndpointIdentity", async () => "123:456");
+  t.mock.method(desktop, "terminateWindowsDesktop", async () => { calls.push("结束已核验进程"); return [123]; });
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await writeFile(executable, "");
+    assert.deepEqual(await manager.restartDesktop("qwenwork", { executable }), { executable, processIds: [123], health });
+    bindings = { [aid]: "qwenwork" };
+    await assert.rejects(manager.restartDesktop("qwenwork", { executable }), /关联缺失、已变化或不唯一/);
+    await assert.rejects(manager.restartDesktop("qwenwork", { aid: "other.agentid.cn", executable }), /关联缺失、已变化或不唯一/);
+    assert.deepEqual(await manager.restartDesktop("qwenwork", { aid, executable }), { executable, processIds: [123], health });
+    assert.deepEqual(calls, ["结束已核验进程", "停止插件", "启动插件", "结束已核验进程", "停止插件", "启动插件"]);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("插件重载同时刷新内部依赖，其他插件的缓存保持不变", async () => {

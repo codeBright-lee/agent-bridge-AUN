@@ -28,7 +28,7 @@ export const workbuddyManifest = {
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
 
-export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number; nativeInput?: boolean }
+export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number; nativeInput?: boolean; desktopRecoveryWatch?: boolean }
 type Transport = "auto" | "cli" | "cdp";
 type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop" | "desktopStartup"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts" | "desktopCollaboration">>;
 
@@ -272,7 +272,7 @@ export class WorkbuddyPlugin {
       this.scheduleDailyPoints(hour, minute);
     }
     this.recoveryWatch = startDesktopRecoveryWatch({
-      eligible: () => process.platform === "win32" && !this.options.client && this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && !this.pending && !this.pendingAbilityTask && !!this.client && !this.client.pendingInteractionSessionId?.(),
+      eligible: () => (process.platform === "win32" && !this.options.client || this.options.desktopRecoveryWatch === true) && this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && !this.pending && !this.pendingAbilityTask && !!this.client && !this.client.pendingInteractionSessionId?.(),
       probe: async () => {
         const client = this.client;
         if (!client?.connected()) throw new Error("WorkBuddy CDP 未连接");
@@ -281,6 +281,7 @@ export class WorkbuddyPlugin {
       },
       enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
       onError: error => context.logger.warn(`WorkBuddy 桌面只读健康检查失败（CDP 端口 ${this.activeCdpPort}）：${errorDetails(error)}；等待下一次用户请求恢复`),
+      onCheck: health => context.logger.info("桌面 CDP 探活", { ...health, port: this.activeCdpPort }),
     });
   }
 

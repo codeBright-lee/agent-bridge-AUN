@@ -500,6 +500,7 @@ export class AunNativeTopics {
     try {
       result = await this.context.callPluginAbility!(snapshot.agentPlugin, path, params, {
         providerAid: snapshot.providerAid, callerAid: snapshot.callerAid, signal,
+        ...(requestId ? { diagnosticRequestId: requestId } : {}),
         ...(aunExecution ? { aunExecution } : {}),
         ...(onMessage ? { onMessage } : {}),
         ...(expiresAt === undefined ? {} : { expiresAt }),

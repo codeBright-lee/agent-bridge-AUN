@@ -10,6 +10,8 @@ import { openQwenSkillRoute } from "./skill-navigation";
 import type { QwenSkillRoute, QwenSkillOpenResult } from "./skill-routes";
 import type { DesktopCollaborationPort } from "../../plugin";
 import { QwenCollaborationTools } from "./collaboration-tools";
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../../desktop-cdp";
+import { isDesktopCdpUnavailable } from "../desktop-runtime";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
@@ -179,11 +181,13 @@ export interface QwenCdpClientOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   dataDir?: string;
+  createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection;
+  windowsExecutable?(): string | undefined | Promise<string | undefined>;
 }
 
 export interface QwenClient {
   readonly attachmentInput?: boolean;
-  connect(): Promise<void>;
+  connect(signal?: AbortSignal, sameTarget?: true): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
   complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string, aunExecution?: AunExecutionContext, interactionMode?: "task-bound"): Promise<AgentResponse>;
@@ -228,6 +232,7 @@ export class QwenCdpClient implements QwenClient {
   private layoutProfile?: LayoutProfile;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
+  private readonly transport?: DesktopCdpConnection;
   private historyIdentityScope?: Promise<LocalIdentityScope>;
   private historyIdentityMode?: Promise<QwenIdentityMode>;
   private collaboration?: QwenCollaborationTools;
@@ -247,9 +252,27 @@ export class QwenCdpClient implements QwenClient {
       fetchImpl: options.fetchImpl,
       dataDir: options.dataDir,
     };
+    this.transport = options.createCdp?.({ label: "千问办公", port: this.options.port, fetchImpl: this.options.fetchImpl,
+      windowsExecutable: options.windowsExecutable,
+      select: targets => targets.find(target => target.type === "page" && (target.url ?? "").includes("index.html#windowId=main"))
+        ?? targets.find(target => target.type === "page" && (target.url ?? "").includes("index.html")),
+      initialize: async (signal, command) => {
+        const reply = await command("Runtime.evaluate", { expression: `(() => {
+          if (!window.__ts_bridge_resps) {
+            window.__ts_bridge_resps = [];
+            window.electronTRPC.onMessage(message => window.__ts_bridge_resps.push(message));
+          }
+          return 'ok';
+        })()`, returnByValue: true, awaitPromise: true }, this.options.timeoutMs, signal);
+        if (reply.error || reply.result?.result?.value !== "ok") throw new Error("千问主窗口 tRPC 尚未就绪");
+        if (this.collaborationHost) await command("Runtime.enable", {}, this.options.timeoutMs, signal);
+      },
+      onEvent: method => { if (method === "Runtime.executionContextsCleared") this.close(); },
+      onDisconnect: () => this.clearConnectionState(),
+    });
   }
 
-  setPort(port: number): void { this.options.port = port; }
+  setPort(port: number): void { this.transport?.setPort(port); this.options.port = port; }
 
   async configureCollaboration(host: DesktopCollaborationPort): Promise<void> {
     await this.stopCollaboration();
@@ -334,7 +357,7 @@ export class QwenCdpClient implements QwenClient {
   async createCollaborationSession(execution: AunExecutionContext, signal?: AbortSignal): Promise<string> {
     if (!execution?.chain || !this.collaborationHost) throw new Error("千问协作新会话缺少可信入站上下文");
     signal?.throwIfAborted();
-    const connection = this.socket;
+    const connection = this.connectionToken();
     const before = await this.readTaskState();
     if (before.input.trim() || before.generating) throw new Error("千问当前有未发送内容或正在生成，未创建协作会话");
     const project = (await this.collaborationRequest("projects.getOrCreateDefaultWorkspace", "mutation", {})).value as { id?: unknown };
@@ -352,7 +375,7 @@ export class QwenCdpClient implements QwenClient {
       await this.activateCreatedCollaborationSession(created.id, created.subChats[0].id, before, creation.identityScope as LocalIdentityScope, connection, signal);
       signal?.throwIfAborted();
       const task = await this.readTaskState();
-      if (this.socket !== connection || task.url !== before.url || task.chatId !== created.id || task.subChatId !== created.subChats[0].id || task.input.trim() || task.generating) throw new Error("切换后的原生会话、窗口或空闲状态不一致");
+      if (this.connectionToken() !== connection || task.url !== before.url || task.chatId !== created.id || task.subChatId !== created.subChats[0].id || task.input.trim() || task.generating) throw new Error("切换后的原生会话、窗口或空闲状态不一致");
       await this.prepareCollaborationSession(task, execution);
       return created.id;
     } catch (error) {
@@ -360,8 +383,8 @@ export class QwenCdpClient implements QwenClient {
     }
   }
 
-  private async activateCreatedCollaborationSession(chatId: string, subChatId: string, before: TaskState, scope: LocalIdentityScope, connection: WebSocket | undefined, signal?: AbortSignal): Promise<void> {
-    if (!connection || this.socket !== connection) throw new Error("千问协作创建期间连接实例已变化");
+  private async activateCreatedCollaborationSession(chatId: string, subChatId: string, before: TaskState, scope: LocalIdentityScope, connection: object | undefined, signal?: AbortSignal): Promise<void> {
+    if (!connection || this.connectionToken() !== connection) throw new Error("千问协作创建期间连接实例已变化");
     await this.checkTaskIdentityScope(scope);
     signal?.throwIfAborted();
     const page = await this.evaluate("({ userAgent: navigator.userAgent, address: location.href })") as { userAgent: string; address: string };
@@ -404,7 +427,7 @@ export class QwenCdpClient implements QwenClient {
       // 导入也会让出执行权，必须在实际导航前再次复核创建时的原身份。
       await this.checkTaskIdentityScope(scope);
       signal?.throwIfAborted();
-      if (this.socket !== connection) throw new Error("千问加载导航模块期间连接实例已变化");
+      if (this.connectionToken() !== connection) throw new Error("千问加载导航模块期间连接实例已变化");
       const result = await this.evaluate(`(async () => {
         const navigation = ${state}, native = navigation?.native;
         if (!native) throw new Error('千问本次导航模块凭据已失效');
@@ -422,7 +445,7 @@ export class QwenCdpClient implements QwenClient {
             } });
       })()`) as { status?: unknown; chatId?: unknown; subChatId?: unknown } | undefined;
       signal?.throwIfAborted();
-      if (this.socket !== connection) throw new Error("千问协作导航期间连接实例已变化");
+      if (this.connectionToken() !== connection) throw new Error("千问协作导航期间连接实例已变化");
       await this.checkTaskIdentityScope(scope);
       if (result?.status !== "applied" || (result.chatId !== undefined && result.chatId !== chatId) || (result.subChatId !== undefined && result.subChatId !== subChatId)) throw new Error("千问原生导航未确认准确协作任务已呈现");
     } finally {
@@ -477,7 +500,8 @@ export class QwenCdpClient implements QwenClient {
     return taskStateExpressionFor(this.layoutInputSelector, this.layoutStopSelector, this.layoutComposerSelector, true);
   }
 
-  connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+  private connectionToken(): object | undefined { return this.transport?.connectionToken() ?? this.socket; }
+  connected(): boolean { return this.transport?.connected() ?? this.socket?.readyState === WebSocket.OPEN; }
 
   async desktopIdentity(channel = "stable", language = "zh-CN"): Promise<LayoutIdentity | undefined> {
     if (!this.connected()) return undefined;
@@ -573,7 +597,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   async healthCheck(): Promise<void> {
-    if (!this.socket) throw new Error("千问 CDP 尚未连接");
+    if (!this.connected()) throw new Error("千问 CDP 尚未连接");
     const result = await this.evaluate(`(() => Boolean(window.electronTRPC && ${this.layoutVisibleEditorExpression}))()`);
     if (result !== true) throw new Error("千问主页面或输入框无响应");
   }
@@ -785,7 +809,16 @@ export class QwenCdpClient implements QwenClient {
     if (await this.currentSessionId() !== sessionId) throw new Error("千问原生任务切换身份校验失败");
   }
 
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal, sameTarget?: true): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.transport) {
+      const previous = this.connectionToken();
+      await this.transport.connect({ timeoutMs: this.options.timeoutMs, signal, sameTarget, attempts: 3, retryDelayMs: 1000,
+        retry: error => isDesktopCdpUnavailable(error) });
+      if (!sameTarget && this.connectionToken() !== previous && this.collaborationHost) await this.startCollaboration();
+      this.layoutReadyUntil = Date.now() + this.options.timeoutMs;
+      return;
+    }
     if (this.connected()) return;
     this.close();
     const fetchImpl = this.options.fetchImpl ?? fetch;
@@ -824,13 +857,18 @@ export class QwenCdpClient implements QwenClient {
     } catch (error) { this.close(); throw error; }
   }
 
-  close(): void {
+  private clearConnectionState(): void {
     this.layoutReadyUntil = 0;
     this.collaboration?.disconnected();
-    const socket = this.socket;
-    this.socket = undefined;
     this.historyIdentityScope = undefined;
     this.historyIdentityMode = undefined;
+  }
+
+  close(): void {
+    if (this.transport) { this.transport.disconnect(); return; }
+    this.clearConnectionState();
+    const socket = this.socket;
+    this.socket = undefined;
     socket?.close();
     for (const pending of this.pending.values()) pending.reject(new Error("CDP 已关闭"));
     this.pending.clear();
@@ -899,7 +937,7 @@ export class QwenCdpClient implements QwenClient {
       let submitUrl = "";
       let inserted = false;
       let submitAttempted = false;
-      let submitConnection = this.socket;
+      let submitConnection = this.connectionToken();
       try {
         signal?.throwIfAborted();
         submitUrl = String(await this.evaluate("location.href"));
@@ -934,7 +972,7 @@ export class QwenCdpClient implements QwenClient {
           // 输入成功不代表 CDP 回执一定送达。只恢复连接和核对原生任务，不能重放输入。
           if (!(error instanceof Error) || !/CDP Input\.insertText 超时/.test(error.message)) throw error;
           signal?.throwIfAborted();
-          await this.connect();
+          await this.connect(signal, true);
           const recovered = await this.readTaskState();
           if (await this.evaluate(this.taskGuard(task)) !== true || recovered.messages !== task.messages || recovered.generating) {
             throw new Error("千问输入回执丢失且原任务状态已变化，未发送消息", { cause: error });
@@ -943,20 +981,20 @@ export class QwenCdpClient implements QwenClient {
           try { recoveredMatches = collaborationInput ? await this.evaluate(collaborationInput) === text : recovered.input.trim() === text.trim() || await this.evaluate(officialInput) === text; }
           catch (cause) { throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause }); }
           if (!recoveredMatches) throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause: error });
-          submitConnection = this.socket;
+          submitConnection = this.connectionToken();
         }
         inserted = true;
         // 只有复查确认尚未点击时才再试一次，不能重发提交结果未知的任务。
         for (let attempt = 0; attempt < 2; attempt++) {
           if (collaborationInput) {
             signal?.throwIfAborted();
-            if (!submitConnection || this.socket !== submitConnection) throw new Error("千问协作输入期间连接实例已变化，未发送消息");
+            if (!submitConnection || this.connectionToken() !== submitConnection) throw new Error("千问协作输入期间连接实例已变化，未发送消息");
           }
           await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
           await this.readTaskState();
           if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交瞬间任务身份已变化，未发送消息");
           signal?.throwIfAborted();
-          if (collaborationInput && (!submitConnection || this.socket !== submitConnection)) throw new Error("千问协作提交前连接实例已变化，未发送消息");
+          if (collaborationInput && (!submitConnection || this.connectionToken() !== submitConnection)) throw new Error("千问协作提交前连接实例已变化，未发送消息");
           submitAttempted = true;
           if (collaborationReservation) collaborationReservation.submitted = true;
           const sent = await this.evaluate(`(() => {
@@ -1450,6 +1488,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {
+    if (this.transport) return this.transport.command(method, params, timeoutMs);
     const socket = this.socket;
     if (!socket) throw new Error("CDP 尚未连接");
     const id = ++this.sequence;

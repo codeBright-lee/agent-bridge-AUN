@@ -6,7 +6,7 @@ import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, P
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 import { findChatgptExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
-import { readDesktopPort, recoverDesktopForPlugin, retainDesktop, writeDesktopPort } from "../desktop-runtime";
+import { isDesktopCdpUnavailable, readDesktopPort, recoverDesktopForPlugin, retainDesktop, startDesktopRecoveryWatch, writeDesktopPort } from "../desktop-runtime";
 import { createChatgptAbilities } from "./ability";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
@@ -64,7 +64,7 @@ export class ChatgptPlugin {
       if (action === "recent" || action === "read") return work();
       return this.enqueue(async () => {
         context.signal.throwIfAborted();
-        if (!this.client?.connected()) await this.reconnect?.();
+        if (!this.client?.connected()) await this.reconnect?.(context.signal);
         context.signal.throwIfAborted();
         return work();
       });
@@ -92,7 +92,9 @@ export class ChatgptPlugin {
   private historyGeneration = 0;
   private historyProvider?: SessionHistoryProvider;
   private ownedProcess?: ManagedDesktopProcess;
-  private reconnect?: () => Promise<void>;
+  private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
+  private activePort?: number;
+  private reconnect?: (signal?: AbortSignal) => Promise<void>;
   private pendingAbilityTask?: { sessionId: string; token: string; existing: Set<string> };
 
   constructor(private readonly options: ChatgptPluginOptions = {}) {}
@@ -152,8 +154,11 @@ export class ChatgptPlugin {
     this.failure = undefined;
     const preferredPort = port(config.localCdpPort, 9230);
     let activePort = ssh || this.options.client ? preferredPort : await readDesktopPort(context.dataDir, preferredPort);
+    this.activePort = ssh?.localPort ?? activePort;
     this.client = this.options.client ?? new ChatgptCdpClient({
       port: activePort,
+      createCdp: context.desktop?.createCdp,
+      windowsExecutable: () => findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined),
       dataDir: context.dataDir,
       timeoutMs: typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 30_000,
       connectionTimeoutMs: typeof config.startupTimeoutMs === "number" && config.startupTimeoutMs > 0 ? config.startupTimeoutMs : 30_000,
@@ -175,51 +180,52 @@ export class ChatgptPlugin {
       : undefined;
     const desktop = context.desktop;
     const startupTimeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
-    this.reconnect = async () => {
-      try { await this.client!.connect(); }
+    this.reconnect = async requestSignal => {
+      const signal = requestSignal && context.signal ? AbortSignal.any([requestSignal, context.signal]) : requestSignal ?? context.signal;
+      signal?.throwIfAborted();
+      try { await this.client!.connect(signal); }
       catch (first) {
-        if (!desktopExecutable) throw first;
+        signal?.throwIfAborted();
+        if (!desktopExecutable || this.pendingAbilityTask || desktop?.createCdp && !isDesktopCdpUnavailable(first)) throw first;
         await recoverDesktopForPlugin(desktop, {
           executable: desktopExecutable, preferredPort: activePort, ownedProcess: this.ownedProcess,
-          args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
-          connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
-          onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
+          ...(desktop?.createCdp ? { preserveOtherInstances: true } : {}),
+          args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { this.activePort = activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
+          connect: () => this.client!.connect(signal), timeoutMs: startupTimeoutMs,
+          onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal,
         });
       }
-      if (desktopExecutable) await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
+      if (desktopExecutable && !desktop?.createCdp) await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
     };
     this.sessionOperations = this.client.createSession ? ["new"] : [];
-    let connected = false;
     try {
-      await this.client.connect();
-      connected = true;
+      if (context.desktopStartup === "connect-only") await this.client.connect(context.signal);
+      else await this.reconnect(context.signal);
     } catch (error) {
-      let connectionError = autoStartDesktop && !desktopExecutable
+      const connectionError = autoStartDesktop && !desktopExecutable
         ? new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath", { cause: error }))
         : error;
-      if (desktopExecutable && context.desktopStartup !== "connect-only") {
-        try {
-          await recoverDesktopForPlugin(desktop, {
-            executable: desktopExecutable, preferredPort: activePort,
-            args: port => [`--remote-debugging-port=${port}`], beforeLaunch: async port => { activePort = port; this.client!.setPort?.(port); await writeDesktopPort(context.dataDir, preferredPort, port); },
-            connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
-            onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
-          });
-          this.failure = undefined;
-          connected = true;
-        } catch (launchError) { connectionError = launchError; }
-      }
-      if (!connected) {
-        this.failure = connectionError instanceof Error ? connectionError.message : String(connectionError);
-        context.logger.warn(this.failure);
-        if (!this.store.sessions.length && context.desktopStartup !== "connect-only") throw connectionError;
-      }
+      this.failure = connectionError instanceof Error ? connectionError.message : String(connectionError);
+      context.logger.warn(this.failure);
+      if (!this.store.sessions.length && context.desktopStartup !== "connect-only") throw connectionError;
     }
-    if (connected && desktopExecutable && context.desktopStartup !== "connect-only") await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
+    this.recoveryWatch = startDesktopRecoveryWatch({
+      eligible: () => !this.options.client && !this.queuedOperations && !this.pendingAbilityTask && !!this.client,
+      probe: async () => {
+        if (!this.client?.connected()) throw new Error("ChatGPT CDP 未连接");
+        try { await this.client.healthCheck?.(); }
+        catch (error) { this.client.close(); throw error; }
+      },
+      enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
+      onError: error => context.logger.warn("ChatGPT 桌面只读健康检查失败，等待下一次用户请求恢复", { error: error instanceof Error ? error.message : String(error) }),
+      onCheck: health => context.logger.info("桌面 CDP 探活", { ...health, port: this.activePort }),
+    });
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
     if (_reason !== "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
+    await this.recoveryWatch?.stop();
+    this.recoveryWatch = undefined;
     await this.queue;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
@@ -236,9 +242,10 @@ export class ChatgptPlugin {
   }
 
   async health(): Promise<PluginHealth> {
+    const details = { transport: "cdp", remote: this.remote, port: this.activePort, ...(this.recoveryWatch ? { cdpHealth: { ...this.recoveryWatch.health } } : {}) };
     return this.client?.connected()
-      ? { status: "ready", details: { transport: "cdp", remote: this.remote } }
-      : { status: this.client && this.store?.sessions.length ? "degraded" : "failed", message: this.failure ?? "ChatGPT CDP 未连接", details: { transport: "cdp", remote: this.remote } };
+      ? { status: "ready", details }
+      : { status: this.client && this.store?.sessions.length ? "degraded" : "failed", message: this.failure ?? "ChatGPT CDP 未连接", details };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
@@ -520,20 +527,20 @@ export class ChatgptPlugin {
     void this.store!.save().catch(error => this.logger?.warn("ChatGPT 会话缓存保存失败", { error: String(error) }));
   }
 
-  private async synchronize(modelRequest = false): Promise<void> {
+  private async synchronize(modelRequest = false, signal?: AbortSignal): Promise<void> {
     if (!this.client!.connected()) {
       if (modelRequest) throw new Error("ChatGPT CDP 已断开，模型请求不会启动或重启桌面");
-      await (this.reconnect?.() ?? this.client!.connect());
+      await (this.reconnect?.(signal) ?? this.client!.connect(signal));
     }
     if (!this.client!.listSessions) throw new Error("当前 ChatGPT 客户端不支持会话列表");
     this.store!.synchronize(await this.client!.listSessions());
     this.persist();
   }
 
-  private async select(session: ChatgptSession, modelRequest = false): Promise<void> {
+  private async select(session: ChatgptSession, modelRequest = false, signal?: AbortSignal): Promise<void> {
     if (!this.client!.connected()) {
       if (modelRequest) throw new Error("ChatGPT CDP 已断开，模型请求不会启动或重启桌面");
-      await (this.reconnect?.() ?? this.client!.connect());
+      await (this.reconnect?.(signal) ?? this.client!.connect(signal));
     }
     if (!this.client!.switchSession) throw new Error("当前 ChatGPT 客户端不支持会话切换");
     const active = await this.client!.activeSession?.();
@@ -543,7 +550,7 @@ export class ChatgptPlugin {
     catch (error) {
       // 目标消失时只重新同步一次；不在其他会话中代替发送。
       if (!String(error).includes("找不到目标会话")) throw error;
-      await this.synchronize(modelRequest);
+      await this.synchronize(modelRequest, signal);
       const updated = this.store!.sessions.find(item => item.id === session.id && item.host === session.host);
       if (!updated) throw new Error("ChatGPT 目标会话已删除或不在当前侧栏，请刷新最近任务");
       await this.client!.switchSession(updated, modelRequest);
@@ -567,7 +574,7 @@ export class ChatgptPlugin {
     const listing = commands && /^(?:最近任务|列出最近会话|有哪些已保存的 ChatGPT 任务)[？?。]?$/.test(text);
     if (refresh || listing) {
       if (refresh || !store.fresh()) {
-        try { await this.synchronize(); }
+        try { await this.synchronize(false, request.signal); }
         catch (error) {
           if (refresh || !store.sessions.length) throw error;
           return `远程暂不可用，以下是本地缓存（同步时间：${store.updatedAt}）：\n${formatSessions(store.sessions)}`;
@@ -580,23 +587,23 @@ export class ChatgptPlugin {
     const query = commands ? explicit?.[1].trim() ?? natural?.[1].trim() : undefined;
     let selected: ChatgptSession | undefined;
     if (query) {
-      if (!store.fresh()) await this.synchronize();
+      if (!store.fresh()) await this.synchronize(false, request.signal);
       let matches = store.match(query);
-      if (!matches.length) { await this.synchronize(); matches = store.match(query); }
+      if (!matches.length) { await this.synchronize(false, request.signal); matches = store.match(query); }
       if (!matches.length) return `没有找到会话：${query}。请发送“最近任务”查看可用标题。`;
       if (matches.length > 1) return `找到多个会话，请用完整标题或会话 ID 指定：\n${formatSessions(matches)}`;
       selected = matches[0];
-      await this.select(selected);
+      await this.select(selected, false, request.signal);
       if (request.sessionId) store.bindings[request.sessionId] = selected;
       this.persist();
       if ((explicit && !explicit[2]) || text.startsWith("切换到")) return `已切换到：${selected.title}。后续消息将继续此会话。`;
     } else if (request.sessionId && store.bindings[request.sessionId]) {
       selected = store.bindings[request.sessionId];
-      await this.select(selected, modelRequest);
+      await this.select(selected, modelRequest, request.signal);
     }
     if (!this.client!.connected()) {
       if (modelRequest) throw new Error("ChatGPT CDP 已断开，模型请求不会启动或重启桌面");
-      await (this.reconnect?.() ?? this.client!.connect());
+      await (this.reconnect?.(request.signal) ?? this.client!.connect(request.signal));
     }
     selected ??= await this.client!.activeSession?.();
     const message = (commands ? explicit?.[2]?.trim() : undefined) || request.task;

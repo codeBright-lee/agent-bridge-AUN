@@ -15,7 +15,10 @@
   ],
   "agentBridge": {
     "plugin": "./plugin.json",
-    "type": "agent"
+    "type": "agent",
+    "requires": {
+      "agent-bridge-aun": ">=1.0.132"
+    }
   },
   "engines": {
     "node": ">=22"

@@ -221,6 +221,8 @@ class FakeApi implements Api {
     if (path === "/api/plugins/aun/identities") return { bindings: { ...this.bindings }, bindingTimes: { ...this.bindingTimes }, groups: { muAgentBridge: [...this.owners.keys()].filter(aid => !this.unmanagedAids.has(aid)) } } as T;
     if (path === "/api/plugins") return { plugins: ["manager", "workbuddy", "qwenwork"].map(id => ({ id, displayName: id, status: "ready" })) } as T;
     if (path === "/api/agents/availability") return { agents: ["workbuddy", "qwenwork"].map(id => ({ id, available: true })) } as T;
+    if (path.endsWith("/restart-desktop")) this.workbuddyTransport = "cdp";
+    if (path.endsWith("/restart-bound-desktop")) return { executable: body.executable, processIds: [4321], health: { status: "ready", details: { transport: "cdp", port: 52722 } } } as T;
     if (path.endsWith("/health")) return { status: "ready", details: { transport: this.workbuddyTransport } } as T;
     if (path.endsWith("/config")) return { transport: this.workbuddyTransport, allowedPeers: [], allowedAgents: [] } as T;
     if (path.endsWith("/aid")) { this.bindings[body.aid] = path.split("/")[3]; this.bindingTimes[body.aid] = `绑定-${this.calls.length}`; }
@@ -229,12 +231,12 @@ class FakeApi implements Api {
   }
 }
 
-function desktopService(f: Awaited<ReturnType<typeof fixture>>, api: FakeApi, stopDesktop?: (executable: string) => Promise<unknown>) {
+function desktopService(f: Awaited<ReturnType<typeof fixture>>, api: FakeApi) {
   class Bridge extends WindowsBridge {
     async findExecutable(id: string) { return ["workbuddy", "qwenwork"].includes(id) ? "客户端.exe" : undefined; }
   }
   class Service extends DesktopMaintenance { async api() { return api as unknown as BridgeApi; } }
-  return new Service(f.context, f.log, new Bridge(f.context, f.log), "win32", stopDesktop);
+  return new Service(f.context, f.log, new Bridge(f.context, f.log), "win32");
 }
 
 test("安装预创建已发现 Agent 的 AID，未选择时不关联或重启，稍后复用原身份", async () => {
@@ -243,7 +245,7 @@ test("安装预创建已发现 Agent 的 AID，未选择时不关联或重启，
   module.installNpmBackend = async () => ({ api, version: "1.0.113", pluginFailures: [] });
   f.ui.identity = async initial => initial;
   try {
-    const service = desktopService(f, api, async () => assert.fail("未确认前不得停止客户端"));
+    const service = desktopService(f, api);
     await service.work("setup", {}, f.ui);
     const file = join(f.context.state, "installer-onboarding.json");
     const prepared: any = await readJson(file);
@@ -421,30 +423,29 @@ for (const fails of [false, true]) test(`MSI 初始化保留关联并恢复未�
   const module = require("../installer/node/npm-install"), original = module.installNpmBackend;
   module.installNpmBackend = async () => ({ api, version: "1.0.113", pluginFailures: [] });
   const request = api.request.bind(api);
-  let restarted = false, stoppedExecutable: string | undefined;
+  let restarted = false;
   api.request = async (path: string, method?: string, body?: any) => {
     if (path === "/api/plugins/qwenwork/health") return (restarted ? { status: "ready", details: { port: 52722 } } : { status: "degraded", message: "CDP 不可用" }) as any;
     const result = await request(path, method, body);
-    if (path === "/api/plugins/qwenwork/start" && method === "POST") restarted = true;
+    if (path === "/api/plugins/qwenwork/restart-bound-desktop" && method === "POST") {
+      if (fails) throw new Error("客户端重启失败：拒绝访问 PID=4321");
+      restarted = true;
+    }
     return result;
   };
   f.ui.identity = async initial => initial;
   try {
-    const service = desktopService(f, api, async executable => {
-      stoppedExecutable = executable;
-      if (fails) throw new Error("客户端重启失败：拒绝访问 PID=4321");
-      return [4321];
-    });
+    const service = desktopService(f, api);
     const prepared: any = await service.work("setup", {}, f.ui);
     assert.equal(prepared.version, "1.0.113");
-    assert.equal(stoppedExecutable, undefined, "身份准备阶段不得重启");
+    assert.equal(api.calls.some(([path]) => path.endsWith("/restart-bound-desktop")), false);
     const result: any = await service.work("onboard", { agents: {
       qwenwork: { mode: "bind", aid: prepared.agents.qwenwork.aid },
       workbuddy: { mode: "bind", aid: prepared.agents.workbuddy.aid }
     }, noDesktopRestart: false }, f.ui);
-    assert.equal(stoppedExecutable, "客户端.exe");
-    assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/stop" && method === "POST"));
-    assert.equal(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/start" && method === "POST"), !fails);
+    assert.deepEqual(api.calls.filter(([path]) => path === "/api/plugins/qwenwork/restart-bound-desktop"),
+      [["/api/plugins/qwenwork/restart-bound-desktop", "POST", { aid: prepared.agents.qwenwork.aid, executable: "客户端.exe" }]]);
+    assert.equal(api.calls.some(([path]) => /qwenwork\/(stop|start)$/.test(path)), false);
     assert.equal(api.calls.some(([path]) => /workbuddy\/(?:start|stop|restart-desktop)$/.test(path)), false, "已就绪客户端继续复用连接");
     assert.equal(api.messages.length, 0, "安装恢复连接不自动发送聊天消息");
     const state: any = await readJson(join(f.context.state, "installer-onboarding.json"));
@@ -464,17 +465,14 @@ test("桌面页重连只处理已关联 Agent，并在启动后核验实时连�
   const f = await fixture(), api = new FakeApi(), aid = "qw12345.agentid.cn";
   api.owners.set("bridge.agentid.cn", "bridge.agentid.cn"); api.bindings["bridge.agentid.cn"] = "manager";
   api.owners.set(aid, "bridge.agentid.cn"); api.bindings[aid] = "qwenwork";
-  let terminated: string | undefined;
   try {
-    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "QwenWork.exe", {}, async executable => { terminated = executable; return [4321]; });
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "QwenWorkCN.exe");
     const result: any = await (setup as any).reconnectBoundAgent("qwenwork");
-    assert.equal(terminated, "QwenWork.exe");
     assert.equal(result.aid, aid);
-    assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/stop" && method === "POST"));
-    assert.ok(api.calls.some(([path, method]) => path === "/api/plugins/qwenwork/start" && method === "POST"));
+    assert.deepEqual(result.processIds, [4321]);
+    assert.deepEqual(api.calls.find(([path]) => path.endsWith("/restart-bound-desktop")),
+      ["/api/plugins/qwenwork/restart-bound-desktop", "POST", { aid, executable: "QwenWorkCN.exe" }]);
     assert.match(await readFile(f.log.file, "utf8"), /PID=4321/);
-    assert.match(await readFile(f.log.file, "utf8"), /停止请求已返回/);
-    assert.match(await readFile(f.log.file, "utf8"), /启动请求已返回/);
     assert.match(await readFile(f.log.file, "utf8"), /健康检查/);
     assert.equal(api.bindings[aid], "qwenwork");
   } finally { await f.close(); }
@@ -541,10 +539,12 @@ test("桌面批量重连逐项执行，权限失败不丢失关联且继续其�
   for (const id of ["qwenwork", "workbuddy"]) { const aid = `${id}.agentid.cn`; api.owners.set(aid, "bridge.agentid.cn"); api.bindings[aid] = id; }
   class Service extends DesktopMaintenance { async api() { return api as unknown as BridgeApi; } }
   class Bridge extends WindowsBridge { async findExecutable(id: string) { return `${id}.exe`; } }
-  const service = new Service(f.context, f.log, new Bridge(f.context, f.log), "win32", async executable => {
-    if (executable === "qwenwork.exe") throw new Error("taskkill 失败：PID=9876；用户 SID=当前用户；系统错误=拒绝访问");
-    return [4321];
-  });
+  const request = api.request.bind(api);
+  api.request = async (path, method, body) => {
+    if (path === "/api/plugins/qwenwork/restart-bound-desktop") throw new Error("结束进程失败：PID=9876，拒绝访问");
+    return request(path, method, body);
+  };
+  const service = new Service(f.context, f.log, new Bridge(f.context, f.log), "win32");
   try {
     const result: any = await service.work("agent-connect", { pluginIds: ["qwenwork", "workbuddy"] } as any, f.ui);
     assert.equal(result.partial, true);
@@ -1448,57 +1448,58 @@ test("Node WorkBuddy 需要切换时默认重启，并且重启后不重复启�
 
 for (const scenario of ["恢复", "已运行但无CDP", "禁止重启", "重启失败", "其它错误", "CDP配置错误", "未知结果", "路径未核验", "再次失败"] as const) test(`安装器跨调用方处理豆包 CDP：${scenario}`, async () => {
   const f = await fixture();
-  let starts = 0, stops = 0, restarts = 0;
+  let starts = 0, restarts = 0;
   const api: Api = {
     command: async () => { throw new Error("测试不应创建或发送消息"); },
     async request<T = any>(path: string, method = "GET"): Promise<T> {
-      if (path === "/api/plugins") return { plugins: [{ id: "doubao", status: starts > 1 ? "ready" : "failed" }] } as T;
+      if (path === "/api/plugins") return { plugins: [{ id: "doubao", status: restarts ? "ready" : "failed" }] } as T;
       if (path.endsWith("/config")) return { executablePath: "C:\\Doubao\\Doubao.exe" } as T;
-      if (path.endsWith("/stop")) { stops++; return {} as T; }
       if (path.endsWith("/start")) {
         starts++;
         if (starts === 1 && scenario === "已运行但无CDP") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError("HTTP 400 Bad Request\n客户端已运行但 CDP 不可用，请关闭客户端后重试以开启 CDP", undefined) });
-        if (starts === 1 || scenario === "再次失败") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError(scenario === "其它错误" ? "HTTP 400 Bad Request\n配置文件损坏" : scenario === "CDP配置错误" ? "HTTP 400 Bad Request\nstartupArgs 无效，CDP 地址和端口由插件配置管理" : scenario === "未知结果" ? "请求超时，结果未知" : "HTTP 400 Bad Request\nDOUBAO_CDP_UNAVAILABLE：连接豆包 CDP 失败：ECONNREFUSED", undefined) });
+        if (starts === 1) throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError(scenario === "其它错误" ? "HTTP 400 Bad Request\n配置文件损坏" : scenario === "CDP配置错误" ? "HTTP 400 Bad Request\nstartupArgs 无效，CDP 地址和端口由插件配置管理" : scenario === "未知结果" ? "请求超时，结果未知" : "HTTP 400 Bad Request\nDOUBAO_CDP_UNAVAILABLE：连接豆包 CDP 失败：ECONNREFUSED", undefined) });
         return {} as T;
       }
-      if (path === "/api/plugins/doubao/health") return { status: starts > 1 ? "ready" : "degraded" } as T;
+      if (path === "/api/plugins/doubao/restart-desktop") {
+        assert.equal(method, "POST"); restarts++;
+        if (scenario === "重启失败") throw new Error("后台桌面恢复失败：PID=4321");
+        return {} as T;
+      }
+      if (path === "/api/plugins/doubao/health") return { status: restarts && scenario !== "再次失败" ? "ready" : "degraded" } as T;
       throw new Error(`未预期请求：${method} ${path}`);
     },
   };
   try {
-    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => scenario === "路径未核验" ? undefined : "C:\\Doubao\\Doubao.exe", { noDesktopRestart: scenario === "禁止重启" }, async executable => {
-      assert.equal(executable, "C:\\Doubao\\Doubao.exe"); restarts++;
-      if (scenario === "重启失败") throw new Error("对应客户端停止失败");
-    });
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => scenario === "路径未核验" ? undefined : "C:\\Doubao\\Doubao.exe", { noDesktopRestart: scenario === "禁止重启" });
     if (scenario === "恢复" || scenario === "已运行但无CDP") {
       await setup.initialize("doubao");
-      assert.equal(starts, 2); assert.equal(stops, 1); assert.equal(restarts, 1);
+      assert.equal(starts, 1); assert.equal(restarts, 1);
     } else {
-      await assert.rejects(setup.initialize("doubao"), scenario === "重启失败" ? /对应客户端停止失败/ : /启动失败/);
-      assert.equal(starts, scenario === "再次失败" ? 2 : 1);
+      await assert.rejects(setup.initialize("doubao"), scenario === "重启失败" ? /后台桌面恢复失败/ : scenario === "再次失败" ? /尚未就绪/ : /启动失败/);
+      assert.equal(starts, 1);
       assert.equal(restarts, ["重启失败", "再次失败"].includes(scenario) ? 1 : 0);
     }
   } finally { await f.close(); }
 });
 
 test("ChatGPT SSH 远端 CDP 失败时不重启本机桌面", async () => {
-  const f = await fixture(); let pluginStops = 0, desktopStops = 0;
+  const f = await fixture(); let restartRequests = 0;
   const api: Api = {
     command: async () => { throw new Error("测试不应发送消息"); },
     async request<T = any>(path: string, method = "GET"): Promise<T> {
       if (path === "/api/plugins") return { plugins: [{ id: "chatgpt", status: "failed" }] } as T;
       if (path === "/api/plugins/chatgpt/config") return { sshHost: "agent.example", sshUser: "tester", executablePath: "C:\\Codex\\ChatGPT.exe", autoStart: true } as T;
       if (path === "/api/plugins/chatgpt/start") throw new BridgeApiError("启动失败", undefined, { cause: new BridgeApiError("HTTP 400 Bad Request\nChatGPT CDP 连接超时；SSH CDP 隧道已关闭", undefined) });
-      if (path === "/api/plugins/chatgpt/stop") { pluginStops++; return {} as T; }
+      if (path === "/api/plugins/chatgpt/restart-desktop") { restartRequests++; return {} as T; }
       throw new Error(`未预期请求：${method} ${path}`);
     },
   };
   try {
-    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "C:\\Codex\\ChatGPT.exe", {}, async () => { desktopStops++; });
+    const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "C:\\Codex\\ChatGPT.exe");
     await assert.rejects(setup.initialize("chatgpt"), (error: unknown) => {
       assert.match(f.log.error(error), /SSH CDP 隧道已关闭/); return true;
     });
-    assert.equal(pluginStops, 0); assert.equal(desktopStops, 0);
+    assert.equal(restartRequests, 0);
   } finally { await f.close(); }
 });
 
@@ -1559,6 +1560,7 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
       if (path === "/api/plugins") return { plugins: ["manager", "chatgpt", "doubao"].map(id => ({ id, displayName: id, status: id === "chatgpt" && this.chatgptFailed ? "failed" : "ready" })) } as T;
       if (path === "/api/agents/availability") return { agents: ["chatgpt", "doubao"].map(id => ({ id, available: true })) } as T;
       if (path === "/api/plugins/chatgpt/start") throw new Error('HTTP 400 {"error":"ChatGPT CDP 连接超时：fetch failed"}');
+      if (path === "/api/plugins/chatgpt/restart-desktop") throw new Error('HTTP 400 {"error":"ChatGPT CDP 归属无法确认"}');
       return super.request<T>(path, method, body);
     }
   }
@@ -1567,7 +1569,7 @@ test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿
   const configure = async () => {
     runs++;
     if (runs === 2) await new Promise<void>(done => { release = done; });
-    const state = await new AutomaticSetup(api, f.context, f.log, ui, async id => ["chatgpt", "doubao"].includes(id) ? "ChatGPT.exe" : undefined, {}, async () => {}).run();
+    const state = await new AutomaticSetup(api, f.context, f.log, ui, async id => ["chatgpt", "doubao"].includes(id) ? "ChatGPT.exe" : undefined).run();
     ui.finish("http://127.0.0.1:26107/abweb/", !state.completed);
   };
   try {

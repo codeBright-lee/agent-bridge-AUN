@@ -69,12 +69,10 @@ function Initialize-AutomaticAgent {
     $needsStart = $current.status -ne 'ready'
     if ($Id -eq 'workbuddy' -and ($current.status -ne 'ready' -or $config.transport -ne 'cdp')) {
         Initialize-WorkbuddyCdp
-        Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null
-        $patch = @{ transport = 'cdp' }
-        if ($executable) { $patch.executablePath = $executable }
-        $body = $patch | ConvertTo-Json
-        Invoke-AutomaticApi -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
-        Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
+        $restart = @{}
+        if ($executable) { $restart.executable = $executable }
+        $body = $restart | ConvertTo-Json
+        Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/restart-desktop" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120 | Out-Null
         $needsStart = $false
     } elseif ($executable -and $config.executablePath -ine $executable) {
         $body = @{ executablePath = $executable } | ConvertTo-Json

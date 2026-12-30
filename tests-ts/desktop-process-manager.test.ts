@@ -81,6 +81,15 @@ test("停止排队插件后不再清理或启动，前次失败不阻塞后续�
   assert.equal(count, 2);
 });
 
+test("手动重启持有路径锁时可重入共享恢复流程", async t => {
+  const manager = new DesktopProcessManager();
+  const host = manager.forPlugin(new AbortController().signal, () => {});
+  const recovered = t.mock.method(runtime, "recoverDesktop", async () => "启动后已连接");
+  const result = await manager.restart("client.exe", new AbortController().signal, () => host.recover(request()));
+  assert.equal(result, "启动后已连接");
+  assert.equal(recovered.mock.callCount(), 1);
+});
+
 test("后台停止时取消连接探测，不继续进入清理和启动", async t => {
   const controller = new AbortController();
   const host = new DesktopProcessManager().forPlugin(controller.signal, () => {});

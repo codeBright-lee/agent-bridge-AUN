@@ -1,3 +1,4 @@
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../../desktop-cdp";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ export interface DshDesktopClient {
   captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
   setDesktopLayouts?(context?: DesktopLayoutsContext): void;
-  connect(): Promise<void>;
+  connect(signal?: AbortSignal, sameTarget?: true): Promise<void>;
   setPort?(port: number): void;
   close(): void;
   connected(): boolean;
@@ -33,6 +34,8 @@ export interface DshDesktopClient {
   complete(request: AgentRequest): Promise<AgentResponse>;
 }
 export interface DshCdpOptions {
+  createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection;
+  windowsExecutable?: DesktopCdpOptions["windowsExecutable"];
   port?: number;
   pageUrlPrefix?: string;
   timeoutMs?: number;
@@ -172,6 +175,7 @@ export class DshCdpClient implements DshDesktopClient {
   private readonly fetchImpl: typeof fetch;
   private readonly webSocketFactory: (url: string) => WebSocket;
   private socket?: WebSocket;
+  private readonly transport?: DesktopCdpConnection;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
 
@@ -182,9 +186,14 @@ export class DshCdpClient implements DshDesktopClient {
     this.connectionTimeoutMs = options.connectionTimeoutMs ?? 10_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.webSocketFactory = options.webSocketFactory ?? (url => new WebSocket(url));
+    this.transport = options.createCdp?.({
+      label: "DSH", port: this.port, fetchImpl: this.fetchImpl, webSocket: this.webSocketFactory,
+      windowsExecutable: options.windowsExecutable, select: targets => this.selectPage(targets),
+      initialize: async (signal, command) => this.initializeConnection(signal, command),
+    });
   }
 
-  connected(): boolean { return this.socket?.readyState === 1; }
+  connected(): boolean { return this.transport?.connected() ?? this.socket?.readyState === 1; }
   async healthCheck(): Promise<void> {
     if (!this.connected()) throw new Error("DSH CDP 未连接");
     const ready = await this.evaluate("document.readyState !== 'loading'");
@@ -193,16 +202,12 @@ export class DshCdpClient implements DshDesktopClient {
 
   setPort(port: number): void {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("DSH CDP 端口无效");
-    if (this.port !== port) this.close();
+    if (this.transport) this.transport.setPort(port);
+    else if (this.port !== port) this.close();
     this.port = port;
   }
 
-  async connect(): Promise<void> {
-    if (this.connected()) return;
-    this.close();
-    const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, { signal: AbortSignal.timeout(this.connectionTimeoutMs) });
-    if (!response.ok) throw new Error(`DSH CDP /json HTTP ${response.status}`);
-    const targets = await response.json() as Target[];
+  private selectPage(targets: readonly Target[]): Target | undefined {
     let expected: URL | undefined;
     try { expected = new URL(this.pageUrlPrefix); } catch { throw new Error("DSH Chrome 页面地址配置无效"); }
     const pages = targets.filter(item => {
@@ -211,7 +216,24 @@ export class DshCdpClient implements DshDesktopClient {
       catch { return false; }
     });
     if (pages.length > 1) throw new Error(`发现多个 DSH 页面标签（CDP ${this.port}），请只保留一个目标页面`);
-    const page = pages[0];
+    return pages[0];
+  }
+
+  private async initializeConnection(signal?: AbortSignal, command?: DesktopCdpConnection["command"]): Promise<void> {
+    if (command) await command("Runtime.enable", {}, this.connectionTimeoutMs, signal);
+    else await this.cdp("Runtime.enable");
+    await this.waitForState(state => Boolean(state.sessionId), "DSH 桌面会话标识未就绪", this.connectionTimeoutMs, command);
+  }
+
+  async connect(signal?: AbortSignal, sameTarget?: true): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.transport) return this.transport.connect({ timeoutMs: this.connectionTimeoutMs, signal, sameTarget });
+    if (this.connected()) return;
+    this.close();
+    const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, { signal: AbortSignal.timeout(this.connectionTimeoutMs) });
+    if (!response.ok) throw new Error(`DSH CDP /json HTTP ${response.status}`);
+    const targets = await response.json() as Target[];
+    const page = this.selectPage(targets);
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到 DSH 桌面会话页（CDP ${this.port}）`);
     const socket = this.webSocketFactory(page.webSocketDebuggerUrl);
     this.socket = socket;
@@ -234,8 +256,7 @@ export class DshCdpClient implements DshDesktopClient {
         };
         socket.onmessage = event => this.onMessage(String(event.data));
       });
-      await this.cdp("Runtime.enable");
-      await this.waitForState(state => Boolean(state.sessionId), "DSH 桌面会话标识未就绪", this.connectionTimeoutMs);
+      await this.initializeConnection();
     } catch (error) {
       this.close();
       throw error;
@@ -392,7 +413,7 @@ export class DshCdpClient implements DshDesktopClient {
           // 当前会话和草稿；确认原文已在输入框后继续提交，避免把同一任务再次插入。
           if (!(error instanceof Error) || !/DSH CDP Input\.insertText 超时/.test(error.message)) throw error;
           request.signal?.throwIfAborted();
-          await this.connect();
+          await this.connect(request.signal, true);
           const recovered = await this.state();
           if (recovered.sessionId !== before.sessionId || request.sessionId?.trim() && recovered.sessionId !== request.sessionId.trim()) {
             throw new Error("DSH 输入回执丢失且当前会话已变化，未发送消息", { cause: error });
@@ -523,6 +544,7 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   close(): void {
+    if (this.transport) { this.transport.disconnect(); return; }
     const socket = this.socket;
     this.socket = undefined;
     socket?.close();
@@ -565,20 +587,23 @@ export class DshCdpClient implements DshDesktopClient {
     }
   }
 
-  private async state(profile?: LayoutProfile): Promise<PageState> {
-    const value = await this.evaluate(this.layoutScript(stateExpression, profile));
+  private async state(profile?: LayoutProfile, command?: DesktopCdpConnection["command"]): Promise<PageState> {
+    const expression = this.layoutScript(stateExpression, profile);
+    const value = command
+      ? (await command("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true }, this.connectionTimeoutMs)).result?.result?.value
+      : await this.evaluate(expression);
     if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
     const state = JSON.parse(value) as PageState;
     if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.taskError !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments) || typeof state.sendEnabled !== "boolean" || typeof state.attachmentError !== "string") throw new Error("DSH 桌面页面结构不符合预期");
     return state;
   }
 
-  private async waitForState(predicate: (state: PageState) => boolean, message: string, timeoutMs = this.timeoutMs): Promise<PageState> {
+  private async waitForState(predicate: (state: PageState) => boolean, message: string, timeoutMs = this.timeoutMs, command?: DesktopCdpConnection["command"]): Promise<PageState> {
     const deadline = Date.now() + timeoutMs;
     let lastError: unknown;
     while (Date.now() < deadline) {
       let state: PageState | undefined;
-      try { state = await this.state(); }
+      try { state = await this.state(undefined, command); }
       catch (error) {
         if (!this.connected()) throw error;
         lastError = error;
@@ -596,6 +621,11 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    if (this.transport) {
+      const response = await this.transport.command(method, params, this.connectionTimeoutMs);
+      if (response.error) throw new Error(response.error.message ?? `DSH CDP ${method} 失败`);
+      return response.result ?? {};
+    }
     const socket = this.socket;
     if (!socket || socket.readyState !== 1) throw new Error("DSH CDP 未连接");
     const id = ++this.sequence;

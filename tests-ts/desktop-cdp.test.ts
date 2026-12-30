@@ -91,3 +91,41 @@ test("原任务回查拒绝替代页面，恢复原页面后才可读取", async
     assert.equal(cdp.connected(), true);
   } finally { lifecycle.abort(); }
 });
+
+test("WebSocket 打开后初始化命令可在连接状态发布前执行", async () => {
+  const sockets: Socket[] = [];
+  const controller = new AbortController();
+  let cdp!: DesktopCdp;
+  cdp = new DesktopCdp({
+    label: "测试桌面", port: 9227, select: targets => targets.find(target => target.type === "page"),
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", webSocketDebuggerUrl: "ws://127.0.0.1:9227/devtools/page/one" }])),
+    webSocket: () => { const socket = new Socket(); sockets.push(socket); return socket as unknown as WebSocket; },
+    initialize: async (_signal, command): Promise<void> => {
+      assert.equal(cdp.connected(), false);
+      const result = command("Runtime.enable", {}, 1000);
+      await Promise.resolve();
+      sockets[0].reply(sockets[0].sent[0].id, "enabled");
+      assert.equal((await result).result, "enabled");
+    },
+  }, controller.signal);
+  await cdp.connect({ timeoutMs: 1000 });
+  assert.equal(cdp.connected(), true);
+  assert.deepEqual(sockets[0].sent.map(({ method }) => method), ["Runtime.enable"]);
+  controller.abort();
+});
+
+test("初始化命令失败时关闭未完成的共享连接", async () => {
+  const sockets: Socket[] = [];
+  const failing = new DesktopCdp({
+    label: "测试桌面", port: 9227, select: targets => targets.find(target => target.type === "page"),
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", webSocketDebuggerUrl: "ws://127.0.0.1:9227/devtools/page/one" }])),
+    webSocket: () => { const socket = new Socket(); sockets.push(socket); return socket as unknown as WebSocket; },
+    initialize: async (_signal, command) => { await command("Runtime.enable", {}, 1000); throw new Error("初始化失败"); },
+  }, new AbortController().signal);
+  const connecting = failing.connect({ timeoutMs: 1000 });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  sockets[0].reply(sockets[0].sent[0].id, "enabled");
+  await assert.rejects(connecting, (error: Error) => error.cause instanceof Error && error.cause.message === "初始化失败");
+  assert.equal(failing.connected(), false);
+  assert.equal(sockets[0].readyState, 3);
+});

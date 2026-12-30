@@ -219,7 +219,7 @@ test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => 
   assert.match(setup, /AID 关联状态回读不一致/);
   assert.match(setup, /setup\.log/);
   assert.match(setup, /Write-SetupLog/);
-  assert.match(setup, /包括已有 CDP 进程/);
+  assert.match(setup, /由 aba 后台核验并重启 WorkBuddy/);
   assert.match(setup, /taskkill\.exe \/PID/);
   assert.match(setup, /function Stop-BridgeDaemons/);
   assert.match(setup, /api\/plugins\/aun\/commands/);
@@ -235,8 +235,7 @@ test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => 
   assert.match(setup, /IdentityConflictError/);
   assert.match(setup, /返回 AID 输入步骤/);
   assert.match(setup, /MessageBox\]::Show\(\$script:WizardForm, \$message, 'AID 已注册'/);
-  assert.match(setup, /transport = 'cdp'/);
-  assert.match(setup, /workbuddy\/stop/);
+  assert.doesNotMatch(bindingFlow, /workbuddy\/stop/);
   assert.match(setup, /workbuddy\/restart-desktop/);
   const prepare = setup.slice(setup.indexOf('function Initialize-WorkbuddyCdp'), setup.indexOf('function Invoke-GuiBindingPlan'));
   assert.doesNotMatch(prepare, /taskkill|Stop-Process|cdpReady/);

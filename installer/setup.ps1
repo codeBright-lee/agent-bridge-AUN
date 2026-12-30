@@ -861,19 +861,19 @@ function Invoke-GuiBindingPlan {
             Set-WizardStep 3 "正在配置 $agent：准备客户端和 AID $aid。"
             if ($agent -eq 'workbuddy') {
                 Initialize-WorkbuddyCdp
-                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null
-                $workbuddyConfig = @{ transport = 'cdp' }
-                if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
-                $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
-                Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
-                Write-SetupLog '步骤：由 aba 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
-                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
+                $restart = @{}
+                if ($executablePath) { $restart.executable = $executablePath }
+                $body = $restart | ConvertTo-Json
+                Write-SetupLog '步骤：由 aba 后台核验并重启 WorkBuddy。'
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120 | Out-Null
             } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
             }
-            Write-SetupLog "步骤：启动 Agent $agent。"
-            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/$agent/start" -TimeoutSec 120 | Out-Null
+            if ($agent -ne 'workbuddy') {
+                Write-SetupLog "步骤：启动 Agent $agent。"
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/$agent/start" -TimeoutSec 120 | Out-Null
+            }
             $agentState = (Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $agent | Select-Object -First 1
             if (-not $agentState -or $agentState.status -ne 'ready') { throw "$($agentState.displayName) 尚未就绪：$($agentState.message)" }
             $aunState = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15

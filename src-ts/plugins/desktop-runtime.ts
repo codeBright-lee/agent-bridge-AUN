@@ -45,6 +45,7 @@ export function startDesktopRecoveryWatch(options: {
   probe(): Promise<void>;
   enqueue(work: () => Promise<void>): Promise<void>;
   onError(error: unknown): void;
+  onCheck?(health: Readonly<{ status: string; consecutiveFailures: number; lastCheckedAt?: number }>): void;
   intervalMs?: number;
 }): { check(): Promise<void>; stop(): Promise<void>; readonly health: { status: "unknown" | "ready" | "degraded"; consecutiveFailures: number; lastCheckedAt?: number; lastFailureAt?: number; lastError?: string } } {
   let stopped = false;
@@ -70,6 +71,7 @@ export function startDesktopRecoveryWatch(options: {
         health.lastError = error instanceof Error ? error.message : String(error);
         if (previousError !== health.lastError) try { options.onError(error); } catch { /* 只记录巡检失败，不能让定时器获得恢复权限。 */ }
       }
+      try { options.onCheck?.({ status: health.status, consecutiveFailures: health.consecutiveFailures, lastCheckedAt: health.lastCheckedAt }); } catch { /* 日志失败不影响探活。 */ }
     }).finally(() => { checking = undefined; });
     return checking;
   };

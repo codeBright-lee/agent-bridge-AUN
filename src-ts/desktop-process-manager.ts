@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { abortable } from "./agent";
 import { DesktopCdp, type DesktopCdpLog } from "./desktop-cdp";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
@@ -7,6 +8,15 @@ import { recoverDesktop, retainDesktop, type DesktopRecoveryRequest, type Deskto
 /** 后台按安装路径串行恢复，避免多个消息同时清理并拉起同一桌面。 */
 export class DesktopProcessManager {
   private readonly pending = new Map<string, Promise<unknown>>();
+  private readonly restarting = new AsyncLocalStorage<{ key: string; active: boolean }>();
+
+  restart<T>(executable: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    return this.exclusive(executable, signal, async () => {
+      const lease = { key: this.key(executable), active: true };
+      try { return await this.restarting.run(lease, work); }
+      finally { lease.active = false; }
+    });
+  }
 
   forPlugin(signal: AbortSignal, onProcess: (child: ManagedDesktopProcess | undefined) => void, onRecovered?: () => void, cdp?: { signal: AbortSignal; log: DesktopCdpLog }): DesktopRuntime {
     return {
@@ -19,7 +29,10 @@ export class DesktopProcessManager {
         onRecovered?.();
         return result;
       },
-      retain: (executable, port) => this.exclusive(executable, signal, async () => { await retainDesktop(executable, port); signal.throwIfAborted(); }),
+      retain: (executable, port) => this.exclusive(executable, signal, async () => {
+        if (!this.restarting.getStore()?.active) await retainDesktop(executable, port);
+        signal.throwIfAborted();
+      }),
     };
   }
 
@@ -27,6 +40,7 @@ export class DesktopProcessManager {
     const combined = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
     return this.exclusive(request.executable, combined, async () => {
       combined.throwIfAborted();
+      if (this.restarting.getStore()?.active) request = { ...request, preserveOtherInstances: true };
       if (!request.forceRestart || request.preserveOtherInstances) {
         try { const result = await abortable(request.connect(), combined); combined.throwIfAborted(); return result; }
         catch { combined.throwIfAborted(); }
@@ -35,9 +49,16 @@ export class DesktopProcessManager {
     });
   }
 
+  private key(executable: string): string {
+    return process.platform === "win32" ? resolve(executable).toLowerCase() : resolve(executable);
+  }
+
   private async exclusive<T>(executable: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
     signal.throwIfAborted();
-    const key = process.platform === "win32" ? resolve(executable).toLowerCase() : resolve(executable);
+    const key = this.key(executable);
+    const restart = this.restarting.getStore();
+    // 重启后的插件启动仍用原来的恢复流程，并沿用本次维护持有的路径锁。
+    if (restart?.active && restart.key === key) return work();
     const previous = this.pending.get(key);
     const task = (previous ?? Promise.resolve()).catch(() => {}).then(() => { signal.throwIfAborted(); return work(); });
     this.pending.set(key, task);

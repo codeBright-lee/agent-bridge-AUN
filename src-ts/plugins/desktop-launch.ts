@@ -324,9 +324,10 @@ export function errorHasCode(error: unknown, code: string): boolean {
 }
 
 /** 清理同一用户、同一安装路径的主进程；已有有效 CDP 时保留普通实例。 */
-export async function terminateWindowsDesktop(executable: string, keepPort?: number, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<number[]> {
+export async function terminateWindowsDesktop(executable: string, keepPort?: number, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner, expectedIdentity?: string): Promise<number[]> {
   if (platform !== "win32") return [];
   if (keepPort !== undefined && (!Number.isInteger(keepPort) || keepPort < 1 || keepPort > 65535)) throw new Error("要保留的桌面 CDP 端口无效");
+  if (expectedIdentity !== undefined && !/^\d+:\d+$/.test(expectedIdentity)) throw new Error("待重启的桌面进程身份无效");
   const script = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -361,6 +362,9 @@ foreach ($item in $candidates) {
 if ($foreign.Count) { $details = ($foreign | ForEach-Object { "PID=$($_.ProcessId),SID=$($_.Sid)" }) -join ';'; throw "桌面进程属于其它 Windows 用户，未跨用户终止：$details；当前用户 SID=$sid" }
 $ids = @($processes.ProcessId)
 $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
+${expectedIdentity === undefined ? "" : `
+if ($roots.Count -ne 1 -or "$($roots[0].ProcessId):$($roots[0].CreationDate.Ticks)" -ne '${expectedIdentity}') { throw '桌面主进程不是已核验的单一实例，已保留现有进程' }
+`}
 ${keepPort === undefined ? "" : `
 # 保留有效 CDP 所属进程树，只结束同安装路径的其它重复实例。
 try { $owners = @(Get-NetTCPConnection -State Listen -LocalPort ${keepPort} | Select-Object -ExpandProperty OwningProcess -Unique) }
