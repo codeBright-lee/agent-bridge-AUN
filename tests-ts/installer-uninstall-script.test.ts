@@ -39,6 +39,8 @@ $install = Join-Path $env:LOCALAPPDATA 'agent-bridge-aun'
 $global:fixtureMsi = $null
 $global:fixtureStarted = @()
 $global:fixtureMsiExitCode = 0
+$global:fixtureMobileCalls = 0
+$global:fixtureMobileExit = 0
 function Get-Command { return $null }
 function Get-CimInstance { return @() }
 function Get-ScheduledTask { return $null }
@@ -55,6 +57,13 @@ function Start-Process {
   $global:fixtureStarted += [pscustomobject]@{ FilePath = $FilePath; Arguments = @($ArgumentList) }
   return [pscustomobject]@{ ExitCode = $global:fixtureMsiExitCode }
 }
+function Invoke-FixtureNode {
+  param($entry, $operation, $target, $state)
+  if ($operation -ne 'stop-mobile-for-uninstall' -or $target -ne $install -or $state -ne $env:AGENT_BRIDGE_STATE_DIR) { throw '手机共享卸载未使用核验后的目录。' }
+  if (-not (Test-Path -LiteralPath (Join-Path $install 'runtime/node.exe'))) { throw '未在清理 Node.js 之前停止手机共享。' }
+  $global:fixtureMobileCalls++
+  $global:LASTEXITCODE = $global:fixtureMobileExit
+}
 function Write-Fixture {
   Remove-Item -LiteralPath (Join-Path $install 'install-source.json') -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force (Join-Path $install 'app/node_modules/agent-bridge-aun'), (Join-Path $install 'runtime'), (Join-Path $install 'node'), (Join-Path $install 'unknown-tool'), (Join-Path $env:AGENT_BRIDGE_STATE_DIR 'aun'), (Join-Path $env:USERPROFILE '.agent-bridge/aun/AIDs/created.agentid.cn') | Out-Null
@@ -67,10 +76,19 @@ function Write-Fixture {
   [IO.File]::WriteAllText((Join-Path $env:USERPROFILE '.agent-bridge/aun/AIDs/created.agentid.cn/key'), '隔离身份占位文件')
 }
 Write-Fixture
-$preview = & '${script}' -Preview | Out-String
+New-Item -ItemType Directory -Force (Join-Path $install 'mobile/server') | Out-Null
+[IO.File]::WriteAllText((Join-Path $install 'mobile/server/bin.mjs'), '隔离进程占位')
+$preview = & '${script}' -Preview -NodeExecutable 'Invoke-FixtureNode' | Out-String
 if (-not $preview.Contains('程序文件')) { throw '预览未说明程序文件清理。' }
 if (-not (Test-Path -LiteralPath (Join-Path $install 'runtime/node.exe'))) { throw '预览修改了程序文件。' }
-& '${script}' -SkipRegistryCleanup | Out-Null
+if ($global:fixtureMobileCalls) { throw '预览停止了手机共享。' }
+$global:fixtureMobileExit = 1
+$mobileRejected = $false
+try { & '${script}' -SkipRegistryCleanup -NodeExecutable 'Invoke-FixtureNode' | Out-Null } catch { $mobileRejected = $true }
+if (-not $mobileRejected -or -not (Test-Path -LiteralPath (Join-Path $install 'bundle.json'))) { throw '手机共享停止失败仍删了安装文件。' }
+$global:fixtureMobileExit = 0
+& '${script}' -SkipRegistryCleanup -NodeExecutable 'Invoke-FixtureNode' | Out-Null
+if ($global:fixtureMobileCalls -ne 2) { throw '正式卸载未尝试停止手机共享。' }
 foreach ($name in @('app', 'runtime', 'node', 'temporary', 'windows-host.exe', 'script-files.json', 'bundle.json')) {
   if (Test-Path -LiteralPath (Join-Path $install $name)) { throw ('未删除程序文件：' + $name) }
 }

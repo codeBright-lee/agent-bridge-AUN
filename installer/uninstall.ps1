@@ -6,7 +6,8 @@ param(
     [switch]$StopOnly,
     [switch]$Preview,
     [switch]$LibraryOnly,
-    [switch]$SkipRegistryCleanup
+    [switch]$SkipRegistryCleanup,
+    [string]$NodeExecutable
 )
 
 function Read-UninstallJson {
@@ -421,6 +422,12 @@ function Remove-BridgeOfficeBindings {
 function Invoke-BridgeUninstall {
     param($Plan, [switch]$RemoveUserData, [switch]$RemoveAids, [switch]$RemoveBindings)
     Close-BridgeInstallerUi
+    $program = $Plan.ProgramInstallation
+    if ($NodeExecutable -and $program.Files.Count -and (Test-Path -LiteralPath (Join-Path $program.Directory 'mobile\server\bin.mjs') -PathType Leaf)) {
+        & $NodeExecutable (Join-Path $PSScriptRoot 'node\entry.js') 'stop-mobile-for-uninstall' $program.Directory $Plan.State.Root
+        if ($LASTEXITCODE -ne 0) { throw '未能停止已登记的手机共享进程，卸载尚未移除后台文件。' }
+        Write-Output '已停止本工程手机共享进程，保留共享设置和授权。'
+    }
     if ($RemoveBindings -or $RemoveUserData) { Remove-BridgeOfficeBindings $Plan -Online }
     Stop-MabForUninstall $Plan -RemoveTask
     if ($Plan.ProgramInstallation.Desktop) {

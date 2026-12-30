@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { createRequire } from "node:module";
 import { AutomaticSetup } from "./automatic";
 import { checkSetupProgress, installNpmBackend, npmInstallMain, npmInstallOptions } from "./npm-install";
@@ -13,6 +13,13 @@ import { independentInstall } from "./independent";
 
 async function main(): Promise<void> {
   const [operation = "setup", ...argv] = process.argv.slice(2);
+  if (operation === "stop-mobile-for-uninstall") {
+    if (argv.length !== 2 || !argv.every(isAbsolute)) throw new Error("手机共享卸载目录无效。");
+    const { DesktopNetwork } = await import("./desktop-network");
+    const sharing = new DesktopNetwork(undefined, paths(argv[0], { ...process.env, AGENT_BRIDGE_STATE_DIR: argv[1] }));
+    await sharing.tasks.exclusive(() => sharing.stopForUpdate());
+    return;
+  }
   const context = paths(), log = new Journal(context);
   if (operation === "desktop") {
     const entry = join(context.cli, "..", "..", "installer", "node", "desktop.js");

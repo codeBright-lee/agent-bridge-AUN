@@ -366,6 +366,8 @@ export async function npmUninstallMain(source: string, argv = process.argv.slice
   for (const value of argv) if (!Object.hasOwn(options, value)) throw new Error(`不支持的卸载参数：${value}`);
   if (process.platform !== "win32" || !process.env.WINDIR) throw new Error("该卸载入口目前支持 Windows。");
   // 复用已验证的卸载扫描与 MSI 委托，保持程序归属和用户数据的清理边界。
-  const child = spawn(join(process.env.WINDIR, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(source, "uninstall.ps1"), ...argv.map(value => options[value])], { windowsHide: true, stdio: "inherit" });
+  const child = spawn(join(process.env.WINDIR, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(source, "uninstall.ps1"), "-NodeExecutable", process.execPath, ...argv.map(value => options[value])],
+    { windowsHide: true, stdio: "inherit" });
   process.exitCode = await new Promise<number>((done, reject) => { child.once("error", reject); child.once("close", code => done(code ?? 1)); });
 }
