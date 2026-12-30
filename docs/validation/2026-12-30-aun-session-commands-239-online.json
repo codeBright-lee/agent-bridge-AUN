@@ -1,0 +1,64 @@
+{
+  "host": "239",
+  "sourceCommit": "014c19e0598fe5b6bf8f121eb1608a3cbc2884e5",
+  "daemonPid": 3603286,
+  "daemonRestarted": false,
+  "plugins": [
+    {
+      "id": "codex-tunnel",
+      "packageName": "agent-bridge-codex-tunnel",
+      "version": "1.0.11",
+      "status": "ready",
+      "path": "/home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-codex-tunnel/node_modules/agent-bridge-codex-tunnel"
+    },
+    {
+      "id": "aun",
+      "packageName": "agent-bridge-auncore",
+      "version": "1.0.117",
+      "status": "ready",
+      "path": "/home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-auncore/node_modules/agent-bridge-auncore"
+    }
+  ],
+  "aunHealth": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "t3code-molianvm.agentid.cn",
+      "connected": true,
+      "connectionStates": {
+        "codex-tunnel239.agentid.cn": "ready",
+        "cc-tunnel239.agentid.cn": "ready"
+      },
+      "ownerConnectionStates": {},
+      "pendingBindings": {},
+      "aids": [
+        "codex-tunnel239.agentid.cn",
+        "cc-tunnel239.agentid.cn"
+      ],
+      "identities": [
+        "cc-tunnel239.agentid.cn",
+        "codex-tunnel239.agentid.cn",
+        "t3code-molianvm.agentid.cn"
+      ],
+      "bindings": {
+        "codex-tunnel239.agentid.cn": "codex-tunnel",
+        "cc-tunnel239.agentid.cn": "cc-tunnel"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0,
+      "bridgeAgentMd": {},
+      "bridgeBindings": "ready",
+      "identityStorePath": "/home/lihui/.agent-bridge/aun",
+      "identityStoreSource": "default"
+    }
+  },
+  "legacyTopicsPreserved": 112,
+  "legacyMessagesPreserved": 25177,
+  "currentTopics": 112,
+  "currentMessages": 25177,
+  "nativeMappingsPreserved": true,
+  "aunFilesMatchRegistry": 64,
+  "codexFilesMatchRegistry": 23,
+  "verification": "两台主机真实加密菜单、停止及续聊已在相同运行包隔离验收；未操作 App 界面"
+}

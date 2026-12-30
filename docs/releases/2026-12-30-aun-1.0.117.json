@@ -1,0 +1,58 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "014c19e0598fe5b6bf8f121eb1608a3cbc2884e5",
+  "previousVersion": "1.0.116",
+  "name": "agent-bridge-auncore",
+  "version": "1.0.117",
+  "latest": "1.0.117",
+  "integrity": "sha512-K0I5bM9Tdg/uvR7jNXSlJhC6/NU3K44le7x6ieodaRz4hHIUAdwY8o11VuHkShpJgwYWWEeQRJBshYGQJ1IQMA==",
+  "shasum": "32aabc8a6beb2f9c95390ef0ab03f9bef2231e3b",
+  "tarballSha256": "d9dc2537ec305282d15ceb67341112c5c9aa9f45eca2fa67e0f20bd1be30963f",
+  "root": "/tmp/aun117-registry-zmbJ9I",
+  "loaded": true,
+  "fileCount": 64,
+  "filesMatchCandidate": true,
+  "validation": {
+    "focused": {
+      "pass": 45,
+      "fail": 0
+    },
+    "fullTest": {
+      "tests": 4274,
+      "pass": 4222,
+      "fail": 0,
+      "skipped": 52,
+      "command": "TMPDIR=/tmp taskset -c 0-3 npm test",
+      "skipReason": "既有 Windows、PowerShell 等平台条件，没有新增跳过"
+    },
+    "buildPackages": "通过",
+    "packagePreflight": "通过，含 npm pack --dry-run",
+    "candidateInstall": "编译入口、schema、清单与64个包内文件一致",
+    "registryInstall": "实际安装registry包，版本、SHA512和64个文件与真机候选一致",
+    "diffCheck": "通过",
+    "host246": "默认SDK模式双身份均ready，真实加密菜单、切换、停止、取消排队及续聊通过",
+    "host239": "相同默认模式隔离协议验收通过；在线更新为AUN Core 1.0.117与Codex Tunnel 1.0.11，两条接收连接均ready"
+  },
+  "deployment": {
+    "oldPackage": "agent-bridge-aun",
+    "oldVersion": "1.0.85-test.20261203.4",
+    "method": "核验任务空闲后，通过公开卸载、安装和启动接口迁移包名，保留配置及身份；新版插件执行本工程创建身份的独立目录迁移",
+    "daemonPid": 3603286,
+    "daemonRestarted": false,
+    "legacyTopicsPreserved": 112,
+    "legacyMessagesPreserved": 25177,
+    "nativeMappingsPreserved": true,
+    "backup": "~/.local/share/agent-bridge/verification/codex-session-20261230",
+    "rollback": "旧包恢复已隔离及实际验证；首次1.0.116健康检查失败自动回滚，最终1.0.117健康与历史验证通过"
+  },
+  "evidence": [
+    "docs/validation/2026-12-30-aun-117-246.json",
+    "docs/validation/2026-12-30-aun-117-239.json",
+    "docs/validation/2026-12-30-aun-session-commands-239-online.json"
+  ],
+  "limitations": [
+    "未操作 ACP-APP 界面，使用同形真实加密协议验收",
+    "Codex 旧归档绑定仍会阻止普通升级接口；本次确认无活动任务后保留数据重装为1.0.11，未解除历史归档"
+  ],
+  "publishResult": "npm latest 1.0.117复核通过，registry安装复测及239在线部署完成"
+}
