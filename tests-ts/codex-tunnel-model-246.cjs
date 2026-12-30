@@ -41,6 +41,7 @@ async function request(payload) {
     timer = setTimeout(() => { pending.delete(id); reject(new Error('等待真实 AUN 菜单响应超时')); }, 45000);
     pending.set(id, accept);
   });
+  response.catch(() => {});
   try {
     const sent = await ownerClient.call('message.send', { to: self, payload: { ...payload, id, ...(token ? { menu_token: token } : {}) }, encrypt: true, message_class: 'control', ttl: 60 });
     assert.ok(['accepted', 'sent', 'delivered', 'duplicate'].includes(sent.status), 'AUN 未确认发送');
@@ -100,13 +101,11 @@ async function request(payload) {
   });
   await aun.identity.bind('codex-tunnel', self);
   report.health = await aun.health(); await save();
-  const connectionDeadline = Date.now() + 30000;
-  while ((await aun.health()).status !== 'ready' && Date.now() < connectionDeadline) await new Promise(accept => setTimeout(accept, 500));
-  report.health = await aun.health(); await save();
-  assert.equal(report.health.status, 'ready', '隔离 AUN 连接未就绪');
+  // SDK 待机仍可按需收发，以真实加密回执验收连接。
   assert.ok(aun.clients.has(self), '测试 Provider 未建立隔离连接');
   token = (await request({ type: 'menu.token.request' })).menu_token;
   assert.ok(token);
+  report.healthAfterReply = await aun.health(); await save();
   const page = await request({ type: 'menu.query', name: 'model', args: { scope: 'agent', view: 'page' } });
   assert.equal(page.selectedModel, initial.model); assert.equal(page.provider.selected.id, initial.provider);
   assert.equal(page.provider.catalog.models.length, initial.models.length); assert.equal(page.permissions.canWrite, true);
