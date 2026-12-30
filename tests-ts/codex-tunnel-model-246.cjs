@@ -72,48 +72,35 @@ async function request(payload) {
   assert.ok(chosen, '目录中没有可验证切换的另一模型');
   await stage('建立隔离 AUN 加密菜单');
   const sdk = await loadAunSdkPackage(join(modules, '@agentunion/fastaun'));
-  // 本轮创建独立身份，避免依赖缺失的历史 Owner 或占用在线身份。
-  bootstrap = new AunPlugin({ sdk, ingress: { publish: async () => {} } });
-  await bootstrap.activate({ dataDir: join(dataDir, 'identity-state'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol' },
-    logger, managementActor: () => 'local', pluginStatus: () => 'ready', callPlugin: async () => ({ text: '' }), http: { register() {}, unregister() {} } });
-  report.identities = { self, owner };
-  report.created = [];
-  const { readAunOwnership } = require(join(aunPath, 'dist/src-ts/plugins/aun/ownership.js'));
-  for (const aid of [owner, self]) {
-    const created = await bootstrap.identity.create(aid, owner);
-    report.created.push(created); await save();
-    const connection = bootstrap.clients.get(aid);
-    assert.ok(connection, '独立验收身份没有连接');
-    const snapshot = await readAunOwnership(bootstrap.store, connection.client, aid);
-    assert.equal(snapshot.ownership.status, 'consensus', '独立验收身份未完成真实 Owner 共识');
-    assert.equal(snapshot.ownership.owner_aid, owner);
-  }
-  await bootstrap.deactivate('stop'); bootstrap = undefined;
-  const settings = { aunPath: identityRoot, encryptionSeed: config.encryption_seed || 'evol', verifySsl: true, rootCaPath: join(identityRoot, 'CA/root/root.crt') };
-  ownerStore = new sdk.AIDStore({ ...settings, slotId: `model-owner-${runId}` });
-  const loaded = ownerStore.load(owner); assert.equal(loaded.ok, true, '无法加载测试 Owner');
-  ownerClient = new sdk.AUNClient(loaded.data.aid);
-  ownerClient.on('message.received', raw => {
-    if (raw.from === self && raw.to === owner && raw.encrypted === true && raw.payload?.type === 'menu.response') pending.get(raw.payload.id)?.(raw);
-  });
-  await ownerClient.connect();
-  const IsolatedStore = class extends sdk.AIDStore { constructor(options) { super({ ...options, slotId: `model-provider-${runId}` }); } };
-  const IsolatedClient = class extends sdk.AUNClient {
-    on(event, handler) { return super.on(event, event === 'message.received' ? raw => {
-      if (raw.from === owner && raw.to === self && raw.encrypted === true && controls.has(raw.payload?.id)) return handler(raw);
-    } : handler); }
-  };
+  // 本轮独立身份共用一个真实实例，创建和绑定都走插件入口。
   server = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/sessions' ? { sessions: [] } : { plugins: [] })); });
   await new Promise(accept => server.listen(0, '127.0.0.1', accept));
-  aun = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore, AUNClient: IsolatedClient }, ingress: { publish: async () => { throw new Error('菜单不得进入普通任务入口'); } } });
-  await aun.activate({ dataDir: join(dataDir, 'aun'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol', created_aids: [self], bindings: { [self]: 'codex-tunnel' }, binding_times: { [self]: new Date().toISOString() } },
+  aun = new AunPlugin({ sdk, ingress: { publish: async () => { throw new Error('菜单不得进入普通任务入口'); } } });
+  await aun.activate({ dataDir: join(dataDir, 'aun'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol' },
     logger, managementActor: () => 'local', pluginStatus: id => ['codex-tunnel', 'aun'].includes(id) ? 'ready' : undefined,
     pluginVersion: id => id === 'codex-tunnel' ? codex.manifest.version : aun.manifest.version,
     listPluginAbilities: async () => structuredClone(codex.abilities.map(item => item.definition)),
     callPluginAbility: async (id, path, params, options) => { assert.equal(id, 'codex-tunnel'); assert.equal(options.providerAid, self); return native(path, params, options); },
     callPlugin: async () => { throw new Error('模型菜单不允许发送聊天'); },
-    runtime: { controlUrl: `http://127.0.0.1:${server.address().port}` }, http: { register() {}, unregister() {} } });
-  assert.equal((await aun.health()).status, 'ready', '隔离 AUN 连接未就绪');
+    runtime: { controlUrl: 'http://127.0.0.1:' + server.address().port }, http: { register() {}, unregister() {} } });
+  report.identities = { self, owner }; report.created = [];
+  const { readAunOwnership } = require(join(aunPath, 'dist/src-ts/plugins/aun/ownership.js'));
+  for (const aid of [owner, self]) {
+    const created = await aun.identity.create(aid, owner);
+    report.created.push(created); await save();
+    const connection = aun.clients.get(aid);
+    assert.ok(connection, '独立验收身份没有连接');
+    const snapshot = await readAunOwnership(aun.store, connection.client, aid);
+    assert.equal(snapshot.ownership.status, 'consensus', '独立验收身份未完成真实 Owner 共识');
+    assert.equal(snapshot.ownership.owner_aid, owner);
+  }
+  ownerClient = aun.clients.get(owner).client;
+  ownerClient.on('message.received', raw => {
+    if (raw.from === self && raw.to === owner && raw.encrypted === true && raw.payload?.type === 'menu.response') pending.get(raw.payload.id)?.(raw);
+  });
+  await aun.identity.bind('codex-tunnel', self);
+  report.health = await aun.health(); await save();
+  assert.equal(report.health.status, 'ready', '隔离 AUN 连接未就绪');
   assert.ok(aun.clients.has(self), '测试 Provider 未建立隔离连接');
   token = (await request({ type: 'menu.token.request' })).menu_token;
   assert.ok(token);
