@@ -15,8 +15,9 @@ const { CodexTunnelPlugin } = require(join(codexPath, 'dist/src-ts/plugins/codex
 const { AunPlugin } = require(join(aunPath, 'dist/src-ts/plugins/aun/index.js'));
 const { loadAunSdkPackage } = require(join(aunPath, 'dist/src-ts/plugins/aun/sdk-loader.js'));
 const { closeCodexTerminals } = require(join(codexPath, 'dist/src-ts/plugins/codex-tunnel/terminal-process.js'));
-const self = 'sdk31-246-100932.agentid.cn', owner = '209530905.agentid.cn';
-const runId = randomUUID(), dataDir = join(root, `model-test-${runId}`);
+const runId = randomUUID();
+const self = `model-agent-${runId.slice(0, 12)}.agentid.cn`, owner = `model-owner-${runId.slice(0, 12)}.agentid.cn`;
+const dataDir = join(root, `model-test-${runId}`);
 const reportPath = join(root, 'codex-model-result.json');
 const report = { sourceCommit, host: '246', mocked: false, ok: false, stage: '初始化', checks: [], cleanup: [] };
 const logger = { info() {}, warn() {}, error() {} };
@@ -24,7 +25,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const liveConfigFile = join(homedir(), '.agent-bridge/state/codex-tunnel/config.json');
 const socketPath = join(homedir(), '.codex/app-server-control/app-server-control.sock');
 const controls = new Set(), pending = new Map();
-let codex, aun, ownerClient, ownerStore, server, threadId, beforeConfig, beforeBindings, liveBindings, token;
+let codex, aun, bootstrap, ownerClient, ownerStore, server, threadId, beforeConfig, beforeBindings, liveBindings, token;
 const save = () => fs.writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
 async function stage(value) { report.stage = value; await save(); }
 async function native(path, params, options = {}) {
@@ -56,7 +57,7 @@ async function request(payload) {
   const config = JSON.parse(liveBindings);
   assert.ok(!config.bindings?.[self], '验收身份已绑定在线插件，停止');
   beforeBindings = hash(liveBindings);
-  const identityRoot = config.aun_path;
+  const identityRoot = join(dataDir, 'identities');
   assert.ok(identityRoot && !identityRoot.toLowerCase().includes('.evolcore'), '需要独立 AUN 身份目录');
   codex = new CodexTunnelPlugin();
   const codexContext = { dataDir: join(dataDir, 'codex'), config: { socketPath, terminalIdleTimeoutMs: 0, timeoutMs: 120000, cwd: dataDir }, logger };
@@ -96,6 +97,16 @@ async function request(payload) {
   report.nativeVerified = true;
   await stage('建立隔离 AUN 加密菜单');
   const sdk = await loadAunSdkPackage(join(modules, '@agentunion/fastaun'));
+  // 本轮创建独立身份，避免依赖缺失的历史 Owner 或占用在线身份。
+  bootstrap = new AunPlugin({ sdk, ingress: { publish: async () => {} } });
+  await bootstrap.activate({ dataDir: join(dataDir, 'identity-state'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol' },
+    logger, managementActor: () => 'local', pluginStatus: () => 'ready', callPlugin: async () => ({ text: '' }), http: { register() {}, unregister() {} } });
+  for (const aid of [owner, self]) {
+    const created = await bootstrap.identity.create(aid, owner);
+    assert.equal(created.directorySync?.status, 'synced', '独立验收身份未完成真实 Owner 共识');
+  }
+  await bootstrap.deactivate('stop'); bootstrap = undefined;
+  report.identities = { self, owner };
   const settings = { aunPath: identityRoot, encryptionSeed: config.encryption_seed || 'evol', verifySsl: true, rootCaPath: join(identityRoot, 'CA/root/root.crt') };
   ownerStore = new sdk.AIDStore({ ...settings, slotId: `model-owner-${runId}` });
   const loaded = ownerStore.load(owner); assert.equal(loaded.ok, true, '无法加载测试 Owner');
@@ -138,6 +149,7 @@ async function request(payload) {
   report.ok = true; await stage('验收通过');
 })().catch(async error => { report.error = error.message; process.exitCode = 1; await save(); }).finally(async () => {
   for (const [name, work] of [
+    ['身份创建连接', () => bootstrap?.deactivate('stop')],
     ['AUN 隔离连接', () => aun?.deactivate('stop')],
     ['测试终端', () => threadId ? closeCodexTerminals(socketPath, threadId) : undefined],
     ['Codex 隔离连接', () => codex?.deactivate('stop')],
