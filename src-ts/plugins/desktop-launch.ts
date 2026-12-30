@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 export type ManagedDesktopProcess = Pick<ChildProcess, "pid" | "unref" | "exitCode" | "signalCode">;
-type WindowsDiscoveryRunner = (file: string, args: string[], options?: { timeout?: number; windowsHide?: boolean }) => Promise<{ stdout: string }>;
+type WindowsDiscoveryRunner = (file: string, args: string[], options?: { timeout?: number; windowsHide?: boolean; signal?: AbortSignal }) => Promise<{ stdout: string }>;
 
 function interactiveDesktopTools(): { install: string; node: string; host: string; common: string; process: string } | undefined {
   const configured = process.env.AGENT_BRIDGE_INSTALL_ROOT?.trim();
@@ -129,10 +129,12 @@ export async function isWindowsExecutableRunning(executable: string, platform = 
   // 启动器或客户端升级后，仍需识别同一安装目录中的旧版本窗口。
   const script = `$ErrorActionPreference='Stop'
 $target='${target}'
-$versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null}
+$name=[IO.Path]::GetFileName($target)
+$versions=if($name -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null}
 $qwenRoot=if([IO.Path]::GetFileName($target) -ieq 'QwenWorkCN.exe' -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($target)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$'){[IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($target))}else{$null}
 $running=Get-CimInstance Win32_Process | Where-Object {
   $_.ExecutablePath -ieq $target -or
+  (-not $_.ExecutablePath -and ($_.Name -ieq $name -or ($versions -and $_.Name -ieq 'WorkBuddy-app.exe'))) -or
   ($versions -and $_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase)) -or
   ($qwenRoot -and $_.Name -ieq 'QwenWorkCN.exe' -and $_.ExecutablePath -and [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($_.ExecutablePath)) -ieq $qwenRoot -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($_.ExecutablePath)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$')
 } | Select-Object -First 1
@@ -141,6 +143,34 @@ if($running){'true'}else{'false'}`;
   const result = stdout.trim().toLowerCase();
   if (result !== "true" && result !== "false") throw new Error("无法确认桌面进程状态，已跳过自动启动");
   return result === "true";
+}
+
+export async function windowsDesktopEndpointIdentity(executable: string, port: number, signal: AbortSignal): Promise<string> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("桌面调试端口无效");
+  const target = resolve(executable).replace(/'/g, "''");
+  const script = `$ErrorActionPreference='Stop'
+$target='${target}'
+$versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null}
+function MatchesDesktop($item) {
+  $item.ExecutablePath -ieq $target -or ($versions -and $item.Name -ieq 'WorkBuddy-app.exe' -and $item.ExecutablePath -and $item.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase))
+}
+$owners=@(Get-NetTCPConnection -State Listen -LocalPort ${port} | Select-Object -ExpandProperty OwningProcess -Unique)
+if($owners.Count -ne 1 -or $owners[0] -eq 0){throw 'CDP 端口进程不唯一'}
+$current=Get-CimInstance Win32_Process -Filter "ProcessId=$($owners[0])"
+if(-not $current -or -not (MatchesDesktop $current)){throw 'CDP 端口不属于配置的桌面程序'}
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+while($current){
+  $owner=Invoke-CimMethod -InputObject $current -MethodName GetOwnerSid
+  if($owner.ReturnValue -ne 0 -or $owner.Sid -ne $sid -or -not $current.CreationDate){throw 'CDP 进程归属无法确认'}
+  $parent=Get-CimInstance Win32_Process -Filter "ProcessId=$($current.ParentProcessId)"
+  if(-not $parent -or -not (MatchesDesktop $parent) -or $parent.CreationDate -ge $current.CreationDate){break}
+  $current=$parent
+}
+"$($current.ProcessId):$($current.CreationDate.Ticks)"`;
+  const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true, signal });
+  const identity = stdout.trim();
+  if (!/^\d+:\d+$/.test(identity)) throw new Error("CDP 进程归属无法确认");
+  return identity;
 }
 
 /** 读取安装文件的完整客户端版本，不启动程序，也不把路径写入公开布局。 */

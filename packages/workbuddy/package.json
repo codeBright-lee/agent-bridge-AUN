@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-workbuddy",
-  "version": "1.1.64",
+  "version": "1.1.65",
   "description": "agent-bridge-aun 的 WorkBuddy 桌面端插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
@@ -20,7 +20,10 @@
   ],
   "agentBridge": {
     "plugin": "./plugin.json",
-    "type": "agent"
+    "type": "agent",
+    "requires": {
+      "agent-bridge-aun": ">=1.0.131"
+    }
   },
   "publishConfig": {
     "access": "public",

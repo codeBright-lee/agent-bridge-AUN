@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DesktopCdp } from "../src-ts/desktop-cdp";
+
+class Socket {
+  readyState = 0;
+  onopen?: () => void;
+  onclose?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  sent: Array<{ id: number; method: string }> = [];
+  constructor() { queueMicrotask(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }); }
+  send(raw: string) { this.sent.push(JSON.parse(raw)); }
+  reply(id: number, value: string) { this.onmessage?.({ data: JSON.stringify({ id, result: value }) }); }
+  close() { this.readyState = 3; this.onclose?.(); }
+}
+
+function fixture(waitForTargets = Promise.resolve(), page = { id: "one" }) {
+  const sockets: Socket[] = [];
+  const lifecycle = new AbortController();
+  const cdp = new DesktopCdp({
+    label: "测试桌面", port: 9227, select: targets => targets.find(target => target.type === "page"),
+    fetchImpl: async () => {
+      await waitForTargets;
+      return new Response(JSON.stringify([{ id: page.id, type: "page", webSocketDebuggerUrl: `ws://127.0.0.1:9227/devtools/page/${page.id}` }]));
+    },
+    webSocket: () => { const socket = new Socket(); sockets.push(socket); return socket as unknown as WebSocket; },
+  }, lifecycle.signal);
+  return { cdp, sockets, lifecycle };
+}
+
+test("宿主合并同实例的建连，其中一个调用方取消不影响其他调用方", async () => {
+  const { cdp, sockets } = fixture();
+  const request = new AbortController();
+  const first = cdp.connect({ timeoutMs: 1000, signal: request.signal });
+  const second = cdp.connect({ timeoutMs: 1000 });
+  request.abort(new Error("取消首个等待"));
+  await assert.rejects(first, /取消首个等待/);
+  await second;
+  assert.equal(sockets.length, 1);
+  cdp.disconnect();
+});
+
+test("首个调用方到期后其他调用方继续等待共享连接", async () => {
+  let release!: () => void;
+  const { cdp, sockets } = fixture(new Promise<void>(resolve => { release = resolve; }));
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    const short = cdp.connect({ timeoutMs: 10 });
+    const long = cdp.connect({ timeoutMs: 1000 });
+    await assert.rejects(short, { name: "TimeoutError" });
+    assert.equal(sockets.length, 0);
+    release();
+    await long;
+    assert.equal(sockets.length, 1);
+  } finally { clearInterval(keepAlive); release(); cdp.disconnect(); }
+});
+
+test("有副作用的命令超时使连接失效，旧连接回包不会交给下一次命令", async () => {
+  const { cdp, sockets, lifecycle } = fixture();
+  await cdp.connect({ timeoutMs: 1000 });
+  await assert.rejects(cdp.command("Runtime.evaluate", {}, 10), /Runtime.evaluate 超时/);
+  assert.equal(cdp.connected(), false);
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].sent.length, 1);
+  await cdp.connect({ timeoutMs: 1000 });
+  const result = cdp.command("Runtime.evaluate", {}, 1000);
+  const id = sockets[1].sent[0].id;
+  sockets[0].reply(id, "旧连接");
+  sockets[1].reply(id, "原任务回执");
+  assert.equal((await result).result, "原任务回执");
+  const pending = cdp.command("Runtime.evaluate", {}, 1000);
+  lifecycle.abort(new Error("插件已重载"));
+  await assert.rejects(pending, /插件已重载/);
+  assert.equal(cdp.connected(), false);
+});
+
+test("原任务回查拒绝替代页面，恢复原页面后才可读取", async () => {
+  const page = { id: "one" };
+  const { cdp, sockets, lifecycle } = fixture(Promise.resolve(), page);
+  try {
+    await cdp.connect({ timeoutMs: 1000 });
+    cdp.disconnect();
+    page.id = "two";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await assert.rejects(cdp.connect({ timeoutMs: 1000, sameTarget: true }), /原桌面实例或页面目标已变化/);
+    }
+    assert.equal(sockets[1].sent.length, 0);
+    assert.equal(cdp.connected(), false);
+    page.id = "one";
+    await cdp.connect({ timeoutMs: 1000, sameTarget: true });
+    assert.equal(cdp.connected(), true);
+  } finally { lifecycle.abort(); }
+});

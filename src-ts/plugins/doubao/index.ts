@@ -26,7 +26,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.73",
+  version: "1.0.74",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -141,7 +141,7 @@ export class DoubaoPlugin {
     scope: () => "persisted",
     execute: (context, action, work) => this.enqueue(async () => {
       context.signal.throwIfAborted();
-      await this.ensureConnected();
+      if (action !== "recent" && action !== "read") await this.ensureConnected(context.signal);
       const previous = this.pendingAbilityTask;
       try { return await work(); }
       catch (error) {
@@ -230,6 +230,8 @@ export class DoubaoPlugin {
         const interaction = owner.interaction;
         if (interaction.interactionId !== value.interactionId || interaction.revision !== value.revision || !interaction.options.some(option => option.optionId === value.optionId)) throw new Error("豆包授权选项或版本已失效，未确认");
         if (!client?.respondInteraction || client.pendingInteractionSessionId?.() !== value.sessionId) throw new Error("豆包原任务待授权状态已失效，未发送消息");
+        if (!client.connected()) await client.connect(context.signal, true);
+        context.signal.throwIfAborted();
         this.interactionOwners.delete(value.sessionId);
         const response = await client.respondInteraction(value, context.onMessage, context.signal);
         if (response.sessionId !== value.sessionId) throw new Error("豆包授权后原生会话身份不一致，未交付其他会话结果");
@@ -258,7 +260,7 @@ export class DoubaoPlugin {
   constructor(private readonly injectedClient?: DoubaoClient) {}
 
   private disposer?: () => void;
-  private reconnect?: (automatic?: boolean) => Promise<void>;
+  private reconnect?: (signal?: AbortSignal) => Promise<void>;
   private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
   private ownedProcess?: ManagedDesktopProcess;
   private preferredCdpPort = 9227;
@@ -309,31 +311,33 @@ export class DoubaoPlugin {
       mode: context.config.mode === "chat" ? "chat" : "local-computer",
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
       logger: { warn: message => context.logger?.warn?.(message) },
-      recoverCdp: async () => {
-        if (!this.reconnect) throw new Error("豆包插件尚未配置 CDP 恢复流程");
-        await this.reconnect();
-      },
+      createCdp: context.desktop?.createCdp,
+      windowsExecutable: () => findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined),
     });
     this.sessionHistory = new DoubaoSessionHistoryProvider({
       scope: `doubao:${this.preferredCdpPort}`,
       client: () => this.client,
     });
     this.sessionOperations = this.client.createSession && this.client.complete ? ["new"] : [];
-    this.reconnect = async (automatic = false) => {
+    this.reconnect = async (requestSignal?: AbortSignal) => {
+      const signal = requestSignal && context.signal ? AbortSignal.any([context.signal, requestSignal]) : requestSignal ?? context.signal;
+      signal?.throwIfAborted();
       let executable: string | undefined;
-      try { await this.client!.connect(); }
+      try { await this.client!.connect(signal); }
       catch (first) {
-        if (automatic && !isDesktopCdpUnavailable(first)) throw first;
+        signal?.throwIfAborted();
+        if (this.pendingAbilityTask || this.activeTask || this.client?.pendingInteractionSessionId?.()) throw first;
         if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
-          if (!isRecoverableCdpError(first) && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
+          if (context.desktop?.createCdp ? !isDesktopCdpUnavailable(first) : !isRecoverableCdpError(first) && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
           await recoverDesktopForPlugin(context.desktop, {
-            executable, preferredPort: this.activeCdpPort, forceNewPort: true, forceRestart: true, ownedProcess: this.ownedProcess,
+            executable, preferredPort: this.activeCdpPort, forceNewPort: true,
+            ...(context.desktop?.createCdp ? { preserveOtherInstances: true } : { forceRestart: true, ownedProcess: this.ownedProcess }),
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {
               // 旧后台的清理器尚不识别豆包普通启动参数，插件在串行启动回调中补齐。
-              if (context.desktop) await terminateWindowsDesktop(executable!);
+              if (context.desktop && !context.desktop.createCdp) await terminateWindowsDesktop(executable!);
               this.activeCdpPort = port;
               (this.client as DoubaoCdpClient).setPort(port);
               this.sandboxRecoveryPorts = { ...context.runtime?.ports, doubao: port };
@@ -345,12 +349,12 @@ export class DoubaoPlugin {
               }
               context.logger?.warn?.(`正在使用豆包原有用户目录启动客户端，等待 CDP ${port}`);
             },
-            connect: () => this.client!.connect(), timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000,
-            onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
+            connect: () => this.client!.connect(signal), timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000,
+            onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal,
           });
         } else throw first;
       }
-      if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+      if (!context.desktop?.createCdp && context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
         executable ??= await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
         if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, this.activeCdpPort);
       }
@@ -398,9 +402,9 @@ export class DoubaoPlugin {
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {
-    return this.state === "ready" && this.client?.connected()
-      ? { status: "ready", details: { adapter: "doubao", transport: "cdp", port: this.activeCdpPort, cdp: true } }
-      : { status: "degraded", message: this.message || "豆包 CDP 未连接", details: { adapter: "doubao", transport: "cdp", port: this.activeCdpPort, cdp: false } };
+    const cdp = this.state === "ready" && this.client?.connected() === true;
+    const details = { adapter: "doubao", transport: "cdp", port: this.activeCdpPort, cdp, ...(this.recoveryWatch ? { cdpHealth: { ...this.recoveryWatch.health } } : {}) };
+    return cdp ? { status: "ready", details } : { status: "degraded", message: this.message || "豆包 CDP 未连接", details };
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
@@ -409,7 +413,7 @@ export class DoubaoPlugin {
     if (this.pending) throw new Error("豆包当前忙，无法创建新会话");
     if (!this.sessionOperations.includes("new")) throw new Error("豆包当前传输不支持新建会话");
     return this.enqueue(async () => {
-      await this.ensureConnected();
+      await this.ensureConnected(request.signal);
       await this.checkPendingAbilityTask();
       await this.createLayoutSession(request.name, request.signal);
       await this.remember(request.sessionId, "");
@@ -417,9 +421,11 @@ export class DoubaoPlugin {
     });
   }
 
-  private async ensureConnected(): Promise<void> {
+  private async ensureConnected(signal?: AbortSignal): Promise<void> {
     if (this.state !== "ready" || !this.client) throw new Error("豆包插件未就绪");
-    if (!this.client.connected()) await this.reconnect!();
+    signal?.throwIfAborted();
+    if (!this.client.connected()) await this.reconnect!(signal);
+    signal?.throwIfAborted();
   }
 
   private async findAbilitySession(sessionId: string, signal: AbortSignal): Promise<{ id: string; title: string }> {
@@ -483,7 +489,7 @@ export class DoubaoPlugin {
     let response: AgentResponse;
     try { response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage, interaction); }
     catch (error) {
-      if (this.injectedClient || this.sandboxRecoveryConfig?.mode === "chat" || !/450172|NativeSandboxError|sandbox is unavailable/i.test(errorDetails(error))) throw error;
+      if (this.desktop?.createCdp || this.injectedClient || this.sandboxRecoveryConfig?.mode === "chat" || !/450172|NativeSandboxError|sandbox is unavailable/i.test(errorDetails(error))) throw error;
       await this.recoverSandboxRuntime();
       // 仅恢复既有沙盒错误，不在结果未知时更换候选或重复提交。
       response = await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage, interaction);
@@ -495,7 +501,7 @@ export class DoubaoPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
       request.signal?.throwIfAborted();
-      await this.ensureConnected();
+      await this.ensureConnected(request.signal);
       await this.checkPendingAbilityTask();
       const client = this.client!;
       if (request.newSession) {
@@ -531,7 +537,7 @@ export class DoubaoPlugin {
       const run = this.enqueue(async () => {
         request.signal.throwIfAborted();
         stage = "连接豆包模型（connect）";
-        await this.ensureConnected();
+        await this.ensureConnected(request.signal);
         await this.checkPendingAbilityTask();
         const client = this.client;
         if (!client?.complete) throw new Error("豆包客户端不支持模型调用");

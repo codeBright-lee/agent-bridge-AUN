@@ -12,6 +12,7 @@ import { nativeTaskScript } from "./native-task";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import type { LayoutControl, LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 import type { DoubaoLayoutEvidence } from "./layout-maintenance";
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../../desktop-cdp";
 
 export interface DoubaoClient {
   interrupt?(): Promise<{ sessionId: string; interrupted: boolean }>;
@@ -37,8 +38,8 @@ export interface DoubaoHistoryConversation { id: string; title: string; createdA
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
 export interface DoubaoTaskInteraction { mode?: "task-bound"; response?: AgentInteractionResponse; }
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse>; createSession?(name?: string, signal?: AbortSignal): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
-export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; dataDir?: string; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
+export interface DoubaoClient { connect(signal?: AbortSignal, sameTarget?: true): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"], interaction?: DoubaoTaskInteraction): Promise<AgentResponse>; createSession?(name?: string, signal?: AbortSignal): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
+export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; dataDir?: string; logger?: { warn(message: string): void }; createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection; windowsExecutable?: DesktopCdpOptions["windowsExecutable"]; }
 
 export function doubaoStreamErrorMessage(data: string): string {
   let code = "";
@@ -497,17 +498,27 @@ export class DoubaoCdpClient implements DoubaoClient {
   private conversationId = "";
   private readonly closeController = new AbortController();
   private readonly pending = new Map<number, Pending>();
-  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList" | "mode">> & Pick<DoubaoClientOptions, "fetchImpl" | "logger" | "recoverCdp" | "dataDir">;
-  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], mode: options.mode ?? "local-computer", timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl, logger: options.logger, recoverCdp: options.recoverCdp, dataDir: options.dataDir }; this.conversationId = this.options.conversationId; }
-  setPort(port: number): void { this.options.port = port; }
-  connected(): boolean { return this.socket?.readyState === 1; }
+  private readonly transport?: DesktopCdpConnection;
+  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList" | "mode">> & Pick<DoubaoClientOptions, "fetchImpl" | "logger" | "dataDir">;
+  constructor(options: DoubaoClientOptions = {}) {
+    this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], mode: options.mode ?? "local-computer", timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl, logger: options.logger, dataDir: options.dataDir };
+    this.conversationId = this.options.conversationId;
+    this.transport = options.createCdp?.({ label: "豆包", port: this.options.port, fetchImpl: options.fetchImpl, windowsExecutable: options.windowsExecutable,
+      select: targets => this.selectTarget(targets), onTarget: target => this.connectedTarget(target),
+      onDisconnect: () => { this.layoutReadyUntil = 0; },
+    });
+  }
+  setPort(port: number): void { this.transport?.setPort(port); this.options.port = port; }
+  connected(): boolean { return this.transport?.connected() ?? this.socket?.readyState === 1; }
   async healthCheck(): Promise<void> {
     if (!this.connected()) throw new Error("豆包 CDP 未连接");
     const ready = await this.evaluate("document.readyState !== 'loading'");
     if (ready !== true) throw new Error("豆包页面尚未就绪");
   }
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal, sameTarget?: true): Promise<void> {
     if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
+    signal?.throwIfAborted();
+    if (this.transport) return this.transport.connect({ signal, sameTarget, timeoutMs: Math.min(this.options.timeoutMs, 10_000), attempts: 3, retryDelayMs: 1000, retry: isRecoverableCdpError });
     if (this.connected()) return;
     if (this.connecting) return this.connecting;
     const opening = (async () => {
@@ -525,14 +536,20 @@ export class DoubaoCdpClient implements DoubaoClient {
     catch (error) { throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", `连接豆包 CDP（端口 ${this.options.port}）`, error); }
     finally { if (this.connecting === opening) this.connecting = undefined; }
   }
+  private selectTarget(targets: readonly Target[]): Target | undefined {
+    return targets.find(t => t.type === "page" && (t.url ?? "").includes(`/chat/${this.options.conversationId}`)) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("doubao-chat/chat")) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("/chat/"));
+  }
+  private connectedTarget(target: Target): void {
+    this.conversationId = this.options.conversationId || (target.url ?? "").match(/\/chat\/([^/?#]+)/)?.[1] || "";
+    this.layoutReadyUntil = Date.now() + Math.min(this.options.timeoutMs, 30_000);
+  }
   private async openConnection(): Promise<void> {
     const response = await (this.options.fetchImpl ?? fetch)(`http://127.0.0.1:${this.options.port}/json`, { signal: AbortSignal.any([this.closeController.signal, AbortSignal.timeout(Math.min(this.options.timeoutMs, 10_000))]) });
     if (!response.ok) throw new Error(`豆包 CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
-    const page = targets.find(t => t.type === "page" && (t.url ?? "").includes(`/chat/${this.options.conversationId}`)) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("doubao-chat/chat")) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("/chat/"));
+    const page = this.selectTarget(targets);
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到豆包 chat 页面（CDP ${this.options.port}）`);
     if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
-    this.conversationId = this.options.conversationId || (page.url ?? "").match(/\/chat\/([^/?#]+)/)?.[1] || "";
     const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket;
     socket.onmessage = event => { if (this.socket === socket) this.onMessage(String(event.data)); };
     await new Promise<void>((resolve, reject) => {
@@ -551,11 +568,11 @@ export class DoubaoCdpClient implements DoubaoClient {
       socket.onclose = () => disconnect(new Error("豆包 CDP 已断开"));
       socket.onerror = () => { disconnect(new Error("豆包 CDP WebSocket 连接失败")); socket.close(); };
     });
-    this.layoutReadyUntil = Date.now() + Math.min(this.options.timeoutMs, 30_000);
+    this.connectedTarget(page);
   }
   async cancel(): Promise<void> {
     this.closeController.abort();
-    if (this.socket) {
+    if (this.connected()) {
       try { await this.cdp("Runtime.evaluate", { expression: "window.__mab_doubao_controller?.abort()", returnByValue: true }, 3_000); } catch { /* CDP 已断开时无需等待页面确认 */ }
     }
   }
@@ -566,6 +583,7 @@ export class DoubaoCdpClient implements DoubaoClient {
   }
   disconnect(error = new Error("豆包 CDP 已断开")): void {
     this.layoutReadyUntil = 0;
+    if (this.transport) { this.transport.disconnect(error); return; }
     const socket = this.socket;
     this.socket = undefined;
     for (const pending of this.pending.values()) pending.reject(error);
@@ -730,7 +748,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
     const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
     if (requestSignal.aborted) throw new Error("请求已取消");
-    await this.connect();
+    await this.connect(requestSignal);
     if (requestSignal.aborted) throw new Error("请求已取消");
     const target = conversationId ?? this.conversationId;
     const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
@@ -760,14 +778,9 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (this.connected()) {
         try { this.disconnect(); } catch { /* 旧连接关闭失败时继续重新发现页面 */ }
       }
-      try { await this.connect(); }
+      try { await this.connect(this.closeController.signal, true); }
       catch (cause) {
-        if (!this.options.recoverCdp || !isRecoverableCdpError(cause)) throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", "恢复豆包 CDP（原任务结果未确认）", cause);
-        this.options.logger?.warn(`豆包 CDP ${this.options.port} 在读取原任务时拒绝连接，调用受控桌面恢复：${errorDetails(cause)}`);
-        try {
-          await this.options.recoverCdp();
-          if (!this.connected()) await this.connect();
-        } catch (recoveryError) { throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", "受控恢复豆包桌面进程后的 CDP 重连（原任务结果未确认）", recoveryError); }
+        throw new AgentOperationError("DOUBAO_RESULT_UNKNOWN", "恢复豆包 CDP（原任务结果未确认）", cause);
       }
       let restored: unknown;
       try { restored = await this.evaluate("window.__mab_doubao_request_id"); }
@@ -923,7 +936,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
-  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { const socket = this.socket; if (!socket || !this.connected()) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
+  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { if (this.transport) return this.transport.command(method, params, timeoutMs); const socket = this.socket; if (!socket || !this.connected()) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
   private async evaluate(expression: string, awaitPromise = false): Promise<unknown> { const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }); if (response.result?.exceptionDetails) throw new Error(`豆包页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`); return response.result?.result?.value; }
 }
 

@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { abortable } from "./agent";
+import { DesktopCdp, type DesktopCdpLog } from "./desktop-cdp";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import { recoverDesktop, retainDesktop, type DesktopRecoveryRequest, type DesktopRuntime } from "./plugins/desktop-runtime";
 
@@ -7,8 +8,9 @@ import { recoverDesktop, retainDesktop, type DesktopRecoveryRequest, type Deskto
 export class DesktopProcessManager {
   private readonly pending = new Map<string, Promise<unknown>>();
 
-  forPlugin(signal: AbortSignal, onProcess: (child: ManagedDesktopProcess | undefined) => void, onRecovered?: () => void): DesktopRuntime {
+  forPlugin(signal: AbortSignal, onProcess: (child: ManagedDesktopProcess | undefined) => void, onRecovered?: () => void, cdp?: { signal: AbortSignal; log: DesktopCdpLog }): DesktopRuntime {
     return {
+      createCdp: options => new DesktopCdp(options, cdp ? AbortSignal.any([signal, cdp.signal]) : signal, cdp?.log),
       supportsAsyncLaunch: true,
       recover: async request => {
         const result = await this.run(request, signal, onProcess);
@@ -25,7 +27,7 @@ export class DesktopProcessManager {
     const combined = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
     return this.exclusive(request.executable, combined, async () => {
       combined.throwIfAborted();
-      if (!request.forceRestart) {
+      if (!request.forceRestart || request.preserveOtherInstances) {
         try { const result = await abortable(request.connect(), combined); combined.throwIfAborted(); return result; }
         catch { combined.throwIfAborted(); }
       }

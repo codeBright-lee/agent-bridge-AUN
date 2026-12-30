@@ -3,6 +3,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 import { AgentOperationError } from "../src-ts/agent";
+import { DesktopProcessManager } from "../src-ts/desktop-process-manager";
 
 function page() {
   const state = { selected: "original" as string | undefined, messages: 2, clicks: 0 };
@@ -50,6 +51,59 @@ test("WorkBuddy 准备会话读取超时后重连并读取最新标识", async (
     assert.equal(fixture.page.clicks, 0);
     assert.ok(notices.some(message => /准备.*恢复|会话.*恢复/.test(message)));
   } finally { fixture.client.close(); }
+});
+
+test("WorkBuddy 经后台共享 CDP 连接重读会话并找回已执行的新建回执", async () => {
+  const fixture = page();
+  const sandbox = { document: fixture.document, location: { href: "https://workbuddy.test/" }, localStorage: { getItem() {}, setItem() {} } };
+  const lifecycle = new AbortController();
+  const host = new DesktopProcessManager().forPlugin(lifecycle.signal, () => {});
+  let connections = 0;
+  let readLost = false;
+  let createCommands = 0;
+  class Socket {
+    readyState: number = WebSocket.CONNECTING;
+    onopen?: () => void;
+    onclose?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor() {
+      connections++;
+      queueMicrotask(() => {
+        if (this.readyState !== WebSocket.CONNECTING) return;
+        this.readyState = WebSocket.OPEN;
+        this.onopen?.();
+      });
+    }
+    send(raw: string) {
+      const { id, params } = JSON.parse(raw);
+      const expression: string = params.expression;
+      const loseRead = !readLost && expression.includes("const conversations = globalThis.wb?.conversations");
+      const loseCreate = expression.includes("button.click()") && ++createCommands === 1;
+      const reply = (result: unknown) => this.onmessage?.({ data: JSON.stringify({ id, result }) });
+      void Promise.resolve().then(() => runInNewContext(expression, sandbox)).then(value => {
+        if (loseRead) { readLost = true; fixture.state.selected = "saved"; }
+        if (loseRead || loseCreate) this.close();
+        else reply({ result: { value } });
+      }, (error: Error) => reply({ exceptionDetails: { text: error.message } }));
+    }
+    close() { this.readyState = WebSocket.CLOSED; this.onclose?.(); }
+  }
+  const client = new WorkbuddyCdpClient({
+    port: 19229,
+    timeoutMs: 1000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "WorkBuddy", webSocketDebuggerUrl: "ws://127.0.0.1:19229/devtools/page/workbuddy" }])),
+    createCdp: options => host.createCdp!({ ...options, webSocket: () => new Socket() as unknown as WebSocket }),
+  });
+  try {
+    await client.connect();
+    assert.equal(await client.conversationId(), "saved");
+    assert.equal(connections, 2);
+    await client.createTask();
+    assert.equal(connections, 3);
+    assert.equal(createCommands, 1);
+    assert.equal(fixture.state.clicks, 1);
+    assert.equal(await client.conversationId(), undefined);
+  } finally { lifecycle.abort(); }
 });
 
 test("WorkBuddy 新建任务前的忙闲检查超时后重连并检查当前会话", async () => {

@@ -23,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.64", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.65", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -73,7 +73,7 @@ export class WorkbuddyPlugin {
       if (action === "recent" || action === "read") return work();
       return this.enqueue(async () => {
         context.signal.throwIfAborted();
-        if (!this.client?.connected()) await this.reconnect?.();
+        if (!this.client?.connected()) await this.reconnect?.(context.signal);
         context.signal.throwIfAborted();
         const previous = this.pendingAbilityTask;
         try { return await work(); }
@@ -107,6 +107,8 @@ export class WorkbuddyPlugin {
         if (!bindingId || !this.client?.respondInteraction || this.client.pendingInteractionSessionId?.() !== bindingId) throw new Error("原任务待确认状态未知或已失效，未发送消息");
         const owner = this.interactionOwners.get(value.sessionId);
         if (!owner || owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid || owner.interactionId !== value.interactionId) throw new Error("确认不属于原任务的认证调用者");
+        if (!this.client.connected()) await this.client.connect(context.signal, true);
+        context.signal.throwIfAborted();
         this.interactionOwners.delete(value.sessionId);
         const response = await this.client.respondInteraction(value, bindingId, context.onMessage, context.signal);
         if (response.interaction) this.interactionOwners.set(value.sessionId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
@@ -125,7 +127,7 @@ export class WorkbuddyPlugin {
   private collaborationCallbacks?: import("./collaboration-tools").WorkbuddyCollaborationCallbacks;
   private collaborationSuppression = 0;
   private process?: ManagedDesktopProcess;
-  private reconnect?: (automatic?: boolean) => Promise<void>;
+  private reconnect?: (signal?: AbortSignal) => Promise<void>;
   private recoveryWatch?: ReturnType<typeof startDesktopRecoveryWatch>;
   private cliPath?: string;
   private model?: string;
@@ -235,7 +237,9 @@ export class WorkbuddyPlugin {
       }
     }
     this.activeCdpPort = port;
-    this.client = this.options.client ?? new WorkbuddyCdpClient({ port });
+    this.client = this.options.client ?? new WorkbuddyCdpClient({ port, createCdp: context.desktop?.createCdp,
+      windowsExecutable: () => findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath),
+    });
     try { await this.connectOrStart(config, context.logger, port, context.dataDir, preferredPort, context.desktopStartup === "connect-only"); }
     catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
@@ -351,9 +355,10 @@ export class WorkbuddyPlugin {
   }
 
   async health(): Promise<PluginHealth> {
-    if (this.client?.connected()) return { status: "ready", details: { transport: "cdp", ...(this.activeCdpPort ? { port: this.activeCdpPort } : {}) } };
+    const details = { transport: this.transport, ...(this.activeCdpPort ? { port: this.activeCdpPort } : {}), ...(this.recoveryWatch ? { cdpHealth: { ...this.recoveryWatch.health } } : {}) };
+    if (this.client?.connected()) return { status: "ready", details: { ...details, transport: "cdp" } };
     if (this.transport !== "cdp" && this.cliPath && existsSync(this.cliPath)) return { status: "ready", details: { transport: "cli" } };
-    return { status: "failed", message: this.failure ?? "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接", details: { transport: this.transport } };
+    return { status: "failed", message: this.failure ?? "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接", details };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
@@ -584,7 +589,7 @@ export class WorkbuddyPlugin {
     const sessionId = request.sessionId?.trim();
     if (!sessionId) throw new Error("WorkBuddy 新会话缺少 sessionId");
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask) throw new Error("WorkBuddy 当前传输不支持新建会话");
-    if (!this.client.connected()) await this.reconnect?.();
+    if (!this.client.connected()) await this.reconnect?.(request.signal);
     if (!this.client.connected()) throw new Error("WorkBuddy CDP 未连接");
     return this.enqueue(async () => {
       if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
@@ -608,7 +613,7 @@ export class WorkbuddyPlugin {
       if (requestId && !usesCli) this.dailyPointsLogger?.info("WorkBuddy 开始检查任务 CDP", { ...trace, stage: "检查 CDP", connected: this.client?.connected() === true });
       if (!usesCli && !this.client?.connected()) {
         if (modelRequest) throw new Error("WorkBuddy CDP 已断开，模型请求不会启动或重启桌面");
-        await this.reconnect?.();
+        await this.reconnect?.(request.signal);
       }
       if (requestId && !usesCli) this.dailyPointsLogger?.info("WorkBuddy 任务 CDP 状态已确认", { ...trace, stage: "CDP 检查返回", connected: this.client?.connected() === true, durationMs: Date.now() - startedAt });
       stage = "核对 WorkBuddy 桌面布局";
@@ -845,16 +850,22 @@ export class WorkbuddyPlugin {
       return typeof (child as PromiseLike<ManagedDesktopProcess>)?.then === "function" ? (child as Promise<ManagedDesktopProcess>).then(observe) : observe(child as ManagedDesktopProcess);
     };
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
-    const connectOrLaunch = async (forceNewPort = false) => {
+    const connectOrLaunch = async (forceNewPort = false, requestSignal?: AbortSignal) => {
+      const signal = requestSignal && this.startupSignal ? AbortSignal.any([requestSignal, this.startupSignal]) : requestSignal ?? this.startupSignal;
+      signal?.throwIfAborted();
       let connectionAttempts = 0;
-      try { await this.client!.connect(); }
+      try { await this.client!.connect(signal); }
       catch (first) {
+        signal?.throwIfAborted();
         logger.warn("WorkBuddy CDP 初始连接失败，准备恢复桌面", { port: activePort, error: errorDetails(first) });
         if (config.autoStart === false || this.options.client) throw first;
+        if (this.pendingAbilityTask || this.client?.pendingInteractionSessionId?.()) throw first;
+        if (this.desktop?.createCdp && !isDesktopCdpUnavailable(first)) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
         try {
           await recoverDesktopForPlugin(this.desktop, {
             executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process,
+            ...(this.desktop?.createCdp ? { preserveOtherInstances: true } : {}),
             args: port => [`--remote-debugging-port=${port}`],
             beforeLaunch: async port => {
               activePort = port;
@@ -869,31 +880,31 @@ export class WorkbuddyPlugin {
               logger.info(`使用 WorkBuddy 原有用户目录启动客户端，等待 CDP ${port}`);
             },
             connect: async () => {
-              try { return await this.client!.connect(); }
+              try { return await this.client!.connect(signal); }
               catch (error) {
                 connectionAttempts++;
                 if (connectionAttempts === 1) logger.warn("WorkBuddy CDP 连接尝试失败", { port: activePort, error: errorDetails(error) });
                 throw error;
               }
             }, timeoutMs, launch,
-            onProcess: child => { this.process = child; }, signal: this.startupSignal,
+            onProcess: child => { this.process = child; }, signal,
           });
         } catch (error) {
           logger.error("WorkBuddy 桌面恢复失败", { executable, port: activePort, connectionAttempts, error: errorDetails(error) });
           throw error;
         }
       }
-      if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await (this.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
+      if (!this.desktop?.createCdp && process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await (this.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
     };
-    this.reconnect = async (automatic = false) => {
-      try { await this.client!.connect(); }
+    this.reconnect = async signal => {
+      try { await this.client!.connect(signal); }
       catch (error) {
         // 页面或协议错误不得触碰桌面进程。
-        if (automatic ? !isDesktopCdpUnavailable(error) : !errorHasCode(error, "ECONNREFUSED")) throw error;
-        await connectOrLaunch(process.platform === "win32");
+        if (this.desktop?.createCdp ? !isDesktopCdpUnavailable(error) : !errorHasCode(error, "ECONNREFUSED")) throw error;
+        await connectOrLaunch(process.platform === "win32", signal);
       }
     };
-    if (connectOnly) await this.client!.connect();
+    if (connectOnly) await this.client!.connect(this.startupSignal);
     else await connectOrLaunch();
   }
 }

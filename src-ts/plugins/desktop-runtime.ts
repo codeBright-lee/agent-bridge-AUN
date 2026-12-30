@@ -1,6 +1,7 @@
-import { assertWindowsDesktopInteractiveAvailable, errorHasCode, launchManagedAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
+import { assertWindowsDesktopInteractiveAvailable, errorHasCode, isWindowsExecutableRunning, launchManagedAndWait, launchWindowsDesktopInteractive, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./desktop-launch";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../desktop-cdp";
 
 export interface DesktopRecoveryRequest<T> {
   executable: string;
@@ -8,6 +9,8 @@ export interface DesktopRecoveryRequest<T> {
   forceNewPort?: boolean;
   /** 沙盒修复等明确要求重启的操作，不复用排队期间恢复的连接。 */
   forceRestart?: boolean;
+  /** 仅在确认无冲突实例时拉起，不结束任何已存在的进程。 */
+  preserveOtherInstances?: true;
   ownedProcess?: ManagedDesktopProcess;
   args(port: number): string[];
   beforeLaunch?(port: number): Promise<void> | void;
@@ -18,6 +21,7 @@ export interface DesktopRecoveryRequest<T> {
   signal?: AbortSignal;
 }
 export interface DesktopRuntime {
+  createCdp?(options: DesktopCdpOptions): DesktopCdpConnection;
   /** 当前宿主能正确等待异步交互会话启动回执。旧宿主缺少此能力。 */
   supportsAsyncLaunch?: true;
   recover<T>(request: DesktopRecoveryRequest<T>): Promise<T>;
@@ -79,19 +83,33 @@ export async function recoverDesktop<T>(request: DesktopRecoveryRequest<T>): Pro
   const { signal } = request;
   signal?.throwIfAborted();
   if (process.platform === "win32") assertWindowsDesktopInteractiveAvailable();
-  if (request.ownedProcess) {
+  if (request.preserveOtherInstances && process.platform !== "win32") throw new Error("当前平台无法确认桌面实例归属，已跳过自动启动");
+  if (!request.preserveOtherInstances && request.ownedProcess) {
     await terminateOwnedProcess(request.ownedProcess);
     request.onProcess(undefined);
   }
   signal?.throwIfAborted();
   let port: number;
-  try { port = await prepareDesktopPort(request.executable, request.preferredPort, process.platform, terminateWindowsDesktop, request.forceNewPort); }
-  catch (cause) { throw new Error(`桌面恢复前清理旧实例或分配端口失败：${cause instanceof Error ? cause.message : String(cause)}`, { cause }); }
+  if (request.preserveOtherInstances) {
+    await assertNoDesktopConflict(request.executable, signal);
+    port = await selectDesktopPort(request.preferredPort, request.forceNewPort);
+  } else {
+    try { port = await prepareDesktopPort(request.executable, request.preferredPort, process.platform, terminateWindowsDesktop, request.forceNewPort); }
+    catch (cause) { throw new Error(`桌面恢复前清理旧实例或分配端口失败：${cause instanceof Error ? cause.message : String(cause)}`, { cause }); }
+  }
   signal?.throwIfAborted();
   await request.beforeLaunch?.(port);
   signal?.throwIfAborted();
+  if (request.preserveOtherInstances) await assertNoDesktopConflict(request.executable, signal);
   const launch = request.launch ?? (process.platform === "win32" ? (file: string, args: string[], signal?: AbortSignal) => launchWindowsDesktopInteractive(file, args, {}, [], signal) : undefined);
   return launchManagedAndWait(request.executable, request.args(port), request.connect, request.timeoutMs, request.onProcess, launch, signal);
+}
+
+async function assertNoDesktopConflict(executable: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  const running = await isWindowsExecutableRunning(executable);
+  signal?.throwIfAborted();
+  if (running) throw new Error("已保留已运行的桌面实例，未自动重启，请检查该实例的 CDP 状态");
 }
 
 /** Windows 插件按自身版本恢复，避免旧宿主把异步启动回执当作 ChildProcess。 */

@@ -591,7 +591,7 @@ export class PluginManager {
           loaded.layoutRepairPending = true;
           // 空闲恢复没有业务任务收尾；异步采集，恢复调用本身不等待插件锁。
           if (loaded.instance === instance) void this.repairDesktopLayout(loaded, layoutRepairSignal);
-        }),
+        }, { signal: abilityContext.signal, log: (stage, fields) => pluginLogger.info("后台桌面 CDP", { stage, ...fields }) }),
         ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
         ...(desktopCollaboration ? { desktopCollaboration } : {}),
         ...(id === "aun" ? { desktopLayoutPublication: this.desktopLayouts.publicationHost } : {}),

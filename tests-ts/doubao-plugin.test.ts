@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fsPromises = require("node:fs/promises");
 import * as doubao from "../src-ts/plugins/doubao/cdp-client";
+import { DesktopProcessManager } from "../src-ts/desktop-process-manager";
 import { DoubaoPlugin, clearDoubaoSandboxRuntime } from "../src-ts/plugins/doubao";
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
 import { layoutMaintenanceUnresolved, parseLayoutMaintenanceReply } from "../src-ts/plugins/doubao/layout-maintenance";
@@ -735,7 +736,7 @@ for (const recoveredState of ["已完成", "有新进度", "无新进度", "仍�
   });
 }
 
-test("豆包任务执行中 CDP 连接超时时恢复桌面并读取原任务，不重复提交", async () => {
+test("豆包任务执行中 CDP 连接超时且原端点不可达时不重启或重复提交", async () => {
   const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000, recoverCdp: async () => { recoveries++; connected = true; } } as any) as any;
   let connected = false, connections = 0, recoveries = 0, disconnected = false, submissions = 0;
   let requestId = "";
@@ -751,8 +752,8 @@ test("豆包任务执行中 CDP 连接超时时恢复桌面并读取原任务，
     if (expression === "window.__mab_doubao_request_id") return requestId;
     if (expression === "window.__mab_doubao_result") return JSON.stringify({ ok: true, reply: "恢复后的原任务回复", conversationId: "123" });
   };
-  assert.equal((await client.complete("执行中的任务")).text, "恢复后的原任务回复");
-  assert.equal(recoveries, 1);
+  await assert.rejects(client.complete("执行中的任务"), (error: any) => error.code === "DOUBAO_RESULT_UNKNOWN");
+  assert.equal(recoveries, 0);
   assert.equal(submissions, 1);
 });
 
@@ -763,6 +764,8 @@ test("豆包 CDP 命令超时但旧 socket 仍打开时重建连接并继续读�
   let submissions = 0;
   let requestId = "";
   class TestWebSocket {
+    static readonly OPEN = 1;
+    static readonly CLOSING = 2;
     readyState = 0;
     onopen?: () => void;
     onclose?: () => void;
@@ -786,9 +789,13 @@ test("豆包 CDP 命令超时但旧 socket 仍打开时重建连接并继续读�
     close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.(); }
   }
   globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
-  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 2_500, fetchImpl: async () => new Response(JSON.stringify([
-    { type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: `ws://page-${++discoveries}` },
-  ])) });
+  const desktop = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 2_500, createCdp: desktop.createCdp, fetchImpl: async () => {
+    discoveries++;
+    return new Response(JSON.stringify([
+      { type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: "ws://127.0.0.1:9227/devtools/page/same" },
+    ]));
+  } });
   const cdp = (client as any).cdp.bind(client);
   (client as any).cdp = (method: string, params: Record<string, unknown>, timeoutMs = 50) => cdp(method, params, timeoutMs);
   try {

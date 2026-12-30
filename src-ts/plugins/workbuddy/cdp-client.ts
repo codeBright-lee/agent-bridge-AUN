@@ -8,6 +8,7 @@ import type { WorkbuddyHistorySnapshot } from "./session-history";
 import type { LayoutIdentity, LayoutOperation, LayoutProfile, LayoutProbe } from "../../desktop-layouts/profile";
 import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
 import { WorkbuddyCollaborationTools, type WorkbuddyCollaborationCallbacks } from "./collaboration-tools";
+import type { DesktopCdpConnection, DesktopCdpOptions } from "../../desktop-cdp";
 function sleep(ms: number): Promise<void> { return new Promise((resolve) => setTimeout(resolve, ms)); }
 import { isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
@@ -62,7 +63,7 @@ export interface WorkbuddyClient {
   captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
   setLayoutProfile?(profile?: LayoutProfile): void;
-  connect(): Promise<void>;
+  connect(signal?: AbortSignal, sameTarget?: true): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>;
   readonly attachmentInput?: boolean;
@@ -83,7 +84,7 @@ export interface WorkbuddyClient {
   createCollaborationTask?(name?: string, request?: PreparationRequest): Promise<string>;
   claimDailyPoints?(): Promise<{ clicked: string[]; skipped: number }>;
 }
-export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
+export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection; windowsExecutable?: DesktopCdpOptions["windowsExecutable"]; }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
 const taskMessageSelector = '.cr-agent[data-message-id],.cr-self-message[data-user-message-id]';
@@ -255,14 +256,26 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   private replyDeadline?: number;
   private collaboration?: WorkbuddyCollaborationTools;
   private collaborationCallbacks?: WorkbuddyCollaborationCallbacks;
+  private readonly transport?: DesktopCdpConnection;
+  private transportReady = false;
+  private initialization?: Promise<void>;
   private port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch;
-  constructor(options: WorkbuddyCdpOptions = {}) { this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229"); this.timeoutMs = options.timeoutMs ?? 30_000; this.fetchImpl = options.fetchImpl ?? fetch; }
-  setPort(port: number): void { this.port = port; }
-  connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+  constructor(options: WorkbuddyCdpOptions = {}) {
+    this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229");
+    this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.transport = options.createCdp?.({ label: "WorkBuddy", port: this.port, fetchImpl: options.fetchImpl, windowsExecutable: options.windowsExecutable,
+      select: targets => targets.find(target => target.type === "page" && /workbuddy/i.test(`${target.title} ${target.url}`)),
+      onEvent: (method, params) => this.cdpEvent(method, params),
+      onDisconnect: () => this.clearConnectionState(),
+    });
+  }
+  setPort(port: number): void { this.transport?.setPort(port); this.port = port; }
+  connected(): boolean { return this.transport ? this.transportReady && this.transport.connected() : this.socket?.readyState === WebSocket.OPEN; }
   async healthCheck(): Promise<void> {
     if (!this.connected()) throw new WorkbuddyCdpTransportError(`WorkBuddy CDP 未连接（端口 ${this.port}）`);
-    const ready = await this.evaluate("document.readyState !== 'loading'");
-    if (ready !== true) throw new Error("WorkBuddy 页面尚未就绪");
+    const response = await this.cdp("Runtime.evaluate", { expression: "document.readyState !== 'loading'", returnByValue: true });
+    if (response.result?.result?.value !== true) throw new Error("WorkBuddy 页面尚未就绪");
   }
   pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.sessionId; }
   collaborationAvailable(): boolean { return this.collaboration?.available() ?? false; }
@@ -273,16 +286,17 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   private async initializeCollaboration(): Promise<void> {
     if (!this.collaborationCallbacks) return;
-    this.collaboration = new WorkbuddyCollaborationTools((method, params) => this.cdp(method, params), this.collaborationCallbacks);
-    try { await this.collaboration.start(); }
+    const collaboration = this.collaboration = new WorkbuddyCollaborationTools((method, params) => this.cdp(method, params), this.collaborationCallbacks);
+    try { await collaboration.start(); }
     catch {
-      try { await this.collaboration.stop(); } catch { this.collaboration.disconnected(); }
-      this.collaboration = undefined;
+      try { if (this.collaboration === collaboration) await collaboration.stop(); }
+      catch { collaboration.disconnected(); }
+      if (this.collaboration === collaboration) this.collaboration = undefined;
     }
   }
   async conversationId(request?: PreparationRequest): Promise<string | undefined> {
     return this.preparing("读取 WorkBuddy 会话标识", request, async recovery => {
-      const value = await this.evaluate(currentConversationIdScript, recovery);
+      const value = await this.evaluate(currentConversationIdScript, recovery, true);
       return typeof value === "string" && value.trim() ? value : undefined;
     });
   }
@@ -336,11 +350,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     })()`;
     let clicked = await this.evaluate(activateOrExpand, recovery, false);
     if (clicked === "expanded") {
-      await this.waitFor(`([...document.querySelectorAll('[data-conversation-id]')].some(item => item.getAttribute('data-conversation-id') === ${JSON.stringify(id)}))`, `WorkBuddy 展开任务列表后未找到会话 ${id}；原会话绑定已保留`, recovery);
+      await this.waitFor(`([...document.querySelectorAll('[data-conversation-id]')].some(item => item.getAttribute('data-conversation-id') === ${JSON.stringify(id)}))`, `WorkBuddy 展开任务列表后未找到会话 ${id}；原会话绑定已保留`, recovery, true);
       clicked = await this.evaluate(activateOrExpand, recovery, false);
     }
     if (clicked !== true) throw new Error(`WorkBuddy 未找到会话 ${id}`);
-    await this.waitFor(this.layoutConversationMatches(id), "WorkBuddy 原会话切换未完成", recovery);
+    await this.waitFor(this.layoutConversationMatches(id), "WorkBuddy 原会话切换未完成", recovery, true);
     });
   }
   async readHistorySnapshot(): Promise<WorkbuddyHistorySnapshot> {
@@ -377,7 +391,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
       generating: ${generatingReplyScript},
       draft: Boolean(${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)}))),
-    }))()`, recovery) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
+    }))()`, recovery, true) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
     const messageId = pending?.messageId ?? pending?.continuationMessageId;
     if (pending && messageId && state.conversationId && !state.waiting && !state.generating
       && (!pending.snapshot || pending.snapshot.sessionId === state.conversationId)) {
@@ -386,14 +400,38 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         if (current !== ${JSON.stringify(state.conversationId)}) return false;
         const message = [...document.querySelectorAll('.cr-agent[data-message-id]')].find(item => item.getAttribute('data-message-id') === ${JSON.stringify(messageId)});
         return Boolean(message?.querySelector('[data-testid="conversation-finished-footer"]'));
-      })()`, recovery);
+      })()`, recovery, true);
       // 用户可直接在桌面完成确认；只凭原会话原消息的完成标记释放旧快照。
       if (finished === true && this.pendingInteraction === pending) this.pendingInteraction = undefined;
     }
     return state;
   }
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal, sameTarget?: true): Promise<void> {
+    signal?.throwIfAborted();
     if (this.connected()) return;
+    if (this.transport) {
+      await this.transport.connect({ timeoutMs: this.commandTimeout(), signal, sameTarget });
+      if (this.transportReady) return;
+      if (!this.initialization) {
+        const initialization: Promise<void> = Promise.resolve().then(async () => {
+          try {
+            await this.evaluate(chineseLocaleScript);
+            if (this.initialization !== initialization || !this.transport!.connected()) throw new WorkbuddyCdpTransportError("WorkBuddy CDP 初始化期间连接已变更");
+            await this.initializeCollaboration();
+            if (this.initialization !== initialization || !this.transport!.connected()) throw new WorkbuddyCdpTransportError("WorkBuddy CDP 初始化期间连接已变更");
+            this.layoutReadyUntil = Date.now() + this.commandTimeout();
+            this.transportReady = true;
+          } catch (error) {
+            if (this.initialization === initialization) this.close();
+            throw error;
+          }
+        });
+        this.initialization = initialization;
+      }
+      await this.initialization;
+      signal?.throwIfAborted();
+      return;
+    }
     this.close();
     let response: Response;
     try { response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, { signal: AbortSignal.timeout(this.commandTimeout()) }); }
@@ -418,9 +456,15 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       this.layoutReadyUntil = Date.now() + this.commandTimeout();
     } catch (error) { this.close(); throw error; }
   }
-  close(): void {
+  private clearConnectionState(): void {
     this.layoutReadyUntil = 0;
+    this.transportReady = false;
+    this.initialization = undefined;
     this.collaboration?.disconnected(); this.collaboration = undefined;
+  }
+  close(): void {
+    this.clearConnectionState();
+    if (this.transport) { this.transport.disconnect(); return; }
     const socket = this.socket;
     this.socket = undefined;
     for (const pending of this.pending.values()) pending.reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP 已关闭（端口 ${this.port}）`));
@@ -448,7 +492,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (typeof globalThis.wb?.navigation?.goto !== 'function') throw new Error('WorkBuddy 原生会话导航接口不可用，未发送消息');
       await globalThis.wb.navigation.goto(${JSON.stringify(`/conversation/${encodeURIComponent(conversationId)}`)});
     })()`, recovery, false);
-    await this.waitFor(`globalThis.wb?.conversations?.currentId === ${JSON.stringify(conversationId)} && ${this.layoutConversationMatches(conversationId)}`, "WorkBuddy 新协作会话与输入框身份尚未同步", recovery);
+    await this.waitFor(`globalThis.wb?.conversations?.currentId === ${JSON.stringify(conversationId)} && ${this.layoutConversationMatches(conversationId)}`, "WorkBuddy 新协作会话与输入框身份尚未同步", recovery, true);
     if (await this.conversationId(request) !== conversationId) throw new Error("WorkBuddy 新协作会话激活身份校验失败");
     return conversationId;
   }
@@ -456,14 +500,14 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     return this.preparing("新建并校验 WorkBuddy 会话", request, async recovery => {
     this.recentlyCreatedConversationId = undefined;
     const snapshot = `(() => { const selected = [...document.querySelectorAll('[data-conversation-id]')].find((item) => String(item.className).includes('_selected_')); const editor = document.querySelector(${JSON.stringify(this.layoutEditorSelector)}); const text = ${editorTextFunction}(editor); return { url: location.href, conversationId: selected?.getAttribute('data-conversation-id') ?? null, selected: Boolean(selected), messages: document.querySelectorAll('.cr-agent[data-message-id]').length, editor: text, home: Boolean(editor?.querySelector('[data-slate-placeholder="true"]')) }; })()`;
-    const before = await this.evaluate(`(() => { const state = ${snapshot}; const loginRequired = [...document.querySelectorAll('a,button,[role="button"]')].some(item => /^(?:登录|立即登录|sign in)$/i.test(item.textContent?.trim() ?? '')); return { ...state, loginRequired }; })()`, recovery) as { url: string; conversationId: string | null; messages: number; editor: string | null; selected: boolean; home: boolean; loginRequired: boolean };
+    const before = await this.evaluate(`(() => { const state = ${snapshot}; const loginRequired = [...document.querySelectorAll('a,button,[role="button"]')].some(item => /^(?:登录|立即登录|sign in)$/i.test(item.textContent?.trim() ?? '')); return { ...state, loginRequired }; })()`, recovery, true) as { url: string; conversationId: string | null; messages: number; editor: string | null; selected: boolean; home: boolean; loginRequired: boolean };
     if (before.loginRequired) throw new Error("WorkBuddy 尚未登录，请先在桌面端登录后重试");
     try {
       await this.waitFor(`(() => { const button = [...document.querySelectorAll('button,[role="button"],[role="tab"]')].find(item => { const label = [item.innerText, item.textContent, item.getAttribute('aria-label'), item.getAttribute('title'), item.getAttribute('data-testid')].filter(Boolean).map(value => String(value).normalize('NFKC').replace(/\\s+/g, ' ').trim().toLowerCase()); return label.some(value => /^(?:新建任务|新建会话|新建对话|开始新任务|new (?:task|chat|conversation))$/.test(value)) && (!item.getClientRects || item.getClientRects().length > 0); }); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`, "WorkBuddy 新建任务入口未找到或不可用", recovery, false);
       // WorkBuddy 首页不分配任务 ID；此时根据消息和选中任务核验首页，输入正文不影响新建。
-      const created = await this.waitFor(`(() => { const state = ${snapshot}; const blank = state.editor !== null && state.messages === 0; const clearedToUnselected = ${before.selected} && !state.selected && state.messages < ${before.messages}; const valid = blank && ((state.conversationId && state.conversationId !== ${JSON.stringify(before.conversationId)}) || state.url !== ${JSON.stringify(before.url)} || (!state.selected && (state.home || ${before.messages} === 0) && ${this.layoutConversationMatches(null)}) || clearedToUnselected); return valid && { conversationId: state.conversationId }; })()`, "WorkBuddy 新任务状态校验失败", recovery) as { conversationId?: string | null };
+      const created = await this.waitFor(`(() => { const state = ${snapshot}; const blank = state.editor !== null && state.messages === 0; const clearedToUnselected = ${before.selected} && !state.selected && state.messages < ${before.messages}; const valid = blank && ((state.conversationId && state.conversationId !== ${JSON.stringify(before.conversationId)}) || state.url !== ${JSON.stringify(before.url)} || (!state.selected && (state.home || ${before.messages} === 0) && ${this.layoutConversationMatches(null)}) || clearedToUnselected); return valid && { conversationId: state.conversationId }; })()`, "WorkBuddy 新任务状态校验失败", recovery, true) as { conversationId?: string | null };
       if (created?.conversationId) {
-        await this.waitFor(this.layoutConversationMatches(created.conversationId), "WorkBuddy 新会话输入组件未就绪", recovery);
+        await this.waitFor(this.layoutConversationMatches(created.conversationId), "WorkBuddy 新会话输入组件未就绪", recovery, true);
         this.recentlyCreatedConversationId = created.conversationId;
       }
     } catch (error) {
@@ -782,7 +826,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             recoveryAttempts++;
             try {
               this.close();
-              await this.connect();
+              if (this.transport) await this.transport.connect({ timeoutMs: this.commandTimeout(), sameTarget: true });
+              else await this.connect();
               if (!originalConversationId) throw new Error("重连后无法确认原任务（原会话 未知）；未切换任务");
               if (await this.conversationState(originalConversationId) === "mismatch") throw new Error("重连后桌面会话与原任务不一致；未切换任务");
               recovered = true;
@@ -1230,7 +1275,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     if (recovery.attempts) await request?.onMessage?.(`WorkBuddy 会话准备的 CDP 已恢复（端口 ${this.port}），已重新校验页面；未重复发送任务。`);
     return result;
   }
-  private async waitFor(expression: string, message: string, recovery?: PreparationRecovery, replaySafe = true): Promise<unknown> {
+  private async waitFor(expression: string, message: string, recovery?: PreparationRecovery, replaySafe = false): Promise<unknown> {
     const deadline = Date.now() + this.timeoutMs;
     do {
       const value = await this.evaluate(expression, recovery, replaySafe);
@@ -1244,14 +1289,25 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     let message: { id?: number; method?: string; params?: unknown };
     try { message = JSON.parse(raw); } catch { return; }
     if (message.id === undefined) {
-      if (message.method) void this.collaboration?.event(message.method, message.params).catch(() => this.collaboration?.disconnected());
+      if (message.method) this.cdpEvent(message.method, message.params);
       return;
     }
     const pending = this.pending.get(message.id); if (!pending) return;
     this.pending.delete(message.id); pending.resolve(message);
   }
+  private cdpEvent(method: string, params: unknown): void {
+    const collaboration = this.collaboration;
+    if (collaboration) void collaboration.event(method, params).catch(() => collaboration.disconnected());
+  }
   private commandTimeout(): number { return Math.max(1, Math.min(this.timeoutMs, (this.replyDeadline ?? Infinity) - Date.now())); }
-  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.commandTimeout()): Promise<any> {
+  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.commandTimeout(), signal?: AbortSignal): Promise<any> {
+    if (this.transport) {
+      try { return await this.transport.command(method, params, timeoutMs, signal); }
+      catch (cause) {
+        signal?.throwIfAborted();
+        throw new WorkbuddyCdpTransportError(errorDetails(cause), { cause });
+      }
+    }
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) throw new WorkbuddyCdpTransportError(`WorkBuddy CDP 尚未连接（端口 ${this.port}，方法 ${method}）`);
     const id = ++this.sequence;
@@ -1263,7 +1319,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       catch (error) { cleanup(); reject(new WorkbuddyCdpTransportError(`WorkBuddy CDP ${method} 发送失败（端口 ${this.port}）：${errorDetails(error)}`, { cause: error })); }
     });
   }
-  private async evaluate(expression: string, recovery?: PreparationRecovery, replaySafe = true, timeoutMs?: number): Promise<unknown> {
+  private async evaluate(expression: string, recovery?: PreparationRecovery, replaySafe = false, timeoutMs?: number): Promise<unknown> {
     const slot = `__agentBridgeEvaluation_${randomUUID().replaceAll("-", "")}`;
     let failure: unknown;
     try {
@@ -1274,7 +1330,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       for (;;) {
         recovery?.request?.signal?.throwIfAborted();
         try {
-          response = await this.cdp("Runtime.evaluate", { expression: pendingExpression, returnByValue: true, awaitPromise: true }, timeoutMs);
+          response = await this.cdp("Runtime.evaluate", { expression: pendingExpression, returnByValue: true, awaitPromise: true }, timeoutMs, recovery?.request?.signal);
           break;
         } catch (error) {
           if (!recovery || !(error instanceof WorkbuddyCdpTransportError)) throw error;
@@ -1286,7 +1342,12 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             recovery.request?.signal?.throwIfAborted();
             recovery.attempts++;
             this.close();
-            try { await this.connect(); connected = true; break; }
+            try {
+              if (this.transport && !replaySafe) await this.transport.connect({ timeoutMs: this.commandTimeout(), signal: recovery.request?.signal, sameTarget: true });
+              else await this.connect(recovery.request?.signal);
+              connected = true;
+              break;
+            }
             catch (failure) { lastFailure = failure as Error; }
           }
           recovery.request?.signal?.throwIfAborted();

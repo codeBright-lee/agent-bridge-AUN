@@ -37,6 +37,7 @@ test("已连接桌面不重启，明确沙盒修复才强制重启", async t => 
   const recover = t.mock.method(runtime, "recoverDesktop", async () => "新连接");
   const options = { ...request(), connect: async () => "旧连接" };
   assert.equal(await host.recover(options), "旧连接");
+  assert.equal(await host.recover({ ...options, forceRestart: true, preserveOtherInstances: true }), "旧连接");
   assert.equal(await host.recover({ ...options, forceRestart: true }), "新连接");
   assert.equal(recover.mock.callCount(), 1);
 });
@@ -127,4 +128,55 @@ test("后台桌面恢复成功后通知公共布局策略，失败或取消不�
   controller.abort();
   await assert.rejects(host.recover(request()));
   assert.equal(notifications, 1);
+});
+
+test("保留实例的恢复在已运行或进程归属无法确认时不终止、不启动", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  let running = true;
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  const terminateOwned = t.mock.method(desktop, "terminateOwnedProcess", async () => {});
+  const legacyCleanup = t.mock.method(desktop, "prepareDesktopPort", async () => 19399);
+  const launch = t.mock.method(desktop, "launchManagedAndWait", async () => "不应启动");
+  t.mock.method(desktop, "assertWindowsDesktopInteractiveAvailable", () => {});
+  t.mock.method(desktop, "isWindowsExecutableRunning", async () => {
+    if (!running) throw new Error("无法确认进程归属");
+    return true;
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const options = { ...request(), preserveOtherInstances: true as const, forceRestart: true };
+    await assert.rejects(host.recover({ ...options, ownedProcess: { pid: 456, exitCode: null, signalCode: null, unref() {} } }), /保留已运行的桌面实例/);
+    await assert.rejects(host.recover(options), /保留已运行的桌面实例/);
+    running = false;
+    await assert.rejects(host.recover(options), /无法确认进程归属/);
+    assert.equal(terminateOwned.mock.callCount(), 0);
+    assert.equal(legacyCleanup.mock.callCount(), 0);
+    assert.equal(launch.mock.callCount(), 0);
+  } finally { Object.defineProperty(process, "platform", platform); }
+});
+
+test("保留实例的恢复等待期间再次核验进程，并在取消后停止启动", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const controller = new AbortController();
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  let running = false;
+  let probes = 0;
+  const selectPort = t.mock.method(desktop, "selectDesktopPort", async () => 19399);
+  const launch = t.mock.method(desktop, "launchManagedAndWait", async (_file: string, args: string[]) => {
+    assert.deepEqual(args, ["--remote-debugging-port=19399"]);
+    return "已启动";
+  });
+  t.mock.method(desktop, "assertWindowsDesktopInteractiveAvailable", () => {});
+  t.mock.method(desktop, "isWindowsExecutableRunning", async () => { probes++; return running; });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const options = { ...request(), preserveOtherInstances: true as const };
+    assert.equal(await host.recover(options), "已启动");
+    assert.equal(probes, 2);
+    await assert.rejects(host.recover({ ...options, beforeLaunch: () => { running = true; } }), /保留已运行的桌面实例/);
+    running = false;
+    await assert.rejects(host.recover({ ...options, signal: controller.signal, beforeLaunch: () => controller.abort(new Error("已取消恢复")) }), /已取消恢复/);
+    assert.equal(selectPort.mock.callCount(), 3);
+    assert.equal(launch.mock.callCount(), 1);
+  } finally { Object.defineProperty(process, "platform", platform); }
 });
