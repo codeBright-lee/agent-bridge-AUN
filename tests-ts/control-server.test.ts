@@ -92,6 +92,20 @@ test("后台只接受本机关闭请求并交给守护进程做正常收尾", as
   } finally { await server.stop(); }
 });
 
+test("升级关闭请求交给保留桌面会话的收尾流程，远端不能触发", async () => {
+  const calls: boolean[] = [];
+  const server = new ControlServer({ manager: {} as any, shutdown: preserveDesktop => { calls.push(preserveDesktop); } });
+  const response = () => ({ statusCode: 0, setHeader() {}, end() {} });
+  const request = { method: "POST", url: "/api/shutdown-for-update", headers: {}, socket: { remoteAddress: "127.0.0.1" } };
+  const local = response(), remote = response();
+  await (server as any).handle(request, local);
+  await (server as any).handle({ ...request, socket: { remoteAddress: "192.0.2.1" } }, remote);
+  await new Promise<void>(done => setImmediate(done));
+  assert.equal(local.statusCode, 202);
+  assert.equal(remote.statusCode, 403);
+  assert.deepEqual(calls, [true]);
+});
+
 test("迁移请求交给后台排队，不关闭后台；远端不能触发", async () => {
   let requests = 0;
   const server = new ControlServer({ manager: {} as any, migrate: () => { requests++; } } as any);

@@ -8,7 +8,7 @@ import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 import { setManagementActor } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
 
-export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: () => void; migrate?: () => void; }
+export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: (preserveDesktop: boolean) => boolean | void; migrate?: () => void; }
 export interface ControlAddress { host: string; port: number; }
 export class ControlServer {
   private readonly server: Server;
@@ -97,11 +97,13 @@ export class ControlServer {
         setImmediate(this.options.migrate);
         return;
       }
-      if (method === "POST" && url.pathname === "/api/shutdown") {
+      if (method === "POST" && ["/api/shutdown", "/api/shutdown-for-update"].includes(url.pathname)) {
         if (!isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: "仅允许本机关闭后台" });
         if (!this.options.shutdown) return this.json(res, 503, { error: "后台未配置正常关闭流程" });
+        if (url.pathname === "/api/shutdown-for-update") {
+          if (this.options.shutdown(true) === false) return this.json(res, 409, { error: "后台仍在执行任务，请稍后重试升级" });
+        } else setImmediate(this.options.shutdown, false);
         this.json(res, 202, { ok: true });
-        setImmediate(this.options.shutdown);
         return;
       }
       if (method === "GET" && url.pathname === "/api/pair-code") {

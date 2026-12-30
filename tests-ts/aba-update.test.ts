@@ -55,10 +55,12 @@ test("统一更新尊重插件信任和策略，单个插件失败后继续下�
   const api = new BridgeApi(26107);
   const calls: string[] = [];
   const ids = ["external", "workbuddy", "doubao"];
+  let mode = "auto-install";
+  let workbuddyAutoUpdate = true;
   api.request = async (path, method) => {
     if (path === "/api/versions/check") return { versions: ids.map(id => ({ packageName: "agent-bridge-" + id, state: "update-available", latestVersion: "1.1.0" })) } as any;
-    if (path === "/api/update-policy") return { mode: "auto-install" } as any;
-    if (path === "/api/plugins") return { plugins: ids.map(id => ({ id, packageName: "agent-bridge-" + id, version: "1.0.0", status: "ready", managed: true, trusted: id !== "external", autoUpdate: true })) } as any;
+    if (path === "/api/update-policy") return { mode } as any;
+    if (path === "/api/plugins") return { plugins: ids.map(id => ({ id, packageName: "agent-bridge-" + id, version: "1.0.0", status: "ready", managed: true, trusted: id !== "external", autoUpdate: id !== "workbuddy" || workbuddyAutoUpdate })) } as any;
     if (path.startsWith("/api/logs")) return { logs: [] } as any;
     assert.equal(method, "POST");
     calls.push(path);
@@ -72,9 +74,16 @@ test("统一更新尊重插件信任和策略，单个插件失败后继续下�
   assert.deepEqual(calls, ["/api/plugins/workbuddy/update", "/api/plugins/doubao/update"]);
   assert.ok(steps.some(step => step.id === "plugin-update:external" && step.status === "skipped"));
   assert.ok(steps.some(step => step.id === "plugin-update:doubao" && step.status === "done"));
-  calls.length = 0;
-  await updatePlugins(api, progress, "workbuddy", { respectUpdatePolicy: true });
-  assert.deepEqual(calls, ["/api/plugins/workbuddy/update"]);
+  workbuddyAutoUpdate = false;
+  for (mode of ["auto-install", "manual", "download-only"]) {
+    calls.length = 0;
+    await updatePlugins(api, progress, "workbuddy", { respectUpdatePolicy: true });
+    assert.deepEqual(calls, ["/api/plugins/workbuddy/update"]);
+    calls.length = 0;
+    assert.equal((await updatePlugins(api, progress, "external", { respectUpdatePolicy: true })).length, 1);
+    assert.equal(steps.at(-1)?.status, "failed");
+    assert.deepEqual(calls, []);
+  }
 });
 
 test("桌面 npm 载荷修改后拒绝启动", async t => {

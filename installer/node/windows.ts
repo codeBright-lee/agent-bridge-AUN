@@ -197,24 +197,40 @@ export class WindowsBridge {
     await saveJson(pathsFile, { ...await readJson<any>(pathsFile, {}), node: this.context.node, cli: this.context.cli });
     this.log.write("aba 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
   }
-  async stop(removeTask = false, inspectTask?: boolean, preserveDesktop = false): Promise<void> {
+  async stop(removeTask = false, inspectTask?: boolean, preserveDesktop: boolean | "upgrade" = false): Promise<void> {
     this.log.step = "停止旧后台";
     const inspect = inspectTask ?? (await readJson<any>(join(this.context.user, "paths.json"), {})).autostart !== false;
     const currentTask = inspect ? await this.taskXml() : undefined;
     const legacyTask = inspect ? await this.taskXml("mab") : undefined;
     if (currentTask) this.assertTask(currentTask); if (legacyTask) this.assertTask(legacyTask, "mab");
     const processes = await this.processes();
-    await saveJson(this.controlFile(), { stopped: true, updatedAt: new Date().toISOString() });
     // 卸载时只结束已核验的后台进程；正常关闭接口会让自有桌面 Agent 一并退出。
-    const address = preserveDesktop ? undefined : await this.address();
-    if (address) {
+    const address = preserveDesktop === true ? undefined : await this.address();
+    let handoff = false;
+    if (address && preserveDesktop === "upgrade") {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/shutdown-for-update`, {
+        method: "POST", signal: AbortSignal.timeout(5000),
+      });
+      await response.body?.cancel();
+      handoff = response.status === 202;
+      if (!handoff && response.status !== 404) throw new Error(`后台拒绝升级交接（HTTP ${response.status}），请待当前任务结束后重试。`);
+    }
+    await saveJson(this.controlFile(), { stopped: true, updatedAt: new Date().toISOString() });
+    if (address && !preserveDesktop) {
       try { await new BridgeApi(address.port).request("/api/shutdown", "POST", undefined, 5000); }
       catch (error) { this.log.error(error); }
     }
     for (const old of processes) {
-      const deadline = Date.now() + (old.pid === address?.pid ? 30_000 : 0);
+      const gracefulWait = handoff ? 125_000 : preserveDesktop ? 0 : 30_000;
+      const deadline = Date.now() + (old.pid === address?.pid ? gracefulWait : 0);
       while (Date.now() < deadline && (await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await pause(300);
-      if ((await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await run(this.nativeHost, ["stop", String(old.pid), old.created, old.exe, old.command]);
+      if ((await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) {
+        if (handoff && old.pid === address?.pid) {
+          await rm(this.controlFile(), { force: true });
+          throw new Error("等待后台完成升级交接超时，已保留原后台与桌面会话。");
+        }
+        await run(this.nativeHost, ["stop", String(old.pid), old.created, old.exe, old.command]);
+      }
       this.log.write(`后台已停止：PID=${old.pid}；${old.cli}`);
     }
     if (removeTask) await this.changeTasks([

@@ -5,10 +5,42 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createServer } from "node:http";
 import { Journal, migrateLegacyStateDirectory, migrateLegacyUserConfig, paths, pause, readJson, run, saveJson } from "../installer/node/common";
 import { WindowsBridge, WindowsProcess } from "../installer/node/windows";
 
 const available = process.platform === "win32" && !!process.env.MAB_INSTALLER_NATIVE_HELPER;
+test("升级交接忙时保留原后台，接受后等待它正常退出", async t => {
+  const home = await mkdtemp(join(tmpdir(), "node-update-handoff-"));
+  const context = paths(join(home, "install"), { USERPROFILE: home, LOCALAPPDATA: home });
+  const backend = { pid: 123, port: 0, cli: context.cli, created: "1", exe: context.node, command: "" };
+  let running = true, accepted = false;
+  const server = createServer((req, res) => {
+    assert.equal(req.url, "/api/shutdown-for-update");
+    assert.equal(req.method, "POST");
+    res.writeHead(accepted ? 202 : 409).end();
+    if (accepted) running = false;
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  backend.port = (server.address() as { port: number }).port;
+  t.after(async () => {
+    await new Promise<void>(done => server.close(() => done()));
+    await rm(home, { recursive: true, force: true });
+  });
+  class FixtureBridge extends WindowsBridge {
+    async address() { return backend; }
+    async processes() { return running ? [backend] : []; }
+  }
+  const bridge = new FixtureBridge(context, new Journal(context));
+  await assert.rejects(bridge.stop(false, false, "upgrade"), /HTTP 409/);
+  assert.equal(running, true);
+  assert.equal(await bridge.backendStopped(), false);
+  accepted = true;
+  await bridge.stop(false, false, "upgrade");
+  assert.equal(running, false);
+  assert.equal(await bridge.backendStopped(), true);
+});
+
 test("安装器默认配置与后台状态都位于 .agent-bridge", async () => {
   const home = await mkdtemp(join(tmpdir(), "node-path-defaults-"));
   try {

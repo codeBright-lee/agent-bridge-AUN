@@ -98,9 +98,13 @@ async function runUpdate(context: Paths, options: AbaUpdateOptions, log: Journal
       // 只维护登记的实例，其他目录的后台进程保持原状。
       if ((await worker.processes()).some(item => !equalPath(item.cli, context.cli))) throw new Error("另一个安装目录的后台正在运行。");
       await api();
+      let replacing = false;
       const changed = await updateCoreAtStartup({
         packageRoot: resolve(context.cli, "../../.."), stateDir: context.state, lockHeld: true, strict: true,
-        stopDaemon: () => worker.stop(false, undefined, true),
+        stopDaemon: async () => {
+          await worker.stop(false, undefined, replacing ? true : "upgrade");
+          replacing = true;
+        },
         startDaemon: async () => { await worker.start(); },
         waitForHealth: async () => api().then(() => true, () => false),
         log: (level, message, fields) => log.write(`${level} ${message} ${JSON.stringify(fields ?? {})}`),

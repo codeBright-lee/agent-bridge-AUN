@@ -358,9 +358,12 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   }
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
   let shutdownRequested = false;
-  let requestShutdown = () => { shutdownRequested = true; };
+  let requestShutdown = (preserveDesktop = false): boolean | void => {
+    if (preserveDesktop) return false;
+    shutdownRequested = true;
+  };
   let requestMigration = () => { pendingDataMigration = true; };
-  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json"), shutdown: () => requestShutdown(), migrate: () => requestMigration() });
+  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json"), shutdown: preserveDesktop => requestShutdown(preserveDesktop), migrate: () => requestMigration() });
   const address = await server.start();
   try { manager.setControlUrl(controlUrl(address.host, address.port)); }
   catch { logger.warn("当前监听地址仅提供网络 API，插件动态 CLI 需要本机 loopback 或通配监听地址"); }
@@ -388,6 +391,7 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   let migrationChecking = false;
 
   let stopping = false;
+  let managementShutdownPending = false;
   let stopMigrationRetry = () => undefined as void;
   const shutdown = async (preserveDesktop = false) => {
     if (stopping) return;
@@ -420,11 +424,17 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   const onTerminate = () => { noteDaemonShutdown("收到 SIGTERM 停止信号"); void shutdown().finally(() => process.exit(0)); };
   process.once("SIGINT", onInterrupt);
   process.once("SIGTERM", onTerminate);
-  requestShutdown = () => {
-    noteDaemonShutdown("收到管理接口停止请求");
+  requestShutdown = (preserveDesktop = false) => {
+    if (stopping || managementShutdownPending || (preserveDesktop && !manager.beginDataMigration())) return false;
+    managementShutdownPending = true;
+    noteDaemonShutdown(preserveDesktop ? "收到后台升级交接请求" : "收到管理接口停止请求");
     void writeFile(resolve(stateDirectory(), "daemon-control.json"), JSON.stringify({ stopped: true, updatedAt: new Date().toISOString() }))
       .catch(error => logger.error("保存停止状态失败", { error: String(error) }))
-      .then(() => shutdown()).then(() => process.exit(0), error => { logger.error("停止后台失败", { error: String(error) }); process.exit(1); });
+      .then(() => shutdown(preserveDesktop)).then(() => process.exit(0), error => {
+        logger.error("停止后台失败", { error: String(error) });
+        managementShutdownPending = false;
+        if (!preserveDesktop) process.exit(1);
+      });
   };
   const scheduleMigration = () => {
     stopMigrationRetry();

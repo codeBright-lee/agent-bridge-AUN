@@ -186,7 +186,7 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
   options: { respectUpdatePolicy?: boolean } = {}): Promise<string[]> {
   const { versions } = await api.request<any>("/api/versions/check", "POST");
   const { plugins } = await api.request<any>("/api/plugins");
-  const policy = options.respectUpdatePolicy ? await api.request<any>("/api/update-policy") : { mode: "auto-install" };
+  const policy = options.respectUpdatePolicy && !onlyId ? await api.request<any>("/api/update-policy") : { mode: "auto-install" };
   const failures: string[] = [];
   const selectedPlugin = onlyId ? plugins.find((item: any) => item.id === onlyId) : undefined;
   if (onlyId && !selectedPlugin) {
@@ -206,8 +206,12 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
       const reason = plugin.managed !== true ? "此插件没有独立 npm 托管记录。"
         : !plugin.trusted ? "插件来源尚未受信任。"
         : policy.mode === "manual" ? "当前插件策略为手动更新。"
-        : policy.mode === "auto-install" && plugin.autoUpdate !== true ? "此插件未开启自动更新。" : undefined;
-      if (reason) { report("skipped", reason); continue; }
+        : !onlyId && policy.mode === "auto-install" && plugin.autoUpdate !== true ? "此插件未开启自动更新。" : undefined;
+      if (reason) {
+        if (onlyId) failures.push(`${plugin.id}：${reason}`);
+        report(onlyId ? "failed" : "skipped", reason);
+        continue;
+      }
     }
     if (!version) {
       if (onlyId || options.respectUpdatePolicy) { const detail = "版本检查结果中没有该插件，无法确认 npm latest。"; failures.push(`${plugin.id}：${detail}`); report("failed", detail, detail); }

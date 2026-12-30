@@ -58,7 +58,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 如果 26107 被旧的 aba 进程占用，可执行 `aba restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`aba stop` 只停止 daemon，
-`aba update` 和 ABWeb 的后台升级按钮使用相同规则：npmjs 的 `agent-bridge-aun@latest` 高于当前版本时升级，旧包名在同版本时也可迁移，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
+`aba update` 在已登记的 Windows 安装中维护后台、托管插件和桌面 EXE，保留已有身份和关联。通过 `--preview` 核对安装目标，通过 `--json` 查看逐项结果。失败项可用 `--retry <组件 ID>` 单独重试。ABWeb 的后台升级按钮沿用后台单包更新入口。后台更新读取 npmjs 的 `latest`，保留高于该版本的本机安装，并在健康检查失败时回滚。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自独立身份库，默认目录为 `~/.agent-bridge/aun`，可通过 `aun_path` 或 `AUN_HOME` 指定独立目录。当前配置使用默认路径时，旧默认目录 `~/agent-bridge/aun` 首次启动时迁入新位置并保留身份；旧配置指向 `.evolcore` 时不会搬动这份旧默认库。
 AUN 默认使用独立身份目录。升级后首次启动或运行 `aba migrate` 时，若旧配置指向 `.evolcore`，AUN 会按本工程的 `created_aids` 和旧版创建账本自动迁移本工程创建的 AID 子目录，恢复这些身份的现有关联；不会搬动或删除 EvolCore 根目录、共享数据或未列入本工程创建账本的身份。

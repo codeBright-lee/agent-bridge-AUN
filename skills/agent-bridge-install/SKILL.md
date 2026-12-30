@@ -40,9 +40,9 @@ npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npm
 npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba update
 ```
 
-更新命令定位并核验实际安装根，更新后台和符合当前信任与插件更新策略的插件，再请求桌面托盘检查桌面 EXE 的 npm latest。它保留 AID、Owner、关联和会话，不执行首次安装的身份创建，也不主动重启办公 Agent。报告逐项列出版本和结果，退出码 `2` 表示至少一项未完成。桌面应用可见或运行时不能完成更新时会保留当前版本并报告失败。
+更新命令定位并核验实际安装根，更新后台和符合当前信任与插件更新策略的插件，再核验桌面 EXE 与托盘运行状态。它保留 AID、Owner、关联和会话。支持升级交接的后台会在空闲时保留办公窗口并正常退出，忙时可稍后重试。报告逐项列出版本和结果，退出码 `2` 表示至少一项未完成。桌面应用可见或运行时不能完成更新时会保留当前版本并报告失败。
 
-只处理失败项时使用 `aba update --retry <插件 ID>` 或 `aba update --retry desktop`。确认暂不处理某个失败项时使用 `aba update --skip <插件 ID>` 或 `aba update --skip desktop`。重试依赖本机保存的最近一次更新报告；跳过只更新该报告，不卸载组件。
+根据最近一次更新报告，用同一条 `npm exec` 命令执行 `aba update --retry <组件 ID> --json`，只处理所选失败项。后台的组件 ID 为 `backend`，桌面为 `desktop`，插件使用报告中的 ID。手动重试可以安装已托管且受信任的插件。确认暂缓时改用 `aba update --skip <组件 ID> --json`，跳过只更新该项报告。
 
 ## 卸载但保留用户数据
 
