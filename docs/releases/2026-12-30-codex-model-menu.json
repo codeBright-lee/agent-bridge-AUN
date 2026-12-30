@@ -1,0 +1,48 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "4be7469ed5305782f5248fff1c722b9971f76b34",
+  "packages": [
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.10",
+      "latest": "1.0.10",
+      "integrity": "sha512-CnBwXB9QQ3lEXgeG6ao40O0WanzK69C19K2wqsDbfZJTFiunN7PNY6zEPbG9e2HT0EXrs7kVWtry2zfvNzBr4Q==",
+      "shasum": "38e46c73c39aede5b62ea3fef3f23723247d04ca",
+      "tarballSha256": "1da0359db000f28a64d07e3bfb4f601cb6a62e330e23884c3c02c07649096d6f",
+      "loaded": true
+    },
+    {
+      "name": "agent-bridge-auncore",
+      "version": "1.0.115",
+      "latest": "1.0.115",
+      "integrity": "sha512-71+mLohz1vJ8hEh+SyD7DlRnzjeggGZrN/bIx4Y3/ux5Ky0Mp1F8RqGCTrOMuOtQTPYZW+dLcz7bGK0b5ATV2w==",
+      "shasum": "a0385c29938e0416ad21f9c2cc5c4c7ac32d5af2",
+      "tarballSha256": "dad8a94667f6f5c1fb129add3e52af368cfefab4450e82a85e8dc4bac5ee1090",
+      "loaded": true
+    }
+  ],
+  "validation": {
+    "fullTest": {
+      "pass": 4216,
+      "fail": 0,
+      "skipped": 52,
+      "reason": "Linux 上跳过 Windows、PowerShell 和现有平台条件测试，详见完整测试日志"
+    },
+    "focusedTest": {
+      "pass": 118,
+      "fail": 0
+    },
+    "buildPackages": "通过",
+    "packagePreflight": "两包通过",
+    "candidateInstall": "通过",
+    "registryInstall": "两包安装并加载入口、版本、清单及 schema 通过",
+    "host246": "真实加密菜单查询、模型及强度保存、真实推理、重载及原线程续聊通过",
+    "evidence": "docs/validation/2026-12-30-codex-model-menu-publish-246.json"
+  },
+  "previousVersions": {
+    "agent-bridge-codex-tunnel": "1.0.9",
+    "agent-bridge-auncore": "1.0.114"
+  },
+  "host239": "旧后台仍使用 agent-bridge-aun 包名；尚未切换运行包，会话命令问题另行修复后统一验证",
+  "publishResult": "两包已发布到 latest；registry tarball 与真机候选逐字节一致"
+}
