@@ -47,7 +47,7 @@ test("主 CLI 卸载复用包内扫描器、保留选项与真实退出码", asy
     result = 0;
     await npmUninstallMain("包内维护目录", ["--remove-data=1", "--remove-bindings=1"]);
     assert.equal(process.exitCode, 0);
-    assert.deepEqual(calls[1], { file: join("Windows目录", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join("包内维护目录", "uninstall.ps1"), "-RemoveUserData", "-RemoveBindings"] });
+    assert.deepEqual(calls[1], { file: join("Windows目录", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join("包内维护目录", "uninstall.ps1"), "-NodeExecutable", process.execPath, "-RemoveUserData", "-RemoveBindings"] });
     await assert.rejects(npmUninstallMain("包内维护目录", ["--unknown"]), /不支持/);
     assert.equal(calls.length, 2);
   } finally {

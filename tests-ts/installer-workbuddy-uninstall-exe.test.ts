@@ -66,5 +66,6 @@ test("独立卸载扫描包含当前发布包，保留目录链接校验和安�
   }
   assert.match(source, /function Assert-BridgeDirectory/);
   assert.match(source, /FileAttributes\]::ReparsePoint/);
-  assert.match(source, /Close-BridgeInstallerUi\s+if \(\$RemoveBindings/);
+  const uninstall = source.slice(source.indexOf("function Invoke-BridgeUninstall {"));
+  assert.match(uninstall, /Close-BridgeInstallerUi[\s\S]+stop-mobile-for-uninstall[\s\S]+Stop-MabForUninstall \$Plan -RemoveTask/);
 });
