@@ -3,25 +3,27 @@
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
 源码包含千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包、WorkBuddy、ZCode、ChatGPT/Codex、本地 CLI、个人助理和管理后台。`agent-bridge-aun` 仅发布后台与维护工具；安装器会分别下载 AUN Core、ABWeb 与桌面 Agent 管理员三个独立 npm 包，再按本机桌面下载其它插件。各插件单独发布、升级，不需要同步发布后台。总包包括安装、迁移脚本和[安装升级迁移卸载说明](docs/安装升级迁移卸载.md)。
 
-## 从桌面 Agent 安装（Windows）
+## Windows 一条命令安装与维护
+
+需要 Windows x64、Node.js 22.16 或更高版本（含 npm），并已安装、登录需要连接的桌面客户端。[Node.js 官网](https://nodejs.org/)
+
+正式安装命令通过 `npm exec` 从 npm 官方源获取 `agent-bridge-aun@latest`，直接运行 `aba install`，无需全局安装 CLI。
+
+### 让桌面 Agent 执行安装
 
 把本 README 的 GitHub 页面地址交给 WorkBuddy、DSH 等具备网页读取和终端执行能力的桌面 Agent，并附上以下指令：
 
 > 请读取这个仓库的 README，再读取 `skills/agent-bridge-install/SKILL.md`，按其中的说明在当前 Windows 用户下安装 Agent Bridge。先检查环境并执行只读预检，通过后继续正式安装；保留已有配置、会话、AID、Owner 和关联。展示安装进度和实际退出码，最后核对后台健康、实际版本、各桌面插件状态及 AID 关联，报告未完成项目和日志路径。
 
-具体操作见[安装 Skill](skills/agent-bridge-install/SKILL.md)。需要 Windows x64、Node.js 22.16 或更高版本及 npm，并已安装、登录需要连接的桌面客户端。默认允许为建立调试连接重启客户端，请先保存工作；不能重启时使用 Skill 中的 `--no-desktop-restart` 选项。安装器从 npm 获取已发布的后台和插件，实际安装版本以执行结果为准。
+也可以把安装 Skill 全文直接交给桌面 Agent。[安装 Skill](skills/agent-bridge-install/SKILL.md) · [单文本交付](docs/安装升级迁移卸载.md#单文本交付)
 
-### 手动安装与源码构建
+### 在 PowerShell 中安装
 
-npm 已发布版本安装、单独安装插件、源码下载构建和插件目录说明，见[手动安装与源码构建指南](docs/手动安装与源码构建.md)。
-
-先从 [Node.js 官网](https://nodejs.org/)安装 Node.js 22.16 或更高版本（含 npm），打开新的 PowerShell，逐条执行：
+先检查环境并运行预检。预检通过后，执行正式安装命令。
 
 ```powershell
-# 检查 Node.js 版本。
+# 检查 Node.js 和 npm。
 node --version
-
-# 检查 npm 是否可用。
 npm --version
 
 # 只读检查本机环境与安装工具。
@@ -30,12 +32,38 @@ npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npm
 # 预检通过后正式安装后台及默认插件，并按本机客户端检测结果处理桌面接入。
 npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba install
 
-# 最后检查实际后台版本、插件状态和 AID 关联。
+# 安装完成后核对后台实际地址、进程、版本、插件状态和 AID 关联。
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba address --json
 npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba status
 ```
 
+安装器沿用已有 AID、Owner、配置、会话、关联和安装进度。默认允许重启需要建立调试连接的桌面客户端，请先保存工作。需要禁止重启时，在正式命令末尾加 `--no-desktop-restart`。
 
-需要生成单文件安装 Skill 时，见[单文本交付](docs/安装升级迁移卸载.md#单文本交付)。
+安装退出码 `0` 表示全部完成，`2` 表示部分未完成，`1` 表示整体错误。确认所需插件为 `ready` 且预期的 AID 关联可用。部分未完成时可查看 `%LOCALAPPDATA%\agent-bridge-aun\maintenance.log` 和结果中列出的日志，再用原命令重试。
+
+### 更新已安装组件
+
+统一更新需使用 `agent-bridge-aun` 1.0.129 或更高版本。先用 `npm view agent-bridge-aun@latest version --registry=https://registry.npmjs.org` 确认版本符合要求，再预览实际安装目标并执行更新。
+
+```powershell
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba update --preview
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba update --json
+```
+
+更新会维护已登记的后台、符合更新策略的托管插件和桌面 EXE，保留 AID、Owner、关联和会话。后台健康检查失败时回滚。根据 JSON 报告中的组件 ID，可用 `aba update --retry <组件 ID> --json` 单独重试失败项，或用 `aba update --skip <组件 ID> --json` 在本次报告中暂缓该项。也可以通过相同的 `npm exec` 前缀执行这些命令。
+
+### 卸载并保留数据
+
+需要卸载或保留数据重装时，先预览卸载范围，再执行默认卸载。
+
+```powershell
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba uninstall --preview
+npm exec --yes --package=agent-bridge-aun@latest --registry=https://registry.npmjs.org -- aba uninstall
+```
+
+默认卸载移除程序并保留配置、会话、AID 私钥及已有绑定。重装时，确认卸载完成后再按上面的安装步骤操作。若 Windows Installer 报告 `3010`，请先重启 Windows 完成清理。
+
+单独安装插件或从源码构建，见[手动安装与源码构建指南](docs/手动安装与源码构建.md)。
 
 ## 插件源码与 npm 包
 
@@ -57,8 +85,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 安装后使用 `aba start` 启动。首次升级也可运行 `aba migrate`：后台运行时将迁移请求交给后台处理，后台未运行时直接迁移；完成后删除已迁移的旧目录，仍被桌面使用的目录暂缓处理，发生身份或状态目录冲突时保留两边并报告。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
-如果 26107 被旧的 aba 进程占用，可执行 `aba restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`aba stop` 只停止 daemon，
-`aba update` 在已登记的 Windows 安装中维护后台、托管插件和桌面 EXE，保留已有身份和关联。通过 `--preview` 核对安装目标，通过 `--json` 查看逐项结果。失败项可用 `--retry <组件 ID>` 单独重试。ABWeb 的后台升级按钮沿用后台单包更新入口。后台更新读取 npmjs 的 `latest`，保留高于该版本的本机安装，并在健康检查失败时回滚。
+如果 26107 被旧的 aba 进程占用，可执行 `aba restart`。Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`aba stop` 只停止 daemon。ABWeb 的后台升级按钮沿用后台单包更新入口。后台更新读取 npmjs 的 `latest`，保留高于该版本的本机安装。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自独立身份库，默认目录为 `~/.agent-bridge/aun`，可通过 `aun_path` 或 `AUN_HOME` 指定独立目录。当前配置使用默认路径时，旧默认目录 `~/agent-bridge/aun` 首次启动时迁入新位置并保留身份；旧配置指向 `.evolcore` 时不会搬动这份旧默认库。
 AUN 默认使用独立身份目录。升级后首次启动或运行 `aba migrate` 时，若旧配置指向 `.evolcore`，AUN 会按本工程的 `created_aids` 和旧版创建账本自动迁移本工程创建的 AID 子目录，恢复这些身份的现有关联；不会搬动或删除 EvolCore 根目录、共享数据或未列入本工程创建账本的身份。
