@@ -182,6 +182,7 @@ async function textMessage(text, topic, wait = true) {
   await waitFor(async () => (await codex.client.request('thread/read', { threadId: sessionId, includeTurns: false })).thread.status.type === 'active', '独立任务进入原生运行状态');
   const queuedMarker = `QUEUED_${randomUUID()}`;
   await textMessage(`停止前排队消息：${queuedMarker}`, topicId, false);
+  await waitFor(() => aun.threads.runtime.count(topic) >= 2, '停止前消息实际进入当前话题队列');
   const stopped = await textMessage('/stop', topicId);
   assert.match(stopped, /已停止/);
   const status = await codex.client.request('thread/read', { threadId: sessionId, includeTurns: false });
