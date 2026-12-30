@@ -1,0 +1,155 @@
+{
+  "sourceCommit": "4be7469ed5305782f5248fff1c722b9971f76b34",
+  "host": "246",
+  "mocked": false,
+  "ok": true,
+  "stage": "验收通过",
+  "checks": [
+    "真实 Codex 返回服务商、模型和推理强度目录",
+    "真实 Owner 加密菜单展示服务商、模型目录、当前选择和写权限",
+    "真实加密模型更新及强度更新返回保存回执并回读一致",
+    "选定模型和强度实际用于独立线程的原生推理回复",
+    "原线程改换模型及强度、插件重载与续聊均确认生效，历史口令保持"
+  ],
+  "cleanup": [
+    {
+      "name": "AUN 隔离连接",
+      "ok": true
+    },
+    {
+      "name": "测试终端",
+      "ok": true
+    },
+    {
+      "name": "Codex 隔离连接",
+      "ok": true
+    },
+    {
+      "name": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "name": "在线配置完整性",
+      "ok": true
+    }
+  ],
+  "directory": {
+    "provider": "evol",
+    "model": "gpt-6.1-sol",
+    "effort": "xhigh",
+    "providers": [
+      {
+        "id": "evol",
+        "name": "evol"
+      },
+      {
+        "id": "openai",
+        "name": "OpenAI"
+      }
+    ],
+    "modelCount": 11
+  },
+  "identities": {
+    "self": "model-agent-9c62df4d-5dd.agentid.cn",
+    "owner": "model-owner-9c62df4d-5dd.agentid.cn"
+  },
+  "created": [
+    {
+      "aid": "model-owner-9c62df4d-5dd.agentid.cn",
+      "status": "已创建",
+      "connection": "ready",
+      "directorySync": {
+        "status": "synced"
+      }
+    },
+    {
+      "aid": "model-agent-9c62df4d-5dd.agentid.cn",
+      "status": "已创建",
+      "connection": "ready",
+      "operation_id": "e01ce257-6be9-49e9-acae-247418561e99",
+      "directorySync": {
+        "status": "synced"
+      }
+    }
+  ],
+  "health": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "model-agent-9c62df4d-5dd.agentid.cn",
+      "connected": true,
+      "connectionStates": {
+        "model-owner-9c62df4d-5dd.agentid.cn": "ready",
+        "model-agent-9c62df4d-5dd.agentid.cn": "ready"
+      },
+      "ownerConnectionStates": {},
+      "pendingBindings": {},
+      "aids": [
+        "model-owner-9c62df4d-5dd.agentid.cn",
+        "model-agent-9c62df4d-5dd.agentid.cn"
+      ],
+      "identities": [
+        "model-owner-9c62df4d-5dd.agentid.cn",
+        "model-agent-9c62df4d-5dd.agentid.cn"
+      ],
+      "bindings": {
+        "model-agent-9c62df4d-5dd.agentid.cn": "codex-tunnel"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0,
+      "bridgeAgentMd": {},
+      "bridgeBindings": "ready",
+      "identityStorePath": "C:\\Users\\molian\\.ab-model-9c62df4d\\identities",
+      "identityStoreSource": "config"
+    }
+  },
+  "healthAfterReply": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "model-agent-9c62df4d-5dd.agentid.cn",
+      "connected": true,
+      "connectionStates": {
+        "model-owner-9c62df4d-5dd.agentid.cn": "ready",
+        "model-agent-9c62df4d-5dd.agentid.cn": "ready"
+      },
+      "ownerConnectionStates": {},
+      "pendingBindings": {},
+      "aids": [
+        "model-owner-9c62df4d-5dd.agentid.cn",
+        "model-agent-9c62df4d-5dd.agentid.cn"
+      ],
+      "identities": [
+        "model-owner-9c62df4d-5dd.agentid.cn",
+        "model-agent-9c62df4d-5dd.agentid.cn"
+      ],
+      "bindings": {
+        "model-agent-9c62df4d-5dd.agentid.cn": "codex-tunnel"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0,
+      "bridgeAgentMd": {},
+      "bridgeBindings": "ready",
+      "identityStorePath": "C:\\Users\\molian\\.ab-model-9c62df4d\\identities",
+      "identityStoreSource": "config"
+    }
+  },
+  "selection": {
+    "provider": "evol",
+    "model": "gpt-6.2-sol",
+    "effort": "low"
+  },
+  "first": {
+    "model": "gpt-6.2-sol",
+    "effort": "low",
+    "replySha256": "c6f48425d32192008adb7426f343cda8abd868cac5ab2e1ccd8223188bc83a0c"
+  },
+  "continued": {
+    "model": "gpt-6.1-sol",
+    "effort": "xhigh",
+    "replySha256": "c6f48425d32192008adb7426f343cda8abd868cac5ab2e1ccd8223188bc83a0c"
+  },
+  "nativeVerified": true
+}
