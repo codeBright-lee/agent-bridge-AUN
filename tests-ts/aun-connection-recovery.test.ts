@@ -10,7 +10,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 const aid = "bridge.agentid.cn", peer = "devproj.agentid.cn";
 const unavailable = "AuthError: Auth service error: Service plane unavailable for ca.get_cert; check service attachment, declared methods and route policy: not_ready";
 
-async function fixture(aids = [aid], options: { status?: () => "ready" | "discovered" | undefined; config?: Record<string, unknown>; connect?: () => Promise<void> } = {}) {
+async function fixture(aids = [aid], options: { standbyByDefault?: boolean; status?: () => "ready" | "discovered" | undefined; config?: Record<string, unknown>; connect?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-connection-recovery-"));
   const clients: Client[] = [];
   const sent: any[] = [];
@@ -19,10 +19,11 @@ async function fixture(aids = [aid], options: { status?: () => "ready" | "discov
     connects = 0;
     handlers = new Map<string, (payload: any) => void | Promise<void>>();
     connectAction?: () => Promise<void>;
-    constructor() { clients.push(this); }
+    constructor(_identity: unknown, readonly clientOptions?: { daemon_mode?: string }) { clients.push(this); }
     on(event: string, handler: (payload: any) => void | Promise<void>) { this.handlers.set(event, handler); return { unsubscribe: () => { this.handlers.delete(event); } }; }
     emit(state: string, error?: string) { this.state = state; this.handlers.get("state_change")?.({ state, ...(error ? { error } : {}) }); }
-    async connect() { this.connects++; await options.connect?.(); await this.connectAction?.(); this.emit("ready"); }
+    async connect(connectOptions?: Record<string, unknown>) { this.connects++; await options.connect?.(); await this.connectAction?.();
+      this.emit(options.standbyByDefault && (this.clientOptions?.daemon_mode !== "self" || connectOptions?.udp_standby !== false) ? "standby" : "ready"); }
     async close() { this.emit("closed"); }
     async call(_method: string, params: any) { sent.push(params); return { status: "delivered" }; }
   }
@@ -39,6 +40,16 @@ async function fixture(aids = [aid], options: { status?: () => "ready" | "discov
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+test("AUN 多个受管身份各自保持真实接收连接，不能依赖其它身份的自动待机委托", async () => {
+  const f = await fixture([aid, "second.agentid.cn"], { standbyByDefault: true });
+  try {
+    const health = await f.plugin.health();
+    assert.equal(health.status, "ready");
+    assert.deepEqual(health.details?.connectionStates, { [aid]: "ready", "second.agentid.cn": "ready" });
+    for (const client of f.clients) assert.equal(client.clientOptions?.daemon_mode, "self");
+  } finally { await f.close(); }
+});
 
 test("AUN 保留客户端对象但连接失败时不误报已连接", async () => {
   const f = await fixture();

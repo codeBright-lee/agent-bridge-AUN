@@ -75,7 +75,7 @@ export interface AunSdk {
     uploadAgentMd?(aid: string, content: string, options?: { sourceGuard?: () => void }): Promise<{ ok: boolean; error?: { code?: string; message?: string } }>;
     close(): void | Promise<void>;
   };
-  AUNClient: new (aid: unknown) => AunOwnershipClient & {
+  AUNClient: new (aid: unknown, options?: { daemon_mode: "self" }) => AunOwnershipClient & {
     readonly state?: string;
     on(event: string, handler: (payload: unknown) => void | Promise<void>): { unsubscribe(): void };
     connect(options?: Record<string, unknown>): Promise<void>;
@@ -109,7 +109,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.116", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.117", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -122,6 +122,7 @@ function aunBaseagentId(pluginId: string | undefined): string | undefined {
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const successfulSendStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
+const receiveConnectionOptions = { auto_reconnect: true, udp_standby: false };
 
 type CreationOwnerApproval = {
   submit(): Promise<AunOwnershipTask | undefined>;
@@ -1513,12 +1514,12 @@ export class AunPlugin implements Plugin {
       this.ownerStore ??= this.newStore("mab-owned-profiles");
       const loaded = this.ownerStore.load(ownerAid);
       if (!loaded.ok || !loaded.data) throw new Error("Owner AID 不在本地密钥库，无法监听资料变更");
-      const client = new this.sdk!.AUNClient(loaded.data.aid);
+      const client = new this.sdk!.AUNClient(loaded.data.aid, { daemon_mode: "self" });
       const subscription = client.on("owned_agentmd.changed", payload => this.onOwnedProfile(ownerAid, payload));
       const connection: AunConnection = { client, subscription };
       this.ownerClients.set(ownerAid, connection);
       this.watchConnection(ownerAid, connection);
-      try { await client.connect({ auto_reconnect: true }); }
+      try { await client.connect(receiveConnectionOptions); }
       catch (error) {
         this.ownerClients.delete(ownerAid);
         this.stopConnectionRecovery(connection);
@@ -1823,7 +1824,7 @@ export class AunPlugin implements Plugin {
   }
 
   private reconnect(aid: string, connection: AunConnection): Promise<void> {
-    return connection.reconnecting ??= Promise.resolve().then(() => connection.client.connect({ auto_reconnect: true }))
+    return connection.reconnecting ??= Promise.resolve().then(() => connection.client.connect(receiveConnectionOptions))
       .then(() => { connection.recoveryRequired = false; connection.recoveryDelay = 30_000; })
       .catch(error => { connection.recoveryRequired = isTransientAunConnectionFailure(error); throw error; })
       .finally(() => {
@@ -1839,7 +1840,8 @@ export class AunPlugin implements Plugin {
       if (!current()) return "原关联或通道状态已改变，未连接";
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
-      const client = new this.sdk!.AUNClient(loaded.data.aid);
+      // 每个受管身份都要独立收件，SDK 自动委托可能让其它身份没有可寻址设备。
+      const client = new this.sdk!.AUNClient(loaded.data.aid, { daemon_mode: "self" });
       const ownedSubscription = this.ownedProfiles && !(this.config.owner_watch_aids as string[] | undefined)?.includes(aid)
         ? client.on("owned_agentmd.changed", payload => this.onOwnedProfile(aid, payload)) : undefined;
       const subscription = this.bindings[aid]
@@ -1851,7 +1853,7 @@ export class AunPlugin implements Plugin {
         this.watchConnection(aid, connection);
         // SDK 可在 connect 返回前投递群消息，先安装订阅，再等待连接就绪。
         this.subscribeGroups(aid, connection);
-        await client.connect();
+        await client.connect(receiveConnectionOptions);
         this.context?.logger.info("AUN SDK 连接调用已完成", { aid, state: client.state ?? "unknown", subscribed: Boolean(subscription), boundAgent: this.bindings[aid] ?? "unbound-passive-receive", stage: "连接完成" });
         if (!current()) throw new Error("原关联或通道状态已改变，已关闭恢复连接");
       }

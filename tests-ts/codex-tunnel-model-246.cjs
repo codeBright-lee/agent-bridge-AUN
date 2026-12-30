@@ -96,15 +96,10 @@ async function textMessage(text, topic, wait = true) {
   assert.ok(chosen, '目录中没有可验证切换的另一模型');
   await stage('建立隔离 AUN 加密菜单');
   const sdk = await loadAunSdkPackage(join(modules, '@agentunion/fastaun'));
-  // 同进程的两个独立验收端各自保持长连接，不依赖 SDK 自动待机或本机委托。
-  class TestClient extends sdk.AUNClient {
-    constructor(aid) { super(aid, { daemon_mode: 'self' }); }
-    connect(options) { return super.connect({ ...options, udp_standby: false }); }
-  }
   // 本轮独立身份共用一个真实实例，创建和绑定都走插件入口。
   server = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/sessions' ? { sessions: [] } : { plugins: [] })); });
   await new Promise(accept => server.listen(0, '127.0.0.1', accept));
-  aun = new AunPlugin({ sdk: { ...sdk, AUNClient: TestClient }, ingress: { publish: async () => { throw new Error('菜单不得进入普通任务入口'); } } });
+  aun = new AunPlugin({ sdk, ingress: { publish: async () => { throw new Error('菜单不得进入普通任务入口'); } } });
   await aun.activate({ dataDir: join(dataDir, 'aun'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol' },
     logger, managementActor: () => 'local', pluginStatus: id => ['codex-tunnel', 'aun'].includes(id) ? 'ready' : undefined,
     pluginVersion: id => id === 'codex-tunnel' ? codex.manifest.version : aun.manifest.version,
