@@ -100,6 +100,9 @@ async function request(payload) {
   });
   await aun.identity.bind('codex-tunnel', self);
   report.health = await aun.health(); await save();
+  const connectionDeadline = Date.now() + 30000;
+  while ((await aun.health()).status !== 'ready' && Date.now() < connectionDeadline) await new Promise(accept => setTimeout(accept, 500));
+  report.health = await aun.health(); await save();
   assert.equal(report.health.status, 'ready', '隔离 AUN 连接未就绪');
   assert.ok(aun.clients.has(self), '测试 Provider 未建立隔离连接');
   token = (await request({ type: 'menu.token.request' })).menu_token;
