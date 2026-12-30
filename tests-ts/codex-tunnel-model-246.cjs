@@ -70,31 +70,6 @@ async function request(payload) {
   report.checks.push('真实 Codex 返回服务商、模型和推理强度目录');
   const chosen = initial.models.find(item => item.value !== initial.model && item.efforts.includes('low'));
   assert.ok(chosen, '目录中没有可验证切换的另一模型');
-  await stage('保存另一模型及推理强度');
-  const savedChoice = await native('agent/model/write', { provider: initial.provider, model: chosen.value, effort: 'low' });
-  assert.equal(savedChoice.model, chosen.value); assert.equal(savedChoice.effort, 'low');
-  await stage('新建独立原生会话并验证实际回复');
-  const created = await native('agent/task/new', {}); threadId = created.sessionId;
-  const marker = `MODEL_${randomUUID().replaceAll('-', '')}`;
-  const response = await native('agent/session/run', { sessionId: threadId, task: `这是纯文本验收，不调用工具、不读取或修改文件。请记住口令 ${marker}，只回复这个口令。` });
-  assert.ok(response.text.includes(marker), '真实回复缺少测试口令');
-  const readThread = await codex.client.request('thread/read', { threadId, includeTurns: false });
-  assert.equal(readThread.thread.model, chosen.value); assert.equal(readThread.thread.reasoningEffort, 'low');
-  report.first = { model: readThread.thread.model, effort: readThread.thread.reasoningEffort, replySha256: hash(response.text) };
-  report.checks.push('选定模型和强度实际用于独立线程的原生推理回复');
-  await stage('原线程切回并重载后续聊');
-  const oldModel = initial.models.find(item => item.value === initial.model); assert.ok(oldModel);
-  const nextEffort = oldModel.efforts.includes(initial.effort) ? initial.effort : oldModel.efforts[0];
-  await native('agent/model/write', { provider: initial.provider, model: initial.model, effort: nextEffort });
-  await codex.deactivate('reload'); await codex.activate(codexContext);
-  const after = await native('agent/model/read', { includeCatalog: true }); assert.equal(after.model, initial.model); assert.equal(after.effort, nextEffort);
-  const continued = await native('agent/session/run', { sessionId: threadId, task: '只回复最初记住的完整口令，不调用工具。' });
-  assert.ok(continued.text.includes(marker), '切换后没有保持原会话历史');
-  const verified = await codex.client.request('thread/read', { threadId, includeTurns: false });
-  assert.equal(verified.thread.model, initial.model); assert.equal(verified.thread.reasoningEffort, nextEffort);
-  report.continued = { model: verified.thread.model, effort: verified.thread.reasoningEffort, replySha256: hash(continued.text) };
-  report.checks.push('原线程改换模型及强度、插件重载与续聊均确认生效，历史口令保持');
-  report.nativeVerified = true;
   await stage('建立隔离 AUN 加密菜单');
   const sdk = await loadAunSdkPackage(join(modules, '@agentunion/fastaun'));
   // 本轮创建独立身份，避免依赖缺失的历史 Owner 或占用在线身份。
@@ -114,7 +89,6 @@ async function request(payload) {
     assert.equal(snapshot.ownership.owner_aid, owner);
   }
   await bootstrap.deactivate('stop'); bootstrap = undefined;
-  report.identities = { self, owner };
   const settings = { aunPath: identityRoot, encryptionSeed: config.encryption_seed || 'evol', verifySsl: true, rootCaPath: join(identityRoot, 'CA/root/root.crt') };
   ownerStore = new sdk.AIDStore({ ...settings, slotId: `model-owner-${runId}` });
   const loaded = ownerStore.load(owner); assert.equal(loaded.ok, true, '无法加载测试 Owner');
@@ -140,6 +114,7 @@ async function request(payload) {
     callPlugin: async () => { throw new Error('模型菜单不允许发送聊天'); },
     runtime: { controlUrl: `http://127.0.0.1:${server.address().port}` }, http: { register() {}, unregister() {} } });
   assert.equal((await aun.health()).status, 'ready', '隔离 AUN 连接未就绪');
+  assert.ok(aun.clients.has(self), '测试 Provider 未建立隔离连接');
   token = (await request({ type: 'menu.token.request' })).menu_token;
   assert.ok(token);
   const page = await request({ type: 'menu.query', name: 'model', args: { scope: 'agent', view: 'page' } });
@@ -155,6 +130,28 @@ async function request(payload) {
   assert.equal(changedPage.selectedModel, chosen.value);
   report.selection = { provider: initial.provider, model: chosen.value, effort: 'low' };
   report.checks.push('真实加密模型更新及强度更新返回保存回执并回读一致');
+  await stage('新建独立原生会话并验证实际回复');
+  const created = await native('agent/task/new', {}); threadId = created.sessionId;
+  const marker = `MODEL_${randomUUID().replaceAll('-', '')}`;
+  const response = await native('agent/session/run', { sessionId: threadId, task: `这是纯文本验收，不调用工具、不读取或修改文件。请记住口令 ${marker}，只回复这个口令。` });
+  assert.ok(response.text.includes(marker), `真实回复缺少测试口令：${response.text.slice(0, 300)}`);
+  const readThread = await codex.client.request('thread/read', { threadId, includeTurns: false });
+  assert.equal(readThread.thread.model, chosen.value); assert.equal(readThread.thread.reasoningEffort, 'low');
+  report.first = { model: readThread.thread.model, effort: readThread.thread.reasoningEffort, replySha256: hash(response.text) };
+  report.checks.push('选定模型和强度实际用于独立线程的原生推理回复');
+  await stage('原线程切回并重载后续聊');
+  const oldModel = initial.models.find(item => item.value === initial.model); assert.ok(oldModel);
+  const nextEffort = oldModel.efforts.includes(initial.effort) ? initial.effort : oldModel.efforts[0];
+  await native('agent/model/write', { provider: initial.provider, model: initial.model, effort: nextEffort });
+  await codex.deactivate('reload'); await codex.activate(codexContext);
+  const after = await native('agent/model/read', { includeCatalog: true }); assert.equal(after.model, initial.model); assert.equal(after.effort, nextEffort);
+  const continued = await native('agent/session/run', { sessionId: threadId, task: '只回复最初记住的完整口令，不调用工具。' });
+  assert.ok(continued.text.includes(marker), '切换后没有保持原会话历史');
+  const verified = await codex.client.request('thread/read', { threadId, includeTurns: false });
+  assert.equal(verified.thread.model, initial.model); assert.equal(verified.thread.reasoningEffort, nextEffort);
+  report.continued = { model: verified.thread.model, effort: verified.thread.reasoningEffort, replySha256: hash(continued.text) };
+  report.checks.push('原线程改换模型及强度、插件重载与续聊均确认生效，历史口令保持');
+  report.nativeVerified = true;
   report.ok = true; await stage('验收通过');
 })().catch(async error => { report.error = error.message; process.exitCode = 1; await save(); }).finally(async () => {
   for (const [name, work] of [
