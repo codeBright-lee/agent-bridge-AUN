@@ -339,6 +339,7 @@ test("AUN Menu：codex-tunnel 对 ACP-APP 映射为 codex 并回传原生模型�
   t.mock.method(client, "request", async (method: string, params: { cursor?: string }) => {
     methods.push(method);
     if (method === "config/read") return { config: { model: "example-codex", model_provider: "openai", model_reasoning_effort: "high", apiKey: "私密配置不可返回" } };
+    if (method === "modelProvider/list") return { data: [{ id: "openai", name: "OpenAI" }, { id: "configured", name: "已配置服务商", baseUrl: "https://private.invalid" }], defaultProviderId: "openai" };
     assert.equal(method, "model/list");
     return params.cursor ? { data: [{ model: "example-other", displayName: "另一模型" }] }
       : { data: [{ model: "example-codex", displayName: "示例模型", supportedReasoningEfforts: [{ reasoningEffort: "high" }] }, { model: "hidden", hidden: true }], nextCursor: "second" };
@@ -372,12 +373,54 @@ test("AUN Menu：codex-tunnel 对 ACP-APP 映射为 codex 并回传原生模型�
     assert.equal(model.data.model, "example-codex");
     assert.equal(other.ok, false);
     const page = await f.request({ type: "menu.query", name: "model", menu_token: token, args: { view: "page", scope: "agent" } });
-    assert.deepEqual(page.data?.permissions, { canRead: true, canWrite: false });
+    assert.equal(page.data.provider.selected.id, "openai");
+    assert.equal(page.data.selectedModel, "example-codex");
+    assert.deepEqual(page.data.provider.options, [{ id: "openai", name: "OpenAI" }, { id: "configured", name: "已配置服务商" }]);
+    assert.deepEqual(page.data?.permissions, { canRead: true, canWrite: true });
     assert.deepEqual(page.data.provider.catalog.models.map((option: any) => option.value), ["example-codex", "example-other"]);
     assert.doesNotMatch(JSON.stringify([agent, batch, page]), /私密配置不可返回|codex-tunnel/);
     const options = await f.request({ type: "menu.options", name: "effort", menu_token: token, args: { baseagent: "codex", scope: "agent" } });
     assert.deepEqual(options.data, [{ value: "high", label: "high", selected: true }]);
-    assert.deepEqual([...new Set(methods)], ["config/read", "model/list"]);
+    const catalog = await f.request({ type: "menu.query", name: "model", menu_token: token, args: { view: "catalog", scope: "agent", providerId: "configured" } });
+    assert.equal(catalog.error, undefined);
+    assert.equal(catalog.data.providerId, "configured");
+    assert.equal(catalog.data.models.length, 2);
+    assert.deepEqual([...new Set(methods)], ["config/read", "modelProvider/list", "model/list"]);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN Menu：按 App 协议保存 Codex 模型和强度，重复动作只写一次", async () => {
+  const writes: any[] = [];
+  let model = "example-codex", effort = "high";
+  const f = await fixture("", "codex-tunnel", async (_id, path, params: any, invocation) => {
+    if (path === "agent/model/write") {
+      assert.equal(invocation?.callerAid, owner);
+      writes.push(params);
+      model = params.model ?? model; effort = params.effort ?? effort;
+    } else assert.equal(path, "agent/model/read");
+    return { provider: "openai", model, effort, writable: true, models: [
+      { value: "example-codex", label: "当前模型", efforts: ["high"] },
+      { value: "example-other", label: "另一模型", efforts: ["high", "low"] },
+    ] };
+  });
+  try {
+    const token = await f.token();
+    const request = { id: randomUUID(), type: "menu.action", name: "agent", action: "update", menu_token: token,
+      args: { scope: "agent", patch: { provider: "openai", model: "example-other" } } };
+    const saved = await f.request(request);
+    assert.equal(saved.error, undefined);
+    assert.deepEqual(saved.data, { aid: self, baseagent: "codex", provider: "openai", model: "example-other", saved: true });
+    await f.request(request);
+    assert.equal(writes.length, 1);
+    const changed = await f.request({ type: "menu.update", name: "effort", value: "low", menu_token: token,
+      args: { self, baseagent: "codex", scope: "agent" } });
+    assert.equal(changed.error, undefined);
+    assert.equal(changed.data.effort, "low");
+    assert.equal(changed.data.field, "baseagents.codex.effort");
+    const page = await f.request({ type: "menu.query", name: "model", menu_token: token, args: { view: "page", scope: "agent" } });
+    assert.equal(page.data.selectedModel, "example-other");
+    assert.equal(writes.length, 2);
     assert.equal(f.chats(), 0);
   } finally { await f.close(); }
 });

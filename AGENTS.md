@@ -41,6 +41,7 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=7 -o StrictHostKeyC
 
 ## 外部 Agent 适配边界
 
+- 使用任何外部只读参考仓库前，先检查工作区状态并执行 `git pull --ff-only`，确认成功后才阅读和引用代码；包括 `~/dev-lih/ACP-APP` 与 `~/dev-lih/evolcore`。不得覆盖、暂存或提交外部仓库已有改动；拉取失败或存在冲突时停止参考并报告实际错误，不以旧代码推断当前协议。
 - EvolCore 与 Android App（ACP-APP）只能只读参考，不得修改这两个工程的代码或文档；适配和兼容修复必须在本工程完成。
 - 如需适配 EvolCore，只能修改本工程 `src-ts/plugins/aun/` 下的 AUN 插件实现，以及对应的 AUN 回归测试；不得顺带修改其他插件或共享核心代码。
 ## 原则

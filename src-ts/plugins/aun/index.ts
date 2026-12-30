@@ -1324,7 +1324,8 @@ export class AunPlugin implements Plugin {
       target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
       baseagent: aid => aunBaseagentId(this.bindings[aid]),
-      runtime: (aid, includeCatalog) => this.runtimeMenuSnapshot(aid, includeCatalog),
+      runtime: (aid, includeCatalog, provider) => this.runtimeMenuSnapshot(aid, includeCatalog, provider),
+      runtimeUpdate: (aid, ownerAid, request, authorized) => this.runtimeMenuUpdate(aid, ownerAid, request, authorized),
       ability: (aid, ownerAid, request, authorized) => this.handleAbilityApprovalMenu(aid, ownerAid, request, authorized),
       thread: async (aid, ownerAid, request, operationKey, authorized) => {
         const target = this.bindings[aid], bindingTime = this.bindingTimes[aid];
@@ -3484,7 +3485,7 @@ export class AunPlugin implements Plugin {
     return { kind: "bridge.binding.result", status: record.state, ...record, nextAction, ...(cleanupInstruction ? { cleanupInstruction } : {}), ...(record.state === "bound" ? { skill: await this.bindingStore().skill(record.invitationId) } : {}) };
   }
 
-  private async runtimeMenuSnapshot(aid: string, includeCatalog = false): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
+  private async runtimeMenuSnapshot(aid: string, includeCatalog = false, provider?: string): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
     const pluginId = this.bindings[aid];
     if (!pluginId) throw new Error("当前身份未关联 Agent");
     const keys = [...this.activeRuntimeSources].map(key => JSON.parse(key) as string[]).filter(key => key[0] === aid && (key[3] === undefined || key[3] === (this.bindingTimes[aid] ?? "")));
@@ -3494,10 +3495,10 @@ export class AunPlugin implements Plugin {
     if (pluginId === "codex-tunnel") {
       let native: import("../codex-tunnel/app-server-client").CodexModelSnapshot | undefined;
       if (status === "ready") {
-        try { native = await this.context?.callPluginAbility?.(pluginId, "agent/model/read", { includeCatalog }, { providerAid: aid, signal: AbortSignal.timeout(9000) }) as typeof native; }
-        catch { /* 未核实的模型保留为空，不把插件名或默认配置当作实际模型。 */ }
+        native = await this.context?.callPluginAbility?.(pluginId, "agent/model/read", { includeCatalog, ...(provider ? { provider } : {}) }, { providerAid: aid, signal: AbortSignal.timeout(9000) }) as typeof native;
       }
-      return { ...runtime, model: native?.model ?? null, effort: native?.effort ?? null, source: native ? "agent" : "client", native };
+      const nativeWritable = native?.writable === true;
+      return { ...runtime, model: native?.model ?? null, effort: native?.effort ?? null, source: native ? "agent" : "client", native, nativeWritable };
     }
     let config: Record<string, unknown> = {};
     try { config = await this.controlPayload(`/api/plugins/${encodeURIComponent(pluginId)}/config`); }
@@ -3508,6 +3509,43 @@ export class AunPlugin implements Plugin {
     const configured = !desktop && !delegated ? text(config.model) : undefined;
     const model = configured ?? (delegated ? `由 ${text(config.modelPlugin) ?? text(config.modelProvider) ?? "模型来源"} 管理` : desktop ? "由桌面客户端管理（未上报具体模型）" : pluginId === "personal-assistant" ? "模型配置未上报" : "使用 CLI 默认模型（未上报具体模型）");
     return { ...runtime, model, effort: "由客户端管理（未上报推理强度）", source: configured ? "agent" : "client" };
+  }
+
+  private async runtimeMenuUpdate(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown> {
+    const target = this.bindings[aid], bindingTime = this.bindingTimes[aid];
+    const guard = async () => {
+      if (!authorized() || target !== "codex-tunnel" || !this.acceptingMessages || this.bindings[aid] !== target
+        || this.bindingTimes[aid] !== bindingTime || await this.threadOwner(aid) !== ownerAid) throw new AunThreadError("NOT_ALLOWED", "模型操作期间身份归属或关联发生变化");
+    };
+    await guard();
+    const args = request.args ?? {}, action = request.type === "menu.action", name = request.name ?? String(request.cmd).slice(1);
+    if (args.scope !== "agent" || args.self !== undefined && args.self !== aid || args.aid !== undefined && args.aid !== aid
+      || args.baseagent !== undefined && args.baseagent !== "codex" || args.peerKey !== undefined
+      || Object.keys(args).some(key => !["scope", "self", "aid", "baseagent", ...(action ? ["patch"] : [])].includes(key))) throw new AunThreadError("INVALID_ARGUMENT", "模型设置仅支持当前 Agent 作用域");
+    const patch = action ? args.patch : { [name]: request.value };
+    if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length
+      || Object.keys(patch).some(key => !["provider", "model", "effort"].includes(key))
+      || Object.values(patch).some(value => typeof value !== "string" || !value.trim() || value.length > 160 || /[\u0000-\u001f\u007f]/.test(value))
+      || action && (typeof patch.provider !== "string" || typeof patch.model !== "string")) throw new AunThreadError("INVALID_ARGUMENT", "需要有效的模型、服务商或推理强度");
+    const snapshot = await this.runtimeMenuSnapshot(aid, true);
+    if (!snapshot.nativeWritable) throw new AunThreadError("NOT_SUPPORTED", "请升级 Codex Tunnel 以支持模型切换");
+    let native = snapshot.native!;
+    if (patch.provider !== undefined && patch.provider !== (native.provider ?? "codex")) {
+      if (!native.providers?.some(item => item.id === patch.provider)) throw new AunThreadError("INVALID_ARGUMENT", "服务商不在原生目录中");
+      native = (await this.runtimeMenuSnapshot(aid, true, patch.provider)).native!;
+    }
+    const selected = native.models.find(item => item.value === (patch.model ?? native.model));
+    if (!selected || patch.effort !== undefined && !selected.efforts.includes(patch.effort)) throw new AunThreadError("INVALID_ARGUMENT", "模型或推理强度不在原生目录中");
+    await guard();
+    const result = await this.context!.callPluginAbility!(target, "agent/model/write", patch, {
+      providerAid: aid, callerAid: ownerAid, beforeStart: guard, signal: AbortSignal.timeout(15_000),
+    }) as import("../codex-tunnel/app-server-client").CodexModelSnapshot;
+    await guard();
+    if (patch.model !== undefined && result.model !== patch.model || patch.effort !== undefined && result.effort !== patch.effort
+      || patch.provider !== undefined && (result.provider ?? "codex") !== patch.provider) throw new AunThreadError("INVALID_STATE", "原生模型设置尚未确认保存，请重新读取");
+    if (action) return { aid, baseagent: "codex", provider: result.provider ?? "codex", model: result.model, saved: true };
+    return { [name]: name === "model" ? result.model : result.effort, baseagent: "codex", scope: "agent", self: aid,
+      source: "agent", field: `baseagents.codex.${name}`, writable: true, saved: true };
   }
 
   private async controlPayload(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown, maxBytes = 65536): Promise<Record<string, unknown>> {

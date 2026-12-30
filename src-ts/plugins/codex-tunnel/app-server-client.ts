@@ -27,7 +27,10 @@ export interface CodexModelSnapshot {
   effort: string | null;
   provider: string | null;
   models: Array<{ value: string; label: string; efforts: string[] }>;
+  providers?: Array<{ id: string; name: string }>;
+  writable?: boolean;
 }
+export interface CodexModelSelection { provider: string; model: string; effort: string | null }
 
 function modelText(value: unknown): string | null {
   return typeof value === "string" && value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() || null : null;
@@ -327,19 +330,35 @@ export class CodexAppServerClient {
       socket.send(JSON.stringify({ id, method, params }), (error?: Error) => { if (error) this.disconnected(socket, error); });
     });
   }
-  async modelSnapshot(includeCatalog: boolean, signal: AbortSignal): Promise<CodexModelSnapshot> {
+  async modelSnapshot(includeCatalog: boolean, signal: AbortSignal, providerId?: string): Promise<CodexModelSnapshot> {
     const deadline = Date.now() + 8000;
     const read = (method: string, params: object) => this.request(method, params, Math.max(1, deadline - Date.now()), signal);
     const { config } = await read("config/read", { includeLayers: false });
     let model = modelText(config?.model), effort = modelText(config?.model_reasoning_effort);
-    const provider = modelText(config?.model_provider);
+    let provider = providerId ?? modelText(config?.model_provider);
+    let providers: CodexModelSnapshot["providers"];
+    if (includeCatalog) {
+      try {
+        const result = await read("modelProvider/list", {});
+        if (!Array.isArray(result?.data)) throw new Error("Codex 服务商目录格式无效");
+        providers = result.data.slice(0, 100).flatMap((entry: any) => {
+          const id = modelText(entry?.id), name = modelText(entry?.name);
+          return id ? [{ id, name: name ?? id }] : [];
+        });
+        provider ??= modelText(result.defaultProviderId);
+        if (providerId && providerId !== modelText(config?.model_provider) && !(providers ?? []).some(item => item.id === providerId)) throw new Error("Codex 服务商不在原生目录中");
+      } catch (error) {
+        if (!(error instanceof CodexAppServerError) || error.code !== "CODEX_RPC_-32601") throw error;
+      }
+    }
+    if (providerId !== undefined && providerId !== modelText(config?.model_provider)) { model = null; effort = null; }
     const models = new Map<string, CodexModelSnapshot["models"][number]>();
     if (includeCatalog || !model || !effort) {
       let cursor: string | null = null;
       const defaults = new Map<string, string>();
       try {
         for (let page = 0; page < 4 && models.size < 100; page++) {
-          const result = await read("model/list", { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) });
+          const result = await read("model/list", { limit: 100, includeHidden: false, ...(providerId ? { modelProvider: providerId } : {}), ...(cursor ? { cursor } : {}) });
           if (!Array.isArray(result?.data)) break;
           for (const entry of result.data.slice(0, 100)) {
             const value = modelText(entry?.model) ?? modelText(entry?.id);
@@ -355,11 +374,11 @@ export class CodexAppServerClient {
           if (!result.nextCursor || typeof result.nextCursor !== "string" || result.nextCursor.length > 4096 || result.nextCursor === cursor) break;
           cursor = result.nextCursor;
         }
-      } catch { signal.throwIfAborted(); }
+      } catch (error) { signal.throwIfAborted(); if (includeCatalog) throw error; }
       if (model) effort ??= defaults.get(model) ?? null;
     }
     signal.throwIfAborted();
-    return { model, effort, provider, models: includeCatalog ? [...models.values()] : [] };
+    return { model, effort, provider, models: includeCatalog ? [...models.values()] : [], ...(providers ? { providers } : {}) };
   }
 
   async loadedThreads(includeGoal = false): Promise<LoadedThread[]> {
@@ -396,7 +415,7 @@ export class CodexAppServerClient {
     } catch { return "unknown"; }
   }
   async goalStatus(threadId: string): Promise<GoalStatus> { return this.readGoalStatus(threadId); }
-  async startThread(options: { cwd?: string; serviceName?: string }): Promise<LoadedThread> {
+  async startThread(options: { cwd?: string; serviceName?: string; model?: string; modelProvider?: string; config?: Record<string, unknown> }): Promise<LoadedThread> {
     await this.connect();
     const result = await this.request("thread/start", { ...options, approvalPolicy: "never", sandbox: "danger-full-access" });
     const thread = result?.thread;
@@ -458,7 +477,7 @@ export class CodexAppServerClient {
       throw error;
     }
   }
-  async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: AgentRequest["onMessage"], timeoutMs = this.timeoutMs, imagePaths: readonly string[] = []): Promise<TurnReply> {
+  async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: AgentRequest["onMessage"], timeoutMs = this.timeoutMs, imagePaths: readonly string[] = [], selection?: CodexModelSelection): Promise<TurnReply> {
     signal?.throwIfAborted(); await this.connect();
     const pendingAnswer = this.pendingAnswers.get(threadId);
     if (pendingAnswer) {
@@ -531,6 +550,15 @@ export class CodexAppServerClient {
           // 只有原生明确报告空闲时才手动恢复队首；状态未知时不冒险抢占活动任务。
           resumeQueue = resumed.thread?.status?.type === "idle";
           await this.observePrecedingTurns(state, resumed.thread?.status?.type === "active");
+        }
+        if (selection) {
+          // 恢复会话后再应用选择；默认配置热更新不会修改会话模型。
+          const before = await this.request("thread/read", { threadId, includeTurns: false }, 10_000, signal);
+          if (before.thread?.id !== threadId) throw new Error("Codex 模型切换的原线程未确认");
+          if (before.thread.modelProvider && before.thread.modelProvider !== selection.provider) throw new Error("Codex 已有线程不能切换服务商，请为新服务商新建话题");
+          await this.request("thread/settings/update", { threadId, model: selection.model, ...(selection.effort ? { effort: selection.effort } : {}) }, 10_000, signal);
+          const verified = await this.request("thread/read", { threadId, includeTurns: false }, 10_000, signal);
+          if (verified.thread?.id !== threadId || verified.thread.model !== selection.model || selection.effort && verified.thread.reasoningEffort !== selection.effort) throw new Error("Codex 原生模型设置未确认生效，本条任务未投递");
         }
         if (state.failure) throw state.failure;
         const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }, ...imagePaths.map(path => ({ type: "localImage", path }))], clientUserMessageId: state.clientId }, 15_000, signal);

@@ -42,7 +42,8 @@ interface MenuPort {
   allowFrom(): string | undefined;
   log(message: string, fields: Record<string, unknown>): void;
   agentmd?(aid: string, raw: Record<string, any>): Promise<Record<string, any>>;
-  runtime?(aid: string, includeCatalog?: boolean): Promise<RuntimeMenuSnapshot>;
+  runtime?(aid: string, includeCatalog?: boolean, provider?: string): Promise<RuntimeMenuSnapshot>;
+  runtimeUpdate?(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown>;
   ability?(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown>;
   thread?(aid: string, ownerAid: string, request: Record<string, any>, operationKey: string, authorized: () => boolean): Promise<unknown>;
 }
@@ -372,7 +373,7 @@ export class AunMenu {
         token.lastUsed = now;
         const authorized = () => this.tokens.get(subject) === token && this.port.target(aid) === target
           && Date.now() - token.lastUsed < this.idleSeconds * 1000;
-        if (req.type === "menu.update" || req.type === "menu.action" && (["ability", "topic"].includes(req.name) || ["/ability", "/topic"].includes(req.cmd))) {
+        if (req.type === "menu.update" || req.type === "menu.action" && (["ability", "topic", "agent"].includes(req.name) || ["/ability", "/topic", "/agent"].includes(req.cmd))) {
           const key = JSON.stringify([subject, req.id]), requestHash = hash(JSON.stringify({ ...req, menu_token: undefined }));
           for (const [key, item] of this.responses) if (now - item.at > 10 * 60_000) this.responses.delete(key);
           const cached = this.responses.get(key);
@@ -440,6 +441,11 @@ export class AunMenu {
     if (this.port.thread && ["topic", "cli"].includes(name)) return this.port.thread(aid, ownerAid, req, operationKey, authorized);
     if (name === "ability" && this.port.ability) return this.port.ability(aid, ownerAid, req, authorized);
     const baseagent = this.port.baseagent(aid);
+    if (baseagent === "codex" && this.port.runtimeUpdate
+      && (req.type === "menu.action" && name === "agent" && req.action === "update"
+        || req.type === "menu.update" && ["model", "effort"].includes(name))) {
+      return this.port.runtimeUpdate(aid, ownerAid, req, authorized);
+    }
     const codexBatch = baseagent === "codex" && name === "menu" && req.type === "menu.query" && req.args?.view === "queries";
     if (this.port.runtime && (codexBatch || ["agent", "model", "effort", "chatmode", "role"].includes(name))) {
       if (req.args?.aid !== undefined && req.args.aid !== aid) throw new MenuError("NOT_ALLOWED", "只能查询当前身份");
@@ -447,7 +453,8 @@ export class AunMenu {
       if (req.type === "menu.options" && ["model", "effort", "chatmode"].includes(name) && !options) return [];
       if (req.type !== "menu.query" && !options) throw new MenuError("NOT_SUPPORTED", "运行信息仅支持读取，请在关联客户端修改设置");
       if (!baseagent) throw new MenuError("AGENT_UNAVAILABLE", "关联 Agent 不可用");
-      const snapshot = await this.port.runtime(aid, options || baseagent === "codex" && name === "model" && ["page", "catalog"].includes(req.args?.view));
+      const snapshot = await this.port.runtime(aid, options || baseagent === "codex" && name === "model" && ["page", "catalog"].includes(req.args?.view),
+        baseagent === "codex" && name === "model" && req.args?.view === "catalog" ? req.args.providerId : undefined);
       if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取期间身份归属或关联发生变化");
       try { return codexBatch ? codexRuntimeMenuBatch(req.args, aid, ownerAid, snapshot) : runtimeMenuQuery(name, req.args ?? {}, aid, ownerAid, baseagent, snapshot, options); }
       catch (error) { throw new MenuError((error as { code?: string }).code ?? "INTERNAL_ERROR", "运行信息请求参数不受支持"); }

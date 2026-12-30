@@ -1,6 +1,8 @@
 # Codex 进程通道
 
-连接当前用户的 Codex managed app-server，通过 AUN 收发文字；新话题创建独立原生线程和终端，已有话题只操作其绑定线程。模型沿用 Codex 原生配置；插件新建线程和投递后续任务默认使用 Full Access（approvalPolicy=never、danger-full-access）。没有唯一已加载线程时，请从 AUN 话题目录选择，或在 ABWeb 填写原生 `threadId`。
+连接当前用户的 Codex managed app-server，通过 AUN 收发文字；新话题创建独立原生线程和终端，已有话题只操作其绑定线程。未选择模型时沿用 Codex 原生配置；插件新建线程和投递后续任务默认使用 Full Access（approvalPolicy=never、danger-full-access）。没有唯一已加载线程时，请从 AUN 话题目录选择，或在 ABWeb 填写原生 `threadId`。
+
+EvolAI 的“Agent 模型”通过 AUN Menu 获取 Codex 原生服务商、模型目录、当前选择和推理强度。已确认 Owner 可保存模型及强度；选择按 Agent AID 保存在插件数据目录的 `model-selections.json`，重载保留，不改写其他 Agent 共用的全局配置。后续请求投递前设置并回读原生线程，无法确认生效时停止投递；运行中的轮次保持原配置。已有线程不能更换服务商，选择其他已配置服务商后须新建话题。旧版没有服务商目录接口时仅显示当前原生来源；原生读取失败明确报错，不伪造空目录。
 
 Windows 使用隐藏的系统 .NET 程序转发 AF_UNIX 字节；它不运行模型。控制目录必须是当前用户专属，连接对端必须属于同一非管理员用户。建议同时配置原 CMD 的 Codex `terminalPid`，原进程退出时通道自动关闭。消息使用 Codex 自身队列，保留原任务顺序；插件升级/重载保留私有 `bindings.json`，不改 Codex 历史。
 

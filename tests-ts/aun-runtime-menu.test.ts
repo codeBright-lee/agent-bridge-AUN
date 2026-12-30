@@ -6,6 +6,10 @@ import { topicPeerKey, topicPeer } from "../src-ts/plugins/aun/thread-types";
 
 const snapshot = { status: "running", connected: true, activePeers: 2, activeSessions: 3, model: "由桌面客户端管理（未上报具体模型）", effort: "由客户端管理（未上报推理强度）", source: "client" };
 
+test("Codex 原生模型不可用时返回明确错误，不冒充空目录", () => {
+  assert.throws(() => runtimeMenuQuery("model", { scope: "agent", view: "page" }, "a.agentid.cn", "owner.agentid.cn", "codex", snapshot), { code: "AGENT_UNAVAILABLE" });
+});
+
 test("AUN 关系键使用 URL 编码，非法编码返回协议错误而不是 URIError", () => {
   const peer = "owner.agentid.cn";
   assert.equal(topicPeerKey(peer), `aun#${encodeURIComponent(peer)}`);

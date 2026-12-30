@@ -1,4 +1,4 @@
-/** App 运行信息只读投影；不把桌面客户端的默认模型冒充为已检测模型。 */
+/** App 运行信息投影；模型写权限由原生能力声明，不猜测桌面实际模型。 */
 import { topicPeerKey } from "./thread-types";
 import type { CodexModelSnapshot } from "../codex-tunnel/app-server-client";
 export interface RuntimeMenuSnapshot {
@@ -10,6 +10,7 @@ export interface RuntimeMenuSnapshot {
   effort: string | null;
   source: string;
   native?: CodexModelSnapshot;
+  nativeWritable?: boolean;
 }
 
 function fail(code: string, message: string): never { throw Object.assign(new Error(message), { code }); }
@@ -23,6 +24,7 @@ export function runtimeMenuQuery(name: string, args: Record<string, any>, aid: s
   if (args.peerKey !== undefined && ![owner, peerKey].includes(args.peerKey)) fail("NOT_ALLOWED", "仅支持当前 Owner 私聊关系");
   if (name === "baseagent") return { baseagent, scope: "agent", override: null, source: "agent" };
   if (baseagent === "codex" && (name === "model" || name === "effort")) {
+    if (!snapshot.native) fail("AGENT_UNAVAILABLE", "Codex 原生模型信息不可用，请检查插件连接后重试");
     const models = snapshot.native?.models ?? [];
     const modelOptions = models.map(({ value, label }) => ({ value, label, selected: value === snapshot.model }));
     if (options) return name === "model" ? modelOptions
@@ -31,14 +33,15 @@ export function runtimeMenuQuery(name: string, args: Record<string, any>, aid: s
     if (name === "model" && ["page", "catalog"].includes(args.view)) {
       if (scope !== "agent") fail("NOT_SUPPORTED", "模型目录仅支持读取 Agent 配置");
       const providerId = snapshot.native?.provider ?? "codex";
-      const provider = { id: providerId, name: providerId === "codex" ? "Codex" : providerId };
+      const providers = snapshot.native?.providers?.length ? snapshot.native.providers : [{ id: providerId, name: providerId === "codex" ? "Codex" : providerId }];
+      const provider = providers.find(item => item.id === providerId) ?? { id: providerId, name: providerId };
       const catalog = { self: { aid }, baseagent, providerId, lastSelectedModel: snapshot.model, models: modelOptions };
       if (args.view === "catalog") {
         if (args.providerId !== providerId) fail("INVALID_ARGUMENT", "只能读取当前 Codex 模型来源");
         return catalog;
       }
-      return { self: { aid }, baseagent, provider: { selected: provider, options: [provider], catalog },
-        selectedModel: snapshot.model, permissions: { canRead: true, canWrite: false } };
+      return { self: { aid }, baseagent, provider: { selected: provider, options: providers, catalog },
+        selectedModel: snapshot.model, permissions: { canRead: true, canWrite: snapshot.nativeWritable === true } };
     }
   }
   const selected = { model: snapshot.model, effort: snapshot.effort };
@@ -48,7 +51,7 @@ export function runtimeMenuQuery(name: string, args: Record<string, any>, aid: s
       sessions: { active: snapshot.activeSessions, active_peers: snapshot.activePeers }, config, safeConfig: config };
   }
   if (name === "model" || name === "effort") return { [name]: snapshot[name], baseagent, source: snapshot.source,
-    scope, self: aid, field: `baseagents.${baseagent}.${name}`, ...(baseagent === "codex" && scope === "agent" ? {} : { override: null }), writable: false,
+    scope, self: aid, field: `baseagents.${baseagent}.${name}`, ...(baseagent === "codex" && scope === "agent" ? {} : { override: null }), writable: baseagent === "codex" && scope === "agent" && snapshot.nativeWritable === true,
     ...(scope === "relation" ? { peerKey } : {}) };
   if (name === "chatmode") {
     if (args.field !== undefined && !["private", "chatmode.private"].includes(args.field)) fail("NOT_SUPPORTED", "当前只支持私聊交互模式");

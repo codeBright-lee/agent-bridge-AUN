@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,7 +8,7 @@ import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, Plu
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { createTaskAbility } from "../agent-task-ability";
 import { validateAttachments } from "../../attachments";
-import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type GoalStatus, type LoadedThread } from "./app-server-client";
+import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type CodexModelSelection, type GoalStatus, type LoadedThread } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
 import { publishLocalFileLinks } from "./local-file-links";
 import { openCodexTerminal } from "./terminal";
@@ -22,6 +22,11 @@ export const manifest = {
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
 interface Binding { sessionId: string; threadId: string; identity: string; socketPath: string }
+function modelSelection(value: any): value is CodexModelSelection {
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every(key => ["provider", "model", "effort"].includes(key))
+    && [value.provider, value.model].every(item => typeof item === "string" && !!item.trim() && item.length <= 160 && !/[\u0000-\u001f\u007f]/.test(item))
+    && (value.effort === null || typeof value.effort === "string" && !!value.effort.trim() && value.effort.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value.effort));
+}
 function textConfig(config: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = config[key]; return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -49,6 +54,8 @@ export class CodexTunnelPlugin implements Plugin {
   private failure?: string;
   private bindings: Binding[] = [];
   private bindingWrite: Promise<void> = Promise.resolve();
+  private modelSelections: Record<string, CodexModelSelection> = {};
+  private modelWrite: Promise<unknown> = Promise.resolve();
   private readonly startupReviews = new Map<string, { cwd: string; text: string }>();
   private readonly busyThreads = new Set<string>();
   private readonly exitingThreads = new Set<string>();
@@ -75,7 +82,9 @@ export class CodexTunnelPlugin implements Plugin {
         if (!sessionId) {
           invocation.signal.throwIfAborted();
           const config = this.context!.config;
-          const thread = await this.client!.startThread({ ...(textConfig(config, "cwd") ? { cwd: textConfig(config, "cwd") } : {}), serviceName: "agent_bridge_codex_tunnel" });
+          const selection = this.modelSelections[invocation.providerAid];
+          const thread = await this.client!.startThread({ ...(textConfig(config, "cwd") ? { cwd: textConfig(config, "cwd") } : {}), serviceName: "agent_bridge_codex_tunnel",
+            ...(selection ? { model: selection.model, modelProvider: selection.provider, ...(selection.effort ? { config: { model_reasoning_effort: selection.effort } } : {}) } : {}) });
           try {
             invocation.signal.throwIfAborted();
             const read = thread.cwd ? undefined : await this.client!.request("thread/read", { threadId: thread.id, includeTurns: false }, 15_000, invocation.signal);
@@ -94,7 +103,7 @@ export class CodexTunnelPlugin implements Plugin {
       run: async (request, selectedId, context) => {
         if (!selectedId) throw new Error("请先在话题目录选择 Codex 会话");
         const key = JSON.stringify(["native-topic", context.providerAid, context.callerAid, selectedId]);
-        const response = await this.handleThread({ ...request, sessionId: key, newSession: true }, selectedId);
+        const response = await this.handleThread({ ...request, sessionId: key, newSession: true }, selectedId, context.providerAid);
         return { text: response.text, sessionId: selectedId };
       },
     }, [], true);
@@ -128,23 +137,36 @@ export class CodexTunnelPlugin implements Plugin {
           || !invocation.callerAid) throw new Error("Codex 精确任务缺少有效线程或认证调用者");
         const sessionId = params.sessionId;
         const run = createTaskAbility(request => this.handleThread({ ...request,
-          sessionId: JSON.stringify(["native-topic", invocation.providerAid, invocation.callerAid, sessionId]), newSession: true }, sessionId), true);
+          sessionId: JSON.stringify(["native-topic", invocation.providerAid, invocation.callerAid, sessionId]), newSession: true }, sessionId, invocation.providerAid), true);
         return { ...await run.handler({ task: params.task, ...(params.attachments === undefined ? {} : { attachments: params.attachments }) }, invocation) as object, sessionId };
       },
     }];
     const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
     this.abilities = [...this.abilities, {
       definition: { ...template, path: "agent/model/read", name: "读取 Codex 模型信息", summary: "读取原生模型、推理强度和可选目录；不读取凭据，不修改设置。",
-        params_schema: { type: "object", properties: { includeCatalog: { type: "boolean" } }, required: ["includeCatalog"], additionalProperties: false },
+        params_schema: { type: "object", properties: { includeCatalog: { type: "boolean" }, provider: { type: "string", minLength: 1, maxLength: 160 } }, required: ["includeCatalog"], additionalProperties: false },
         result_schema: { type: "object", required: ["model", "effort", "provider", "models"], additionalProperties: false, properties: {
           model: { type: ["string", "null"] }, effort: { type: ["string", "null"] }, provider: { type: ["string", "null"] },
           models: { type: "array", maxItems: 100, items: { type: "object", required: ["value", "label", "efforts"], additionalProperties: false,
             properties: { value: { type: "string" }, label: { type: "string" }, efforts: { type: "array", items: { type: "string" } } } } },
+          providers: { type: "array", maxItems: 100, items: { type: "object", required: ["id", "name"], additionalProperties: false, properties: { id: { type: "string" }, name: { type: "string" } } } },
+          writable: { type: "boolean" },
         } }, effects: ["state.read"] },
-      handler: async (value, { signal }) => {
-        const client = this.client;
-        if (!client?.connected()) throw new Error("Codex app-server 未连接");
-        return client.modelSnapshot((value as { includeCatalog: boolean }).includeCatalog, signal);
+      handler: async (value, invocation) => {
+        const params = value as { includeCatalog: boolean; provider?: string };
+        return this.readModels(params.includeCatalog, invocation.providerAid, invocation.signal, params.provider);
+      },
+    }];
+    this.abilities = [...this.abilities, {
+      definition: { ...this.abilities.find(item => item.definition.path === "agent/model/read")!.definition,
+        path: "agent/model/write", name: "设置 Codex 模型", summary: "保存当前 Agent 的原生模型选择，后续请求核验并应用到原线程；不改写全局配置，不影响正在运行的轮次。",
+        params_schema: { type: "object", additionalProperties: false, minProperties: 1,
+          properties: { provider: { type: "string", minLength: 1, maxLength: 160 }, model: { type: "string", minLength: 1, maxLength: 160 }, effort: { type: "string", minLength: 1, maxLength: 160 } } },
+        effects: ["state.read", "state.write"] },
+      handler: (value, invocation) => {
+        const operation = this.modelWrite.then(() => this.writeModels(value, invocation));
+        this.modelWrite = operation.catch(() => undefined);
+        return operation;
       },
     }];
     this.abilities = [...this.abilities, {
@@ -248,6 +270,11 @@ export class CodexTunnelPlugin implements Plugin {
   async activate(context: PluginContext): Promise<void> {
     this.context = context; this.failure = undefined;
     try {
+      const data = JSON.parse(await readFile(join(context.dataDir, "model-selections.json"), "utf8"));
+      if (!data || typeof data !== "object" || Array.isArray(data) || Object.entries(data).some(([aid, value]) => !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(aid) || !modelSelection(value))) throw new Error("Codex 模型选择文件无效");
+      this.modelSelections = data;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; this.modelSelections = {}; }
+    try {
       const data: unknown = JSON.parse(await readFile(join(context.dataDir, "bindings.json"), "utf8"));
       if (!Array.isArray(data) || !data.every(v => v && [v.sessionId, v.threadId, v.identity, v.socketPath].every(s => typeof s === "string" && s))) throw new Error("Codex 会话绑定文件无效，拒绝猜测目标");
       this.bindings = data;
@@ -311,6 +338,7 @@ export class CodexTunnelPlugin implements Plugin {
     clearInterval(this.idleTimer); this.idleTimer = undefined; this.idleLifecycle?.abort();
     await this.idleCleanup; this.terminalActivity.clear();
     this.taskAbilities.reset(); this.startupReviews.clear(); this.client?.close(); this.client = undefined; this.context = undefined;
+    await this.modelWrite;
   }
   private recordTerminalActivity(_threadId: string): void {
     // 原生窗口可在同一进程内切换话题，启动参数不能证明当前话题。
@@ -382,7 +410,7 @@ export class CodexTunnelPlugin implements Plugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.handleThread(request);
   }
-  private async handleThread(request: AgentRequest, selectedId?: string): Promise<AgentResponse> {
+  private async handleThread(request: AgentRequest, selectedId?: string, providerAid = request.aunExecution?.providerAid): Promise<AgentResponse> {
     const client = this.client, context = this.context;
     if (!client?.connected() || !context) throw new Error(this.failure ?? "Codex app-server 未连接，请检查原 CMD 进程并重载插件");
     validateAttachments(request.attachments);
@@ -458,9 +486,50 @@ export class CodexTunnelPlugin implements Plugin {
           imagePaths.push(path);
         }
       }
-      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options ?? { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config), imagePaths);
+      const selection = providerAid ? this.modelSelections[providerAid] : undefined;
+      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options ?? { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config), imagePaths, selection);
       return { text: reply.text, sessionId: binding.sessionId };
     } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
+  }
+
+  private async readModels(includeCatalog: boolean, aid: string, signal: AbortSignal, provider?: string): Promise<import("./app-server-client").CodexModelSnapshot> {
+    if (!this.client?.connected()) throw new Error("Codex app-server 未连接");
+    const selection = this.modelSelections[aid];
+    if (provider !== undefined && (typeof provider !== "string" || !provider.trim() || provider.length > 160 || /[\u0000-\u001f\u007f]/.test(provider))) throw new Error("Codex 服务商参数无效");
+    const snapshot = await this.client.modelSnapshot(includeCatalog, signal, provider ?? selection?.provider);
+    return { ...snapshot, ...(selection && (!provider || provider === selection.provider) ? selection : {}), writable: true };
+  }
+
+  private async writeModels(value: unknown, invocation: PluginAbilityInvocation): Promise<import("./app-server-client").CodexModelSnapshot> {
+    const context = this.context, client = this.client, params = value as Record<string, string>;
+    const check = () => {
+      invocation.signal.throwIfAborted();
+      if (!context || this.context !== context || !client?.connected() || this.client !== client) throw new Error("Codex 连接已变化，停止模型设置");
+    };
+    check();
+    if (!invocation.callerAid || !invocation.providerAid || !params || typeof params !== "object" || Array.isArray(params) || !Object.keys(params).length
+      || Object.keys(params).some(key => !["provider", "model", "effort"].includes(key))
+      || Object.values(params).some(item => typeof item !== "string" || !item.trim() || item.length > 160 || /[\u0000-\u001f\u007f]/.test(item))) throw new Error("Codex 模型设置需要认证调用者及有效参数");
+    const current = await this.readModels(true, invocation.providerAid, invocation.signal);
+    const provider = params.provider ?? current.provider ?? "codex";
+    if (provider !== (current.provider ?? "codex") && !current.providers?.some(item => item.id === provider)) throw new Error("Codex 服务商不在原生目录中");
+    const catalog = provider === (current.provider ?? "codex") ? current : await this.readModels(true, invocation.providerAid, invocation.signal, provider);
+    const model = params.model ?? current.model, selected = catalog.models.find(item => item.value === model);
+    if (!selected) throw new Error("Codex 模型不在原生目录中");
+    if (params.effort && !selected.efforts.includes(params.effort)) throw new Error("Codex 推理强度不在模型目录中");
+    const effort = params.effort ?? (current.effort && selected.efforts.includes(current.effort) ? current.effort : selected.efforts[0] ?? null);
+    const selection = { provider, model: selected.value, effort };
+    check();
+    const next = { ...this.modelSelections, [invocation.providerAid]: selection };
+    await mkdir(context!.dataDir, { recursive: true, mode: 0o700 });
+    const file = join(context!.dataDir, "model-selections.json"), temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(next) + "\n", { mode: 0o600 });
+      check();
+      await rename(temporary, file);
+      this.modelSelections = next;
+    } finally { await rm(temporary, { force: true }); }
+    return { ...catalog, ...selection, writable: true };
   }
 
   private async reviewStartupHooks(threadId: string, cwd: string, signal?: AbortSignal): Promise<string | undefined> {

@@ -119,6 +119,52 @@ async function server(t: any, handler: (message: any, send: (data: unknown) => v
   return client;
 }
 
+for (const confirmed of [true, false]) test(`Codex 恢复会话后核验模型及强度再入队：${confirmed ? "确认生效" : "回读不符"}`, async t => {
+  const methods: string[] = [];
+  let model = "old-model", effort = "high", queued = 0;
+  const client = await server(t, (message, send) => {
+    methods.push(message.method);
+    const reply = (result: unknown) => send({ id: message.id, result });
+    const thread = () => ({ id: "model-thread", model, reasoningEffort: effort, modelProvider: "openai", status: { type: "idle" } });
+    if (message.method === "thread/loaded/list") reply({ data: ["model-thread"] });
+    if (message.method === "thread/read") reply({ thread: thread() });
+    if (message.method === "thread/resume") { model = "old-model"; effort = "high"; reply({ thread: thread() }); }
+    if (message.method === "thread/settings/update") {
+      assert.deepEqual(message.params, { threadId: "model-thread", model: "new-model", effort: "low" });
+      if (confirmed) { model = "new-model"; effort = "low"; }
+      reply({});
+    }
+    if (message.method !== "thread/queue/add") return;
+    queued++;
+    assert.equal(model, "new-model"); assert.equal(effort, "low");
+    send({ method: "item/started", params: { threadId: "model-thread", turnId: "model-turn", item: { type: "userMessage", clientId: message.params.clientUserMessageId } } });
+    send({ method: "item/completed", params: { threadId: "model-thread", turnId: "model-turn", item: { type: "agentMessage", id: "answer", text: "切换成功" } } });
+    send({ method: "turn/completed", params: { threadId: "model-thread", turn: { id: "model-turn", status: "completed" } } });
+    reply({ queuedSubmission: { id: "model-queue" } });
+  });
+  const result = client.startTurn("model-thread", "普通文本验证", undefined, undefined, 1000, [], { provider: "openai", model: "new-model", effort: "low" });
+  if (confirmed) {
+    assert.equal((await result).text, "切换成功");
+    assert.ok(methods.indexOf("thread/settings/update") > methods.indexOf("thread/resume"));
+    assert.equal(queued, 1);
+  } else { await assert.rejects(result, /模型设置未确认生效/); assert.equal(queued, 0); }
+});
+
+test("旧版 Codex 缺少服务商目录时保留当前模型目录，读取失败不返回空成功", async t => {
+  let catalogFails = false;
+  const client = await server(t, (message, send) => {
+    if (message.method === "config/read") send({ id: message.id, result: { config: { model: "example", model_provider: "openai", model_reasoning_effort: "high" } } });
+    if (message.method === "modelProvider/list") send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+    if (message.method === "model/list") send(catalogFails ? { id: message.id, error: { code: -32603, message: "Catalog unavailable" } }
+      : { id: message.id, result: { data: [{ model: "example", displayName: "示例模型", supportedReasoningEfforts: [{ reasoningEffort: "high" }] }] } });
+  });
+  await client.connect();
+  const snapshot = await client.modelSnapshot(true, AbortSignal.timeout(2000));
+  assert.equal(snapshot.model, "example"); assert.equal(snapshot.models.length, 1);
+  catalogFails = true;
+  await assert.rejects(client.modelSnapshot(true, AbortSignal.timeout(2000)), { code: "CODEX_RPC_-32603" });
+});
+
 test("Codex 图片通过原生 localImage 入队，正文与图片保持在同一条消息", async t => {
   let queued: any;
   const client = await server(t, (m, send) => {
