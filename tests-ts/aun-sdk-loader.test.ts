@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,4 +23,17 @@ test("SDK 同路径热升级后加载新依赖图，不复用旧 ESM 客户端",
     assert.equal(typeof current.AUNClient.prototype.bindLocalSubaid, "function");
     assert.equal(await loadAunSdkPackage(root), current);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("构建与独立插件固定相同 FastAUN，运行时可加载收发和状态订阅接口", async () => {
+  const root = process.cwd(), dependency = "@agentunion/fastaun";
+  const json = async (file: string) => JSON.parse(await readFile(join(root, file), "utf8"));
+  const pin = (await json("packages/aun/package.json")).dependencies[dependency];
+  assert.equal((await json("package.json")).dependencies[dependency], pin);
+  for (const file of ["package-lock.json", "packages/aun/package-lock.json"]) {
+    assert.equal((await json(file)).packages["node_modules/" + dependency].version, pin);
+  }
+  const sdk = await loadAunSdkPackage(join(root, "node_modules", dependency));
+  assert.equal(Reflect.get(sdk, "VERSION"), pin);
+  for (const method of ["on", "call", "connect", "close"]) assert.equal(typeof Reflect.get(sdk.AUNClient.prototype, method), "function");
 });

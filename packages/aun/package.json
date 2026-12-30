@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-auncore",
-  "version": "1.0.113",
+  "version": "1.0.114",
   "description": "agent-bridge-aun 的 AUN 通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
@@ -31,7 +31,7 @@
     "node": ">=22.16.0"
   },
   "dependencies": {
-    "@agentunion/fastaun": "0.5.57",
+    "@agentunion/fastaun": "0.5.59",
     "ajv": "^8.20.0",
     "qrcode": "^1.5.4",
     "semver": "^7.8.5",
