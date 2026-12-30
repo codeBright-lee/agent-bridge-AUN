@@ -29,7 +29,7 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
       await mkdir(join(target, ".."), { recursive: true });
       await writeFile(target, "测试技能文件");
     }
-    for (const file of ["node/entry.js", "node/npm-install.js", "windows-host.exe", "install-source.json", "uninstall.ps1"]) {
+    for (const file of ["node/entry.js", "node/npm-install.js", "node/update.js", "node/desktop-package.js", "node/core-update-lock.js", "windows-host.exe", "install-source.json", "uninstall.ps1"]) {
       const target = join(root, "dist/installer", file);
       await mkdir(join(target, ".."), { recursive: true });
       await writeFile(target, "测试维护文件");
