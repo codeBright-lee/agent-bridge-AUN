@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/feishu-desktop", "packages/chatgpt", "packages/codex-cli", "packages/codex-tunnel", "packages/claude-cli", "packages/cc-tunnel", "packages/personal-assistant", "packages/manager"];
 roots.push("dist/packages/legacy-bridge", "dist/packages/legacy-daemon");
 const publish = process.argv.includes("--publish");
+const checkBuilt = process.argv.includes("--check-built");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const packageName = (root) => root === "dist/packages/legacy-bridge" ? "mu-agent-bridge" : root === "dist/packages/legacy-daemon" ? "mu-agent-daemon" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
 const selectedRoots = only ? roots.filter((root) => only === packageName(root)) : roots;
@@ -37,8 +39,23 @@ function checkPackage(root, env) {
     ? ["dist/src-ts/cli.js", "dist/skills/agent-bridge-install/SKILL.md", "dist/skills/agent-bridge-install/scripts/install.cjs", "dist/skills/agent-bridge-install/scripts/node/npm-install.js", "dist/skills/agent-bridge-install/scripts/node/plugin-packages.js", "dist/skills/agent-bridge-install/scripts/plugins.cjs", "dist/skills/agent-bridge-install/scripts/windows-host.exe", "dist/skills/agent-bridge-install/scripts/install-source.json", "dist/skills/agent-bridge-migrate/SKILL.md", "dist/skills/agent-bridge-migrate/scripts/migrate.cjs"]
     : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : []), ...(root === "packages/doubao" ? ["node_modules/yaml/package.json"] : [])];
   if (core) required.push(...["node/entry.js", "node/npm-install.js", "node/update.js", "node/desktop-package.js", "node/core-update-lock.js", "windows-host.exe", "install-source.json", "uninstall.ps1"].map(file => `dist/installer/${file}`));
+  if (core) required.push("dist/src-ts/build-source.json");
   if (core && [...files].some(file => file.startsWith("plugins/"))) throw new Error(`${meta.name} 不得携带插件副本`);
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
+  if (core) {
+    const source = JSON.parse(readFileSync(join(root, "dist/src-ts/build-source.json"), "utf8"));
+    if (!/^[a-f0-9]{40}$/.test(source.commit ?? "") || source.dirty !== false) throw new Error(`${meta.name} 的构建来源无效，请从干净的 Git 提交构建。`);
+    for (const directory of ["dist/installer", "dist/skills/agent-bridge-install/scripts", ...(root === "." ? ["dist/agent-bridge-install"] : [])]) {
+      const companion = `${directory}/install-source.json`;
+      const helper = `${directory}/windows-host.exe`;
+      if (!files.has(companion) || !files.has(helper)) throw new Error(`${meta.name} 缺少安装维护载荷：${directory}`);
+      const manifest = JSON.parse(readFileSync(join(root, companion), "utf8"));
+      const digest = createHash("sha256").update(readFileSync(join(root, helper))).digest("hex");
+      if (manifest.sourceCommit !== source.commit || !/^\d+\.\d+\.\d+$/.test(manifest.installerVersion ?? "") || manifest.nativeSha256 !== digest) {
+        throw new Error(`${meta.name} 的安装工具来源清单或完整性校验失败：${directory}`);
+      }
+    }
+  }
   for (const directory of core ? [] : [root]) {
     const metadata = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     const manifest = JSON.parse(readFileSync(join(directory, metadata.agentBridge.plugin), "utf8"));
@@ -50,11 +67,11 @@ function checkPackage(root, env) {
 }
 
 if (!publish) {
-  npm(["run", "build:packages"], ".");
+  if (!checkBuilt) npm(["run", "build:packages"], ".");
   for (const root of selectedRoots) {
     checkPackage(root, process.env);
   }
-  console.log("仅预检；填写 .env 后运行 npm run publish:packages -- --publish");
+  if (!checkBuilt) console.log("仅预检；填写 .env 后运行 npm run publish:packages -- --publish");
   process.exit(0);
 }
 

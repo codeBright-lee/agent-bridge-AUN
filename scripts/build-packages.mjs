@@ -108,6 +108,8 @@ await cp(join(root, "docs", "安装升级迁移卸载.md"), join(tools, "README.
 
 // 旧后台查询 mu-agent-daemon；两个旧包名都提供同源码过渡版。
 const metadata = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+// 过渡包由统一发布脚本预检，包内没有主仓库的发布脚本。
+delete metadata.scripts.prepublishOnly;
 for (const [directory, name] of [["legacy-bridge", "mu-agent-bridge"], ["legacy-daemon", "mu-agent-daemon"]]) {
   const legacy = join(root, "dist", "packages", directory);
   await rm(legacy, { recursive: true, force: true });
