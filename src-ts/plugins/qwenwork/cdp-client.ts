@@ -815,7 +815,8 @@ export class QwenCdpClient implements QwenClient {
       const previous = this.connectionToken();
       await this.transport.connect({ timeoutMs: this.options.timeoutMs, signal, sameTarget, attempts: 3, retryDelayMs: 1000,
         retry: error => isDesktopCdpUnavailable(error) });
-      if (!sameTarget && this.connectionToken() !== previous && this.collaborationHost) await this.startCollaboration();
+      if (sameTarget) await this.collaboration?.reconnect();
+      else if (this.connectionToken() !== previous && this.collaborationHost) await this.startCollaboration();
       this.layoutReadyUntil = Date.now() + this.options.timeoutMs;
       return;
     }
@@ -1028,9 +1029,13 @@ export class QwenCdpClient implements QwenClient {
           } catch { /* 清理失败不能覆盖原错。 */ }
         }
         try { await this.cleanupAttachments(addedIds, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
+        if (submitAttempted && error instanceof Error && error.name === "DesktopCdpTransportError") {
+          throw new AgentOperationError("DESKTOP_CDP_RESULT_UNKNOWN", stage, new Error("千问提交结果未知，未重复点击或发送，请查询原请求", { cause: error }));
+        }
         throw error;
       }
-      const session = expectedBlankTaskToken ? await this.waitForAssignedTask(task, expectedBlankTaskToken, text) : await this.readTaskState();
+      const readSession = () => expectedBlankTaskToken ? this.waitForAssignedTask(task, expectedBlankTaskToken, text) : this.readTaskState();
+      const session = this.transport ? await this.transport.read(readSession, this.options.timeoutMs) : await readSession();
       const sessionUrl = session.url;
       if (expectedBlankTaskToken) {
         const bound = await this.evaluate(`(() => {
@@ -1069,17 +1074,23 @@ export class QwenCdpClient implements QwenClient {
       let forwarded = "";
       let forwardFailure: unknown;
       const sessionGuard = this.taskGuard(session);
+      const read = async <T>(operation: () => Promise<T>): Promise<T> => {
+        const value = this.transport ? await this.transport.read(operation, this.options.timeoutMs) : await operation();
+        await this.collaboration?.reconnect();
+        return value;
+      };
+      const evaluate = (expression: string) => read(() => this.evaluate(expression));
       const verifySession = async () => {
-        await this.readTaskState();
-        if (await this.evaluate(sessionGuard) !== true) throw new Error("千问会话已切换，停止读取其他任务正文；原任务未被停止");
+        await read(() => this.readTaskState());
+        if (await evaluate(sessionGuard) !== true) throw new Error("千问会话已切换，停止读取其他任务正文；原任务未被停止");
       };
       let deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline || signal?.aborted || forwardFailure) {
         // 上游取消不停止桌面生成；确认结束前保留插件队列。
         await wait(2_000);
-        await this.restoreVisible();
         await verifySession();
-        const messagesJson = await this.evaluate(`(() => {
+        await this.restoreVisible();
+        const messagesJson = await evaluate(`(() => {
           if (!${sessionGuard}) throw new Error('千问会话已切换，停止读取其他任务正文');
           return JSON.stringify([...document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
         })()`) as string;
@@ -1093,7 +1104,7 @@ export class QwenCdpClient implements QwenClient {
         stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
         previousReply = reply;
         if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("QWEN_REMOTE_ERROR：千问生成接口不可用；桌面仅返回通用错误，未提供服务端错误码；CDP 仍连接，未重启或重新提交任务");
-        const generating = await this.evaluate(`Boolean(document.querySelector(${JSON.stringify(this.layoutStopSelector)}))`);
+        const generating = await evaluate(`Boolean(document.querySelector(${JSON.stringify(this.layoutStopSelector)}))`);
         await verifySession();
         seenGenerating ||= generating === true;
         stoppedPolls = seenGenerating && generating === false ? stoppedPolls + 1 : 0;

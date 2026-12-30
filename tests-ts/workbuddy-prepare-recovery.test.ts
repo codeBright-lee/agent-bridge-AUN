@@ -94,6 +94,8 @@ test("WorkBuddy 经后台共享 CDP 连接重读会话并找回已执行的新�
     fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "WorkBuddy", webSocketDebuggerUrl: "ws://127.0.0.1:19229/devtools/page/workbuddy" }])),
     createCdp: options => host.createCdp!({ ...options, webSocket: () => new Socket() as unknown as WebSocket }),
   });
+  let initializations = 0;
+  (client as any).initializeCollaboration = async () => { initializations++; };
   try {
     await client.connect();
     assert.equal(await client.conversationId(), "saved");
@@ -103,6 +105,7 @@ test("WorkBuddy 经后台共享 CDP 连接重读会话并找回已执行的新�
     assert.equal(createCommands, 1);
     assert.equal(fixture.state.clicks, 1);
     assert.equal(await client.conversationId(), undefined);
+    assert.equal(initializations, 3, "原页面每次重连都要恢复协作初始化");
   } finally { lifecycle.abort(); }
 });
 

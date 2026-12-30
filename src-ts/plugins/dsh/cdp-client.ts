@@ -452,8 +452,13 @@ export class DshCdpClient implements DshDesktopClient {
         if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
         if (!entered.sendEnabled) throw new Error("DSH 发送按钮尚未就绪，未发送消息");
         request.signal?.throwIfAborted();
-        await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-        await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+        try {
+          await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+          await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== "DesktopCdpTransportError") throw error;
+          // Enter 可能已提交，只继续核对原会话的新轮次，不补发按键。
+        }
       }
 
       const turnCount = before.turnCount;
@@ -537,7 +542,8 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   private async question(sessionId: string, answer?: string, expectedKey?: string): ReturnType<typeof mabDshQuestion> {
-    const value = await this.evaluate(`(${mabDshQuestion.toString()})(${JSON.stringify(sessionId)}, ${JSON.stringify(answer) ?? "undefined"}, ${JSON.stringify(expectedKey) ?? "undefined"})`);
+    const read = () => this.evaluate(`(${mabDshQuestion.toString()})(${JSON.stringify(sessionId)}, ${JSON.stringify(answer) ?? "undefined"}, ${JSON.stringify(expectedKey) ?? "undefined"})`);
+    const value = this.transport && answer === undefined ? await this.transport.read(read, this.connectionTimeoutMs) : await read();
     if (value === null) return null;
     if (!value || typeof value !== "object" || typeof (value as any).key !== "string" || typeof (value as any).text !== "string") throw new Error("DSH_QUESTION_INVALID：原生交互状态无效");
     return value as Awaited<ReturnType<typeof mabDshQuestion>>;
@@ -591,7 +597,7 @@ export class DshCdpClient implements DshDesktopClient {
     const expression = this.layoutScript(stateExpression, profile);
     const value = command
       ? (await command("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true }, this.connectionTimeoutMs)).result?.result?.value
-      : await this.evaluate(expression);
+      : await (this.transport ? this.transport.read(() => this.evaluate(expression), this.connectionTimeoutMs) : this.evaluate(expression));
     if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
     const state = JSON.parse(value) as PageState;
     if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.taskError !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments) || typeof state.sendEnabled !== "boolean" || typeof state.attachmentError !== "string") throw new Error("DSH 桌面页面结构不符合预期");

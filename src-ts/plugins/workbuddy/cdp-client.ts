@@ -826,8 +826,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             recoveryAttempts++;
             try {
               this.close();
-              if (this.transport) await this.transport.connect({ timeoutMs: this.commandTimeout(), sameTarget: true });
-              else await this.connect();
+              await this.connect(undefined, this.transport ? true : undefined);
               if (!originalConversationId) throw new Error("重连后无法确认原任务（原会话 未知）；未切换任务");
               if (await this.conversationState(originalConversationId) === "mismatch") throw new Error("重连后桌面会话与原任务不一致；未切换任务");
               recovered = true;
@@ -1343,8 +1342,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             recovery.attempts++;
             this.close();
             try {
-              if (this.transport && !replaySafe) await this.transport.connect({ timeoutMs: this.commandTimeout(), signal: recovery.request?.signal, sameTarget: true });
-              else await this.connect(recovery.request?.signal);
+              await this.connect(recovery.request?.signal, this.transport && !replaySafe ? true : undefined);
               connected = true;
               break;
             }

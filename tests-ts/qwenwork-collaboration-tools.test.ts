@@ -50,6 +50,23 @@ async function fixture(overrides: Partial<DesktopCollaborationPort> = {}, native
     states: (value: any[]) => { states = value; }, observe: (value: typeof observeRequest) => { observeRequest = value; }, meta: (value: any) => { metaOverride = value; }, revision: () => { revision++; }, scope: () => { currentScope = { ...scope, activationId: "已切换" }; }, registered: () => registered };
 }
 
+test("千问重连只核对原连接器，保留工具去重且不重新登记", async () => {
+  const f = await fixture();
+  try {
+    f.states([f.part()]);
+    await f.call("tools/call", { name: "aun_self", arguments: {} });
+    assert.equal(f.tools.length, 1);
+    f.adapter.disconnected();
+    await f.adapter.reconnect();
+    await f.call("tools/call", { name: "aun_self", arguments: {} });
+    assert.equal(f.tools.length, 1);
+    assert.equal(f.requests.filter(item => item.type === "mutation").length, 1);
+    f.adapter.disconnected();
+    f.revision();
+    await assert.rejects(f.adapter.reconnect(), /连接器已变化/);
+  } finally { await f.adapter.stop(); }
+});
+
 test("千问原生目录的服务名或工具名错配均拒绝，失败 claimed 调用不可重放", async () => {
   for (const field of ["upstreamName", "toolName"]) {
     const f = await fixture();

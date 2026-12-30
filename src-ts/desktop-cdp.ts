@@ -1,4 +1,4 @@
-import { abortable } from "./agent";
+import { abortable, AgentOperationError } from "./agent";
 import { setTimeout as delay } from "node:timers/promises";
 import { windowsDesktopEndpointIdentity } from "./plugins/desktop-launch";
 
@@ -33,9 +33,11 @@ export interface DesktopCdpConnection {
   disconnect(error?: Error): void;
   setPort(port: number): void;
   command(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<any>;
+  /** 仅重做调用方明确提供的只读回查，不启动进程或重放提交。 */
+  read<T>(operation: () => Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T>;
 }
 
-export class DesktopCdpTransportError extends Error {}
+export class DesktopCdpTransportError extends Error { override name = "DesktopCdpTransportError"; }
 
 interface Opening { controller: AbortController; pending: Promise<void>; waiters: number; }
 
@@ -182,7 +184,7 @@ export class DesktopCdp implements DesktopCdpConnection {
       const identity = JSON.stringify([owner, this.port, url.pathname]);
       if (original !== undefined && identity !== original) throw this.failure("原桌面实例或页面目标已变化");
       setPhase("页面初始化");
-      if (original === undefined) await this.options.initialize?.(signal, (method, params, timeoutMs, commandSignal) =>
+      await this.options.initialize?.(signal, (method, params, timeoutMs, commandSignal) =>
         this.send(socket, method, params, timeoutMs, commandSignal ? AbortSignal.any([signal, commandSignal]) : signal));
       signal.throwIfAborted();
       if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) throw this.failure("初始化期间连接已变更");
@@ -211,6 +213,25 @@ export class DesktopCdp implements DesktopCdpConnection {
     const socket = this.socket;
     if (!socket || !this.connected()) throw this.failure(`尚未连接（方法 ${method}）`);
     return this.send(socket, method, params, timeoutMs, signal);
+  }
+
+  async read<T>(operation: () => Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T> {
+    const active = signal ? AbortSignal.any([this.lifecycle, signal]) : this.lifecycle;
+    active.throwIfAborted();
+    try { return await abortable(operation(), active); }
+    catch (error) {
+      if (!(error instanceof DesktopCdpTransportError)) throw error;
+      const deadline = AbortSignal.any([active, AbortSignal.timeout(timeoutMs)]);
+      try {
+        deadline.throwIfAborted();
+        await this.connect({ timeoutMs, sameTarget: true, signal: deadline });
+        return await abortable(operation(), deadline);
+      } catch (cause) {
+        this.lifecycle.throwIfAborted();
+        signal?.throwIfAborted();
+        throw new AgentOperationError("DESKTOP_CDP_RESULT_UNKNOWN", "回查桌面原任务", new Error("原任务结果未知；未启动或重启桌面，未重复提交，请查询原请求", { cause }));
+      }
+    }
   }
 
   private send(socket: WebSocket, method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<any> {

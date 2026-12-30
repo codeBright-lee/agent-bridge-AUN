@@ -89,11 +89,19 @@ export class QwenCollaborationTools {
     this.active = false;
     for (const controller of this.controllers) controller.abort(new Error("千问原生协作连接已撤销，请查询原请求"));
     this.host.invalidate();
-    this.server?.close();
+  }
+
+  async reconnect(): Promise<void> {
+    if (this.active) return;
+    if (!this.server?.listening || !this.owned || !isDeepStrictEqual(await this.connector(), this.owned)) throw new Error("千问原协作连接器已变化，未重新注册或重发工具");
+    const edit = await this.request("mcp.getCustomMcpEditConfig", "query", { serverName: this.serverName });
+    if (edit?.type !== "http" || edit.url !== this.url) throw new Error("千问原协作地址已变化，未重新注册或重发工具");
+    this.active = true;
   }
 
   async stop(): Promise<void> {
     this.disconnected();
+    this.server?.close();
     try {
       const current = await this.connector();
       if (current?.source === "custom" && (!this.owned || isDeepStrictEqual(current, this.owned))) {

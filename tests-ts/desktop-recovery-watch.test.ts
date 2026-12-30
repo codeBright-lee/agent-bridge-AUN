@@ -54,7 +54,8 @@ test("探活汇总按北京时间统计两个日志文件中的探测次数和�
   });
   try {
     await writeFile(archive, line(before, "degraded", 1) + "\n");
-    await writeFile(active, [line(after, "degraded", 2), line(after + 60_000, "ready", 0), ""].join("\n"));
+    const failure = line(after, "degraded", 2);
+    await writeFile(active, [failure, failure.replace('"workbuddy"', '"aba"'), line(after + 60_000, "ready", 0), ""].join("\n"));
     const result = JSON.parse(execFileSync(process.execPath, ["scripts/desktop-cdp-health.mjs", active, archive], { encoding: "utf8" }));
     assert.deepEqual(result, [
       { date: "2026-12-30", pluginId: "workbuddy", checks: 1, failures: 1, maxConsecutiveFailures: 1, lastCheckedAt: before, lastStatus: "degraded" },

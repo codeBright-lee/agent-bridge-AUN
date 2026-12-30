@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { AgentRequest } from "../src-ts/agent";
 import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
+import { DesktopCdp } from "../src-ts/desktop-cdp";
 
 class FakeWebSocket {
   readyState = 0;
@@ -84,6 +85,42 @@ class FakeWebSocket {
   }
   close(): void { this.readyState = 3; this.onclose?.(); }
 }
+
+test("DSH 共享连接在提交回执或回读中断后找回原任务，只提交一次", async () => {
+  for (const phase of ["提交", "回读"]) {
+    const sockets: FakeWebSocket[] = [];
+    const lifecycle = new AbortController();
+    let dropped = false;
+    class Socket extends FakeWebSocket {
+      override send(raw: string): void {
+        super.send(raw);
+        const { method, params } = JSON.parse(raw);
+        const isRead = method === "Runtime.evaluate" && String(params.expression).includes("[data-conversation-content]");
+        if (!dropped && this.state.turnCount > 1 && (phase === "提交" ? method === "Input.dispatchKeyEvent" : isRead)) {
+          dropped = true;
+          this.close();
+        }
+      }
+    }
+    const client = new DshCdpClient({ timeoutMs: 3000, connectionTimeoutMs: 1000,
+      fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+      createCdp: options => new DesktopCdp({ ...options, webSocket: () => {
+        const socket = new Socket();
+        if (sockets[0]) { socket.state = sockets[0].state; socket.messages = sockets[0].messages; socket.flowNodes = sockets[0].flowNodes; }
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      } }, lifecycle.signal),
+    });
+    try {
+      await client.connect();
+      const result = await client.complete({ task: "回读原任务", timeoutMs: 3000 });
+      assert.equal(result.text, "桌面模型回复");
+      assert.equal(dropped, true);
+      assert.equal(sockets.length, 2);
+      assert.equal(sockets.flatMap(socket => socket.sent).filter(item => item.method === "Input.dispatchKeyEvent" && item.params.type === "keyDown").length, 1);
+    } finally { lifecycle.abort(); client.close(); }
+  }
+});
 
 test("DSH 当前轮次额度错误原样报告，不当作空回复或重发任务", async () => {
   class QuotaWebSocket extends FakeWebSocket {

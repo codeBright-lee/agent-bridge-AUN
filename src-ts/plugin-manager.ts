@@ -565,6 +565,7 @@ export class PluginManager {
       let lastProbeFailure: { lastCheckedAt: number; consecutiveFailures: number } | undefined;
       const pluginLogger: PluginLogger = {
         info: (message, fields) => {
+          if (message === "桌面 CDP 探活" && fields?.status === "ready") lastProbeFailure = undefined;
           if (message === "桌面 CDP 探活" && fields?.status === "degraded" && typeof fields.lastCheckedAt === "number" && typeof fields.consecutiveFailures === "number")
             lastProbeFailure = { lastCheckedAt: fields.lastCheckedAt, consecutiveFailures: fields.consecutiveFailures };
           this.log("info", message, fields, id);

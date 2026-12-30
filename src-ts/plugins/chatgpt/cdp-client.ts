@@ -564,7 +564,10 @@ export class ChatgptCdpClient implements ChatgptClient {
       if (reservation) reservation.sending = true;
       try { button.click(); } finally { if (reservation) reservation.sending = false; }
       return true;
-    })()`);
+    })()`).catch(error => {
+      if (!(error instanceof Error) || error.name !== "DesktopCdpTransportError") throw error;
+      return true; // 发送可能已执行，只回查本轮新用户消息，不能再次点击。
+    });
     if (!sent) throw new Error("ChatGPT 桌面端发送按钮不可用，未确认消息已发送");
 
     let deadline = Date.now() + timeoutMs;
@@ -573,9 +576,11 @@ export class ChatgptCdpClient implements ChatgptClient {
     let seenActive = false;
     let inactivePolls = 0;
     let verifiedSession = expectedSession ?? undefined;
+    const evaluate = (expression: string) => this.transport
+      ? this.transport.read(() => this.evaluate(expression), this.connectionTimeoutMs) : this.evaluate(expression);
     while (Date.now() < deadline || signal?.aborted) {
       await sleep(800);
-      const raw = await this.evaluate(`(() => {
+      const raw = await evaluate(`(() => {
         const selected = ${selected};
         const sidebarId = selected?.getAttribute('data-app-action-sidebar-thread-id');
         const host = selected?.getAttribute('data-app-action-sidebar-thread-host-id');

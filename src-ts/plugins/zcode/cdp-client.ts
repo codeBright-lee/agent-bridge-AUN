@@ -428,7 +428,11 @@ export class ZcodeCdpClient implements WorkbuddyClient {
           timeout = setTimeout(() => finish(null), ${Math.max(1, Math.min(this.timeoutMs * 0.8, request.timeoutMs ?? this.timeoutMs))});
           button.click(); submitting = false; check();
         });
-      })()`) as false | null | { conversationId: string; userId?: string };
+      })()`).catch(error => {
+        if (!(error instanceof Error) || error.name !== "DesktopCdpTransportError") throw error;
+        if (!before.sessionId) throw new AgentOperationError("DESKTOP_CDP_RESULT_UNKNOWN", stage, new Error("ZCode 首轮提交结果未知，未重复提交，请查询原请求", { cause: error }));
+        return { conversationId: before.sessionId };
+      }) as false | null | { conversationId: string; userId?: string };
       if (sent === false) throw new Error("ZCode 页面或输入发生变化，未发送消息");
       if (!sent) throw new Error("ZCode 提交后任务身份无法证明、页面已切换或确认超时，未交付回复；桌面任务未停止，请勿重复提交");
       stage = "等待 ZCode 回复（任务已提交，桌面未被停止，请勿重复提交）";
@@ -635,7 +639,10 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     }
     return attachments;
   }
-  private async snapshot(): Promise<Snapshot> { return await this.evaluate(this.snapshotExpression()) as Snapshot; }
+  private async snapshot(): Promise<Snapshot> {
+    const read = () => this.evaluate(this.snapshotExpression()) as Promise<Snapshot>;
+    return this.transport ? this.transport.read(read, this.timeoutMs) : read();
+  }
   private async clickIdle(selector: string): Promise<boolean> {
     return await this.evaluate(`(() => {
       const state = ${this.snapshotExpression()};

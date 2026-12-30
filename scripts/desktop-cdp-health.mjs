@@ -11,7 +11,7 @@ for (const file of new Set(logs)) {
   for await (const line of lines) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    if (entry?.message !== "桌面 CDP 探活" || typeof entry.source !== "string") continue;
+    if (entry?.message !== "桌面 CDP 探活" || typeof entry.source !== "string" || entry.source === "aba") continue;
     const { lastCheckedAt, status, consecutiveFailures } = entry.fields ?? {};
     if (!Number.isSafeInteger(lastCheckedAt) || !Number.isFinite(new Date(lastCheckedAt).getTime())
       || !Number.isSafeInteger(consecutiveFailures) || consecutiveFailures < 0 || !["ready", "degraded"].includes(status)) continue;
