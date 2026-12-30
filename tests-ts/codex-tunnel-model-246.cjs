@@ -17,10 +17,10 @@ const { loadAunSdkPackage } = require(join(aunPath, 'dist/src-ts/plugins/aun/sdk
 const { closeCodexTerminals } = require(join(codexPath, 'dist/src-ts/plugins/codex-tunnel/terminal-process.js'));
 const runId = randomUUID();
 const self = `model-agent-${runId.slice(0, 12)}.agentid.cn`, owner = `model-owner-${runId.slice(0, 12)}.agentid.cn`;
-const dataDir = join(root, `model-test-${runId}`);
+const dataDir = join(homedir(), `.ab-model-${runId.slice(0, 8)}`);
 const reportPath = join(root, 'codex-model-result.json');
 const report = { sourceCommit, host: '246', mocked: false, ok: false, stage: '初始化', checks: [], cleanup: [] };
-const logger = { info() {}, warn() {}, error() {} };
+const logger = { info() {}, warn(message) { report.lastWarning = message; }, error(message) { report.lastError = message; } };
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const liveConfigFile = join(homedir(), '.agent-bridge/state/codex-tunnel/config.json');
 const socketPath = join(homedir(), '.codex/app-server-control/app-server-control.sock');
@@ -131,6 +131,7 @@ async function request(payload) {
     callPluginAbility: async (id, path, params, options) => { assert.equal(id, 'codex-tunnel'); assert.equal(options.providerAid, self); return native(path, params, options); },
     callPlugin: async () => { throw new Error('模型菜单不允许发送聊天'); },
     runtime: { controlUrl: `http://127.0.0.1:${server.address().port}` }, http: { register() {}, unregister() {} } });
+  assert.equal((await aun.health()).status, 'ready', '隔离 AUN 连接未就绪');
   token = (await request({ type: 'menu.token.request' })).menu_token;
   assert.ok(token);
   const page = await request({ type: 'menu.query', name: 'model', args: { scope: 'agent', view: 'page' } });
