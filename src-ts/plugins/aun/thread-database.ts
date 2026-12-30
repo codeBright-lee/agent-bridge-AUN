@@ -73,10 +73,13 @@ export class AunThreadDatabase {
       const db = new DatabaseSync(this.path);
       try {
         await chmod(this.path, 0o600);
-        this.configure(db, false);
-        const version = Number((db.prepare("PRAGMA user_version").get() as any).user_version);
+        let version = 0;
+        await this.lock(() => {
+          this.configure(db, false);
+          version = Number((db.prepare("PRAGMA user_version").get() as any).user_version);
+          if (version === 0) this.configure(db);
+        });
         if (version === 1) { await this.markMigrated(); return; }
-        this.configure(db);
         if (version !== 0) throw new AunThreadError("THREAD_STORE_VERSION", "话题数据库版本不受支持，未覆盖原库");
         let source: Buffer | undefined, file = empty();
         if (await exists(this.legacyPath)) {
@@ -115,7 +118,7 @@ export class AunThreadDatabase {
     try {
       if (!await this.initialize(create)) return;
       const db = new DatabaseSync(this.path, { readOnly: !create });
-      try { this.configure(db, create); return db; } catch (error) { db.close(); throw error; }
+      try { await this.lock(() => this.configure(db, create)); return db; } catch (error) { db.close(); throw error; }
     } catch (error) { throw storageError(error); }
   }
 

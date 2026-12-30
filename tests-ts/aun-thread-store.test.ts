@@ -195,6 +195,16 @@ test("长期写锁返回忙错误且不执行回调，等待期间事件循环�
   assert.equal((await store.read()).receipts.length, 0);
 });
 
+test("打开已有话题库遇到短暂写锁时等待配置完成，业务回调只执行一次", async t => {
+  const { store } = await fixture(t); await store.transaction(() => {});
+  const child = await childDatabase(t, store.databasePath, "db.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE');console.log('READY');setTimeout(()=>{db.exec('ROLLBACK');db.close()},500)");
+  let operations = 0;
+  await store.transaction(file => { operations++; file.receipts.push({ key: "configured-once", hash: "h", result: 1 }); });
+  assert.equal(operations, 1);
+  assert.equal((await store.read()).receipts.length, 1);
+  if (child.exitCode === null) await once(child, "exit");
+});
+
 test("只改标题和追加消息不会重写既有历史行", async t => {
   const { store } = await fixture(t);
   const item = record();
