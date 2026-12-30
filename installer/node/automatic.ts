@@ -18,7 +18,7 @@ export interface Wizard {
   identity?(initial: IdentityInput): Promise<IdentitySelection>;
   desktop?(input: DesktopInput): Promise<DesktopSelection>;
 }
-export interface SetupStep { id: string; label: string; status: "pending" | "running" | "done" | "preserved" | "failed" | "skipped"; detail: string; error?: string; }
+export interface SetupStep { id: string; label: string; status: "pending" | "running" | "done" | "preserved" | "failed" | "skipped"; detail: string; error?: string; currentVersion?: string; targetVersion?: string; }
 interface DesktopMessageTest { selfAid: string; threadId: string; token: string; bindingTime?: string; requestId?: string; reply?: string; }
 interface OwnerRequest { operationId: string; submittedAt: string; }
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;

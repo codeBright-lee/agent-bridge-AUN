@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { systemExe, type Paths } from "./common";
 
@@ -67,7 +67,8 @@ export async function recoverDesktopInSession(context: Paths, report: (message: 
       .catch(error => { if (error.code !== "ENOENT") throw error; return ""; })).trim();
     const installRoot = context.install;
     const runtimeRoot = isAbsolute(runtime) ? runtime : join(installRoot, "dotnet-runtime");
-    const env: NodeJS.ProcessEnv = { ...process.env, DOTNET_ROOT: runtimeRoot, DOTNET_ROOT_X64: runtimeRoot };
+    const env: NodeJS.ProcessEnv = { ...process.env, DOTNET_ROOT: runtimeRoot, DOTNET_ROOT_X64: runtimeRoot,
+      NODE_PATH: [join(resolve(context.cli, "../../.."), "node_modules"), dirname(resolve(context.cli, "../../..")), process.env.NODE_PATH].filter(Boolean).join(delimiter) };
     delete env.AGENT_BRIDGE_TOKEN;
     const args = ["--install-root", installRoot, "--tray", ...(token ? ["--recover-desktop", token] : [])];
     const child = spawn(executable, args,

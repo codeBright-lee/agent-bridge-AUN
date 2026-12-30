@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { AutomaticSetup } from "./automatic";
 import { checkSetupProgress, installNpmBackend, npmInstallMain, npmInstallOptions } from "./npm-install";
 import { Journal, migrateLegacyUserConfig, open, paths, readJson, run, verifyPayload } from "./common";
@@ -13,7 +14,12 @@ import { independentInstall } from "./independent";
 async function main(): Promise<void> {
   const [operation = "setup", ...argv] = process.argv.slice(2);
   const context = paths(), log = new Journal(context);
-  if (operation === "desktop") { const { desktopMain } = await import("./desktop"); await desktopMain(context, log, argv[0]); return; }
+  if (operation === "desktop") {
+    const entry = join(context.cli, "..", "..", "installer", "node", "desktop.js");
+    const { desktopMain } = existsSync(entry) ? createRequire(context.cli)(entry) as typeof import("./desktop") : await import("./desktop");
+    await desktopMain(context, log, argv[0]);
+    return;
+  }
   log.environment(); log.write(`执行操作：${operation}`);
   const windows = new WindowsBridge(context, log);
   try {

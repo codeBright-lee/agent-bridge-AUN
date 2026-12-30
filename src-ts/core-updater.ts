@@ -1,52 +1,12 @@
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { compareVersions } from "./version-manager";
+import { acquireCoreUpdateLock, CoreUpdateBusyError } from "../installer/node/core-update-lock";
+export { acquireCoreUpdateLock, CoreUpdateBusyError } from "../installer/node/core-update-lock";
 
 const execFileAsync = promisify(execFile);
-
-export class CoreUpdateBusyError extends Error {
-  constructor() { super("已有核心升级检查正在运行，请等待完成后重试"); this.name = "CoreUpdateBusyError"; }
-}
-
-export async function acquireCoreUpdateLock(path: string): Promise<() => Promise<void>> {
-  const lockPath = resolve(path), parent = dirname(lockPath);
-  await mkdir(parent, { recursive: true });
-  for (;;) {
-    let candidate: string | undefined;
-    try {
-      candidate = await mkdtemp(join(parent, `${basename(lockPath)}-`));
-      await writeFile(join(candidate, String(process.pid)), "");
-      await rename(candidate, lockPath);
-      candidate = undefined;
-      return async () => { await rm(lockPath, { recursive: true, force: true }); };
-    } catch (error) {
-      if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-      const owners = await readdir(lockPath).catch(readError => {
-        if ((readError as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw readError;
-      });
-      if (!owners) continue;
-      for (const owner of owners.filter(value => /^\d+$/.test(value) && Number(value) > 0)) {
-        try { process.kill(Number(owner), 0); } catch (ownerError) {
-          if ((ownerError as NodeJS.ErrnoException).code === "ESRCH") await rm(join(lockPath, owner), { force: true });
-        }
-      }
-      const remaining = await readdir(lockPath).catch(readError => {
-        if ((readError as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw readError;
-      });
-      if (remaining && !remaining.length) {
-        await rmdir(lockPath).catch(() => undefined);
-        continue;
-      }
-      throw new CoreUpdateBusyError();
-    } finally {
-      if (candidate) await rm(candidate, { recursive: true, force: true });
-    }
-  }
-}
 
 async function removePublishedEntry(target: string): Promise<void> {
   try { await rm(target, { recursive: true, force: true }); }
@@ -60,6 +20,8 @@ export interface CoreUpdaterOptions {
   packageRoot: string;
   stateDir: string;
   lockPath?: string;
+  lockHeld?: boolean;
+  strict?: boolean;
   npm?: (args: string[]) => Promise<string>;
   stopDaemon: (additionalPid?: number) => Promise<void>;
   startDaemon: () => Promise<{ pid?: number } | void>;
@@ -98,7 +60,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     await mkdir(options.stateDir, { recursive: true });
     lockPath = resolve(options.lockPath ?? join(resolve(options.stateDir), "core-update.lock"));
     try {
-      releaseLock = await acquireCoreUpdateLock(lockPath);
+      if (!options.lockHeld) releaseLock = await acquireCoreUpdateLock(lockPath);
     } catch (error) {
       if (!(error instanceof CoreUpdateBusyError)) throw error;
       busy = true; throw error;
@@ -130,7 +92,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     const staging = join(workRoot, "staging");
     const candidate = join(staging, "node_modules", "agent-bridge-aun");
     const backup = join(workRoot, "backup");
-    await npm(["install", "--prefix", staging, "--install-strategy=nested", `agent-bridge-aun@${latestVersion}`, "--registry=https://registry.npmjs.org", "--no-fund", "--no-audit"]);
+    await npm(["install", "--prefix", staging, "--install-strategy=nested", `agent-bridge-aun@${latestVersion}`, "--registry=https://registry.npmjs.org", "--ignore-scripts", "--omit=dev", "--engine-strict", "--no-fund", "--no-audit"]);
     const downloaded = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string };
     if (downloaded.name !== "agent-bridge-aun" || downloaded.version !== latestVersion) throw new Error(`核心包名称或版本不匹配：${downloaded.version ?? "未知版本"}`);
     await readFile(join(candidate, "dist", "src-ts", "cli.js"));
@@ -213,11 +175,12 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
         throw new Error("旧后台恢复后的健康检查失败");
       }
       keepBackup = false;
+      if (options.strict) throw new Error("新版后台未通过检查，已恢复原版本。", { cause: error });
       return false;
     }
   } catch (error) {
     options.log?.("warn", keepBackup ? "后台恢复失败，升级备份已保留" : "后台自动升级检查失败，继续使用当前版本", { error: error instanceof Error ? error.message : String(error), ...(keepBackup ? { backup: workRoot } : {}) });
-    if (keepBackup || busy) throw error;
+    if (keepBackup || busy || options.strict) throw error;
     return false;
   } finally {
     if (workRoot && !keepBackup) await rm(workRoot, { recursive: true, force: true });

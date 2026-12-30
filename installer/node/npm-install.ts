@@ -5,11 +5,13 @@ import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:f
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { inspect } from "node:util";
 import { AutomaticSetup, type SetupOptions, type SetupStep, type Wizard } from "./automatic";
-import { aidPattern, Api, cleanupRetiredNpmPayloads, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, requestPluginPackage, restoreMsiUpgrade, run, saveJson } from "./common";
+import { aidPattern, Api, cleanupRetiredNpmPayloads, isNpmExecPackage, isValidOnboardingProgress, Journal, officeIds, paths, Paths, pause, readJson, requestPluginPackage, restoreMsiUpgrade, run, saveJson } from "./common";
 import { ConsoleWizard } from "./console";
 import { WindowsBridge } from "./windows";
 import { ensureDefaultPlugins, restoreBoundPlugins } from "./plugin-packages";
 import { independentInstall } from "./independent";
+import { acquireCoreUpdateLock } from "./core-update-lock";
+import { DesktopTasks } from "./desktop-tasks";
 
 const help = "用法：aba install [--aid <管理员AID>] [--owner <Owner-AID>] [--create <客户端=AID>] [--bind <客户端=AID>] [--skip <客户端>] [--preview] [--no-autostart] [--no-desktop-restart]\n全新安装默认生成管理员 AID 并以自身作为 Owner；已有安装沿用原身份和归属。默认允许重启需要建立调试连接的办公客户端，请先保存工作。需要 Windows x64、Node.js 22.16 或更高版本及 npm；后台与插件直接从 npm 下载。";
 export function npmInstallOptions(argv: string[]) {
@@ -67,18 +69,20 @@ export async function checkNpmInstall(context: Paths, source: string, ownerAid?:
   return metadata;
 }
 
-export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) => Promise<string>, progress?: Pick<ConsoleWizard, "status">) {
+export async function prepareNpmPackage(context: Paths, npm: (argv: string[]) => Promise<string>, progress?: Pick<ConsoleWizard, "status">, launcher?: string) {
   await mkdir(context.install, { recursive: true });
   const directory = await mkdtemp(join(context.install, ".npm-download-"));
   try {
     const app = join(directory, "app");
     await saveJson(join(app, "package.json"), { name: "bridge-npm-install", version: "1.0.0", private: true });
-    const argv = ["install", "--prefix", app, "agent-bridge-aun@latest", "--registry=https://registry.npmjs.org", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", "--install-strategy=nested"];
+    const expected = launcher ? await readJson(join(launcher, "package.json")) : undefined;
+    if (expected && (expected.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(expected.version ?? ""))) throw new Error("npm 安装入口包身份无效。");
+    const argv = ["install", "--prefix", app, launcher ?? "agent-bridge-aun@latest", ...(launcher ? ["--install-links"] : []), "--registry=https://registry.npmjs.org", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--engine-strict", "--install-strategy=nested"];
     progress?.status(`执行下载命令：npm ${argv.map(arg => /\s/.test(arg) ? `"${arg}"` : arg).join(" ")}`);
     await npm(argv);
     const root = join(app, "node_modules", "agent-bridge-aun");
     const metadata = await readJson<any>(join(root, "package.json"));
-    if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "")) throw new Error("下载的后台包名称或正式版本无效。");
+    if (metadata.name !== "agent-bridge-aun" || !/^\d+\.\d+\.\d+$/.test(metadata.version ?? "") || (expected && metadata.version !== expected.version)) throw new Error("下载的后台包名称或正式版本无效。");
     await readFile(join(root, "dist", "src-ts", "cli.js"));
     const plugins = await readdir(join(root, "plugins")).catch(error => {
       if (error.code === "ENOENT") return [];
@@ -170,7 +174,7 @@ export async function resumeNpmBackend(context: Paths, worker: Pick<WindowsBridg
   if (existsSync(context.cli) && existsSync(join(context.install, "bundle.json")) && !await worker.address()) await worker.install(registerAutostart);
 }
 
-async function npmCli(): Promise<string> {
+export async function npmCli(): Promise<string> {
   for (const directory of [dirname(process.execPath), ...(process.env.PATH ?? "").split(delimiter)]) {
     const file = join(directory, "node_modules", "npm", "bin", "npm-cli.js");
     if (existsSync(file)) return file;
@@ -178,9 +182,11 @@ async function npmCli(): Promise<string> {
   throw new Error("未找到 npm。请先安装官方 Node.js LTS（包含 npm），再重试同一 Skill。");
 }
 
-export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status"> & Partial<Pick<Wizard, "progress">>, onlyId?: string): Promise<string[]> {
+export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "status"> & Partial<Pick<Wizard, "progress">>, onlyId?: string,
+  options: { respectUpdatePolicy?: boolean } = {}): Promise<string[]> {
   const { versions } = await api.request<any>("/api/versions/check", "POST");
   const { plugins } = await api.request<any>("/api/plugins");
+  const policy = options.respectUpdatePolicy ? await api.request<any>("/api/update-policy") : { mode: "auto-install" };
   const failures: string[] = [];
   const selectedPlugin = onlyId ? plugins.find((item: any) => item.id === onlyId) : undefined;
   if (onlyId && !selectedPlugin) {
@@ -192,12 +198,22 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
   for (const plugin of candidates) {
     const version = versions.find((item: any) => item.packageName === plugin.packageName);
     const retryId = `plugin-update:${plugin.id}`;
-    const report = (status: SetupStep["status"], detail: string, error?: string) => wizard.progress?.({ id: retryId, label: `${plugin.displayName ?? plugin.id} 插件更新`, status, detail, error });
+    const report = (status: SetupStep["status"], detail: string, error?: string) => wizard.progress?.({
+      id: retryId, label: `${plugin.displayName ?? plugin.id} 插件更新`, status, detail, error,
+      ...(options.respectUpdatePolicy ? { currentVersion: plugin.version, targetVersion: version?.latestVersion } : {}),
+    });
+    if (options.respectUpdatePolicy) {
+      const reason = plugin.managed !== true ? "此插件没有独立 npm 托管记录。"
+        : !plugin.trusted ? "插件来源尚未受信任。"
+        : policy.mode === "manual" ? "当前插件策略为手动更新。"
+        : policy.mode === "auto-install" && plugin.autoUpdate !== true ? "此插件未开启自动更新。" : undefined;
+      if (reason) { report("skipped", reason); continue; }
+    }
     if (!version) {
-      if (onlyId) { const detail = "版本检查结果中没有该插件，无法确认 npm latest。"; failures.push(`${plugin.id}：${detail}`); report("failed", detail, detail); }
+      if (onlyId || options.respectUpdatePolicy) { const detail = "版本检查结果中没有该插件，无法确认 npm latest。"; failures.push(`${plugin.id}：${detail}`); report("failed", detail, detail); }
       continue;
     }
-    if (!onlyId && !["ready", "degraded"].includes(plugin.status)) {
+    if (!options.respectUpdatePolicy && !onlyId && !["ready", "degraded"].includes(plugin.status)) {
       wizard.status(`插件 ${plugin.id} 原本未就绪，本次保留现状，继续其它插件和办公关联。`);
       continue;
     }
@@ -211,8 +227,18 @@ export async function updatePlugins(api: Api, wizard: Pick<ConsoleWizard, "statu
       if (version.state !== "latest") {
         const detail = version.state === "unpublished" ? "npm 尚未发布该插件，无法确认可安装版本。" : `无法确认 npm 版本状态：${version.state}`;
         failures.push(`${plugin.id}：${detail}`); report("failed", detail, detail);
-      } else if (onlyId) report("done", `${version.packageName} 已是 npm latest，无需更新。`);
+      } else if (onlyId || options.respectUpdatePolicy) report("done", `${version.packageName} 当前版本不低于 npm latest。`);
       continue;
+    }
+    if (options.respectUpdatePolicy && policy.mode === "download-only") {
+        try {
+          await requestPluginPackage(api, wizard, `/api/plugins/${plugin.id}/download`, { packageName: version.packageName, version: version.latestVersion });
+          report("done", `已下载 ${version.packageName}@${version.latestVersion}，按当前策略等待手动安装。`);
+        } catch (error) {
+          const detail = inspect(error, { depth: 4, colors: false });
+          failures.push(`${plugin.id}：${detail}`); report("failed", "插件下载失败，其它项目继续更新。", detail);
+        }
+        continue;
     }
     wizard.status(`npm latest 查询结果：${version.packageName}@${version.latestVersion}；正在更新插件 ${plugin.id}。`);
     report("running", `正在从 npm 更新 ${version.packageName}@${version.latestVersion}。`);
@@ -243,6 +269,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
     const npm = await npmCli();
     wizard.status(`npm 执行入口："${process.execPath}" "${npm}"`);
     wizard.signal.throwIfAborted();
+    const launcher = resolve(source, "../..");
     download = await prepareNpmPackage(context, argv => new Promise<string>((resolveCommand, reject) => {
       const child = spawn(process.execPath, [npm, ...argv], { windowsHide: true, signal: wizard.signal, timeout: 15 * 60_000, env: { ...process.env, PATH: [dirname(process.execPath), process.env.PATH ?? ""].join(delimiter) }, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
@@ -250,7 +277,7 @@ export async function installNpmBackend(context: Paths, source: string, options:
       child.stdout.on("data", collect); child.stderr.on("data", collect);
       child.once("error", reject);
       child.once("exit", code => code === 0 ? resolveCommand(output) : reject(new Error(`npm 下载失败，退出码 ${code}：${output}`)));
-    }), wizard);
+    }), wizard, isNpmExecPackage(launcher) ? launcher : undefined);
     wizard.signal.throwIfAborted();
     const current = await readJson<any>(resolve(context.cli, "..", "..", "..", "package.json"), undefined);
     if (current?.name === "agent-bridge-aun") {
@@ -307,13 +334,21 @@ export async function npmInstallMain(source: string, argv = process.argv.slice(2
   const log = new Journal(context), wizard = new ConsoleWizard(log, options.ownerAid, !options.noDesktopRestart);
   process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有配置和身份进度保留。")));
   try {
-    const { api, worker, pluginFailures, version } = await installNpmBackend(context, source, options, log, wizard);
-    const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured), options).run();
-    result.failures = [...pluginFailures, ...(result.failures ?? [])];
-    if (pluginFailures.length) result.completed = false;
-    await saveJson(join(context.state, "installer-onboarding.json"), result);
-    console.log(JSON.stringify({ type: "result", ...result, daemonVersion: version, logPath: log.file }));
-    process.exitCode = result.completed ? 0 : 2;
+    await new DesktopTasks({ ...context, host: join(source, "windows-host.exe") }, log).exclusive(async () => {
+      const release = await acquireCoreUpdateLock(join(context.user, "core-update.lock"));
+      try {
+        const { api, worker, pluginFailures, version } = await installNpmBackend(context, source, options, log, wizard);
+        const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured), options).run();
+        let desktop: { status: string; detail: string };
+        try { desktop = { status: "done", detail: await (await import("./desktop-package")).maintainDesktop(context, wizard) }; }
+        catch (error) { desktop = { status: "failed", detail: log.error(error) }; }
+        result.failures = [...pluginFailures, ...(result.failures ?? []), ...(desktop.status === "failed" ? [desktop.detail] : [])];
+        result.completed = result.failures.length === 0;
+        await saveJson(join(context.state, "installer-onboarding.json"), result);
+        console.log(JSON.stringify({ type: "result", ...result, desktop, daemonVersion: version, logPath: log.file }));
+        process.exitCode = result.completed ? 0 : 2;
+      } finally { await release(); }
+    });
   } catch (error) { log.error(error); throw error; }
 }
 

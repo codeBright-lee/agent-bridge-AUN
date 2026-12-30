@@ -36,7 +36,7 @@ function checkPackage(root, env) {
   const required = core
     ? ["dist/src-ts/cli.js", "dist/skills/agent-bridge-install/SKILL.md", "dist/skills/agent-bridge-install/scripts/install.cjs", "dist/skills/agent-bridge-install/scripts/node/npm-install.js", "dist/skills/agent-bridge-install/scripts/node/plugin-packages.js", "dist/skills/agent-bridge-install/scripts/plugins.cjs", "dist/skills/agent-bridge-install/scripts/windows-host.exe", "dist/skills/agent-bridge-install/scripts/install-source.json", "dist/skills/agent-bridge-migrate/SKILL.md", "dist/skills/agent-bridge-migrate/scripts/migrate.cjs"]
     : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : []), ...(root === "packages/doubao" ? ["node_modules/yaml/package.json"] : [])];
-  if (core) required.push(...["node/entry.js", "node/npm-install.js", "windows-host.exe", "install-source.json", "uninstall.ps1"].map(file => `dist/installer/${file}`));
+  if (core) required.push(...["node/entry.js", "node/npm-install.js", "node/update.js", "node/desktop-package.js", "node/core-update-lock.js", "windows-host.exe", "install-source.json", "uninstall.ps1"].map(file => `dist/installer/${file}`));
   if (core && [...files].some(file => file.startsWith("plugins/"))) throw new Error(`${meta.name} 不得携带插件副本`);
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
   for (const directory of core ? [] : [root]) {

@@ -8,11 +8,12 @@ import { WindowsBridge } from "./windows";
 const xml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!);
 
 // Windows 的 /T 会连调用方启动的安装器一起结束，实际工作须由任务计划程序独立启动。
-export async function independentInstall(context: Paths, source: string): Promise<boolean> {
+export async function independentInstall(context: Paths, source: string, options: { operation?: string; json?: boolean } = {}): Promise<boolean> {
   if (process.platform !== "win32" || process.env.MAB_INSTALLER_TASK_WORKER === "1") return false;
   const name = `AgentBridge-Install-${randomUUID()}`;
   const directory = join(context.local, "agent-bridge-aun", "install-runs", name);
   const runner = join(directory, "worker.cjs"), output = join(directory, "output.log"), result = join(directory, "result.json");
+  const diagnostics = options.json ? join(directory, "diagnostics.log") : output;
   const cancellation = join(directory, "cancel");
   await mkdir(directory, { recursive: true });
   const host = join(source, "windows-host.exe");
@@ -23,13 +24,15 @@ export async function independentInstall(context: Paths, source: string): Promis
   await writeFile(runner, `const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const output = fs.openSync(${JSON.stringify(output)}, 'a');
+const diagnostics = ${options.json ? `fs.openSync(${JSON.stringify(diagnostics)}, 'a')` : "output"};
 fs.writeFileSync(${JSON.stringify(join(directory, "started"))}, String(process.pid));
 let result;
 try {
-  const child = spawnSync(${JSON.stringify(process.execPath)}, ${JSON.stringify(process.argv.slice(1))}, { cwd: ${JSON.stringify(process.cwd())}, env: { ...process.env, ...${JSON.stringify(environment)}, MAB_INSTALLER_TASK_WORKER: '1', MAB_INSTALLER_CANCEL_FILE: ${JSON.stringify(cancellation)} }, windowsHide: true, stdio: ['ignore', output, output] });
+  const child = spawnSync(${JSON.stringify(process.execPath)}, ${JSON.stringify(process.argv.slice(1))}, { cwd: ${JSON.stringify(process.cwd())}, env: { ...process.env, ...${JSON.stringify(environment)}, MAB_INSTALLER_TASK_WORKER: '1', MAB_INSTALLER_CANCEL_FILE: ${JSON.stringify(cancellation)} }, windowsHide: true, stdio: ['ignore', output, diagnostics] });
   result = { code: child.status ?? 1, ...(child.error ? { error: String(child.error) } : {}) };
 } catch (error) { result = { code: 1, error: String(error) }; }
 fs.closeSync(output);
+if (diagnostics !== output) fs.closeSync(diagnostics);
 fs.writeFileSync(${JSON.stringify(result + ".tmp")}, JSON.stringify(result));
 fs.renameSync(${JSON.stringify(result + ".tmp")}, ${JSON.stringify(result)});
 spawnSync(${JSON.stringify(scheduler)}, ['/Delete', '/TN', ${JSON.stringify(name)}, '/F'], { windowsHide: true, stdio: 'ignore' });
@@ -43,10 +46,11 @@ spawnSync(${JSON.stringify(scheduler)}, ['/Delete', '/TN', ${JSON.stringify(name
     await run(scheduler, ["/Delete", "/TN", name, "/F"]).catch(() => undefined);
     throw error;
   }
-  console.log(`安装已交给独立 Windows 任务；办公客户端重启后仍会继续。进度日志：${output}；结果：${result}`);
+  const report = options.json ? console.error : console.log;
+  report(`${options.operation ?? "安装"}已交给独立 Windows 交互任务。进度日志：${diagnostics}。结果：${result}`);
   const deadline = Date.now() + 30_000;
   let offset = 0;
-  const cancel = () => { writeFileSync(cancellation, "取消"); console.log("已请求取消，等待安装器保存原身份和进度。"); };
+  const cancel = () => { writeFileSync(cancellation, "取消"); report("已请求取消，等待保存进度。"); };
   process.on("SIGINT", cancel);
   try {
   for (;;) {

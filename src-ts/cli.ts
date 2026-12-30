@@ -138,10 +138,14 @@ async function pair(): Promise<number> {
   return 0;
 }
 
-async function update(): Promise<number> {
-  const updated = await checkCoreUpdate();
-  console.log(updated ? "核心已更新，新版本健康检查通过" : "核心未升级，版本检查结果及失败原因见后台日志");
-  return 0;
+async function update(argv: string[]): Promise<number> {
+  if (argv.length === 1 && argv[0] === "--core-only") {
+    const updated = await checkCoreUpdate();
+    console.log(updated ? "后台已升级，健康检查通过。" : "后台未替换，版本检查结果见后台日志。");
+    return 0;
+  }
+  const { abaUpdateMain } = await import("../installer/node/update");
+  return abaUpdateMain(resolve(__dirname, "../installer"), argv, checkCoreUpdate, updateCoreAtStartup);
 }
 
 async function checkCoreUpdate(): Promise<boolean> {
@@ -490,7 +494,9 @@ async function serveWithMigration(): Promise<number> {
 
 async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
   if (!manager.beginMaintenance()) return;
+  let release: (() => Promise<void>) | undefined;
   try {
+    release = await acquireCoreUpdateLock(coreUpdateLockPath());
     const policy = await manager.updatePolicy();
     await manager.discoverTrustedPackages();
     const statuses = await manager.checkPackageUpdates();
@@ -512,8 +518,10 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
       }
     }
   } catch (error) {
-    logger.warn("插件更新检查失败", { error: error instanceof Error ? error.message : String(error) });
-  } finally { manager.endMaintenance(); }
+    if (!(error instanceof CoreUpdateBusyError)) logger.warn("插件更新检查失败", { error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    try { await release?.(); } finally { manager.endMaintenance(); }
+  }
 }
 
 async function main(): Promise<number> {
@@ -562,7 +570,7 @@ async function main(): Promise<number> {
   if (args[0] === "status") return status();
   if (args[0] === "stop") return stop();
   if (args[0] === "restart") return restart();
-  if (args[0] === "update") return update();
+  if (args[0] === "update") return update(args.slice(1));
   if (args[0] === "migrate") return migrate();
   if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
   if (args[0] === "--serve" || args[0] === "start") {

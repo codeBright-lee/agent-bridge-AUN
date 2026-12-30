@@ -7,6 +7,9 @@ import { execFile } from "node:child_process";
 import { inspect, promisify } from "node:util";
 
 export const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
+export function isNpmExecPackage(packageRoot: string): boolean {
+  return /(?:^|[\\/])_npx[\\/][^\\/]+[\\/]node_modules[\\/]/i.test(packageRoot);
+}
 export const aidPattern = /^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$/;
 const operationIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 export const officeIds = ["workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes"];

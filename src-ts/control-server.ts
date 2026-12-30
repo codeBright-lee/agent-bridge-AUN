@@ -220,7 +220,7 @@ export class ControlServer {
       if (method === "POST" && url.pathname === "/api/update") {
         this.options.manager.log("info", "已请求检查后台更新，有更高版本时自动升级", undefined, "后台升级");
         setTimeout(() => {
-          const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "update"], { detached: true, stdio: "ignore", windowsHide: true });
+          const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "update", "--core-only"], { detached: true, stdio: "ignore", windowsHide: true });
           child.once("error", error => this.options.manager.log("error", "后台升级进程启动失败", { error: error.message }, "后台升级"));
           child.unref();
         }, 1500).unref();

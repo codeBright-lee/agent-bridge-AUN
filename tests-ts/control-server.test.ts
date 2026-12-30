@@ -58,7 +58,7 @@ test("ABWeb 后台升级调用当前安装的统一升级器并记录启动错�
   t.mock.timers.tick(1500);
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], process.execPath);
-  assert.deepEqual(calls[0][1], [join(__dirname, "../src-ts/cli.js"), "update"]);
+  assert.deepEqual(calls[0][1], [join(__dirname, "../src-ts/cli.js"), "update", "--core-only"]);
   child.emit("error", new Error("无法启动升级进程"));
   assert.ok(logs.some(line => JSON.stringify(line).includes("无法启动升级进程")));
 });

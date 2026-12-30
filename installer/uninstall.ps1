@@ -139,8 +139,24 @@ function Get-BridgeProgramInstallation {
         throw '程序载荷清单、后台包、辅助程序摘要或版本无法核验，未删除程序文件。'
     }
     $files = @('app', 'node', 'runtime', 'temporary', 'windows-host.exe', 'script-files.json', 'bundle.json', 'install-source.json', 'uninstall.ps1') | ForEach-Object { Join-Path $Directory $_ }
+    $desktop = $null
+    $desktopRecord = Join-Path $Directory 'desktop-install.json'
+    if (Test-Path -LiteralPath $desktopRecord -PathType Leaf) {
+        Assert-BridgeDirectory $desktopRecord
+        $record = Read-UninstallJson $desktopRecord
+        $desktopRoot = Join-Path $Directory 'desktop'
+        $desktop = Join-Path $desktopRoot 'agent-bridge-desktop.exe'
+        $desktopManifestPath = Join-Path $desktopRoot 'desktop-build.json'
+        foreach ($path in @($desktopRoot, $desktopManifestPath, $desktop)) { Assert-BridgeDirectory $path }
+        $desktopManifest = Read-UninstallJson $desktopManifestPath
+        $digest = $desktopManifest.files.'agent-bridge-desktop.exe'
+        if ($record.packageName -ne 'agent-bridge-desktop-win32-x64' -or $record.version -notmatch '^\d+\.\d+\.\d+$' -or
+            $record.version -ne $desktopManifest.version -or $desktopManifest.rid -ne 'win-x64' -or $digest -notmatch '^[a-f0-9]{64}$' -or
+            (Get-FileHash -LiteralPath $desktop -Algorithm SHA256).Hash -ine $digest) { throw 'npm 桌面载荷无法核验，未删除桌面文件。' }
+        $files = @($files) + @($desktopRoot, $desktopRecord, (Join-Path $Directory 'dotnet-root.txt'))
+    }
     foreach ($path in $files) { Assert-BridgeDirectory $path }
-    return [pscustomobject]@{ Files = @($files); MsiProductCode = $null }
+    return [pscustomobject]@{ Files = @($files); MsiProductCode = $null; Desktop = $desktop; Directory = $Directory }
 }
 
 function Invoke-BridgeMsiUninstall {
@@ -407,6 +423,16 @@ function Invoke-BridgeUninstall {
     Close-BridgeInstallerUi
     if ($RemoveBindings -or $RemoveUserData) { Remove-BridgeOfficeBindings $Plan -Online }
     Stop-MabForUninstall $Plan -RemoveTask
+    if ($Plan.ProgramInstallation.Desktop) {
+        $program = $Plan.ProgramInstallation
+        $oldRuntime = $env:DOTNET_ROOT_X64
+        try {
+            $marker = Join-Path $program.Directory 'dotnet-root.txt'
+            if (Test-Path -LiteralPath $marker -PathType Leaf) { $env:DOTNET_ROOT_X64 = [IO.File]::ReadAllText($marker).Trim() }
+            $result = Start-Process -FilePath $program.Desktop -ArgumentList ('--install-root "{0}" --remove-desktop-updates' -f $program.Directory) -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "桌面退出或更新缓存清理失败（$($result.ExitCode)），可重试卸载。" }
+        } finally { $env:DOTNET_ROOT_X64 = $oldRuntime }
+    }
     if ($RemoveBindings -and -not $RemoveUserData) { Remove-BridgeOfficeBindings $Plan }
     foreach ($entry in $Plan.Packages) {
         Remove-BridgePath $entry.Root
