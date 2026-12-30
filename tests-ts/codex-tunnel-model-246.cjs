@@ -101,9 +101,17 @@ async function request(payload) {
   bootstrap = new AunPlugin({ sdk, ingress: { publish: async () => {} } });
   await bootstrap.activate({ dataDir: join(dataDir, 'identity-state'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol' },
     logger, managementActor: () => 'local', pluginStatus: () => 'ready', callPlugin: async () => ({ text: '' }), http: { register() {}, unregister() {} } });
+  report.identities = { self, owner };
+  report.created = [];
+  const { readAunOwnership } = require(join(aunPath, 'dist/src-ts/plugins/aun/ownership.js'));
   for (const aid of [owner, self]) {
     const created = await bootstrap.identity.create(aid, owner);
-    assert.equal(created.directorySync?.status, 'synced', '独立验收身份未完成真实 Owner 共识');
+    report.created.push(created); await save();
+    const connection = bootstrap.clients.get(aid);
+    assert.ok(connection, '独立验收身份没有连接');
+    const snapshot = await readAunOwnership(bootstrap.store, connection.client, aid);
+    assert.equal(snapshot.ownership.status, 'consensus', '独立验收身份未完成真实 Owner 共识');
+    assert.equal(snapshot.ownership.owner_aid, owner);
   }
   await bootstrap.deactivate('stop'); bootstrap = undefined;
   report.identities = { self, owner };
