@@ -25,7 +25,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const liveConfigFile = join(homedir(), '.agent-bridge/state/codex-tunnel/config.json');
 const socketPath = join(homedir(), '.codex/app-server-control/app-server-control.sock');
 const controls = new Set(), pending = new Map();
-let codex, aun, bootstrap, ownerClient, ownerStore, server, threadId, beforeConfig, beforeBindings, liveBindings, token;
+let codex, aun, ownerClient, server, threadId, beforeConfig, beforeBindings, token;
 const save = () => fs.writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
 async function stage(value) { report.stage = value; await save(); }
 async function native(path, params, options = {}) {
@@ -54,7 +54,7 @@ async function request(payload) {
 (async () => {
   await fs.mkdir(dataDir, { recursive: true });
   beforeConfig = await fs.readFile(liveConfigFile);
-  liveBindings = await fs.readFile(join(homedir(), '.agent-bridge/state/aun/config.json'));
+  const liveBindings = await fs.readFile(join(homedir(), '.agent-bridge/state/aun/config.json'));
   const config = JSON.parse(liveBindings);
   assert.ok(!config.bindings?.[self], '验收身份已绑定在线插件，停止');
   beforeBindings = hash(liveBindings);
@@ -73,10 +73,15 @@ async function request(payload) {
   assert.ok(chosen, '目录中没有可验证切换的另一模型');
   await stage('建立隔离 AUN 加密菜单');
   const sdk = await loadAunSdkPackage(join(modules, '@agentunion/fastaun'));
+  // 同进程的两个独立验收端各自保持长连接，不依赖 SDK 自动待机或本机委托。
+  class TestClient extends sdk.AUNClient {
+    constructor(aid) { super(aid, { daemon_mode: 'self' }); }
+    connect(options) { return super.connect({ ...options, udp_standby: false }); }
+  }
   // 本轮独立身份共用一个真实实例，创建和绑定都走插件入口。
   server = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/sessions' ? { sessions: [] } : { plugins: [] })); });
   await new Promise(accept => server.listen(0, '127.0.0.1', accept));
-  aun = new AunPlugin({ sdk, ingress: { publish: async () => { throw new Error('菜单不得进入普通任务入口'); } } });
+  aun = new AunPlugin({ sdk: { ...sdk, AUNClient: TestClient }, ingress: { publish: async () => { throw new Error('菜单不得进入普通任务入口'); } } });
   await aun.activate({ dataDir: join(dataDir, 'aun'), config: { aun_path: identityRoot, encryption_seed: config.encryption_seed || 'evol' },
     logger, managementActor: () => 'local', pluginStatus: id => ['codex-tunnel', 'aun'].includes(id) ? 'ready' : undefined,
     pluginVersion: id => id === 'codex-tunnel' ? codex.manifest.version : aun.manifest.version,
@@ -101,8 +106,7 @@ async function request(payload) {
   });
   await aun.identity.bind('codex-tunnel', self);
   report.health = await aun.health(); await save();
-  // SDK 待机仍可按需收发，以真实加密回执验收连接。
-  assert.ok(aun.clients.has(self), '测试 Provider 未建立隔离连接');
+  assert.equal(report.health.details.connectionStates[self], 'ready', '测试 Provider 未就绪');
   token = (await request({ type: 'menu.token.request' })).menu_token;
   assert.ok(token);
   report.healthAfterReply = await aun.health(); await save();
@@ -144,12 +148,9 @@ async function request(payload) {
   report.ok = true; await stage('验收通过');
 })().catch(async error => { report.error = error.message; process.exitCode = 1; await save(); }).finally(async () => {
   for (const [name, work] of [
-    ['身份创建连接', () => bootstrap?.deactivate('stop')],
     ['AUN 隔离连接', () => aun?.deactivate('stop')],
     ['测试终端', () => threadId ? closeCodexTerminals(socketPath, threadId) : undefined],
     ['Codex 隔离连接', () => codex?.deactivate('stop')],
-    ['Owner 隔离连接', () => ownerClient?.close()],
-    ['Owner Store', () => ownerStore?.close()],
     ['隔离 HTTP', () => server && new Promise((accept, reject) => server.close(error => error ? reject(error) : accept()))],
     ['在线配置完整性', async () => { assert.equal(hash(await fs.readFile(liveConfigFile)), hash(beforeConfig)); assert.equal(hash(await fs.readFile(join(homedir(), '.agent-bridge/state/aun/config.json'))), beforeBindings); }],
   ]) {
