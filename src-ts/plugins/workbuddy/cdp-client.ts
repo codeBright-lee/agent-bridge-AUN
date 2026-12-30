@@ -75,7 +75,7 @@ export interface WorkbuddyClient {
   activateConversation?(conversationId: string, checkBusy?: boolean, request?: PreparationRequest): Promise<void>;
   listConversations?(): Promise<Array<{ id: string; title: string; updatedAt?: string }>>;
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
-  historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
+  historyAvailability?(request?: PreparationRequest): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
   healthCheck?(): Promise<void>;
   connected(): boolean;
   setPort?(port: number): void;
@@ -369,14 +369,15 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       return { conversationId, messages, missingReasons };
     })()` ) as WorkbuddyHistorySnapshot;
   }
-  async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }> {
+  async historyAvailability(request?: PreparationRequest): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }> {
+    const recovery = request && { stage: "检查 WorkBuddy 当前会话忙闲状态", attempts: 0, request };
     const pending = this.pendingInteraction;
     const state = await this.evaluate(`(() => ({
       conversationId: ${currentConversationIdScript} || undefined,
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
       generating: ${generatingReplyScript},
       draft: Boolean(${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)}))),
-    }))()` ) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
+    }))()`, recovery) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
     const messageId = pending?.messageId ?? pending?.continuationMessageId;
     if (pending && messageId && state.conversationId && !state.waiting && !state.generating
       && (!pending.snapshot || pending.snapshot.sessionId === state.conversationId)) {
@@ -385,7 +386,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         if (current !== ${JSON.stringify(state.conversationId)}) return false;
         const message = [...document.querySelectorAll('.cr-agent[data-message-id]')].find(item => item.getAttribute('data-message-id') === ${JSON.stringify(messageId)});
         return Boolean(message?.querySelector('[data-testid="conversation-finished-footer"]'));
-      })()`);
+      })()`, recovery);
       // 用户可直接在桌面完成确认；只凭原会话原消息的完成标记释放旧快照。
       if (finished === true && this.pendingInteraction === pending) this.pendingInteraction = undefined;
     }
@@ -428,8 +429,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   async createCollaborationTask(name?: string, request?: PreparationRequest): Promise<string> {
     request?.signal?.throwIfAborted();
-    const recovery = { stage: "导航到 WorkBuddy 新协作会话", attempts: 0, request };
-    const state = await this.historyAvailability();
+    const recovery = { stage: "创建 WorkBuddy 原生协作会话", attempts: 0, request };
+    const state = await this.historyAvailability(request ?? {});
     if (state.generating || state.waiting) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未创建协作会话");
     const conversationId = randomUUID();
     const created = await this.evaluate(`(async () => {
@@ -438,9 +439,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (item?.errorCode || item?.info?.id !== ${JSON.stringify(conversationId)}) throw new Error(item?.message || '原生会话创建未返回预期 ID');
       const snapshot = await globalThis.__wbInvoke('wb:conversations:get', {}, ${JSON.stringify(conversationId)});
       return { id: item.info.id, snapshot: { id: snapshot?.info?.id, transport: snapshot?.info?.transport, sourceInstanceId: snapshot?.sourceInstanceId } };
-    })()`, undefined, false) as any;
+    })()`, recovery, false) as any;
     if (created?.id !== conversationId || created.snapshot?.id !== conversationId || created.snapshot.transport !== "local" || typeof created.snapshot.sourceInstanceId !== "string" || !created.snapshot.sourceInstanceId) throw new Error("WorkBuddy 原生协作会话创建失败，未发送消息");
     request?.signal?.throwIfAborted();
+    recovery.stage = "导航到 WorkBuddy 新协作会话";
     await this.evaluate(`(async () => {
       if (${generatingReplyScript} || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有待确认操作或正在生成回复，未切换会话');
       if (typeof globalThis.wb?.navigation?.goto !== 'function') throw new Error('WorkBuddy 原生会话导航接口不可用，未发送消息');

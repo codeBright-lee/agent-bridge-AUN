@@ -26,6 +26,7 @@ export interface DoubaoClient {
   restoreArtifactPreview?(signal?: AbortSignal): Promise<boolean>;
   setLayoutProfile?(profile?: LayoutProfile): void;
   healthCheck?(): Promise<void>;
+  disconnect?(): void;
 }
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
@@ -532,7 +533,8 @@ export class DoubaoCdpClient implements DoubaoClient {
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到豆包 chat 页面（CDP ${this.options.port}）`);
     if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
     this.conversationId = this.options.conversationId || (page.url ?? "").match(/\/chat\/([^/?#]+)/)?.[1] || "";
-    const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket; socket.onmessage = event => this.onMessage(String(event.data));
+    const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket;
+    socket.onmessage = event => { if (this.socket === socket) this.onMessage(String(event.data)); };
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { disconnect(new Error("豆包 CDP WebSocket 连接超时")); socket.close(); }, Math.min(this.options.timeoutMs, 10_000));
       const disconnect = (error: Error) => {
@@ -558,12 +560,17 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
   }
   async close(): Promise<void> {
-    this.layoutReadyUntil = 0;
     await this.cancel();
     this.pendingTaskInteraction = undefined;
-    this.socket?.close(); this.socket = undefined;
-    for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已关闭"));
+    this.disconnect(new Error("豆包 CDP 已关闭"));
+  }
+  disconnect(error = new Error("豆包 CDP 已断开")): void {
+    this.layoutReadyUntil = 0;
+    const socket = this.socket;
+    this.socket = undefined;
+    for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
+    socket?.close();
   }
   async direct(text: string, signal?: AbortSignal): Promise<string> {
     return (await this.complete(text, signal)).text;
@@ -750,12 +757,8 @@ export class DoubaoCdpClient implements DoubaoClient {
     const recover = async (error: unknown) => {
       this.options.logger?.warn(`豆包 CDP ${this.options.port} 任务连接断开，重连并读取原任务 ${requestId}，不会重复提交：${errorDetails(error)}`);
       // Runtime.evaluate 超时不一定触发 WebSocket close；先丢弃失效 socket，避免 connect() 误判为已连接。
-      const staleSocket = this.socket;
-      if (staleSocket && this.connected()) {
-        this.socket = undefined;
-        for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已断开，正在恢复连接"));
-        this.pending.clear();
-        try { staleSocket.close(); } catch { /* 旧连接关闭失败时继续重新发现页面 */ }
+      if (this.connected()) {
+        try { this.disconnect(); } catch { /* 旧连接关闭失败时继续重新发现页面 */ }
       }
       try { await this.connect(); }
       catch (cause) {

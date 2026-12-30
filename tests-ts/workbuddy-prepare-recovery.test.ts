@@ -52,6 +52,44 @@ test("WorkBuddy 准备会话读取超时后重连并读取最新标识", async (
   } finally { fixture.client.close(); }
 });
 
+test("WorkBuddy 新建任务前的忙闲检查超时后重连并检查当前会话", async () => {
+  let dropped = false;
+  const fixture = transport(expression => expression.includes("waiting: Boolean") && !dropped && (dropped = true));
+  fixture.state.onConnect = () => { fixture.page.selected = "saved"; };
+  try {
+    const state = await fixture.client.historyAvailability({ signal: new AbortController().signal });
+    assert.equal(state.conversationId, "saved");
+    assert.equal(fixture.state.reconnects, 1);
+    assert.equal(fixture.page.clicks, 0);
+  } finally { fixture.client.close(); }
+});
+
+test("WorkBuddy 原生协作新建已执行但 CDP 回包丢失时只恢复原创建结果", async () => {
+  const fixture = transport(expression => expression.includes("conversations?.create("));
+  let creates = 0;
+  let nativeId: string | undefined;
+  fixture.client.historyAvailability = async () => ({ waiting: false, generating: false });
+  fixture.client.waitFor = async () => true;
+  fixture.sandbox.document.querySelector = () => null;
+  fixture.sandbox.wb = {
+    conversations: {
+      get currentId() { return nativeId; },
+      create: async ({ conversationId }: { conversationId: string }) => {
+        creates++;
+        nativeId = conversationId;
+        return { info: { id: conversationId } };
+      },
+    },
+    navigation: { goto: async () => undefined },
+  };
+  fixture.sandbox.__wbInvoke = async () => ({ info: { id: nativeId, transport: "local" }, sourceInstanceId: "desktop" });
+  try {
+    assert.equal(await fixture.client.createCollaborationTask(), nativeId);
+    assert.equal(creates, 1);
+    assert.equal(fixture.state.reconnects, 1);
+  } finally { fixture.client.close(); }
+});
+
 for (const operation of ["旧会话切换", "新建任务"]) {
   test(`WorkBuddy ${operation}已点击但回包丢失时取回原结果，不重复点击`, async () => {
     let dropped = false;

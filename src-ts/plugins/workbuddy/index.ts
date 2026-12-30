@@ -23,7 +23,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.63", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.64", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -270,11 +270,13 @@ export class WorkbuddyPlugin {
     this.recoveryWatch = startDesktopRecoveryWatch({
       eligible: () => process.platform === "win32" && !this.options.client && this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && !this.pending && !this.pendingAbilityTask && !!this.client && !this.client.pendingInteractionSessionId?.(),
       probe: async () => {
-        if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
-        await this.client.healthCheck?.();
+        const client = this.client;
+        if (!client?.connected()) throw new Error("WorkBuddy CDP 未连接");
+        try { await client.healthCheck?.(); }
+        catch (error) { client.close(); throw error; }
       },
       enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
-      onError: error => { this.client?.close(); context.logger.warn(`WorkBuddy 桌面只读健康检查失败：${errorDetails(error)}；等待下一次用户请求恢复`); },
+      onError: error => context.logger.warn(`WorkBuddy 桌面只读健康检查失败（CDP 端口 ${this.activeCdpPort}）：${errorDetails(error)}；等待下一次用户请求恢复`),
     });
   }
 
@@ -431,14 +433,15 @@ export class WorkbuddyPlugin {
     }
   }
 
-  private async abilityTaskState(bindingId?: string): Promise<WorkbuddyClient> {
+  private async abilityTaskState(context: PluginAbilityInvocation, bindingId?: string): Promise<WorkbuddyClient> {
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath)) throw new Error("WorkBuddy CLI 不支持原生任务管理");
     const client = this.client;
     if (!client?.connected() || !client.conversationId || !client.listConversations || !client.activateConversation || !client.createTask || !client.complete || !client.historyAvailability) throw new Error("WorkBuddy 当前客户端不支持安全任务管理");
-    const state = await client.historyAvailability();
+    const preparation = { signal: context.signal };
+    const state = await client.historyAvailability(preparation);
     const ownInteraction = bindingId && client.pendingInteractionSessionId?.() === bindingId;
     if (state.generating || state.waiting && !ownInteraction || client.pendingInteractionSessionId?.() && !ownInteraction) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未切换或发送任务");
-    if (state.conversationId !== await client.conversationId()) throw new Error("WorkBuddy 当前任务身份变化，未切换或发送任务");
+    if (state.conversationId !== await client.conversationId(preparation)) throw new Error("WorkBuddy 当前任务身份变化，未切换或发送任务");
     return client;
   }
 
@@ -457,7 +460,7 @@ export class WorkbuddyPlugin {
 
   private async selectAbilityTask(sessionId: string | undefined, context: PluginAbilityInvocation): Promise<{ sessionId: string; title: string }> {
     await this.releaseStaleAbilityTask();
-    const client = await this.abilityTaskState();
+    const client = await this.abilityTaskState(context);
     context.signal.throwIfAborted();
     if (this.pendingAbilityTask) throw new Error("WorkBuddy 当前空白任务已绑定，请先完成该任务首条消息");
     if (sessionId !== undefined) {
@@ -467,7 +470,7 @@ export class WorkbuddyPlugin {
       await client.activateConversation!(sessionId, true, { signal: context.signal });
       context.signal.throwIfAborted();
       if (await client.conversationId!({ signal: context.signal }) !== sessionId) throw new Error("WorkBuddy 切换后任务身份校验失败");
-      await this.abilityTaskState();
+      await this.abilityTaskState(context);
       const bindingId = this.abilityBindings.get(sessionId) ?? `ability:${randomUUID()}`;
       const expert = [...this.sessionBindings.values()].find(binding => binding.conversationId === sessionId)?.expert ?? null;
       await this.bindHistorySession(bindingId, sessionId, expert);
@@ -507,7 +510,7 @@ export class WorkbuddyPlugin {
     const pending = this.pendingAbilityTask;
     const bindingId = pending?.sessionId === selectedId ? pending.bindingId : this.abilityBindings.get(selectedId);
     if (!bindingId) throw new Error("WorkBuddy 任务绑定已失效，未发送消息");
-    const client = await this.abilityTaskState(bindingId);
+    const client = await this.abilityTaskState(context, bindingId);
     let expectedNativeId: string | undefined;
     if (pending?.sessionId === selectedId) {
       if (this.activeSessionId !== bindingId || await client.conversationId!(request) !== undefined || await client.blankTaskToken?.() !== pending.token) throw new Error("WorkBuddy 空白任务绑定已失效，未发送消息");

@@ -26,7 +26,7 @@ export async function clearDoubaoSandboxRuntime(root = join(process.env.LOCALAPP
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.72",
+  version: "1.0.73",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -365,11 +365,17 @@ export class DoubaoPlugin {
       this.recoveryWatch = startDesktopRecoveryWatch({
         eligible: () => process.platform === "win32" && !this.injectedClient && this.state === "ready" && !this.pending && !this.pendingAbilityTask && !this.sandboxRecovery && !!this.client && !this.client.pendingInteractionSessionId?.(),
         probe: async () => {
-          if (!this.client?.connected()) throw new Error("豆包 CDP 未连接");
-          await this.client.healthCheck?.();
+          const client = this.client;
+          if (!client?.connected()) throw new Error("豆包 CDP 未连接");
+          try { await client.healthCheck?.(); }
+          catch (error) {
+            // 只释放失效的 WebSocket，保留客户端生命周期以及桌面任务。
+            client.disconnect?.();
+            throw error;
+          }
         },
         enqueue: work => { const run = this.queue.then(work); this.queue = run.then(() => undefined, () => undefined); return run; },
-        onError: error => { void this.client?.close(); context.logger?.warn?.(`豆包桌面只读健康检查失败：${errorDetails(error)}；等待下一次用户请求恢复`); },
+        onError: error => context.logger?.warn?.(`豆包桌面只读健康检查失败（CDP 端口 ${this.activeCdpPort}）：${errorDetails(error)}；等待下一次用户请求恢复`),
       });
     } catch (error) {
       this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;

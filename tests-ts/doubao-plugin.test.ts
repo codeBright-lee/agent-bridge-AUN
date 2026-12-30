@@ -1553,6 +1553,60 @@ test("豆包插件在下一次任务前重新执行连接和启动流程", async
   } finally { await plugin.deactivate(); }
 });
 
+test("豆包只读健康检查失败后不终止页面任务，下一次真实请求重新连接", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const sockets: TestWebSocket[] = [];
+  const commands: string[] = [];
+  class TestWebSocket {
+    readyState = 0;
+    onopen?: () => void;
+    onclose?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor() {
+      sockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(raw: string) {
+      const { id, params } = JSON.parse(raw);
+      commands.push(params.expression);
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id, result: { result: { value: false } } }) }));
+    }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify([
+    { type: "page", url: "doubao://doubao-chat/chat/123", webSocketDebuggerUrl: "ws://127.0.0.1/page" },
+  ])));
+  const originalSocket = globalThis.WebSocket;
+  globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DoubaoPlugin();
+  try {
+    await plugin.activate({ config: { autoStart: false }, desktopStartup: "connect-only" });
+    const running = plugin as any;
+    running.client.recoverDraft = undefined;
+    let submissions = 0;
+    running.client.complete = async () => {
+      assert.equal(running.client.connected(), true);
+      submissions++;
+      return { text: "原请求回复", sessionId: "123" };
+    };
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await running.recoveryWatch.check();
+      assert.equal((await plugin.health()).status, "degraded");
+      assert.equal(sockets.length, attempt);
+      assert.equal(submissions, attempt - 1);
+      assert.deepEqual(await plugin.handle({ task: "验证原请求" }), { text: "原请求回复", sessionId: "123" });
+      assert.equal(sockets.length, attempt + 1);
+      assert.equal(submissions, attempt);
+    }
+    assert.deepEqual(commands, Array(2).fill("document.readyState !== 'loading'"));
+  } finally {
+    await plugin.deactivate();
+    Object.defineProperty(process, "platform", platform);
+    globalThis.WebSocket = originalSocket;
+  }
+});
+
 test("豆包启动沿用客户端默认目录且不创建副本", async (t) => {
   t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-default-profile-"));
