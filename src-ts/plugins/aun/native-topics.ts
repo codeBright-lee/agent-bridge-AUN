@@ -359,7 +359,7 @@ export class AunNativeTopics {
 
   /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */
   async sessionControl(ctx: NativeTopicsContext, sessionId: string,
-    command: { action: "status" } | { action: "exit"; force: boolean } | { action: "goal"; goalAction: "get" | "set" | "edit" | "pause" | "resume" | "complete" | "clear"; objective?: string },
+    command: { action: "status" | "stop" } | { action: "exit"; force: boolean } | { action: "goal"; goalAction: "get" | "set" | "edit" | "pause" | "resume" | "complete" | "clear"; objective?: string },
     signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<string> {
     const snapshot = this.snapshot(ctx);
     if (!["codex-tunnel", "cc-tunnel"].includes(snapshot.agentPlugin) || command.action === "goal" && snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("Codex 会话控制上下文无效");

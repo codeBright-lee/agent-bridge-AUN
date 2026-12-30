@@ -205,6 +205,15 @@ test("Codex 状态显示任务和终端内存，退出不归档且保留历史�
   const ability = (path: string) => plugin.abilities.find(item => item.definition.path === path)!;
   const state = await ability("agent/session/status").handler({ sessionId: "exact-thread" }, invocation) as any;
   assert.match(state.text, /运行中/); assert.match(state.text, /有终端进程 · 25.0 MiB/);
+  const stop = ability("agent/session/stop");
+  assert.ok(stop, "需要独立的停止能力，不能将停止伪装为退出终端");
+  t.mock.method(CodexAppServerClient.prototype, "goalStatus", async () => "none" as const);
+  const stopped = await stop.handler({ sessionId: "exact-thread" }, invocation) as any;
+  assert.match(stopped.text, /已停止/);
+  assert.equal(terminalExists, true);
+  assert.equal(loaded, true);
+  assert.equal(requests.includes("thread/unsubscribe"), false);
+  status = "active";
   await assert.rejects(ability("agent/session/exit").handler({ sessionId: "exact-thread" }, invocation), /CODEX_BUSY/);
   assert.equal(terminalExists, true);
   const result = await ability("agent/session/exit").handler({ sessionId: "exact-thread", force: true }, invocation) as any;

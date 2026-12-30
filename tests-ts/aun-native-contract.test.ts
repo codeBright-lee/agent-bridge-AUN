@@ -563,7 +563,7 @@ test("电脑后台同步保持回复标记且不沿用首次请求编号，历�
   } finally { await f.close(); }
 });
 const testImage = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit", "agent/session/goal", "agent/session/events", "agent/session/files"];
+const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/stop", "agent/session/exit", "agent/session/goal", "agent/session/events", "agent/session/files"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
   auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"],
@@ -650,6 +650,7 @@ async function fixture(options: { inputAttachment?: { data: Uint8Array; contentT
     if (path === "agent/session/interaction/respond") return options.interactionResponse!(params);
     if (path === "agent/session/files") return options.fileDelivery ? options.fileDelivery(params) : { sessionId: params.sessionId, text: params.text };
     if (path === "agent/session/events") return options.goalEvents ? options.goalEvents(params) : { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "complete", running: false, events: [] };
+    if (path === "agent/session/stop") return { sessionId: params.sessionId, text: "当前话题任务已停止，终端及历史保留" };
     if (path === "agent/session/status" || path === "agent/session/exit" || path === "agent/session/goal") return { sessionId: params.sessionId,
       text: path.endsWith("goal") ? `目标操作：${params.action}` : path.endsWith("exit") ? "已退出当前话题，历史保留" : "任务运行中；有终端" };
     if (path === "agent/task/recent") return { scope: "sidebar", sessions, complete: true, missingReasons: [], readAt: new Date().toISOString() };
@@ -1186,6 +1187,71 @@ test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owne
   } finally { release.resolve(); await work; await f.close(); }
 });
 
+test("App 的 stop 优先中断当前话题并取消待发消息，保留其它话题和后续续聊", async () => {
+  const running = deferred(), release = deferred();
+  let block = true;
+  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async () => {
+    if (block) { running.resolve(); await release.promise; }
+  } });
+  const work: Promise<void>[] = [];
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    work.push(f.raw({ type: "text", text: "长任务", thread_id: topic }, { message_id: "original-stop-request" }));
+    await running.promise;
+    work.push(f.raw({ type: "text", text: "停止前的排队消息", thread_id: topic }));
+    for (let i = 0; i < 100 && !f.notified.some(item => item.params.status === "queued"); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([f.raw({ type: "text", text: "/stop", thread_id: topic }, { encrypted: false }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("stop 被原任务阻塞")), 1000); })]);
+    } finally { clearTimeout(timer); }
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/stop"), [
+      { path: "agent/session/stop", params: { sessionId: "native-a" }, callerAid: owner },
+    ]);
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && /已停止/.test(item.payload.text)));
+    assert.ok(f.notified.some(item => item.params.task_id === "original-stop-request" && item.params.status === "completed"));
+    block = false; release.resolve(); await Promise.all(work);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 1);
+    await f.raw({ type: "text", text: "原话题继续", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).at(-1)?.params.task, "原话题继续");
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { release.resolve(); await Promise.allSettled(work); await f.close(); }
+});
+
+test("Codex 会话命令由 AUN 处理或明确拒绝，不作为模型输入", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    for (const text of ["/new", "/slist", "/session abc", "/rename 新标题", "/del abc", "/compact", "/fork", "/rewind", "/renew", "/repair", "/clear", "/stop extra"]) {
+      await f.raw({ type: "text", text, thread_id: topic });
+    }
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).length, 0);
+    assert.deepEqual(f.ingressCalls, []);
+    const before = f.abilityCalls.filter(call => call.path === "agent/session/stop").length;
+    await f.raw({ type: "text", text: "/stop", thread_id: topic }, { from: other });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/stop").length, before);
+    await f.raw({ type: "text", text: "/cancel", thread_id: topic });
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/stop").at(-1)?.params, { sessionId: "native-a" });
+  } finally { await f.close(); }
+});
+
+test("App 会话命令目录由 AUN 返回实际能力，停止及历史别名清晰可见", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const token = await f.token();
+    const all = await f.request({ type: "menu.query", name: "slash-commands", menu_token: token, args: { view: "commands", level: "all" } });
+    assert.equal(all.error, undefined);
+    assert.ok(all.data.commands.some((item: any) => item.command === "/stop" && item.aliases.includes("/cancel")));
+    assert.ok(all.data.commands.some((item: any) => item.command === "/hs" && item.aliases.includes("/resume")));
+    assert.ok(!all.data.commands.some((item: any) => item.command === "/compact"));
+    const common = await f.request({ type: "menu.query", name: "slash-commands", menu_token: token, args: { view: "commands" } });
+    assert.ok(common.data.commands.every((item: any) => item.common));
+    const invalid = await f.request({ type: "menu.query", name: "slash-commands", menu_token: token, args: { view: "commands", level: "bad" } });
+    assert.equal(invalid.error.code, "INVALID_ARGUMENT");
+  } finally { await f.close(); }
+});
+
 test("Codex /goal 透传到当前原生线程，支持查看、设置、修改、暂停、恢复、完成和清除", async () => {
   const f = await fixture({ pluginId: "codex-tunnel" });
   try {
@@ -1227,7 +1293,7 @@ test("Codex /help 按当前目标分层展示命令并支持返回上一级，�
     await f.raw({ type: "text", text: "/help session", thread_id: topic });
     assert.match(texts().at(-1)!, /\/status/);
     await f.raw({ type: "text", text: "/help all", thread_id: topic });
-    assert.match(texts().at(-1)!, /\/cd/);
+    assert.match(texts().at(-1)!, /\/stop/);
     await f.raw({ type: "text", text: "/help ..", thread_id: topic });
     assert.equal(texts().at(-1), root);
     await f.raw({ type: "text", text: "/help back", thread_id: topic });

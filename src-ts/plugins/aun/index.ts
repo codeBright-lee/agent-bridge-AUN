@@ -109,7 +109,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.115", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.116", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -236,7 +236,7 @@ export class AunPlugin implements Plugin {
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
   private readonly clients = new Map<string, AunConnection>();
-  private readonly activeNativeRequests = new Map<string, { requestId: string; guard: () => Promise<void> }>();
+  private readonly activeNativeRequests = new Map<string, { requestId: string; guard: () => Promise<void>; stopped: () => void }>();
   private readonly ownerClients = new Map<string, AunConnection>();
   private ownerStore?: InstanceType<AunSdk["AIDStore"]>;
   private ownedProfiles?: OwnedProfileSync;
@@ -4157,7 +4157,8 @@ export class AunPlugin implements Plugin {
 
   private nativeTaskOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, signal: AbortSignal, guard: () => Promise<void>) {
     const requestKey = JSON.stringify([aid, message.peerId, topic.threadId]);
-    const active = { requestId: message.requestId ?? "", guard };
+    const active = { requestId: message.requestId ?? "", guard,
+      stopped: () => this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "completed", "当前话题任务已停止") };
     this.activeNativeRequests.set(requestKey, active);
     let sessionId = topic.nativeTask?.sessionId ?? topic.agentSessionId;
     let sentText = "", pendingDelta = "";
@@ -4627,13 +4628,15 @@ export class AunPlugin implements Plugin {
   private async onTunnelCommand(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, recoverGoal = false): Promise<boolean> {
     if (!["codex-tunnel", "cc-tunnel"].includes(agentPlugin)) return false;
     const claude = agentPlugin === "cc-tunnel", agent = claude ? "Claude" : "Codex";
-    const text = recoverGoal ? "/goal" : claude ? message.text.trim().replace(/^\/cc[ \t]+(history|status|exit|cd|goal)(?=\s|$)/i, "/$1") : message.text.trim();
-    if (!(claude ? /^\/[a-z][a-z0-9_:-]*(?:\s|$)/i : /^\/(?:help|hs|history|resume|status|exit|goal)(?:\s|$)/i).test(text)) return false;
+    const text = recoverGoal ? "/goal" : claude ? message.text.trim().replace(/^\/cc[ \t]+(history|status|exit|cd|goal)(?=\s|$)/i, "/$1") : message.text.trim().replace(/^\/pause$/i, "/goal pause");
+    if (!(claude ? /^\/[a-z][a-z0-9_:-]*(?:\s|$)/i : /^\/(?:help|hs|history|resume|status|exit|goal|stop|cancel|pause|new|s|slist|list|session|switch|current|name|rename|del|delete|compact|fork|rewind|rw|renew|repair|clear|cd|pwd)(?:\s|$)/i).test(text)) return false;
     if (claude && /^\/(?:new|cc)(?:\s|$)/i.test(text)) return false;
-    const unsupported = claude && !/^\/(?:hs|history|resume|status|exit|cd)(?:\s|$)/i.test(text);
+    const unsupported = claude ? !/^\/(?:hs|history|resume|status|exit|cd)(?:\s|$)/i.test(text)
+      : !/^\/(?:help|hs|history|resume|status|exit|goal|stop|cancel)(?:\s|$)/i.test(text);
+    const isStop = !claude && /^\/(?:stop|cancel)(?:\s|$)/i.test(text);
     const directory = claude && /^\/cd(?:\s|$)/i.test(text);
     const control = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(text);
-    const isControl = directory || /^\/(?:status|exit)(?:\s|$)/i.test(text);
+    const isControl = directory || isStop || /^\/(?:status|exit)(?:\s|$)/i.test(text);
     const isGoal = /^\/goal(?:\s|$)/i.test(text);
     const isHelp = !claude && /^\/help(?:\s|$)/i.test(text);
     const label = isHelp ? "命令帮助" : isGoal ? "目标控制" : isControl ? "会话控制" : "历史读取";
@@ -4645,8 +4648,15 @@ export class AunPlugin implements Plugin {
     let guard: (() => Promise<void>) | undefined;
     let stage = `检查 ${agent} 命令`;
     let finishGoalControl: (() => void) | undefined;
+    let notifyStopped: (() => void) | undefined;
     try {
       if (message.attachments?.length || message.attachmentError) throw new AunThreadError("INVALID_ARGS", `${agent} 命令只接收文字，不接受附件`);
+      if (isStop && !/^\/(?:stop|cancel)$/i.test(text)) throw new AunThreadError("INVALID_ARGS", "用法：/stop 或 /cancel；只停止当前话题");
+      if (unsupported && !claude) {
+        if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 会话命令仅允许已确认 Owner 操作");
+        await this.sendText(aid, message.peerId, "该会话命令尚不支持，不会发送到 Codex。新建、切换、改名和删除请使用 App 话题菜单或 /thread；停止用 /stop，状态用 /status，历史用 /hs，目标暂停用 /pause。", message.threadId, true);
+        return true;
+      }
       const args = isControl || isGoal || isHelp || unsupported ? [] : /^\/(?:hs|history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
       let goalAction: "get" | "set" | "edit" | "pause" | "resume" | "complete" | "clear" = "get", objective: string | undefined;
       if (isGoal && !claude) {
@@ -4660,7 +4670,7 @@ export class AunPlugin implements Plugin {
         if (objective && objective.length > 4000) throw new AunThreadError("INVALID_ARGS", `${agent} 目标最多 4000 字符`);
       }
       const limit = args?.[1] === undefined ? 20 : Number(args[1]);
-      if (isControl && !directory && (!control || control[1].toLowerCase() === "status" && control[2])) throw new AunThreadError("INVALID_ARGS", "用法：/status、/exit 或 /exit force；只操作当前话题");
+      if (isControl && !directory && !isStop && (!control || control[1].toLowerCase() === "status" && control[2])) throw new AunThreadError("INVALID_ARGS", "用法：/status、/exit 或 /exit force；只操作当前话题");
       if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/hs [1–100] [更早页游标]；/history、/resume 为同义命令");
       if (args[2] !== undefined && !(claude ? /^[A-Za-z0-9_-]{1,4096}$/ : /^(?:codex-recent:[a-f0-9]{64}:\d+|codex-page:[A-Za-z0-9_-]+)$/).test(args[2])) throw new AunThreadError("INVALID_ARGS", `${agent} 历史游标无效；请使用本话题 /history 返回的更早页游标`);
       if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", `${agent} 原生会话命令仅允许已确认 Owner 操作`);
@@ -4671,7 +4681,7 @@ export class AunPlugin implements Plugin {
         const sections: Record<string, string> = {
           goal: "目标命令（仅当前话题）\n/goal — 查看真实目标状态\n/goal <目标正文> — 设置目标\n/goal edit <新目标> — 修改目标\n/goal pause — 暂停\n/goal resume — 继续\n/goal complete — 标记完成\n/goal clear — 清除目标，保留历史",
           history: "历史命令\n/hs [1–100] [更早页游标] — 查看历史，默认最近 20 条\n/history、/resume — /hs 的同义命令",
-          session: "会话命令\n/status — 查看运行状态、终端和工作目录\n/cd [目录] — 查看或切换当前话题目录\n/exit — 退出空闲终端，保留历史\n/exit force — 中断当前任务并退出终端",
+          session: "会话命令\n/stop、/cancel — 停止当前话题任务并取消待发消息，保留终端和历史\n/pause — 暂停当前话题目标的后续执行\n/status — 查看运行状态、终端和工作目录\n/exit — 退出空闲终端，保留历史\n/exit force — 中断当前任务并退出终端\n新建、切换、改名和删除使用 App 话题菜单或 /thread；其它未支持命令明确拒绝。",
         };
         const section = text.slice(5).trim().toLowerCase();
         const root = "Codex 命令帮助\n/help goal — 目标命令\n/help history — 历史命令\n/help session — 会话命令\n/help all — 全部命令\n当前目标状态请用 /goal 查看。";
@@ -4707,6 +4717,10 @@ export class AunPlugin implements Plugin {
         : topic.agentPlugin === agentPlugin && topic.nativeAssociation === association));
       if (!sessionId && topic.nativeTask) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新 Codex 终端的创建状态未知，未重复创建；请核对话题目录后新建话题");
       if (!validSource) throw new AunThreadError("INVALID_STATE", `当前话题的 ${agent} 关联已变化，请刷新话题目录`);
+      if (isStop) {
+        notifyStopped = this.activeNativeRequests.get(JSON.stringify([aid, message.peerId, topic.threadId]))?.stopped;
+        threads.runtime.interrupt(topic);
+      }
       lease = threads.runtime.begin(topic);
       const signal = lease.signal;
       const startGuard = () => {
@@ -4748,7 +4762,7 @@ export class AunPlugin implements Plugin {
         }
         stage = isGoal ? `${agent} 原生目标接口` : `${agent} 会话状态及退出`;
         const watchGoal = isGoal && ["get", "set", "edit", "resume"].includes(goalAction);
-        if (!claude) await this.ensureCodexSync(topic, watchGoal);
+        if (!claude && !isStop) await this.ensureCodexSync(topic, watchGoal);
         const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]), watchSource = JSON.stringify([source, topic.sessionId, topic.generation]);
         let previousWatch = this.codexGoalWatches.get(watchKey);
         if (previousWatch?.source !== watchSource) { previousWatch?.controller.abort(); previousWatch = undefined; }
@@ -4758,9 +4772,10 @@ export class AunPlugin implements Plugin {
         }
         const baseline = watchGoal ? previousWatch ?? await nativeTopics.codexEvents(nativeContext, sessionId, undefined, signal, guard) : undefined;
         const result = await nativeTopics.sessionControl(nativeContext, sessionId,
-          isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
+          isStop ? { action: "stop" } : isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
             : !directory && control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
         await guard();
+        if (isStop) notifyStopped?.();
         const notice = recoverGoal ? "原目标仍在运行，正在恢复本话题的正文回传；本条未作为新任务提交。\n\n" : createdTitle ? `已新建 Codex 终端：${createdTitle}\n\n` : "";
         await this.sendText(aid, message.peerId, `${notice}${result}`, topic.threadId, true, "markdown", topic, guard);
         const currentWatch = this.codexGoalWatches.get(watchKey);

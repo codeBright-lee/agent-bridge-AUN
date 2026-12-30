@@ -10,9 +10,14 @@ export class AunThreadRuntime {
     const controller = new AbortController();
     const entries = this.active.get(record.sessionId) ?? new Set<AbortController>();
     entries.add(controller); this.active.set(record.sessionId, entries);
-    return { signal: controller.signal, finish: () => { entries.delete(controller); if (!entries.size) this.active.delete(record.sessionId); } };
+    return { signal: controller.signal, finish: () => { entries.delete(controller); if (!entries.size && this.active.get(record.sessionId) === entries) this.active.delete(record.sessionId); } };
   }
   count(record: ThreadRecord): number { return this.active.get(record.sessionId)?.size ?? 0; }
+  interrupt(record: ThreadRecord): void {
+    const entries = this.active.get(record.sessionId);
+    this.active.delete(record.sessionId);
+    for (const controller of entries ?? []) controller.abort(new AunThreadError("TASK_STOPPED", "当前话题已停止，待发消息已取消"));
+  }
   retire(record: ThreadRecord): void {
     this.retired.add(record.sessionId);
     for (const controller of this.active.get(record.sessionId) ?? []) controller.abort(new Error("话题绑定已退役"));

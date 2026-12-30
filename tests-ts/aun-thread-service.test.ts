@@ -397,6 +397,24 @@ test("AUN 话题：CLI 忙时拒绝，Menu 删除取消旧代次并隔离重建"
   } finally { await f.close(); }
 });
 
+test("AUN 停止仅取消当前话题，旧执行清理不能移除续聊信号", async () => {
+  const f = await fixture();
+  try {
+    const record = await f.service.register(context, { message: message("stop-first", 10) });
+    const other = await f.service.register({ ...context, threadId: "thread-1794473502578-6332-0e1d" }, { message: message("other-first", 11) });
+    const active = f.service.runtime.begin(record), queued = f.service.runtime.begin(record), unrelated = f.service.runtime.begin(other);
+    f.service.runtime.interrupt(record);
+    assert.equal(active.signal.aborted, true); assert.equal(queued.signal.aborted, true);
+    assert.equal(unrelated.signal.aborted, false);
+    const continued = f.service.runtime.begin(record);
+    active.finish(); queued.finish();
+    assert.equal(f.service.runtime.count(record), 1);
+    f.service.runtime.interrupt(record);
+    assert.equal(continued.signal.aborted, true);
+    unrelated.finish(); continued.finish();
+  } finally { await f.close(); }
+});
+
 test("AUN 话题：删除提交后立即重建仍取消旧执行，重放不取消新执行", async () => {
   const f = await fixture();
   try {

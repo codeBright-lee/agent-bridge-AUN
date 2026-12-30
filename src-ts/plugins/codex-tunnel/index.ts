@@ -17,7 +17,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.10", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.11", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -191,15 +191,16 @@ export class CodexTunnelPlugin implements Plugin {
         return { sessionId: params.sessionId, ...await publishLocalFileLinks(params.text, read.thread.cwd, invocation, check) };
       },
     }];
-    this.abilities = [...this.abilities, ...(["status", "exit"] as const).map(action => ({
-      definition: { ...template, path: `agent/session/${action}`, name: action === "exit" ? "退出 Codex 会话终端" : "读取 Codex 会话状态",
-        summary: action === "exit" ? "仅退出精确线程的终端并解除本插件订阅，保留历史；运行中需要 force。" : "分别读取任务状态、对应终端进程及内存，不启动或恢复线程。",
+    this.abilities = [...this.abilities, ...(["status", "stop", "exit"] as const).map(action => ({
+      definition: { ...template, path: `agent/session/${action}`, name: action === "exit" ? "退出 Codex 会话终端" : action === "stop" ? "停止 Codex 当前任务" : "读取 Codex 会话状态",
+        summary: action === "exit" ? "仅退出精确线程的终端并解除本插件订阅，保留历史；运行中需要 force。" : action === "stop" ? "暂停精确线程的目标并中断当前轮次，保留终端、历史和订阅。" : "分别读取任务状态、对应终端进程及内存，不启动或恢复线程。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, ...(action === "exit" ? { force: { type: "boolean" } } : {}) }, required: ["sessionId"], additionalProperties: false },
         result_schema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" } }, required: ["sessionId", "text"], additionalProperties: false },
-        effects: action === "exit" ? ["state.write", "system.interact"] : ["state.read"] },
+        effects: action === "status" ? ["state.read"] : ["state.write", "system.interact"] },
       handler: async (value: unknown, invocation: PluginAbilityInvocation) => {
         invocation.signal.throwIfAborted();
         const params = value as { sessionId?: unknown; force?: unknown };
+        if (action === "stop" && !invocation.callerAid) throw new Error("Codex 停止任务需要已认证调用者");
         if (!params || typeof params !== "object" || Array.isArray(params) || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512
           || /[\u0000-\u001f\u007f]/.test(params.sessionId) || Object.keys(params).some(key => !["sessionId", ...(action === "exit" ? ["force"] : [])].includes(key))
           || params.force !== undefined && typeof params.force !== "boolean") throw new Error("Codex 会话控制参数无效");
@@ -642,7 +643,7 @@ export class CodexTunnelPlugin implements Plugin {
     return `Codex 会话：${threadId}\n原生目标：${goal.objective}\n目标状态：${state}\n已用 Token：${goal.tokensUsed}${goal.tokenBudget === null ? "" : ` / ${goal.tokenBudget}`}\n累计用时：${goal.timeUsedSeconds} 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。`;
   }
 
-  private async controlThread(threadId: string, action: "status" | "exit", force: boolean, signal?: AbortSignal): Promise<string> {
+  private async controlThread(threadId: string, action: "status" | "stop" | "exit", force: boolean, signal?: AbortSignal): Promise<string> {
     signal?.throwIfAborted();
     const client = this.client, context = this.context;
     if (!client?.connected() || !context) throw new Error("Codex app-server 未连接");
@@ -656,6 +657,13 @@ export class CodexTunnelPlugin implements Plugin {
       const goal = await client.goalStatus(threadId);
       const goalText = goal === "none" ? "未设置 Goal" : this.goalLabel(goal) || "Goal 状态未确认";
       return `Codex 会话：${threadId}\n工作目录：${result.thread.cwd ?? "未提供"}\n任务：${this.stateLabel(result.thread)}\nGoal：${goalText}\n终端：${this.terminalLabel(threadId, processes)}${reason}\n内存仅统计精确匹配的终端进程，不包含共享服务及全部工具子进程。`;
+    }
+    if (action === "stop") {
+      const goal = await client.goalStatus(threadId);
+      if (goal === "unknown") throw new Error("CODEX_STOP_STATE_UNKNOWN：目标状态未确认，停止未确认；请核对 /status 后重试");
+      if (!["none", "paused", "complete"].includes(goal)) await this.goalThread({ sessionId: threadId, action: "pause" }, signal ?? new AbortController().signal);
+      await client.stopThread(threadId, true, signal);
+      return `当前话题任务已停止，终端、会话 ${threadId} 的历史和订阅保留。`;
     }
     if (this.exitingThreads.has(threadId)) throw new Error("当前话题正在退出，请等待结果");
     if (this.busyThreads.has(threadId) && !force) throw new Error("CODEX_BUSY：当前话题正在提交或执行任务，未关闭终端");

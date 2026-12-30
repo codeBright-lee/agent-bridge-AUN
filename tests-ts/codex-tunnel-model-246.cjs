@@ -1,11 +1,11 @@
-// .246 普通桌面权限隔离验收：node 本脚本 <候选安装目录> <源码提交>；不修改在线插件、全局配置或已有会话。
+// 普通桌面权限隔离验收：node 本脚本 <候选安装目录> <源码提交> [246|239]；不修改在线插件、全局配置或已有会话。
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { join, resolve } = require('node:path');
 const { homedir } = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
 const { createServer } = require('node:http');
-const [directory, sourceCommit] = process.argv.slice(2);
+const [directory, sourceCommit, host = '246'] = process.argv.slice(2);
 assert.ok(directory, '需要候选安装目录');
 assert.match(sourceCommit || '', /^[a-f0-9]{40}$/, '需要完整源码提交');
 const root = resolve(directory), modules = join(root, 'node_modules');
@@ -19,12 +19,15 @@ const runId = randomUUID();
 const self = `model-agent-${runId.slice(0, 12)}.agentid.cn`, owner = `model-owner-${runId.slice(0, 12)}.agentid.cn`;
 const dataDir = join(homedir(), `.ab-model-${runId.slice(0, 8)}`);
 const reportPath = join(root, 'codex-model-result.json');
-const report = { sourceCommit, host: '246', mocked: false, ok: false, stage: '初始化', checks: [], cleanup: [] };
+assert.ok(['246', '239'].includes(host), '仅支持已授权的验收主机');
+const report = { sourceCommit, host, mocked: false, ok: false, stage: '初始化', checks: [], cleanup: [] };
 const logger = { info() {}, warn(message) { report.lastWarning = message; }, error(message) { report.lastError = message; } };
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const liveConfigFile = join(homedir(), '.agent-bridge/state/codex-tunnel/config.json');
+const liveState = host === '239' ? join(homedir(), '.local/share/agent-bridge/codex-state') : join(homedir(), '.agent-bridge/state');
+const liveConfigFile = join(liveState, 'codex-tunnel/config.json');
 const socketPath = join(homedir(), '.codex/app-server-control/app-server-control.sock');
 const controls = new Set(), pending = new Map();
+const textReplies = [], testThreads = new Set();
 let codex, aun, ownerClient, server, threadId, beforeConfig, beforeBindings, token;
 const save = () => fs.writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
 async function stage(value) { report.stage = value; await save(); }
@@ -51,10 +54,30 @@ async function request(payload) {
     return raw.payload.data;
   } finally { clearTimeout(timer); pending.delete(id); }
 }
+async function waitFor(check, description, timeout = 120000) {
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    const result = await check();
+    if (result) return result;
+    await new Promise(accept => setTimeout(accept, 100));
+  }
+  throw new Error(`等待${description}超时`);
+}
+async function textMessage(text, topic, wait = true) {
+  const id = randomUUID();
+  const sent = await ownerClient.call('message.send', { to: self, payload: { type: 'text', text, thread_id: topic, request_id: id }, encrypt: true, ttl: 180 });
+  assert.ok(['accepted', 'sent', 'delivered', 'duplicate'].includes(sent.status), '文本投递未确认');
+  if (!wait) return id;
+  const reply = await waitFor(() => textReplies.find(item => item.payload.request_id === id
+    && (item.payload.reply_state === 'completed' || item.payload.reply_state === 'failed' || item.payload.text && item.payload.reply_state !== 'streaming')), '当前请求加密回包');
+  assert.equal(reply.encrypted, true);
+  assert.notEqual(reply.payload.reply_state, 'failed', reply.payload.text);
+  return textReplies.filter(item => item.payload.request_id === id).map(item => item.payload.text ?? '').join('');
+}
 (async () => {
   await fs.mkdir(dataDir, { recursive: true });
   beforeConfig = await fs.readFile(liveConfigFile);
-  const liveBindings = await fs.readFile(join(homedir(), '.agent-bridge/state/aun/config.json'));
+  const liveBindings = await fs.readFile(join(liveState, 'aun/config.json'));
   const config = JSON.parse(liveBindings);
   assert.ok(!config.bindings?.[self], '验收身份已绑定在线插件，停止');
   beforeBindings = hash(liveBindings);
@@ -103,6 +126,7 @@ async function request(payload) {
   ownerClient = aun.clients.get(owner).client;
   ownerClient.on('message.received', raw => {
     if (raw.from === self && raw.to === owner && raw.encrypted === true && raw.payload?.type === 'menu.response') pending.get(raw.payload.id)?.(raw);
+    if (raw.from === self && raw.to === owner && raw.encrypted === true && raw.payload?.type === 'text') textReplies.push(raw);
   });
   await aun.identity.bind('codex-tunnel', self);
   report.health = await aun.health(); await save();
@@ -124,7 +148,7 @@ async function request(payload) {
   report.selection = { provider: initial.provider, model: chosen.value, effort: 'low' };
   report.checks.push('真实加密模型更新及强度更新返回保存回执并回读一致');
   await stage('新建独立原生会话并验证实际回复');
-  const created = await native('agent/task/new', {}); threadId = created.sessionId;
+  const created = await native('agent/task/new', {}); threadId = created.sessionId; testThreads.add(threadId);
   const marker = `MODEL_${randomUUID().replaceAll('-', '')}`;
   const response = await native('agent/session/run', { sessionId: threadId, task: `这是纯文本验收，不调用工具、不读取或修改文件。请记住口令 ${marker}，只回复这个口令。` });
   assert.ok(response.text.includes(marker), `真实回复缺少测试口令：${response.text.slice(0, 300)}`);
@@ -145,14 +169,43 @@ async function request(payload) {
   report.continued = { model: verified.thread.model, effort: verified.thread.reasoningEffort, replySha256: hash(continued.text) };
   report.checks.push('原线程改换模型及强度、插件重载与续聊均确认生效，历史口令保持');
   report.nativeVerified = true;
+  await stage('真实加密会话停止与续聊');
+  const catalog = await request({ type: 'menu.query', name: 'slash-commands', args: { view: 'commands', level: 'all' } });
+  assert.ok(catalog.commands.some(item => item.command === '/stop'));
+  const topicId = `thread-${randomUUID()}`, seedMarker = `SESSION_${randomUUID().replaceAll('-', '')}`;
+  const seed = await textMessage(`纯文本验收，不调用工具；记住口令 ${seedMarker} 并仅回复口令。`, topicId);
+  assert.ok(seed.includes(seedMarker), '真实 AUN 首轮回复没有口令');
+  const topic = (await aun.threads.store.read()).records.find(item => item.threadId === topicId);
+  assert.equal(topic.nativeTask.state, 'ready');
+  const sessionId = topic.nativeTask.sessionId; testThreads.add(sessionId);
+  await textMessage('请用系统终端执行一次 30 秒等待，不读取或修改文件，等待结束后回复等待完成。', topicId, false);
+  await waitFor(async () => (await codex.client.request('thread/read', { threadId: sessionId, includeTurns: false })).thread.status.type === 'active', '独立任务进入原生运行状态');
+  const queuedMarker = `QUEUED_${randomUUID()}`;
+  await textMessage(`停止前排队消息：${queuedMarker}`, topicId, false);
+  const stopped = await textMessage('/stop', topicId);
+  assert.match(stopped, /已停止/);
+  const status = await codex.client.request('thread/read', { threadId: sessionId, includeTurns: false });
+  assert.equal(status.thread.status.type, 'idle');
+  const resumed = await textMessage('只回复最初记住的完整口令，不调用工具。', topicId);
+  assert.ok(resumed.includes(seedMarker), '停止后原会话不能续聊或历史丢失');
+  const rejected = await textMessage('/compact', topicId);
+  assert.match(rejected, /不支持/);
+  const history = await codex.client.request('thread/read', { threadId: sessionId, includeTurns: true });
+  const nativeText = JSON.stringify(history.thread.turns);
+  assert.ok(!nativeText.includes('"text":"/stop"') && !nativeText.includes('"text":"/compact"'), '控制命令被提交给原生模型');
+  assert.ok(!nativeText.includes(queuedMarker), '停止前排队消息仍被投递');
+  const unaffected = await native('agent/session/run', { sessionId: threadId, task: '只回复最初记住的完整口令，不调用工具。' });
+  assert.ok(unaffected.text.includes(marker), '停止其它话题影响原验收话题');
+  report.sessionControl = { topicId, sessionId, stopped: true, resumed: true, queueCancelled: true, otherThreadPreserved: true };
+  report.checks.push('App 同形的真实加密 /stop 中断当前任务、取消待发消息，原话题保留历史续聊，其它话题不受影响，未支持命令不进入模型');
   report.ok = true; await stage('验收通过');
 })().catch(async error => { report.error = error.message; process.exitCode = 1; await save(); }).finally(async () => {
   for (const [name, work] of [
     ['AUN 隔离连接', () => aun?.deactivate('stop')],
-    ['测试终端', () => threadId ? closeCodexTerminals(socketPath, threadId) : undefined],
+    ['测试终端', async () => { for (const id of testThreads) await closeCodexTerminals(socketPath, id); }],
     ['Codex 隔离连接', () => codex?.deactivate('stop')],
     ['隔离 HTTP', () => server && new Promise((accept, reject) => server.close(error => error ? reject(error) : accept()))],
-    ['在线配置完整性', async () => { assert.equal(hash(await fs.readFile(liveConfigFile)), hash(beforeConfig)); assert.equal(hash(await fs.readFile(join(homedir(), '.agent-bridge/state/aun/config.json'))), beforeBindings); }],
+    ['在线配置完整性', async () => { assert.equal(hash(await fs.readFile(liveConfigFile)), hash(beforeConfig)); assert.equal(hash(await fs.readFile(join(liveState, 'aun/config.json'))), beforeBindings); }],
   ]) {
     try { await work(); report.cleanup.push({ name, ok: true }); }
     catch (error) { report.ok = false; report.cleanup.push({ name, ok: false, error: error.message }); process.exitCode = 1; }
