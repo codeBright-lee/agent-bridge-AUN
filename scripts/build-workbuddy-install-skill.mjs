@@ -11,4 +11,4 @@ try {
   if (error.code === "EEXIST") throw new Error("输出文件已存在，不覆盖已有交付物。");
   throw error;
 }
-console.log(`安装 Skill 已生成，复制全文到 DSH 或 WorkBuddy 即可执行：${file}`);
+console.log(`安装 Skill 已生成，请将全文交给具备终端执行权限的 Windows 桌面 Agent：${file}`);

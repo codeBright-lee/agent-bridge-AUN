@@ -13,7 +13,7 @@
 
 把本 README 的 GitHub 页面地址交给 WorkBuddy、DSH 等具备网页读取和终端执行能力的桌面 Agent，并附上以下指令：
 
-> 请读取这个仓库的 README，再读取 `skills/agent-bridge-install/SKILL.md`，按其中的说明在当前 Windows 用户下安装 Agent Bridge。先检查环境并执行只读预检，通过后继续正式安装；保留已有配置、会话、AID、Owner 和关联。展示安装进度和实际退出码，最后核对后台健康、实际版本、各桌面插件状态及 AID 关联，报告未完成项目和日志路径。
+> 请读取仓库里的 `skills/agent-bridge-install/SKILL.md`，在当前 Windows 用户下执行安装和核验，并报告实际结果。
 
 也可以把安装 Skill 全文直接交给桌面 Agent。[安装 Skill](skills/agent-bridge-install/SKILL.md) · [单文本交付](docs/安装升级迁移卸载.md#单文本交付)
 
