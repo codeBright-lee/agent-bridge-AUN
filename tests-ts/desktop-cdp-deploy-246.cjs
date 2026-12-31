@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { existsSync, openSync, closeSync } = require('node:fs');
 const { join, resolve, dirname, sep } = require('node:path');
-const { createRequire } = require('node:module');
 const { homedir, tmpdir } = require('node:os');
 const { createHash } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
@@ -14,9 +13,10 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function checkDependencyLayout(root) {
   const metadata = await read(join(root, 'package.json'));
-  const require = createRequire(join(root, 'package.json'));
   for (const name of Object.keys(metadata.dependencies ?? {})) {
-    assert.ok(require.resolve(name).startsWith(resolve(root, 'node_modules') + sep), `${metadata.name} 的依赖 ${name} 未随载荷携带，请使用 --install-strategy=nested 安装候选`);
+    const dependency = await fs.realpath(join(root, 'node_modules', name)).catch(() => undefined);
+    assert.ok(dependency?.startsWith(resolve(root, 'node_modules') + sep), `${metadata.name} 的依赖 ${name} 未随载荷携带，请使用 --install-strategy=nested 安装候选`);
+    assert.equal((await read(join(dependency, 'package.json'))).name, name);
   }
 }
 
@@ -72,13 +72,14 @@ async function selfTest() {
     await fs.mkdir(installed, { recursive: true });
     await fs.mkdir(join(root, 'install/node_modules/probe'), { recursive: true });
     await fs.writeFile(join(root, 'install/node_modules/probe/index.js'), 'module.exports = 42;');
+    await save(join(root, 'install/node_modules/probe/package.json'), { name: 'probe', exports: { import: './index.js' } });
     await save(join(installed, 'package.json'), { name: '验收载荷', dependencies: { probe: '*' } });
     await assert.rejects(checkDependencyLayout(installed), /未随载荷携带/);
     await fs.mkdir(join(installed, 'node_modules'), { recursive: true });
     await fs.cp(join(root, 'install/node_modules/probe'), join(installed, 'node_modules/probe'), { recursive: true });
     await fs.cp(installed, join(root, 'isolated'), { recursive: true });
     await checkDependencyLayout(join(root, 'isolated'));
-    assert.equal(execFileSync(process.execPath, ['-e', 'process.stdout.write(String(require("probe")))'], {
+    assert.equal(execFileSync(process.execPath, ['-e', 'import("probe").then(value => process.stdout.write(String(value.default)))'], {
       cwd: join(root, 'isolated'), env: { ...process.env, NODE_PATH: '' }, encoding: 'utf8',
     }), '42', '隔离后台必须仅依赖随载荷复制的模块');
     console.log('载荷差异切换及回滚自检通过');
