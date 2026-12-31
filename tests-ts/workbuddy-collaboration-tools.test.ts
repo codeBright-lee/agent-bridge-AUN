@@ -140,6 +140,22 @@ test("WorkBuddy 首次未配置协作身份时普通聊天不注销不存在的�
   } finally { await f.adapter.stop(); }
 });
 
+test("WorkBuddy 在正文提交前完成协作预检，原会话的发送只消费一次预检", async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.adapter.prepareSubmission("conversation-a"))?.ready, true);
+    assert.deepEqual(f.sessions, ["conversation-a"]);
+    assert.equal(await f.beforeSend("conversation-a"), true);
+    assert.deepEqual(f.sessions, ["conversation-a"]);
+    assert.equal(await f.beforeSend("conversation-a"), true);
+    assert.deepEqual(f.sessions, ["conversation-a", "conversation-a"]);
+    await f.adapter.prepareSubmission("conversation-a");
+    f.snapshot("instance-b");
+    assert.equal(await f.beforeSend("conversation-a"), true);
+    assert.equal(f.sessions.length, 4, "预检后的实例变化要求重新关联");
+  } finally { await f.adapter.stop(); }
+});
+
 test("WorkBuddy 停用后重启及新会话只注册本次 provider，不盲注销历史绑定", async () => {
   const f = await fixture();
   try {

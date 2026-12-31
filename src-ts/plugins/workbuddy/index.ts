@@ -11,7 +11,8 @@ export { findExecutable } from "./executable";
 import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginAbility, type PluginAbilityInvocation, type PluginContext, type PluginHealth } from "../../plugin";
-import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from "./cdp-client";
+import { WorkbuddyCdpClient, WorkbuddySubmissionNotStartedError, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from "./cdp-client";
+import { isDesktopCdpTransportError, retryDesktopCdp } from "../../desktop-cdp";
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
@@ -23,7 +24,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.65", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.66", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -380,21 +381,38 @@ export class WorkbuddyPlugin {
     }
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     validateAttachments(request.attachments);
-    this.requireNativeCollaborationSupport(request);
     const run = this.enqueue(async () => {
       request.signal?.throwIfAborted();
       const work = async () => {
+        if (request.aunExecution && this.client && (this.transport === "cdp" || !this.cliPath) && !this.client.connected()) {
+          try { await this.reconnect?.(request.signal); }
+          catch (error) {
+            if (isDesktopCdpTransportError(error) || isDesktopCdpUnavailable(error)) throw new WorkbuddySubmissionNotStartedError("连接 WorkBuddy 桌面", error);
+            throw error;
+          }
+        }
+        this.requireNativeCollaborationSupport(request);
         try {
-          const response = await this.complete(request);
+          const execute = () => this.complete(request);
+          const response = await (this.requiresLegacyCollaborationSuppression(request) ? this.withCollaborationSuppressed(execute) : execute());
           await this.synchronizeSession();
           return response;
         } catch (error) {
           // 失败时桌面可能已切换，保留原绑定并要求重新校验或恢复。
           this.desktopSessionValid = false;
+          if (error instanceof WorkbuddySubmissionNotStartedError) this.client?.close();
           throw error;
         }
       };
-      return this.requiresLegacyCollaborationSuppression(request) ? this.withCollaborationSuppressed(work) : work();
+      if (!request.aunExecution) return work();
+      const signal = this.startupSignal && request.signal ? AbortSignal.any([this.startupSignal, request.signal]) : this.startupSignal ?? request.signal;
+      let waiting = false;
+      return retryDesktopCdp(work, { signal, attempts: signal ? Infinity : 3, delayMs: 1_000, maxDelayMs: 15_000, retry: error => {
+        if (!(error instanceof WorkbuddySubmissionNotStartedError)) return false;
+        if (!waiting) this.dailyPointsLogger?.warn("WorkBuddy 消息尚未提交，保留原请求等待桌面连接恢复", { requestId: request.aunExecution!.requestId, stage: error.stage });
+        waiting = true;
+        return true;
+      } });
     });
     const response = await run;
     return { ...response, sessionId: request.sessionId ?? response.sessionId };
@@ -670,11 +688,14 @@ export class WorkbuddyPlugin {
       if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
-      if (!usesCli) await this.ensureSession(request.sessionId, request);
+      if (!usesCli) await this.ensureSession(request.sessionId, request.aunExecution ? { signal: request.signal, aunExecution: request.aunExecution } : request);
+      let rebind: ((conversationId: string) => Promise<void>) | undefined;
       if (!usesCli && request.aunExecution && this.nativeCollaborationAvailable()) {
-        const nativeId = await this.client?.conversationId?.(request);
+        const nativeId = await this.client?.conversationId?.({ signal: request.signal });
         if (!nativeId || request.sessionId && this.activeDesktopConversationId && nativeId !== this.activeDesktopConversationId) throw new Error("WorkBuddy 入站协作尚未取得经核验的原生会话，未发送消息");
-        await this.collaboration!.bind(nativeId, request.aunExecution);
+        const execution = request.aunExecution;
+        rebind = id => this.collaboration!.bind(id, execution);
+        await rebind(nativeId);
       }
       if (selected) {
         const probe = await this.client?.probeLayout?.(selected.profile, operation, request.signal);
@@ -692,7 +713,7 @@ export class WorkbuddyPlugin {
         if (request.sessionId) this.activeExpert = expert;
         this.expertSession = true;
         try {
-          if (this.client.complete) return finish(await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput));
+          if (this.client.complete) return finish(await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput, rebind));
           return finish({ text: await this.client.direct(request.task, timeout, select) });
         }
         catch (error) { if (select) this.desktopSessionValid = false; throw error; }
@@ -703,7 +724,7 @@ export class WorkbuddyPlugin {
       if (!request.sessionId) this.expertSession = false;
       if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
       try {
-        if (this.client.complete) return finish(await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput));
+        if (this.client.complete) return finish(await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput, rebind));
         return finish({ text: await this.client.direct(request.task, timeout, undefined, reset) });
       }
       catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
@@ -804,6 +825,11 @@ export class WorkbuddyPlugin {
     this.activeSessionId = sessionId;
     this.recoverableSessionId = undefined;
     this.recoverableConversationId = undefined;
+    if (this.activeDesktopConversationId) {
+      // 首轮提交也可能断线，重试前必须能找回已核验的原生会话。
+      this.sessionBindings.set(sessionId, { conversationId: this.activeDesktopConversationId });
+      await this.persistKnownSessions();
+    }
   }
 
   private async loadKnownSessions(directory: string): Promise<{ sessionIds: Set<string>; active?: { sessionId: string; conversationId: string; expert?: string | null }; bindings?: Record<string, { conversationId: string; expert?: string | null }> }> {

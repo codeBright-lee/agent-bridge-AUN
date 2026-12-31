@@ -34,6 +34,32 @@ async function disconnected(client: any): Promise<Error> {
   return client.cdp("Runtime.evaluate").then(() => assert.fail("断线调用必须失败"), (error: Error) => error);
 }
 
+test("WorkBuddy 未确认提交时按短期限结束，已确认生成时继续等待且只交付实际回复", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient() as any;
+  client.conversationState = async () => "match";
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  let submitted = false;
+  let finished = false;
+  client.evaluate = async (expression: string) => !expression.includes("finished:") || JSON.stringify(submitted ? [
+    { id: "user-new", userText: "原请求", generating: !finished },
+    ...(finished ? [{ id: "reply-new", userId: "user-new", text: "实际回复", finished: true }] : []),
+  ] : []);
+  const messages: string[] = [];
+  const run = (timeoutMs: number) => client.waitForReply(new Set(), timeoutMs, undefined, undefined, "peer", async (text: string) => { messages.push(text); }, undefined, "original", undefined, false, "原请求", {});
+  const unconfirmed = assert.rejects(run(1_200_000), /已等待 30 秒.*尚未确认本轮用户消息/);
+  await tick(t, 30);
+  await unconfirmed;
+  submitted = true;
+  const active = run(3000);
+  await tick(t, 5);
+  finished = true;
+  await tick(t);
+  assert.deepEqual(await active, { text: "实际回复" });
+  assert.deepEqual(messages, ["实际回复"]);
+});
+
 for (const loading of ["侧栏和输入框缺失", "输入框缺失", "侧栏缺失", "输入组件标识缺失", "输入组件与侧栏未同步"]) {
   test(`WorkBuddy ${loading}时状态未知，恢复后只读取原任务`, async t => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRequest, AunExecutionContext } from "../src-ts/agent";
 import type { PluginAbilityInvocation } from "../src-ts/plugin";
-import type { WorkbuddyClient } from "../src-ts/plugins/workbuddy/cdp-client";
+import { WorkbuddySubmissionNotStartedError, type WorkbuddyClient } from "../src-ts/plugins/workbuddy/cdp-client";
 import type { WorkbuddyCollaborationCallbacks } from "../src-ts/plugins/workbuddy/collaboration-tools";
 import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
 
@@ -78,6 +78,29 @@ test("WorkBuddy 原生话题先 new 后 run 时，新建阶段没有入站执行
     assert.equal(sent.length, 1, "首轮仅发送一次");
     assert.equal(sent[0].id, created.sessionId);
     assert.equal(sent[0].execution, execution);
+  } finally { await f.plugin.deactivate("reload"); }
+});
+
+test("WorkBuddy 入站请求在发送前断线，重连后投递原会话且不撤下协作桥", async () => {
+  const f = await fixture();
+  let connected = true;
+  let attempts = 0;
+  const execution = { providerAid: "workbuddy.agentid.cn", callerAid: "caller.agentid.cn", requestId: "queued-a" } as AunExecutionContext;
+  f.client.connected = f.client.collaborationAvailable = () => connected;
+  f.client.connect = async () => { connected = true; f.events.push({ name: "reconnect" }); };
+  f.client.close = () => { connected = false; };
+  f.client.activateConversation = async () => assert.fail("恢复后仍在原会话，无需切换");
+  const send = f.client.complete!;
+  f.client.complete = async (request, expert, newTask, nativeId) => {
+    assert.equal(request.aunExecution, execution);
+    assert.equal(nativeId, "native-created");
+    if (++attempts === 1) throw new WorkbuddySubmissionNotStartedError("填入正文", new Error("CDP 中断"));
+    return send(request, expert, newTask, nativeId);
+  };
+  try {
+    assert.equal((await f.plugin.handle({ task: "队列中的消息", sessionId: "logical-a", aunExecution: execution })).text, "结果");
+    assert.equal(attempts, 2);
+    assert.deepEqual(f.events.map(event => event.name).filter(name => ["native-create", "reconnect", "send", "stop"].includes(name)), ["native-create", "reconnect", "send"]);
   } finally { await f.plugin.deactivate("reload"); }
 });
 

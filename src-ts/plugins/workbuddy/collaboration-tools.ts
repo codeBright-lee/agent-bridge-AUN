@@ -27,6 +27,7 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
     if (typeof notify !== "function") return false;
     delete page[config.binding];
     const sessions = new Map<string, string>(), registered = new Map<string, any>(), registrations = new Map<string, Promise<void>>(), executions = new Map<string, Promise<unknown>>();
+    const prepared = new Map<string, string>();
     const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout>; cancelled?: unknown }>();
     let disposed = false, disposing: Promise<void> | undefined;
     const snapshot = async (id: string) => {
@@ -37,7 +38,10 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
     const request = (message: Record<string, unknown>) => new Promise((resolve, reject) => {
       if (disposed) { reject(new Error("WorkBuddy 协作连接已停用")); return; }
       const requestId = String(message.requestId);
-      const timer = setTimeout(() => { pending.delete(requestId); reject(new Error("WorkBuddy 协作宿主连接已失效")); }, 10_000);
+      const timer = setTimeout(() => {
+        pending.delete(requestId);
+        reject(Object.assign(new Error("WorkBuddy 协作宿主连接已失效"), { code: "WORKBUDDY_COLLABORATION_DISCONNECTED" }));
+      }, 10_000);
       pending.set(requestId, { resolve, reject, timer });
       try { notify(JSON.stringify({ ...message, epoch: config.epoch })); }
       catch (error) { clearTimeout(timer); pending.delete(requestId); reject(error); }
@@ -100,11 +104,29 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
       try { await work; } finally { registrations.delete(id); }
     };
     const unregisterPolicy = policies.register({ id: "agent-bridge-aun-collaboration", order: 20, async beforeSend(context: any) {
-      try { await ensure(context?.conversationId); return true; }
+      try {
+        const id = context?.conversationId;
+        const sourceInstanceId = prepared.get(id);
+        prepared.delete(id);
+        if (!sourceInstanceId || (await snapshot(id)).sourceInstanceId !== sourceInstanceId) await ensure(id);
+        return true;
+      }
       catch (error) { return { allow: false, message: error instanceof Error ? error.message : String(error) }; }
     } });
     const state = {
       snapshot,
+      async prepare(id: string) {
+        try {
+          const { sourceInstanceId } = await snapshot(id);
+          await ensure(id);
+          if (disposed || (await snapshot(id)).sourceInstanceId !== sourceInstanceId) throw new Error("WorkBuddy 发送前原生会话已变化");
+          prepared.set(id, sourceInstanceId);
+          return { ready: true };
+        } catch (error) {
+          return { ready: false, disconnected: (error as any)?.code === "WORKBUDDY_COLLABORATION_DISCONNECTED",
+            message: error instanceof Error ? error.message : String(error) };
+        }
+      },
       async registerAttachment(id: string, sourceInstanceId: string, filePath: string) {
         if (disposed || (await snapshot(id)).sourceInstanceId !== sourceInstanceId) throw new Error("WorkBuddy 附件目标会话已失效");
         const registered = await invoke("localDocs:registerMediaArtifact", {}, { sessionId: id, filePath });
@@ -138,7 +160,7 @@ function installNativeBridge(config: { binding: string; slot: string; epoch: str
           const results = await Promise.allSettled([...registered.keys()].map(unregister));
           const failed = results.find(result => result.status === "rejected");
           if (failed?.status === "rejected") throw failed.reason;
-          sessions.clear(); executions.clear(); delete page[config.slot];
+          sessions.clear(); executions.clear(); prepared.clear(); delete page[config.slot];
           if (page.__agentBridgeWorkbuddyCollaboration === state) delete page.__agentBridgeWorkbuddyCollaboration;
         })().finally(() => { disposing = undefined; });
         return disposing;
@@ -164,6 +186,12 @@ export class WorkbuddyCollaborationTools {
   private readonly controllers = new Map<AbortController, string>();
   constructor(private readonly cdp: Cdp, private readonly callbacks: WorkbuddyCollaborationCallbacks) {}
   available(): boolean { return this.active && this.ready; }
+
+  async prepareSubmission(id: string): Promise<{ ready: boolean; disconnected?: boolean; message?: string } | undefined> {
+    if (!this.available()) return undefined;
+    return await this.evaluate(`globalThis[${JSON.stringify(this.slot)}]?.prepare(${JSON.stringify(id)})`) as
+      { ready: boolean; disconnected?: boolean; message?: string } | undefined;
+  }
 
   async start(): Promise<void> {
     this.active = true;

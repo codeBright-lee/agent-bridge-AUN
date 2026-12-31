@@ -38,6 +38,30 @@ export interface DesktopCdpConnection {
 }
 
 export class DesktopCdpTransportError extends Error { override name = "DesktopCdpTransportError"; }
+export function isDesktopCdpTransportError(error: unknown): boolean {
+  // 独立插件与后台分别加载模块，错误仍须跨包识别。
+  return error instanceof Error && error.name === "DesktopCdpTransportError";
+}
+
+export async function retryDesktopCdp<T>(operation: () => Promise<T>, options: {
+  signal?: AbortSignal;
+  attempts: number;
+  retry(error: unknown): boolean;
+  delayMs: number;
+  maxDelayMs?: number;
+}): Promise<T> {
+  let delayMs = options.delayMs;
+  for (let attempt = 1; ; attempt++) {
+    options.signal?.throwIfAborted();
+    try { return await operation(); }
+    catch (error) {
+      options.signal?.throwIfAborted();
+      if (attempt >= options.attempts || !options.retry(error)) throw error;
+      await delay(delayMs, undefined, { signal: options.signal });
+      delayMs = Math.min(delayMs * 2, options.maxDelayMs ?? options.delayMs);
+    }
+  }
+}
 
 interface Opening { controller: AbortController; pending: Promise<void>; waiters: number; }
 
@@ -67,30 +91,19 @@ export class DesktopCdp implements DesktopCdpConnection {
   }
 
   async connect(options: DesktopCdpConnect): Promise<void> {
-    const { signal } = options;
-    this.lifecycle.throwIfAborted();
+    const signal = options.signal ? AbortSignal.any([this.lifecycle, options.signal]) : this.lifecycle;
     signal?.throwIfAborted();
     const original = options.sameTarget ? this.lastTargetIdentity : undefined;
     if (options.sameTarget && original === undefined) throw this.failure("缺少原页面目标记录");
-    for (let attempt = 1; ; attempt++) {
-      this.lifecycle.throwIfAborted();
-      signal?.throwIfAborted();
-      try {
-        if (!this.connected() || this.opening) {
-          const deadline = AbortSignal.timeout(options.timeoutMs);
-          await this.joinOpening(signal ? AbortSignal.any([signal, deadline]) : deadline, original, attempt);
-        }
+    let attempt = 0;
+    await retryDesktopCdp(async () => {
+      attempt++;
+      if (!this.connected() || this.opening) {
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+        await this.joinOpening(deadline, original, attempt);
       }
-      catch (error) {
-        this.lifecycle.throwIfAborted();
-        signal?.throwIfAborted();
-        if (attempt >= (options.attempts ?? 1) || !options.retry?.(error)) throw error;
-        await delay(options.retryDelayMs ?? 0, undefined, { signal: signal ? AbortSignal.any([signal, this.lifecycle]) : this.lifecycle });
-        continue;
-      }
-      if (original !== undefined && original !== this.targetIdentity) throw this.failure("原桌面实例或页面目标已变化");
-      return;
-    }
+    }, { signal, attempts: options.attempts ?? 1, delayMs: options.retryDelayMs ?? 0, retry: options.retry ?? (() => false) });
+    if (original !== undefined && original !== this.targetIdentity) throw this.failure("原桌面实例或页面目标已变化");
   }
 
   private async joinOpening(signal: AbortSignal, original: string | undefined, attempt: number): Promise<void> {

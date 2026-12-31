@@ -20,6 +20,7 @@ for (const id of ids) {
   if (["hermes", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt", "claude-cli", "codex-cli", "codex-tunnel", "feishu-desktop"].includes(id)) await cp(join(compiled, "plugins", "agent-task-ability.js"), join(target, "plugins", "agent-task-ability.js"));
   if (["hermes", "workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "codex-tunnel"].includes(id)) await cp(join(compiled, "plugins", "agent-task-abilities.js"), join(target, "plugins", "agent-task-abilities.js"));
   if (id === "zcode") await cp(join(compiled, "plugins", "workbuddy"), join(target, "plugins", "workbuddy"), { recursive: true });
+  if (["workbuddy", "zcode"].includes(id)) await cp(join(compiled, "desktop-cdp.js"), join(target, "desktop-cdp.js"));
   if (["qwenwork", "workbuddy", "zcode"].includes(id)) {
     const collaboration = join(target, "plugins", "aun");
     await mkdir(collaboration, { recursive: true });
