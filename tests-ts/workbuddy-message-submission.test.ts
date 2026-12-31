@@ -6,7 +6,7 @@ import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 for (const task of ["第一行\n第二行", "第一行\n\n第二行"]) {
   test(`WorkBuddy 按 Slate 段落核验多行提交，保留 ${task.split("\n").length} 段正文`, async () => {
     const client = new WorkbuddyCdpClient() as any;
-    const paragraphs = task.split("\n").map(text => ({ textContent: text || "\uFEFF" }));
+    const paragraphs = task.split("\n").map(text => ({ textContent: text || "\uFEFF", querySelector: () => null }));
     const userContent = {
       innerText: task.split("\n").join("\n\n"), textContent: task.replaceAll("\n", ""),
       querySelector: () => ({ children: paragraphs }),

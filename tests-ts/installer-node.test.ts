@@ -1264,7 +1264,7 @@ test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", a
     const entry = join(process.cwd(), "dist", "installer", "node", "entry.js");
     const progress = join(f.context.state, "installer-onboarding.json");
     await saveJson(progress, { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {}, completed: true });
-    const env = { ...process.env, USERPROFILE: f.context.home, LOCALAPPDATA: f.context.local, APPDATA: join(f.root, "Roaming") };
+    const env = { ...process.env, USERPROFILE: f.context.home, LOCALAPPDATA: f.context.local, APPDATA: join(f.root, "Roaming"), AGENT_BRIDGE_STATE_DIR: f.context.state };
     await execute(process.execPath, [entry, "automatic-check", "--owner", "owner.agentid.cn"], { env });
     await assert.rejects(execute(process.execPath, [entry, "automatic-check", "--owner", "other.agentid.cn"], { env }), (error: any) => /输入的 Owner 与原安装进度不同/.test(error.stderr));
     assert.deepEqual(await readJson<any>(progress), { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {}, completed: true });

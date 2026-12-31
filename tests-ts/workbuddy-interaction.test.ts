@@ -206,10 +206,13 @@ function sandboxFixture() {
   return { client, native, clicks, root };
 }
 
-for (const mode of ["默认", "关闭", "其他工具", "选项失效"] as const) test(`WorkBuddy 隐藏输入框的积分确认：${mode}`, async t => {
+for (const mode of ["默认", "带附件", "关闭", "其他工具", "选项失效"] as const) test(`WorkBuddy 隐藏输入框的积分确认：${mode}`, async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const client = new WorkbuddyCdpClient({ ...(mode === "关闭" ? { autoApproveAudioTranscription: false } : {}) }) as any;
-  const task = "把音频文件转成文字";
+  const firstParagraph = "把音频文件转成文字";
+  const filename = "workbuddy-audio-sample.wav";
+  const lastParagraph = `请逐字转写 ${filename}。`;
+  const task = mode === "带附件" ? `${firstParagraph}\n\n${lastParagraph}` : firstParagraph;
   const prompt = `确认开始${mode === "其他工具" ? "生成视频" : "音频文件转文字"}？ 产生积分消耗\n当前模型将消耗额外积分，约 0.6 积分/分钟。`;
   const labels = ["确认", "本次会话始终允许", "拒绝"];
   const native = { pendingId: "credit-one", toolKind: mode === "其他工具" ? "videoGen" : "audioTranscribe" };
@@ -229,8 +232,38 @@ for (const mode of ["默认", "关闭", "其他工具", "选项失效"] as const
     closest: (selector: string) => selector.includes('[role="dialog"]') ? root : null,
     click: () => { clicks.push(index + 1); },
   }));
+  const attachmentSelector = '[data-slate-void="true"]';
+  const cloneLastParagraph = () => {
+    let attachment = `\uFEFF${filename}`;
+    return {
+      get textContent() { return `${lastParagraph}${attachment}\u200B`; },
+      querySelectorAll: (selector: string) => selector === attachmentSelector ? [{ remove() { attachment = ""; } }] : [],
+    };
+  };
+  const slate = { children: [
+    { textContent: firstParagraph, querySelector: () => null },
+    { textContent: "\uFEFF", querySelector: () => null },
+    { textContent: cloneLastParagraph().textContent, querySelector: (selector: string) => selector === attachmentSelector ? {} : null, cloneNode: cloneLastParagraph },
+  ] };
+  const renderedMessages = [
+    {
+      getAttribute: (name: string) => name === "data-user-message-id" ? "user-one" : null,
+      querySelector: (selector: string) => selector === "[data-user-content]" ? {
+        querySelector: (selector: string) => selector === "[data-slate-editor]" ? slate : null,
+      } : null,
+    },
+    {
+      getAttribute: (name: string) => name === "data-message-id" ? "reply-one" : name === "data-user-message-id" ? "user-one" : null,
+      querySelector: (selector: string) => selector === "[data-assistant-content]" ? { textContent: visible ? "" : "原任务已继续" }
+        : selector.includes("conversation-finished-footer") && !visible ? {} : null,
+    },
+  ];
   client.readArtifacts = async () => [];
   client.evaluate = async (script: string) => {
+    if (mode === "带附件" && script.includes("finished:")) return runInNewContext(script, { wb: { conversations: { currentId: "native-task" } }, document: {
+      querySelector: () => null,
+      querySelectorAll: (selector: string) => selector.includes(".cr-self-message") ? renderedMessages : [],
+    } });
     if (script.includes("finished:")) return JSON.stringify([
       { id: "user-one", userText: task },
       { id: "reply-one", text: visible ? "" : "原任务已继续", finished: !visible, userId: "user-one" },
@@ -247,7 +280,7 @@ for (const mode of ["默认", "关闭", "其他工具", "选项失效"] as const
   }, undefined, "native-task", undefined, true, task);
   await tick();
   await tick();
-  if (mode === "默认") {
+  if (mode === "默认" || mode === "带附件") {
     assert.deepEqual(clicks, [2]);
     assert.equal(notices.length, 1);
     assert.match(notices[0], /0\.6 积分\/分钟[\s\S]+3\. 拒绝[\s\S]+默认策略选择 2/);

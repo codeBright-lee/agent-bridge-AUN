@@ -986,7 +986,14 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           const user = element.querySelector('[data-user-content]') || element.querySelector('.cr-user-content');
           // 只读历史会在段落间加入展示换行，按 Slate 块恢复发送时的正文。
           const slate = user?.querySelector?.('[data-slate-editor]');
-          const userText = user ? (slate ? [...slate.children].map(block => block.textContent || '').join('\\n').replace(/[\\uFEFF\\u200B]/g, '') : user.innerText || user.textContent || '').trim() : undefined;
+          const userText = user ? (slate ? [...slate.children].map(block => {
+            // 附件标签是 Slate void 节点，排除节点后仍保留正文中手写的文件名。
+            const voidSelector = '[data-slate-void="true"]';
+            if (!block.querySelector(voidSelector)) return block.textContent || '';
+            const copy = block.cloneNode(true);
+            for (const tag of copy.querySelectorAll(voidSelector)) tag.remove();
+            return copy.textContent || '';
+          }).join('\\n').replace(/[\\uFEFF\\u200B]/g, '') : user.innerText || user.textContent || '').trim() : undefined;
           return { id: element.getAttribute('data-message-id') || element.getAttribute('data-user-message-id'), text, finished: finished, stopped, generating, conversationId, reasoningLength, userText, userId: element.getAttribute('data-user-message-id') || undefined };
         }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; generating?: boolean; conversationId?: string; reasoningLength?: number; userText?: string; userId?: string }>;
         const currentId = current.find(item => item.conversationId)?.conversationId;

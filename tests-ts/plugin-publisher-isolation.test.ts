@@ -110,7 +110,9 @@ test("registry 响应正文挂起也受完整查询上限约束", async t => fix
     const deadline = performance.now() + 10_000;
     while (!requested && performance.now() < deadline) await flush();
     assert.equal(requested, true); t.mock.timers.tick(5000);
-    for (let i = 0; i < 100 && !completed; i++) await flush();
+    // 模拟超时触发后，磁盘回读仍需要真实调度时间。
+    const completionDeadline = performance.now() + 10_000;
+    while (!completed && performance.now() < completionDeadline) await flush();
     assert.equal(completed, true, "HTTP 正文读取不应永久挂起发现");
     assert.equal((await task)[0].autoUpdate, false);
   } finally { body.resolve({}); await task; t.mock.timers.reset(); await manager.logs.flush(); }
