@@ -2,10 +2,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { existsSync, openSync, closeSync } = require('node:fs');
-const { join, resolve, dirname } = require('node:path');
+const { join, resolve, dirname, delimiter } = require('node:path');
+const { createRequire } = require('node:module');
 const { homedir, tmpdir } = require('node:os');
 const { createHash } = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const read = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const save = (file, value) => fs.writeFile(file, JSON.stringify(value, null, 2) + '\n');
 const pause = ms => new Promise(done => setTimeout(done, ms));
@@ -59,6 +60,13 @@ async function selfTest() {
     await syncPayload(backup, target);
     assert.equal(await fs.readFile(join(target, 'code.js'), 'utf8'), '旧版');
     assert.equal(await fs.readFile(join(target, 'retired.js'), 'utf8'), '已退役');
+    const installed = join(root, 'install/app/node_modules/agent-bridge-aun');
+    await fs.mkdir(installed, { recursive: true });
+    await fs.mkdir(join(root, 'install/node_modules/probe'), { recursive: true });
+    await fs.writeFile(join(root, 'install/node_modules/probe/index.js'), 'module.exports = 42;');
+    assert.equal(execFileSync(process.execPath, ['-e', 'process.stdout.write(String(require("probe")))'], {
+      cwd: target, env: { ...process.env, NODE_PATH: createRequire(join(installed, 'package.json')).resolve.paths('ws').join(delimiter) }, encoding: 'utf8',
+    }), '42', '隔离后台必须保留原安装器上层的依赖解析路径');
     console.log('载荷差异切换及回滚自检通过');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
@@ -107,7 +115,7 @@ async function isolated(run, installed, candidate, manifest) {
     const fd = openSync(join(root, 'daemon.log'), 'a');
     try {
       child = spawn(process.execPath, [join(target, 'dist/src-ts/cli.js'), 'start'], {
-        env: { ...process.env, NODE_PATH: dirname(installed), AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, 'plugins'), AGENT_BRIDGE_HOST: '127.0.0.1', AGENT_BRIDGE_PORT: '0', AGENT_BRIDGE_TOKEN: '', AGENT_BRIDGE_CORE_UPDATE_CHILD: '1' },
+        env: { ...process.env, NODE_PATH: createRequire(join(installed, 'package.json')).resolve.paths('ws').join(delimiter), AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, 'plugins'), AGENT_BRIDGE_HOST: '127.0.0.1', AGENT_BRIDGE_PORT: '0', AGENT_BRIDGE_TOKEN: '', AGENT_BRIDGE_CORE_UPDATE_CHILD: '1' },
         stdio: ['ignore', fd, fd], windowsHide: true,
       });
     } finally { closeSync(fd); }
