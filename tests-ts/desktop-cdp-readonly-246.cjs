@@ -22,7 +22,7 @@ async function main() {
   };
   const listed = (await api('/api/plugins')).plugins;
   const report = { sourceCommit: manifest.sourceCommit, startedAt: new Date().toISOString(), plugins: [], ok: false };
-  const adapters = [['doubao', 'DoubaoCdpClient', 'Doubao.exe'], ['workbuddy', 'WorkbuddyCdpClient', 'WorkBuddy.exe'], ['qwenwork', 'QwenCdpClient', 'QwenWorkCN.exe'], ['dsh', 'DshCdpClient', 'DeepSeek Harness.exe'], ['zcode', 'ZcodeCdpClient', 'ZCode.exe'], ['chatgpt', 'ChatgptCdpClient', 'ChatGPT.exe']];
+  const adapters = [['doubao', 'DoubaoCdpClient', 'Doubao.exe'], ['workbuddy', 'WorkbuddyCdpClient', 'WorkBuddy.exe'], ['dsh', 'DshCdpClient', 'DeepSeek Harness.exe'], ['zcode', 'ZcodeCdpClient', 'ZCode.exe'], ['chatgpt', 'ChatgptCdpClient', 'ChatGPT.exe'], ['qwenwork', 'QwenCdpClient', 'QwenWorkCN.exe']];
   try {
     for (const [id, name, executableName] of adapters) {
       const installed = listed.find(item => item.id === id);
