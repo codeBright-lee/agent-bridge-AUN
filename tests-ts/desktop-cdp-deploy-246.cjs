@@ -100,6 +100,15 @@ async function deploy(run, directory, manifest) {
     const response = await fetch('http://127.0.0.1:26107' + path, { method, signal: AbortSignal.timeout(180000), headers: { authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const value = await response.json(); assert.ok(response.ok, `${path}：${JSON.stringify(value)}`); return value;
   };
+  const ready = async ids => {
+    const deadline = Date.now() + 180000;
+    while (Date.now() < deadline) {
+      const plugins = (await api('/api/plugins')).plugins;
+      if (ids.every(id => plugins.some(item => item.id === id && item.status === 'ready'))) return plugins;
+      await pause(1500);
+    }
+    throw new Error('受影响插件启动未就绪，停止后续验收');
+  };
   const report = { sourceCommit: manifest.sourceCommit, published: false, startedAt: new Date().toISOString(), checks: [] };
   const release = await acquireCoreUpdateLock(join(user, 'core-update.lock'));
   try {
@@ -139,6 +148,7 @@ async function deploy(run, directory, manifest) {
       await saveJson(bundlePath, { ...JSON.parse(bundle), version: core.version, coreSourceCommit: manifest.sourceCommit, coreIntegrity: core.integrity });
       await worker.start();
       assert.equal((await api('/api/health')).status, 'ok');
+      await ready(report.plugins.filter(item => !item.skipped).map(item => item.id));
       report.checks.push('正式后台候选切换并通过健康检查');
     } catch (error) {
       if (switched) await worker.stop(false, undefined, true);
@@ -153,6 +163,7 @@ async function deploy(run, directory, manifest) {
     for (const item of report.plugins.filter(item => !item.skipped)) item.health = await api(`/api/plugins/${item.id}/health`);
     assert.deepEqual(await fs.readFile(configPath), configBefore, '不得改写原有 AUN 身份或绑定配置');
     await worker.stop(false, undefined, 'upgrade'); await worker.start();
+    await ready(report.plugins.filter(item => !item.skipped).map(item => item.id));
     report.health = await api('/api/health');
     report.checks.push('插件候选已安装、原 AUN 配置不变、正式后台重启健康');
     report.ok = true;

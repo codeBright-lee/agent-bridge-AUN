@@ -265,7 +265,7 @@ export class WorkbuddyPlugin {
       this.recoverableSessionId = savedBinding.sessionId;
       this.recoverableConversationId = savedBinding.conversationId;
     }
-    if (config.dailyPoints !== false && this.client?.claimDailyPoints) {
+    if (this.dailyPointsDataDir && config.dailyPoints !== false && this.client?.claimDailyPoints) {
       const hour = typeof config.dailyPointsHour === "number" ? config.dailyPointsHour : 9;
       const minute = typeof config.dailyPointsMinute === "number" ? config.dailyPointsMinute : 0;
       if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) throw new Error("积分领取时间无效");

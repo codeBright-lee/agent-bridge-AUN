@@ -7,6 +7,17 @@ import { pathToFileURL } from "node:url";
 import type { AgentAttachment } from "../src-ts/agent";
 import test from "node:test";
 
+test("WorkBuddy 缺少积分存储目录时不创建无法执行的领取计时器", async () => {
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => {}, close() {}, connected: () => true,
+    direct: async () => "回复", claimDailyPoints: async () => ({ clicked: [], skipped: 0 }),
+  } });
+  try {
+    await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+    assert.equal((plugin as any).dailyPointsTimer, undefined);
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("WorkBuddy 恢复会话跳过同 ID 的外层容器，点击内部任务按钮", async () => {
   const client = new WorkbuddyCdpClient() as any;
   let clicked = false;
