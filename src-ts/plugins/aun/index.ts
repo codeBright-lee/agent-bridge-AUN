@@ -17,7 +17,7 @@ import type { AunCollaborationPort, AunFsReader, ChannelIdentity, Plugin, Plugin
 import type { PluginManifest } from "../../plugin-manifest";
 import { assertIndependentAunPath, assertIndependentAunStore, isForeignIdentityPath, migrateAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
-import { aunReplyMarkdownUnits, formatAunReplyMarkdown, readyAunReplyLength } from "./reply-markdown";
+import { aunReplyMarkdownUnits, formatAunGroupReply, formatAunReplyMarkdown, readyAunReplyLength } from "./reply-markdown";
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
@@ -1719,30 +1719,34 @@ export class AunPlugin implements Plugin {
       await guard();
       this.context?.logger.info("AUN 群消息开始路由", { ...routeFields, agentPlugin, stage: "投递Agent" });
       let pendingText = "";
+      let pendingReplySignal: AbortSignal | undefined;
       const reply = async (text: string, replySignal?: AbortSignal) => {
-        if (text.trim()) await send({ type: "text", text: formatAunReplyMarkdown(text), format: "markdown" }, replySignal);
+        if (text.trim()) await send(formatAunGroupReply(text), replySignal);
       };
       await this.ingress!.publish({ channel: "aun", recipientId: aid, chatId: `group:${message.groupAid}`, peerId: message.groupAid,
         threadId: message.threadId, messageId: message.messageId, traceId: message.messageId, agentPlugin,
         text: control ? text : `群 ${message.groupAid}，发言人 ${message.senderAid}：\n${text}`,
         ...(attachments.length ? { attachments } : {}), signal, ...(personal ? { cancelPending } : {}),
         reply: async (text, replySignal) => {
-          pendingText += text;
-          const cut = readyAunReplyLength(pendingText);
+          // 等下一次增量再分批，完整回调中的 Markdown 段落一起发送。
+          const paragraphEnd = pendingText.lastIndexOf("\n\n");
+          const cut = paragraphEnd < 0 ? 0 : readyAunReplyLength(pendingText.slice(0, paragraphEnd + 2));
           const ready = pendingText.slice(0, cut);
-          pendingText = pendingText.slice(cut);
-          await reply(ready, replySignal);
+          pendingText = pendingText.slice(cut) + text;
+          pendingReplySignal = replySignal;
+          if (ready.trim()) await reply(ready, replySignal);
+          else await guard(replySignal);
         },
         replyAttachments: async (items, text, replySignal) => {
           await guard(replySignal);
           if (!connection.client.storage) throw new Error("AUN SDK 不支持群附件存储接口");
           const refs = await uploadAunAttachments({ storage: connection.client.storage }, aid, message.groupAid, items);
-          const caption = formatAunReplyMarkdown(pendingText + (text ?? ""));
+          const caption = formatAunGroupReply(pendingText + (text ?? ""), false).text;
           for (const [index, item] of items.entries()) await send({ type: item.kind, attachments: [refs[index]], ...(caption ? { text: caption } : {}) }, replySignal);
           if (items.length) pendingText = "";
         },
       });
-      await reply(pendingText);
+      await reply(pendingText, pendingReplySignal);
     };
     const dispatch = async () => {
       if (!await allowed()) return ignored("群消息准入", current() ? "发言人未获聊天准入" : "原关联已变化");

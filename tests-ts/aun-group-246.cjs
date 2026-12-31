@@ -30,7 +30,10 @@ async function main() {
   const peer1 = `group-peer1-${suffix}.agentid.cn`;
   const peer2 = `group-peer2-${suffix}.agentid.cn`;
   assert.equal(new Set([self, peer1, peer2]).size, 3, "隔离测试身份必须互不相同");
-  const reply = `插件群回复-${suffix}`;
+  const url = `https://example.com/report/${suffix}?week=2&source=chat`;
+  const reply = `验收报告：${url}。\n\n`;
+  const inlineReply = `另见 ${url}，已有 [帮助](https://example.com/help) 和 \`curl ${url}\`。`;
+  const expectedInlineReply = `另见 [${url}](${url})，已有 [帮助](https://example.com/help) 和 \`curl ${url}\`。`;
   const threadId = `group-topic-${suffix}`;
   const report = { sourceCommit, self, peer1, peer2, mocked: false, responder: "测试 ChannelIngress，固定回复", checks: [], passed: false, startedAt: new Date().toISOString() };
   const signal = AbortSignal.timeout(240_000);
@@ -70,6 +73,7 @@ async function main() {
         const session = await sessions.current(message, "workbuddy");
         published.push({ message, session });
         await message.reply(reply, signal);
+        await message.reply(inlineReply, signal);
       } catch (error) { ingressErrors.push(error); throw error; }
     } } });
     await plugin.activate({
@@ -103,10 +107,19 @@ async function main() {
     assert.equal(inbound.payload.thread_id, thread);
     const delivered = await wait(() => peerMessages.get(senderAid)?.find(event => inGroup(event, groupId)
       && event.envelope.from === self && event.payload?.ref_message_id === inbound.message_id && event.payload?.text === reply));
+    assert.equal(delivered.payload.type, "link");
+    assert.equal(delivered.payload.url, url);
+    assert.equal(delivered.payload.title, "验收报告");
     assert.equal(delivered.envelope.encrypted, true);
     assert.equal(delivered.payload.thread_id, thread);
     assert.equal(delivered.payload.role, "reply");
     assert.equal(delivered.payload.ref_message_id, inbound.message_id);
+    const inline = await wait(() => peerMessages.get(senderAid)?.find(event => inGroup(event, groupId)
+      && event.envelope.from === self && event.payload?.ref_message_id === inbound.message_id && event.payload?.type === "text"));
+    assert.equal(inline.envelope.encrypted, true);
+    assert.equal(inline.payload.thread_id, thread);
+    assert.equal(inline.payload.format, "markdown");
+    assert.equal(inline.payload.text, expectedInlineReply);
     const item = published[index];
     assert.ok(item, "群任务未进入 ChannelIngress");
     assert.ok(item.message.text.includes(senderAid) && item.message.text.includes(text), "群任务未保留真实发言人和正文");
@@ -116,7 +129,8 @@ async function main() {
 
   try {
     const metadata = JSON.parse(await fs.readFile(path.join(sdkRoot, "package.json"), "utf8"));
-    assert.equal(metadata.version, "0.5.47", "须使用工程锁定的 FastAUN 版本");
+    const candidate = JSON.parse(await fs.readFile(path.join(source, "package.json"), "utf8"));
+    assert.equal(metadata.version, candidate.dependencies["@agentunion/fastaun"], "须使用候选包锁定的 FastAUN 版本");
     report.sdkVersion = metadata.version;
     store = new sdk.AIDStore({ aunPath: path.join(root, "identities"), encryptionSeed: "evol", rootCaPath: entry("certs/root.crt"), verifySsl: true, slotId: suffix });
     for (const aid of [self, peer1, peer2]) assert.equal((await store.register(aid, { type: "agent", owner: aid })).ok, true, `隔离身份注册失败：${aid}`);
@@ -188,6 +202,7 @@ async function main() {
       logicalSessionId: item.session.logicalSessionId, sessionId: item.session.sessionId,
     }));
     report.checks.push("真实群消息确认同群同话题跨发言人共享来源，跨群和跨话题来源隔离；每条回复带原群、话题、role 和 ref_message_id");
+    report.checks.push("真实加密群消息收件端收到链接卡片和 Markdown 正文，网址、标题、标点和原有链接及代码均符合预期");
 
     await deactivate();
     sessions = new ChannelSessions(sessionDirectory);

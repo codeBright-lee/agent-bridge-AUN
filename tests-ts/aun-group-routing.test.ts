@@ -207,7 +207,16 @@ test("群邀请独立接受，群对话按本机、群及话题隔离，不按�
   const aid = "self.agentid.cn", group = "room.agentid.cn", peer = "peer.agentid.cn";
   const accepted: string[] = [], messages: any[] = [], replies: any[] = [];
   const handlers = new Map<string, Function>();
-  const plugin: any = new AunPlugin({ ingress: { async publish(message) { messages.push(message); } } });
+  const plugin: any = new AunPlugin({ ingress: { async publish(message) {
+    messages.push(message);
+    if (messages.length === 1) {
+      await message.reply("链接：");
+      await message.reply("https://my.feishu.cn/docx/");
+      await message.reply("Example。\n\n");
+      await message.reply("现有 [帮助](\nhttps://example.org/help) 和 `curl ");
+      await message.reply("https://example.org/code`，另见 https://example.org/extra。");
+    }
+  } } });
   const connection = { client: {
     on(name: string, handler: Function) { handlers.set(name, handler); return { unsubscribe() { handlers.delete(name); } }; },
     group: { async acceptInvite(params: any) { accepted.push(params.invite_id); return { status: "accepted" }; } },
@@ -242,10 +251,13 @@ test("群邀请独立接受，群对话按本机、群及话题隔离，不按�
   assert.equal(keys[0], keys[1]);
   assert.equal(new Set(keys).size, 3);
   assert.notEqual(keys[0], channelSourceKey({ ...messages[0], chatId: undefined }));
-  await messages[0].reply("收到");
-  assert.equal(replies[0].group_id, group);
-  assert.equal(replies[0].payload.thread_id, "same");
-  assert.equal(replies[0].payload.role, "reply");
+  const replyRoute = { role: "reply", thread_id: "same", ref_message_id: "1" };
+  assert.deepEqual(replies, [
+    { group_id: group, payload: { type: "link", url: "https://my.feishu.cn/docx/Example", title: "my.feishu.cn",
+      text: "链接：https://my.feishu.cn/docx/Example。\n\n", ...replyRoute } },
+    { group_id: group, payload: { type: "text", format: "markdown",
+      text: "现有 [帮助](\nhttps://example.org/help) 和 `curl https://example.org/code`，另见 [https://example.org/extra](https://example.org/extra)。", ...replyRoute } },
+  ]);
   assert.match(messages[0].text, /peer\.agentid\.cn/);
   await receive("denied.agentid.cn", group, "same");
   assert.equal(messages.length, 4);
@@ -355,8 +367,9 @@ test("群任务取消后，等待中的准入检查不能放行迟到回复", as
   }, aid, connection) as Promise<void>;
   const old = receive("message", "问题");
   await new Promise(resolve => setImmediate(resolve));
+  await messages[0].reply("迟到回复\n\n");
   holdReply = true;
-  const reply = messages[0].reply("迟到回复");
+  const reply = messages[0].reply("后续正文");
   await new Promise(resolve => setImmediate(resolve));
   holdReply = false;
   await receive("stop", "/stop");

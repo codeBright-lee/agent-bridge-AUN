@@ -22,7 +22,7 @@ function urlEnd(candidate: string): number {
     const last = candidate[end - 1];
     if (last === ")" && parentheses < 0) parentheses++;
     else if (last === "]" && brackets < 0) brackets++;
-    else if (!/[.,!?;:]/.test(last)) break;
+    else if (!/[.,!?;:…]/.test(last)) break;
     end--;
   }
   return end;
@@ -68,6 +68,33 @@ function* replyParts(text: string): Iterable<{ text: string; link?: true }> {
 /** 显式 CommonMark 链接保留网址原样，括号和查询参数也无需重写。 */
 export function formatAunReplyMarkdown(text: string): string {
   return Array.from(replyParts(text), part => part.link ? `<${part.text}>` : part.text).join("");
+}
+
+function inlineLink(url: string): string {
+  const literal = url.replace(/\\|&(?=[\w#]{1,32};)/g, "\\$&");
+  const label = literal.replace(/[\[\]*_~]/g, "\\$&");
+  const destination = literal.replace(/[()]/g, "\\$&");
+  return `[${label}](${destination})`;
+}
+
+export function formatAunGroupReply(text: string, allowLinkCard = true):
+  { type: "link"; url: string; title: string; text: string } | { type: "text"; text: string; format: "markdown" } {
+  const parts = Array.from(replyParts(text));
+  if (allowLinkCard && parts.length === 3 && parts[1].link) {
+    const [before, link, after] = parts;
+    const prefix = before.text.trim();
+    const label = /^([\p{L}\p{N}][\p{L}\p{N} \t_-]{0,79})[：:]$/u.exec(prefix)?.[1]?.trimEnd();
+    // 卡片只呈现一个网址。保留正文、多个链接和 Markdown 的排版时，使用行内链接。
+    if ((!prefix || label) && /^[\s.,!?;:，。！？；：、…]*$/.test(after.text)) {
+      const url = new URL(link.text);
+      const authority = /^https:\/\/([^/?#]+)/i.exec(link.text)?.[1];
+      if (authority && !authority.includes("@") && !/[\\\p{Cc}]/u.test(link.text)) {
+        const title = label && !/^(?:链接|网址|url|link)$/i.test(label) ? label : url.hostname;
+        return { type: "link", url: link.text, title, text };
+      }
+    }
+  }
+  return { type: "text", text: parts.map(part => part.link ? inlineLink(part.text) : part.text).join(""), format: "markdown" };
 }
 
 /** 先识别整段 Markdown，再按字节分片，尽可能让整个链接落在同一条消息。 */
