@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "1c4265f13a4604e52b536194ed995ed855b6e84b",
+  "sourceCommit": "73a470feae9ba01ffa219c579dced785266d44e2",
   "host": "246",
   "mocked": false,
   "ok": true,
@@ -52,12 +52,12 @@
     "modelCount": 11
   },
   "identities": {
-    "self": "model-agent-327fb1fa-feb.agentid.cn",
-    "owner": "model-owner-327fb1fa-feb.agentid.cn"
+    "self": "model-agent-aa82785d-301.agentid.cn",
+    "owner": "model-owner-aa82785d-301.agentid.cn"
   },
   "created": [
     {
-      "aid": "model-owner-327fb1fa-feb.agentid.cn",
+      "aid": "model-owner-aa82785d-301.agentid.cn",
       "status": "已创建",
       "connection": "ready",
       "directorySync": {
@@ -65,10 +65,10 @@
       }
     },
     {
-      "aid": "model-agent-327fb1fa-feb.agentid.cn",
+      "aid": "model-agent-aa82785d-301.agentid.cn",
       "status": "已创建",
       "connection": "ready",
-      "operation_id": "8c240575-fc6f-4897-8b43-3533b0880cdd",
+      "operation_id": "d1b52566-b074-496f-9baf-93d49a47b282",
       "directorySync": {
         "status": "synced"
       }
@@ -78,31 +78,31 @@
     "status": "ready",
     "message": "已连接",
     "details": {
-      "aid": "model-agent-327fb1fa-feb.agentid.cn",
+      "aid": "model-agent-aa82785d-301.agentid.cn",
       "connected": true,
       "connectionStates": {
-        "model-owner-327fb1fa-feb.agentid.cn": "ready",
-        "model-agent-327fb1fa-feb.agentid.cn": "ready"
+        "model-owner-aa82785d-301.agentid.cn": "ready",
+        "model-agent-aa82785d-301.agentid.cn": "ready"
       },
       "ownerConnectionStates": {},
       "pendingBindings": {},
       "aids": [
-        "model-owner-327fb1fa-feb.agentid.cn",
-        "model-agent-327fb1fa-feb.agentid.cn"
+        "model-owner-aa82785d-301.agentid.cn",
+        "model-agent-aa82785d-301.agentid.cn"
       ],
       "identities": [
-        "model-owner-327fb1fa-feb.agentid.cn",
-        "model-agent-327fb1fa-feb.agentid.cn"
+        "model-owner-aa82785d-301.agentid.cn",
+        "model-agent-aa82785d-301.agentid.cn"
       ],
       "bindings": {
-        "model-agent-327fb1fa-feb.agentid.cn": "codex-tunnel"
+        "model-agent-aa82785d-301.agentid.cn": "codex-tunnel"
       },
       "ownerWatchAids": [],
       "ownedProfileSync": "ready",
       "ownedProfilePending": 0,
       "bridgeAgentMd": {},
       "bridgeBindings": "ready",
-      "identityStorePath": "C:\\Users\\molian\\.ab-model-327fb1fa\\identities",
+      "identityStorePath": "C:\\Users\\molian\\.ab-model-aa82785d\\identities",
       "identityStoreSource": "config"
     }
   },
@@ -110,31 +110,31 @@
     "status": "ready",
     "message": "已连接",
     "details": {
-      "aid": "model-agent-327fb1fa-feb.agentid.cn",
+      "aid": "model-agent-aa82785d-301.agentid.cn",
       "connected": true,
       "connectionStates": {
-        "model-owner-327fb1fa-feb.agentid.cn": "ready",
-        "model-agent-327fb1fa-feb.agentid.cn": "ready"
+        "model-owner-aa82785d-301.agentid.cn": "ready",
+        "model-agent-aa82785d-301.agentid.cn": "ready"
       },
       "ownerConnectionStates": {},
       "pendingBindings": {},
       "aids": [
-        "model-owner-327fb1fa-feb.agentid.cn",
-        "model-agent-327fb1fa-feb.agentid.cn"
+        "model-owner-aa82785d-301.agentid.cn",
+        "model-agent-aa82785d-301.agentid.cn"
       ],
       "identities": [
-        "model-owner-327fb1fa-feb.agentid.cn",
-        "model-agent-327fb1fa-feb.agentid.cn"
+        "model-owner-aa82785d-301.agentid.cn",
+        "model-agent-aa82785d-301.agentid.cn"
       ],
       "bindings": {
-        "model-agent-327fb1fa-feb.agentid.cn": "codex-tunnel"
+        "model-agent-aa82785d-301.agentid.cn": "codex-tunnel"
       },
       "ownerWatchAids": [],
       "ownedProfileSync": "ready",
       "ownedProfilePending": 0,
       "bridgeAgentMd": {},
       "bridgeBindings": "ready",
-      "identityStorePath": "C:\\Users\\molian\\.ab-model-327fb1fa\\identities",
+      "identityStorePath": "C:\\Users\\molian\\.ab-model-aa82785d\\identities",
       "identityStoreSource": "config"
     }
   },
@@ -146,18 +146,18 @@
   "first": {
     "model": "gpt-6.2-sol",
     "effort": "low",
-    "replySha256": "0c12c481cb35fffaa753b14ae02e9e20b24be1ee7b6b37624da4c34d396b42c6"
+    "replySha256": "af53c1043187c3dc156d340e02d71efde1a149a542d52aed90f940764957e177"
   },
   "continued": {
     "model": "gpt-6.1-sol",
     "effort": "xhigh",
-    "replySha256": "0c12c481cb35fffaa753b14ae02e9e20b24be1ee7b6b37624da4c34d396b42c6"
+    "replySha256": "af53c1043187c3dc156d340e02d71efde1a149a542d52aed90f940764957e177"
   },
   "nativeVerified": true,
   "lastWarning": "AUN 原生 Agent 能力调用失败",
   "sessionControl": {
-    "topicId": "thread-11f8716f-6b9d-4dc1-a06b-673f02400239",
-    "sessionId": "01a2c9f7-5ed3-79a2-b323-af8ae47d6f8d",
+    "topicId": "thread-ae49f9cd-275f-41d0-bbfd-736542477bd6",
+    "sessionId": "01a2ca03-fddc-7400-bf6b-24077f5f18cb",
     "stopped": true,
     "resumed": true,
     "queueCancelled": true,
@@ -166,18 +166,18 @@
   "defaultInterrupt": [
     {
       "inputMode": "default",
-      "sessionId": "01a2c9f7-5ed3-79a2-b323-af8ae47d6f8d",
-      "interruptedTurn": "01a2c9f7-db35-7302-9ac4-e5e4d58f55e0",
-      "elapsedMs": 9620,
+      "sessionId": "01a2ca03-fddc-7400-bf6b-24077f5f18cb",
+      "interruptedTurn": "01a2ca04-656a-7c10-b9e0-350fb26ebb5e",
+      "elapsedMs": 5500,
       "sameThread": true,
       "historyPreserved": true,
       "oldQueueCancelled": true
     },
     {
       "inputMode": "interrupt",
-      "sessionId": "01a2c9f7-5ed3-79a2-b323-af8ae47d6f8d",
-      "interruptedTurn": "01a2c9f8-077a-70e2-86bf-ca710c0acc1c",
-      "elapsedMs": 7391,
+      "sessionId": "01a2ca03-fddc-7400-bf6b-24077f5f18cb",
+      "interruptedTurn": "01a2ca04-8423-7580-99d1-15b49595f668",
+      "elapsedMs": 7671,
       "sameThread": true,
       "historyPreserved": true,
       "oldQueueCancelled": true

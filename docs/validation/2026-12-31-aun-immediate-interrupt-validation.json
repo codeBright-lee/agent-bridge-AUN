@@ -1,0 +1,61 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "73a470feae9ba01ffa219c579dced785266d44e2",
+  "package": {
+    "name": "agent-bridge-auncore",
+    "version": "1.0.118",
+    "shasum": "c3dd9d5e56eb9298b9bb7125ce78122f2bbc5369",
+    "integrity": "sha512-bgazliC0DtgzNJ6IbMcjAa2sQ+nJUhv/b86V89hkQwRb/dSWQPd5xgjRDsIEpclEAwPYzx8hZuMy8ObBxObLnw==",
+    "filename": "agent-bridge-auncore-1.0.118.tgz",
+    "sha256": "b0c8fbc70404b480f5fbc1920842f276527c6f0cdc3132c224d39fc5b837fb30",
+    "fileCount": 64,
+    "sourceCommit": "73a470feae9ba01ffa219c579dced785266d44e2"
+  },
+  "candidateCheck": {
+    "sourceCommit": "73a470feae9ba01ffa219c579dced785266d44e2",
+    "name": "agent-bridge-auncore",
+    "version": "1.0.118",
+    "loaded": true,
+    "schemaParsed": true,
+    "filesMatchSource": 64,
+    "sdk": "0.5.59"
+  },
+  "versions": {
+    "registryLatest": "1.0.117",
+    "highestStableVersion": "1.0.117",
+    "targetVersion": "1.0.118",
+    "host239": "1.0.117",
+    "sourcePreviousVersion": "1.0.117",
+    "host246": "1.0.117"
+  },
+  "focused": {
+    "pass": 8,
+    "fail": 0,
+    "cancelled": 0
+  },
+  "fullTest": {
+    "command": "TMPDIR=/tmp taskset -c 0-3 npm test",
+    "tests": 4289,
+    "pass": 4237,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 52,
+    "skipReason": "既有 Windows、PowerShell 等平台条件，无新增跳过"
+  },
+  "buildPackages": "随完整 npm test 执行并通过",
+  "preflight": "通过，含 npm pack --dry-run、入口加载、清单、schema 和 SDK 版本校验",
+  "diffCheck": "通过",
+  "hardware": {
+    "246": "真实协议验收通过，默认与显式插入均实际中断原轮次，清理全部通过",
+    "239": "同一候选真实协议验收通过，默认与显式插入均实际中断原轮次，清理全部通过"
+  },
+  "investigation": [
+    "首次246模型目录只读请求超时；保留失败记录，复查成功后继续",
+    "首次239连续插入暴露双重中断竞态；修复源码、补回归后，两机对最终候选重新通过",
+    "专项尝试外层20秒上限导致整文件取消；最终专项8项及完整测试均无失败或取消"
+  ],
+  "limitations": [
+    "未实点 ACP-APP 界面，使用 App 同形的真实加密协议验收",
+    "246使用隔离候选 AUN Core 1.0.118 与 Codex Tunnel 1.0.11，未更换该机在线插件"
+  ]
+}
