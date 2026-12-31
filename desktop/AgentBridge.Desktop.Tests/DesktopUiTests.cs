@@ -15,7 +15,7 @@ internal static class DesktopUiTests
 {
     private static int passed;
 
-    public static void Run(string node)
+    public static void Run(string node, bool friendsOnly = false)
     {
         var builder = AppBuilder.Configure<TestApplication>();
         if (OperatingSystem.IsWindows()) builder.UsePlatformDetect();
@@ -25,7 +25,7 @@ internal static class DesktopUiTests
         Exception? failure = null;
         Dispatcher.UIThread.Post(async () =>
         {
-            try { await VerifyAsync(node); }
+            try { if (friendsOnly) passed += await DesktopFriendsUiTests.VerifyAsync(node); else await VerifyAsync(node); }
             catch (Exception error) { failure = error; }
             finally { stop.Cancel(); }
         });

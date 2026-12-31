@@ -9,12 +9,13 @@
 ```sh
 dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release
 dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release -- --ui
+dotnet run --project desktop/AgentBridge.Desktop.Tests -c Release -- --friends-ui
 dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录>
 ```
 
 开发期可额外传入 `--node <Node可执行文件>`、`--entry <编译后的installer/node/entry.js>`。优先使用显式安装目录，其次使用程序相邻的维护入口，再尝试本用户标准安装位置和 `~/.agent-bridge/paths.json`，避免解压版调用另一套旧 CLI。路径通过参数列表传递，不使用 shell 拼接。
 
-窗口提供桥接身份、桌面 Agent、诊断与设置、通话记录和好友申请页面。首次初始化、打开桌面或重新扫描时，会为已发现且尚未关联的程序创建短 AID 并关联，Owner 为 Bridge。MSI 安装初始化会检查实时连接，未就绪时复用“重启并连接”恢复对应客户端，使用后台分配的调试端口；请在安装前保存工作。日常打开桌面或重新扫描的自动关联不重启客户端。上述过程均不发送测试聊天，消息测试由桌面 Agent 页单独执行。已有关联与手动取消关联的选择保留。手动接入仍需确认选择与重启许可，手选程序位置也需确认后才保存。
+窗口提供桥接身份、桌面 Agent、诊断与设置、通话记录和联系人页面。首次初始化、打开桌面或重新扫描时，会为已发现且尚未关联的程序创建短 AID 并关联，Owner 为 Bridge。MSI 安装初始化会检查实时连接，未就绪时复用“重启并连接”恢复对应客户端，使用后台分配的调试端口；请在安装前保存工作。日常打开桌面或重新扫描的自动关联不重启客户端。上述过程均不发送测试聊天，消息测试由桌面 Agent 页单独执行。已有关联与手动取消关联的选择保留。手动接入仍需确认选择与重启许可，手选程序位置也需确认后才保存。
 
 已发现的程序按行显示，已关联的 Agent 自动勾选，可取消关联；未发现程序不显示。已关联项目不会重复作为新建或绑定任务提交。未关联项目默认不勾选，刷新和重新扫描会同步后台实际关联。
 
@@ -22,13 +23,15 @@ dotnet run --project desktop/AgentBridge.Desktop -- --install-root <安装目录
 
 第 1 页显示实时 Owner、归属状态和修复进度。可编辑修复目标，留空表示 Bridge 自身；后台刷新和旧任务完成均保留用户草稿。`ownerEditable:true` 时可提交；经 Gateway 核验确为未锁定的单边声明时，可明确改填新目标并归档原凭证。已锁定外部归属需由原 Owner 正式转移，`ownerTargetLocked:true` 时只允许继续核验原目标。通知提交、操作凭证和确认结果均显示在该页；自身归属也通过标准 SDK 提交 Gateway，双重核验声明和共识后才确认完成。
 
-“桌面 Agent”页的“好友名单与发送申请”按已绑定身份显示真实 Owner、显式白名单和发出的申请，不依赖扫描是否发现可执行程序。同 Owner 内部联系人沿用独立的自动准入策略，不写入显式白名单。
+顶部“联系人”整合好友、好友申请和黑名单三个视图，按当前 AID 展示数据。身份选择器包含桥接身份与全部已绑定桌面 Agent，桥接排在前面，不依赖是否扫描到程序。桥接身份页的“管理桥接联系人 / 发送申请”直接定位桥接好友视图。刷新保留当前身份；未发送的申请草稿按身份保存。
 
-顶部“好友申请”与“通话记录”并列，红色角标显示待处理数量。桥接身份与桌面 Agent 收到的申请汇总在一张交替底色的表中，显示申请人、申请 ID、目标身份、时间和状态。待处理置顶，已处理历史放在下方，各组内最新在前。可逐行查看、同意或拒绝，也可勾选多条批量同意。批量逐条核验并分别报告已同意、等待确认和未确认处理的结果。无审批权限时提示由真实 Owner 客户端处理。读取失败会保留旧结果并禁用审批，刷新成功后恢复。
+好友来自后台核验的 `contacts`，包括升级前已批准或已接受且当前仍有效的关系，以及同 Owner 关联 Agent、Owner、个人助理与名录来源。已删除或屏蔽的历史不会恢复成好友；界面不根据历史申请补写授权。删除好友只撤销当前身份的好友准入，以后可重新申请，不解除桌面关联、不清除身份或会话。加入黑名单撤销好友准入并持续阻止通信，后续申请自动拒绝；移出黑名单不会自动恢复好友。三种操作均先确认双方 AID 及影响，提交原关系与归属版本，回读后更新。真实 Owner 不显示删除或屏蔽按钮，归属变更须正式转移。
 
-单个 Agent 归属未知或尚未连接时单独显示错误卡片，不将未核验策略显示成空白名单，也不影响其他 Agent 的正常名单和审批。
+“好友申请”显示当前身份收到的申请和发出的邀请。可逐行查看、同意或拒绝，也可勾选多条批量同意。待处理置顶，同组最新在前；窄窗可横向滚动查看完整操作。批量逐条核验并分别报告已同意、等待确认和未确认处理的结果。顶部与托盘角标仍统计全部身份中本机有权处理且未过期的申请；通知直接打开联系人内的好友申请视图，优先定位有待办的身份。无审批权限时提示真实 Owner 客户端处理。
 
-桌面保持运行时每 15 秒查询好友待办，收起主窗口后仍继续。新申请通过不抢焦点的轻量窗口提示，逐条显示申请人和目标 Agent，可直接点击“同意”或“拒绝”，也可点击“查看申请”直达顶部的好友申请表。按钮与页面共用带原 Owner、申请人和版本核验的审批接口，提交中禁止重复操作，失败保留入口并显示原因；主窗口打开时新申请也只提示一次，同一目标身份的同一申请 ID 在本次桌面会话中不重复提示，重启后仍待处理的申请可能再次提示。界面不提供聊天窗口。
+整体读取失败保留上次结果并禁用修改。单个身份归属未知或断线时保留其选择项和上次读取内容，标明实际错误；其他已核验身份继续可用。旧后台未提供联系人及管理能力时只读展示显式好友和黑名单，说明需要升级，不提供删除和屏蔽按钮。
+
+桌面保持运行时每 15 秒查询联系人与待办，收起主窗口后仍继续。新申请通过不抢焦点的轻量窗口提示，逐条显示申请人和目标 Agent，点击“查看申请”直达申请视图。审批使用带原 Owner、申请人和版本核验的接口；确认和提交期间禁用重复操作。主窗口打开时新申请也只提示一次，同一目标身份的同一申请 ID 在本次桌面会话中不重复提示，重启后仍待处理的申请可能再次提示。界面不提供聊天窗口。
 
 关闭窗口收起到托盘。托盘提供后台启停、扫描、复制 AID、日志和登录启动设置，以及“仅退出桌面”和“停止后台并退出”。长任务由维护 CLI 独立执行，桌面退出不会结束任务；重新打开后回读进度。取消会请求执行器在安全阶段停止，不强杀正在切换安装的进程。
 
@@ -66,9 +69,10 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面 npm 包需要先构建�
 | `setup` | `{ "noAutostart": false }`，字段可省略 | 启动独立后台准备任务，返回 `task` |
 | `onboard` | 管理员、Owner、显式客户端选择和重启许可 | 启动独立初始化/接入任务，返回 `task` |
 | `owner-repair` | `{ "ownerAid": "目标完整AID" }` | 启动或恢复管理员 Owner 修复任务，返回 `task`；留空解析为 Bridge 自身；同目标沿用原凭证，未锁定的其他目标须明确提交后替换并归档 |
-| `friends-status` | `{}` | `agents` 数组，按已绑定身份返回 `aid`、`pluginId`、可选 `label`、`ownerAid`、`canApprove`、`allowInternalContacts`、`allowExternalContacts`、`allowAllContacts`、`allowedAids`、`deniedAids`、`requests`；单个 Agent 核验失败时返回 `error` 并省略未核验字段 |
+| `friends-status` | `{}` | `agents` 数组，按已绑定身份返回 `aid`、`pluginId`、可选 `label`、`ownerAid`、`canApprove`、`allowInternalContacts`、`allowExternalContacts`、`allowAllContacts`、`allowedAids`、`deniedAids`、`requests`，新版另含 `contacts`、`contactManagementSupported`、`relationVersion`、`association`、`accessRevision`；单个 Agent 核验失败时返回 `error` 并省略未核验字段 |
 | `friends-decide` | `{ "aid": "目标Agent完整AID", "requestId": "申请凭证", "decision": "approve" }`，拒绝为 `reject` | 由对应 Agent 的真实 Owner 同意或拒绝，返回与 `friends-status` 相同的最新结果 |
 | `friends-mobile-decide` | 原申请的 `aid`、`ownerAid`、`peerAid`、`requestId`、`revision` 和 `decision` | 页面、托盘与手机复用，重新核对权限与有效期，返回实际 `state` |
+| `friends-remove`、`friends-block`、`friends-unblock` | `aid`、`peerAid`、`ownerAid`、`relationVersion`、`association`、`expectedAccessRevision` | 核对当前关系与归属后删除、屏蔽或解除；回执含双方身份、`state`、`accessRevision`、`contactGeneration`、`managementState`，处理中不视作成功 |
 | `task` | `{ "taskId": "任务凭证" }` | 回读 `task` |
 | `cancel` | `{ "taskId": "任务凭证" }` | 请求执行器安全停止，返回最新 `task` |
 | `start`、`stop`、`restart` | `{}` | 通过既有维护逻辑启停后台，返回状态 |
@@ -84,7 +88,7 @@ MSI 需要 Windows、WiX 和既有辅助程序。桌面 npm 包需要先构建�
 
 管理员和 Owner 可省略，沿用原配置或按既有规则创建。`agents` 与 `noDesktopRestart` 必须明确传入；空 `agents` 默认只初始化管理员；`autoDiscover:true` 时同时为已发现且符合自动关联条件的程序创建并绑定短 AID。客户端 `mode` 支持 `create`、`bind`、`skip`；`bind` 必须给出本地已有 `aid`，手选程序可附 `executablePath`。未选客户端不参与安装、身份创建、重启和测试消息。
 
-好友申请包含 `id`、`peer`、`state`、`createdAt`、`expiresAt`，时间为 Unix 毫秒。仅 `state:"pending"` 且尚未过期时允许审批；`canApprove:false` 时桌面只显示申请和真实 Owner。`allowedAids` 表示对应 Agent 的显式白名单，内部自动准入策略不展开为人工好友记录。
+好友申请包含 `id`、`peer`、`state`、`createdAt`、`expiresAt`，时间为 Unix 毫秒。仅 `state:"pending"` 且尚未过期时允许审批；`canApprove:false` 时桌面只显示申请和真实 Owner。`allowedAids` 表示对应 Agent 的显式白名单；好友列表以后台核验的 `contacts` 为准，每条包含 `aid`、`sources`、`state` 和对应操作能力。自动准入来源单独标注，不能将全开放策略解释为所有 AID 都是好友。
 
 任务包含 `id`、`operation`、`status`、`message`、`steps` 和可选 `error`。活动状态为 `running`，结束状态为 `completed`、`failed`、`cancelled`；等待执行和请求取消期间由 `message` 说明进度。Owner 修复的操作凭证与通知状态通过步骤详情和 `ownerRepair` 记录回读。任务记录保存在 `%LOCALAPPDATA%\agent-bridge-aun\desktop-runs\<作用域>`，自动初始化意图保存在状态目录的 `desktop-ui` 子目录，作用域区分安装与状态目录；退出 UI 不结束执行器。取消后保留已完成阶段，后续接入复用既有安装进度。当前仅 Windows 支持修改操作。
 

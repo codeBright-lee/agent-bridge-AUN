@@ -30,7 +30,7 @@
             <Button x:Name="PrepareButton" Content="准备 / 修复后台" Click="PrepareClicked" Margin="0,0,10,8" />
             <Button x:Name="InitializeButton" Content="创建或继续初始化" Click="InitializeClicked" Margin="0,0,10,8" />
             <Button Content="复制桥接 AID" Click="CopyClicked" Margin="0,0,10,8" />
-            <Button x:Name="BridgeFriendsButton" Content="管理桥接好友 / 发送申请" Click="BridgeFriendsClicked" Margin="0,0,10,8" />
+            <Button x:Name="BridgeFriendsButton" Content="管理桥接联系人 / 发送申请" Click="BridgeFriendsClicked" Margin="0,0,10,8" />
             <Button Content="查看好友申请" Click="ShowFriendRequestsClicked" Margin="0,0,10,8" />
           </WrapPanel>
           <TextBlock Text="全新后台准备完成后自动初始化身份；等待审批时可收起窗口。" Opacity="0.65" TextWrapping="Wrap" />
@@ -165,42 +165,55 @@
       <TabItem x:Name="FriendRequestsPage">
         <TabItem.Header>
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Text="好友申请" VerticalAlignment="Center" />
+            <TextBlock Text="联系人" VerticalAlignment="Center" />
             <Border x:Name="FriendRequestBadgePill" Background="#B42335" CornerRadius="10" Padding="7,1" MinWidth="20" IsVisible="False">
               <TextBlock x:Name="FriendRequestBadge" Foreground="White" FontWeight="SemiBold" HorizontalAlignment="Center" />
             </Border>
           </StackPanel>
         </TabItem.Header>
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="4,20" RowSpacing="12">
+        <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="4,20" RowSpacing="12">
           <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="收到的好友申请" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button x:Name="RefreshFriendRequestsButton" Content="刷新" Click="FriendsRefreshClicked" />
-              <Button x:Name="ApproveSelectedFriendRequestsButton" Content="批量同意" Click="ApproveSelectedFriendRequestsClicked" IsEnabled="False" />
+            <StackPanel Spacing="6">
+              <TextBlock Text="联系人" FontSize="23" FontWeight="SemiBold" />
+              <ComboBox x:Name="ContactIdentity" HorizontalAlignment="Stretch" MaxDropDownHeight="320" />
             </StackPanel>
+            <Button Grid.Column="1" x:Name="RefreshFriendRequestsButton" Content="刷新" Click="FriendsRefreshClicked" Margin="12,0,0,0" VerticalAlignment="Top" />
           </Grid>
-          <TextBlock Grid.Row="1" x:Name="FriendRequestStatus" Text="正在读取桥接身份与桌面 Agent 的好友申请…" TextWrapping="Wrap" />
+          <TextBlock Grid.Row="1" x:Name="FriendsStatus" Text="尚未读取联系人。" TextWrapping="Wrap" />
           <ScrollViewer Grid.Row="2" MaxHeight="100" IsVisible="{Binding #FriendRequestResult.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <TextBlock x:Name="FriendRequestResult" TextWrapping="Wrap" FontWeight="SemiBold" />
           </ScrollViewer>
-          <Border Grid.Row="3" BorderBrush="#40808080" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-            <ScrollViewer x:Name="FriendRequestScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-              <StackPanel>
+          <TabControl Grid.Row="3" x:Name="ContactViews">
+            <TabItem x:Name="ContactsFriendsView" Header="好友">
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+                <StackPanel x:Name="FriendRows" Spacing="12" />
+              </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="ContactsRequestsView" Header="好友申请">
+              <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="0,12,0,0">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock x:Name="FriendRequestStatus" Text="正在读取好友申请…" TextWrapping="Wrap" />
+                  <Button Grid.Column="1" x:Name="ApproveSelectedFriendRequestsButton" Content="批量同意" Click="ApproveSelectedFriendRequestsClicked" IsEnabled="False" />
+                </Grid>
+                <Border Grid.Row="1" BorderBrush="#40808080" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                  <ScrollViewer x:Name="FriendRequestScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MinWidth="800">
                 <Grid x:Name="FriendRequestTableHeader" Classes="inspectionHeader" ColumnDefinitions="40,1.25*,*,116,100,171" Background="#18808080" MinHeight="42">
                   <TextBlock Text="选" /><TextBlock Grid.Column="1" Text="申请人 / ID" /><TextBlock Grid.Column="2" Text="目标身份" /><TextBlock Grid.Column="3" Text="申请时间" /><TextBlock Grid.Column="4" Text="状态" /><TextBlock Grid.Column="5" Text="操作" />
                 </Grid>
                 <StackPanel x:Name="FriendRequestRows" />
-              </StackPanel>
-            </ScrollViewer>
-          </Border>
-          <Expander Grid.Row="4" x:Name="FriendInvites" Header="发送好友申请 / 好友名单" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-            <ScrollViewer MaxHeight="176" VerticalScrollBarVisibility="Auto">
-              <StackPanel Spacing="8">
-                <TextBlock x:Name="FriendsStatus" Text="尚未读取好友名单。" TextWrapping="Wrap" />
-                <StackPanel x:Name="FriendRows" Spacing="12" />
-              </StackPanel>
-            </ScrollViewer>
-          </Expander>
+                    </StackPanel>
+                  </ScrollViewer>
+                </Border>
+                <ScrollViewer Grid.Row="2" MaxHeight="120" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="FriendInvitationRows" Spacing="8" /></ScrollViewer>
+              </Grid>
+            </TabItem>
+            <TabItem x:Name="ContactsBlockedView" Header="黑名单">
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+                <StackPanel x:Name="BlockedContactRows" Spacing="12" />
+              </ScrollViewer>
+            </TabItem>
+          </TabControl>
         </Grid>
       </TabItem>
     </TabControl>

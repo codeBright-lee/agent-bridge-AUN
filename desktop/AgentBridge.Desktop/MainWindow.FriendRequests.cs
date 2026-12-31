@@ -68,10 +68,6 @@ public partial class MainWindow
         }
         if (requests.Count == 0) FriendRequestRows.Children.Add(new TextBlock { Text = "暂无已核验的好友申请。", Margin = new Thickness(12), Opacity = 0.7 });
         var pendingCount = friendRequestActions.Count;
-        FriendRequestBadge.Text = pendingCount.ToString();
-        FriendRequestBadgePill.IsVisible = pendingCount > 0;
-        PendingFriendRequestsChanged?.Invoke(pendingCount);
-        AutomationProperties.SetName(FriendRequestsPage, $"好友申请，{pendingCount} 条本机待处理");
         FriendRequestStatus.Text = $"{pendingCount} 条本机待处理 · {requests.Count - pendingCount} 条其他记录。本机待处理置顶，同组按申请时间从新到旧排列。"
             + (unavailableCount > 0 ? $"\n另有 {unavailableCount} 个身份未核验，未计入此表。" : "");
     }

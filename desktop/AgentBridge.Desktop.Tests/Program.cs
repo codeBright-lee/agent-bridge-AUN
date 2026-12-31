@@ -16,9 +16,9 @@ if (args.Contains("--calls-ui"))
     return;
 }
 
-if (args.Contains("--ui"))
+if (args.Contains("--ui") || args.Contains("--friends-ui"))
 {
-    DesktopUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"));
+    DesktopUiTests.Run(Environment.GetEnvironmentVariable("BRIDGE_TEST_NODE") ?? (OperatingSystem.IsWindows() ? @"C:\Program Files\nodejs\node.exe" : "/usr/bin/node"), friendsOnly: args.Contains("--friends-ui"));
     return;
 }
 
