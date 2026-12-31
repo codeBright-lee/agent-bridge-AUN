@@ -97,7 +97,7 @@ async function main() {
     pluginClient = undefined;
   };
   const sendAndCheck = async ({ sender, senderAid, groupId, thread, text, index }) => {
-    const sent = await sender.call("group.send", { group_id: groupId, payload: { type: "text", text, thread_id: thread, mentions: [self] } });
+    const sent = await sender.call("group.send", { group_id: groupId, payload: { type: "text", text, thread_id: thread, mentions: [{ aid: self }] } });
     assert.ok(sent?.message_id ?? sent?.message?.message_id, "群消息发送未返回 message_id");
     const inbound = await wait(() => {
       if (ingressErrors.length) throw ingressErrors[0];
