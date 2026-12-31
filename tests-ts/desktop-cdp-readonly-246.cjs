@@ -60,6 +60,7 @@ async function main() {
       await fs.writeFile(output, JSON.stringify(report, null, 2));
     }
     report.ok = report.plugins.every(item => item.ok || item.skipped);
+    if (!report.ok) process.exitCode = 1;
   } catch (error) { report.error = error.stack; process.exitCode = 1; }
   finally { report.finishedAt = new Date().toISOString(); await fs.writeFile(output, JSON.stringify(report, null, 2)); }
   console.log(JSON.stringify(report));
