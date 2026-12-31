@@ -55,6 +55,17 @@ public partial class MainWindow
         }
     }
 
+    private sealed class ContactChange(JsonObject input, string action)
+    {
+        public JsonObject Input { get; } = input;
+        public string Action { get; } = action;
+        public string? OperationId { get; set; }
+        public string? Error { get; set; }
+        public string Message { get; set; } = "联系人结果未知；正在查询原操作，禁止重复提交。";
+    }
+    private readonly Dictionary<string, ContactChange> pendingContactChanges = new();
+    private static string ContactKey(string aid, string peer) => aid + "\n" + peer;
+    private bool ContactChangePending(string aid, string peer) => pendingContactChanges.ContainsKey(ContactKey(aid, peer));
     private bool updatingContactIdentity;
     private bool contactConfirmationOpen;
     private readonly Dictionary<string, JsonObject> lastVerifiedFriendAgents = new();
@@ -69,7 +80,7 @@ public partial class MainWindow
         ContactIdentity.IsEnabled = !mutating && !contactConfirmationOpen;
         RefreshFriendRequestsButton.IsEnabled = !mutating && !contactConfirmationOpen;
         foreach (var entry in friendRequestActions)
-            entry.Selection.IsEnabled = entry.Approve.IsEnabled = entry.Reject.IsEnabled = available && friendsAvailable && verified;
+            entry.Selection.IsEnabled = entry.Approve.IsEnabled = entry.Reject.IsEnabled = available && friendsAvailable && verified && !ContactChangePending(entry.Notice.Aid, entry.Notice.PeerAid);
         UpdateBatchFriendRequestAction();
     }
 
@@ -98,6 +109,7 @@ public partial class MainWindow
                     || contact["sources"] is not JsonArray sources || sources.Any(source => source is not JsonValue sourceText || !sourceText.TryGetValue<string>(out _)))))
                 throw new InvalidOperationException("后台联系人或申请记录无效。");
         }
+        var resolvedChanges = ReconcileContactChanges(agents);
         var newRequests = new List<FriendRequestNotice>();
         var pendingCount = 0;
         foreach (var agent in agents.OfType<JsonObject>().Where(agent => string.IsNullOrEmpty(Text(agent, "error"))))
@@ -119,7 +131,7 @@ public partial class MainWindow
         var selected = SelectedContactAid;
         renderedFriendAgents = agents.DeepClone(); renderedPendingFriends = pendingKey;
         friendsLoaded = true; friendsAvailable = true; friendsReadError = null;
-        if (!unchanged)
+        if (!unchanged || pendingContactChanges.Count > 0 || resolvedChanges)
         {
             updatingContactIdentity = true;
             ContactIdentity.Items.Clear();
@@ -160,6 +172,8 @@ public partial class MainWindow
         var management = CanManageContacts(agent);
         if (!management) FriendsStatus.Text += "\n当前身份暂不支持联系人修改，请核对 Owner 权限或升级后台；名单仅供查看。";
         if (Text(agent, "contactManagementReason") is { Length: > 0 } reason) FriendsStatus.Text += "\n" + reason;
+        foreach (var change in pendingContactChanges.Values.Where(change => Text(change.Input, "aid") == aid))
+            FriendsStatus.Text += "\n" + Text(change.Input, "peerAid") + " · " + ContactActionLabel(change.Action) + "：" + change.Message;
         if (Text(agent, "directoryError") is { Length: > 0 } directoryError) FriendsStatus.Text += "\n名录联系人核验失败：" + directoryError;
         var contacts = agent["contacts"] as JsonArray;
         var rows = contacts?.OfType<JsonObject>().ToArray() ?? ((JsonArray)agent["allowedAids"]!).Where(value => !((JsonArray)agent["deniedAids"]!).Any(denied => JsonNode.DeepEquals(value, denied))).Select(value => new JsonObject
@@ -202,7 +216,7 @@ public partial class MainWindow
             var actions = new WrapPanel { Orientation = Orientation.Horizontal };
             void Action(string label, string action)
             {
-                var button = new Button { Content = label, Margin = new Thickness(0, 0, 8, 4) };
+                var button = new Button { Content = label, Margin = new Thickness(0, 0, 8, 4), IsEnabled = !ContactChangePending(Text(agent, "aid")!, aid) };
                 Avalonia.Automation.AutomationProperties.SetName(button, label + " " + aid);
                 button.Click += async (_, _) => await ConfirmContactChangeAsync(agent, aid, action);
                 actions.Children.Add(button);
@@ -228,6 +242,7 @@ public partial class MainWindow
     private async Task ConfirmContactChangeAsync(JsonObject agent, string peerAid, string action)
     {
         if (contactConfirmationOpen) return;
+        if (ContactChangePending(Text(agent, "aid")!, peerAid)) { FriendRequestResult.Text = "该联系人仍有原操作未确认，只能刷新查询，不能重复提交。"; return; }
         if (string.IsNullOrWhiteSpace(peerAid)) { FriendRequestResult.Text = "请填写对方完整 AID。"; return; }
         if (peerAid == Text(agent, "ownerAid")) { FriendRequestResult.Text = "Owner 管理身份需正式转移归属。"; return; }
         var label = action == "remove" ? "删除好友" : action == "block" ? "加入黑名单" : "移出黑名单";
@@ -252,49 +267,100 @@ public partial class MainWindow
         finally { contactConfirmationOpen = false; UpdateFriendActions(); }
     }
 
+    private static string ContactActionLabel(string action) => action == "remove" ? "删除好友" : action == "block" ? "加入黑名单" : "移出黑名单";
+    private static string ContactResultState(string action) => action == "remove" ? "removed" : action == "block" ? "blocked" : "unblocked";
+    private static JsonObject ContactInput(JsonObject agent, string peer) => new()
+    {
+        ["aid"] = Text(agent, "aid"), ["peerAid"] = peer, ["ownerAid"] = Text(agent, "ownerAid"), ["relationVersion"] = agent["relationVersion"]!.DeepClone(),
+        ["association"] = Text(agent, "association"), ["expectedAccessRevision"] = Text(agent, "accessRevision")
+    };
+    private static bool MatchesContactInput(JsonObject row, ContactChange change) => Text(row, "peerAid") == Text(change.Input, "peerAid")
+        && Text(row, "ownerAid") == Text(change.Input, "ownerAid") && JsonNode.DeepEquals(row["relationVersion"], change.Input["relationVersion"])
+        && Text(row, "association") == Text(change.Input, "association") && Text(row, "expectedAccessRevision") == Text(change.Input, "expectedAccessRevision");
+
+    private static bool ContactResultConfirmed(JsonObject agent, JsonObject operation, ContactChange change)
+    {
+        if (Text(operation, "phase") != "completed" || Text(operation, "state") != ContactResultState(change.Action) || operation["result"] is not JsonObject result || !MatchesContactInput(result, change)
+            || Text(result, "aid") != Text(change.Input, "aid") || Text(result, "operationId") != Text(operation, "operationId")
+            || Text(result, "state") != ContactResultState(change.Action) || Text(result, "phase") != "completed"
+            || Text(result, "managementState") is not ("revoked" or "retained" or "none" or "not_applicable") || !string.IsNullOrEmpty(Text(result, "error"))
+            || string.IsNullOrEmpty(Text(result, "accessRevision")) || result["contactGeneration"] is not JsonValue generation || !generation.TryGetValue<long>(out var value) || value < 0
+            || Text(agent, "ownerAid") != Text(change.Input, "ownerAid") || !JsonNode.DeepEquals(agent["relationVersion"], change.Input["relationVersion"])
+            || Text(agent, "association") != Text(change.Input, "association") || !string.IsNullOrEmpty(Text(agent, "error")) || agent["contacts"] is not JsonArray contacts
+            || agent["allowedAids"] is not JsonArray allowed || agent["deniedAids"] is not JsonArray denied) return false;
+        var peer = Text(change.Input, "peerAid");
+        var contact = contacts.OfType<JsonObject>().Where(row => Text(row, "aid") == peer).ToArray();
+        return contact.Length == 1 && JsonNode.DeepEquals(contact[0]["contactGeneration"], result["contactGeneration"])
+            && Text(contact[0], "state") != "friend" && !allowed.Any(row => row?.GetValue<string>() == peer)
+            && (change.Action == "block" ? Text(contact[0], "state") == "blocked" && denied.Any(row => row?.GetValue<string>() == peer)
+                : change.Action != "unblock" || !denied.Any(row => row?.GetValue<string>() == peer));
+    }
+
+    private bool ReconcileContactChanges(JsonArray agents)
+    {
+        foreach (var agent in agents.OfType<JsonObject>().Where(agent => string.IsNullOrEmpty(Text(agent, "error"))))
+        {
+            foreach (var operation in (agent["contactOperations"] as JsonArray ?? []).OfType<JsonObject>().Where(row => Text(row, "phase") != "completed"))
+            {
+                if (Text(operation, "action") is not ("remove" or "block" or "unblock") || string.IsNullOrEmpty(Text(operation, "peerAid"))
+                    || string.IsNullOrEmpty(Text(operation, "operationId")) || string.IsNullOrEmpty(Text(operation, "ownerAid")) || operation["relationVersion"] is null
+                    || string.IsNullOrEmpty(Text(operation, "association")) || string.IsNullOrEmpty(Text(operation, "expectedAccessRevision"))) continue;
+                var input = (JsonObject)operation.DeepClone(); input["aid"] = Text(agent, "aid");
+                pendingContactChanges.TryAdd(ContactKey(Text(agent, "aid")!, Text(operation, "peerAid")!), new ContactChange(input, Text(operation, "action")!) { OperationId = Text(operation, "operationId") });
+            }
+        }
+        var resolved = false;
+        foreach (var (key, change) in pendingContactChanges.ToArray())
+        {
+            var agent = agents.OfType<JsonObject>().FirstOrDefault(row => Text(row, "aid") == Text(change.Input, "aid") && string.IsNullOrEmpty(Text(row, "error")));
+            var operations = (agent?["contactOperations"] as JsonArray ?? []).OfType<JsonObject>().Where(row => Text(row, "action") == change.Action && MatchesContactInput(row, change)
+                && (change.OperationId is null || Text(row, "operationId") == change.OperationId)).ToArray();
+            if (operations.Length != 1 || string.IsNullOrEmpty(Text(operations[0], "operationId")))
+            {
+                change.Message = "未找到与原请求凭证一致的唯一操作，结果未知；只查询原操作，禁止重复提交。" + (change.Error is null ? "" : "\n" + change.Error);
+                continue;
+            }
+            var operation = operations[0]; change.OperationId = Text(operation, "operationId");
+            var phase = Text(operation, "phase");
+            var operationError = Text(operation, "error") ?? change.Error;
+            change.Message = $"原操作 {change.OperationId} · 阶段 {phase} · 处理状态 {Text(operation, "state")}；尚未全部完成，禁止重复提交。"
+                + (operationError is null ? "" : "\n" + operationError);
+            if (phase != "completed") continue;
+            if (agent is null || !ContactResultConfirmed(agent, operation, change)) { change.Message += "\n完成回执或当前关系回读尚未确认。"; continue; }
+            var result = (JsonObject)operation["result"]!;
+            change.Message = ContactActionLabel(change.Action) + "已完成并回读确认。" + (change.Action == "remove" ? "以后可以重新申请。" : change.Action == "block" ? "后续新申请自动拒绝。" : "不会自动恢复好友。");
+            if (Text(result, "managementState") == "retained") change.Message += "\n对方的独立管理授权仍保留，本次仅撤销好友来源授权。";
+            if (change.Action == "unblock" && (agent["contacts"] as JsonArray)!.OfType<JsonObject>().Any(row => Text(row, "aid") == Text(change.Input, "peerAid") && Text(row, "state") == "blocked"))
+                change.Message += "\n上级名录或其他屏蔽限制仍生效，请查看黑名单中的原因。";
+            pendingContactChanges.Remove(key); resolved = true;
+            if (Text(change.Input, "aid") == SelectedContactAid) FriendRequestResult.Text = change.Message;
+        }
+        return resolved;
+    }
+
     private async Task<string> ChangeContactAsync(JsonObject agent, string peerAid, string action)
     {
         if (!friendsAvailable || !CanManageContacts(agent)) throw new InvalidOperationException("当前联系人尚未核验或后台不支持，请刷新。");
         if (busy || desktopUpdateBusy || taskId is not null) throw new InvalidOperationException("当前操作尚未结束，请稍候再试。");
-        Exception? failure = null;
-        var message = "";
+        var key = ContactKey(Text(agent, "aid")!, peerAid);
+        if (pendingContactChanges.ContainsKey(key)) throw new InvalidOperationException("该联系人仍有原操作未确认，只能刷新查询。");
+        var change = new ContactChange(ContactInput(agent, peerAid), action);
+        pendingContactChanges.Add(key, change);
         await ExecuteAsync(async () =>
         {
             try
             {
-                var aid = Text(agent, "aid")!;
-                var result = await client.RunAsync("friends-" + action, new JsonObject
-                {
-                    ["aid"] = aid, ["peerAid"] = peerAid, ["ownerAid"] = Text(agent, "ownerAid"), ["relationVersion"] = agent["relationVersion"]!.DeepClone(),
-                    ["association"] = Text(agent, "association"), ["expectedAccessRevision"] = Text(agent, "accessRevision")
-                });
-                if (Text(result, "aid") != aid || Text(result, "peerAid") != peerAid) throw new InvalidOperationException("后台联系人回执身份不匹配，请刷新核对原操作。");
-                if (Text(result, "state") == "processing") message = "操作处理中，请刷新查询原操作结果，勿重复提交。";
-                else
-                {
-                    if (Text(result, "state") != (action == "block" ? "blocked" : action == "unblock" ? "unblocked" : "removed") || string.IsNullOrEmpty(Text(result, "accessRevision"))
-                        || result["contactGeneration"] is not JsonValue generation || !generation.TryGetValue<long>(out var value) || value < 0 || string.IsNullOrEmpty(Text(result, "managementState")))
-                        throw new InvalidOperationException("后台尚未确认联系人变更，请刷新核对原操作。");
-                    message = action == "remove" ? "已删除好友，以后可以重新申请。" : action == "block" ? "已加入黑名单，后续新申请自动拒绝。" : "已移出黑名单；不会自动恢复好友。";
-                    if (Text(result, "managementState") == "retained") message += "\n对方的独立管理授权仍保留，本次仅撤销好友来源授权。";
-                }
-                if (!await ReadFriendsStatusAsync()) message += "\n回读失败，下方保留上次读取，暂不可操作。";
-                else if (Text(result, "state") != "processing")
-                {
-                    var updated = (renderedFriendAgents as JsonArray)?.OfType<JsonObject>().FirstOrDefault(item => Text(item, "aid") == aid);
-                    if (updated is null || !string.IsNullOrEmpty(Text(updated, "error")) || updated["contacts"] is not JsonArray contacts
-                        || action == "block" && !contacts.OfType<JsonObject>().Any(contact => Text(contact, "aid") == peerAid && Text(contact, "state") == "blocked")
-                        || action != "block" && contacts.OfType<JsonObject>().Any(contact => Text(contact, "aid") == peerAid && Text(contact, "state") == "friend")
-                        || action == "unblock" && updated["deniedAids"] is JsonArray denied && denied.Any(value => value?.GetValue<string>() == peerAid))
-                        throw new InvalidOperationException("已取得操作回执，但当前关系回读尚未确认，请刷新核对原操作。");
-                    if (action == "unblock" && contacts.OfType<JsonObject>().Any(contact => Text(contact, "aid") == peerAid && Text(contact, "state") == "blocked"))
-                        message += "\n上级名录或其他屏蔽限制仍生效，请查看黑名单中的原因。";
-                }
+                var result = await client.RunAsync("friends-" + action, change.Input);
+                if (Text(result, "aid") != Text(change.Input, "aid") || Text(result, "peerAid") != peerAid) throw new InvalidOperationException("后台联系人回执身份不匹配。");
+                change.OperationId = Text(result, "operationId");
+                if (Text(result, "state") == "processing") change.Error = "操作处理中，正在查询原操作。";
             }
-            catch (Exception error) { failure = error; }
+            catch (Exception error) { change.Error = error.Message; }
+            await ReadFriendsStatusAsync();
+            if (pendingContactChanges.ContainsKey(key) && !friendsAvailable) change.Message = "原操作结果未知，查询失败；禁止重复提交。\n" + change.Error;
+            RenderSelectedContacts();
         });
-        if (failure is not null) throw failure;
-        return message;
+        return change.Message;
     }
 
     private void AddFriendInviteComposer(StackPanel content, string aid)
@@ -326,6 +392,7 @@ public partial class MainWindow
             throw new InvalidOperationException("当前身份尚未核验，请刷新好友与申请。");
         if (busy || desktopUpdateBusy || taskId is not null) throw new InvalidOperationException("当前操作尚未结束，请稍候再试。");
         if (string.IsNullOrWhiteSpace(peerAid)) throw new InvalidOperationException("请填写目标好友的 AID。");
+        if (ContactChangePending(aid, peerAid.Trim())) throw new InvalidOperationException("该联系人原操作尚未确认，不能重新邀请。");
         Exception? failure = null;
         string? message = null;
         await ExecuteAsync(async () =>
@@ -363,6 +430,7 @@ public partial class MainWindow
 
     public async Task<string> DecideFriendRequestAsync(FriendRequestNotice notice, string decision)
     {
+        if (ContactChangePending(notice.Aid, notice.PeerAid)) throw new InvalidOperationException("该联系人原操作尚未确认，暂不可审批。");
         if (!notice.CanApprove || !friendsAvailable) throw new InvalidOperationException("当前不可审批，请刷新核对申请与 Owner 权限。");
         if (busy || desktopUpdateBusy || taskId is not null) throw new InvalidOperationException("当前操作尚未结束，请稍候再试。");
         if (decision is not ("approve" or "reject")) throw new InvalidOperationException("好友决定无效。");

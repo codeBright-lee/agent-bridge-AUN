@@ -46,18 +46,23 @@ if(['friends-remove','friends-block','friends-unblock'].includes(operation)){
  const agent=state.agents.find(agent=>agent.aid===input.aid);
  if(state.contactFail)fail('联系人保存失败');
  if(!agent||agent.ownerAid!==input.ownerAid||agent.relationVersion!==input.relationVersion||agent.association!==input.association||agent.accessRevision!==input.expectedAccessRevision)fail('关系版本已变化，请刷新');
- if(state.processing){done({aid:input.aid,peerAid:input.peerAid,state:'processing'});return;}
+ const action=operation.slice('friends-'.length),operationId='contact-'+input.peerAid+'-'+(agent.contactOperations?.length||0);
+ const row={...input,action,operationId,phase:'revoking',state:'processing'};delete row.aid;
+ (agent.contactOperations??=[]).push(row);
+ if(state.processing||state.timeout){row.error='管理授权撤销暂时失败';fs.writeFileSync(file,JSON.stringify(state));if(state.timeout)fail('CLI 调用超时；操作结果未知');done({aid:input.aid,peerAid:input.peerAid,state:'processing',operationId});return;}
  const contact=agent.contacts.find(contact=>contact.aid===input.peerAid);
  const status=operation==='friends-block'?'blocked':'removed';
- if(state.staleReadback){done({aid:input.aid,peerAid:input.peerAid,state:status,accessRevision:agent.accessRevision,contactGeneration:1,managementState:'revoked'});return;}
- if(contact){contact.state=state.upperBlocked&&operation==='friends-unblock'?'blocked':status;contact.canUnblock=status==='blocked';if(state.upperBlocked)contact.reason='上级名录屏蔽，当前身份不能解除';}
- else agent.contacts.push({aid:input.peerAid,state:status,sources:[],canUnblock:status==='blocked'});
+ const result={...input,operationId,state:operation==='friends-unblock'?'unblocked':status,accessRevision:agent.accessRevision+'-next',contactGeneration:1,managementState:'revoked',phase:'completed'};
+ row.phase='completed';row.state=result.state;row.result=result;
+ if(state.staleReadback){fs.writeFileSync(file,JSON.stringify(state));done(result);return;}
+ if(contact){contact.state=state.upperBlocked&&operation==='friends-unblock'?'blocked':status;contact.contactGeneration=1;contact.canUnblock=status==='blocked';if(state.upperBlocked)contact.reason='上级名录屏蔽，当前身份不能解除';}
+ else agent.contacts.push({aid:input.peerAid,state:status,sources:[],contactGeneration:1,canUnblock:status==='blocked'});
  agent.allowedAids=agent.allowedAids.filter(aid=>aid!==input.peerAid);
  agent.deniedAids=agent.deniedAids.filter(aid=>aid!==input.peerAid);
  if(status==='blocked')agent.deniedAids.push(input.peerAid);
- agent.accessRevision+='-next';
+ agent.accessRevision=result.accessRevision;
  fs.writeFileSync(file,JSON.stringify(state));
- done({aid:state.badReceipt?'other.agentid.cn':input.aid,peerAid:input.peerAid,state:operation==='friends-unblock'?'unblocked':status,accessRevision:agent.accessRevision,contactGeneration:1,managementState:'revoked'});return;
+ done(result);return;
 }
 done({agents:state.agents});
 """);
@@ -105,7 +110,7 @@ done({agents:state.agents});
         {
             var a = Agent("agent-a.agentid.cn", "doubao");
             a["allowedAids"] = new JsonArray("old-approved.agentid.cn");
-            a["contacts"] = new JsonArray(Contact("old-approved.agentid.cn", "approved"), Contact("old-accepted.agentid.cn", "accepted"), Contact("internal.agentid.cn", "internal"), Contact("owner.agentid.cn", "owner"), Contact("old-removed.agentid.cn", "approved", "removed"), Contact("blocked.agentid.cn", state: "blocked"));
+            a["contacts"] = new JsonArray(Contact("old-approved.agentid.cn", "approved"), Contact("old-accepted.agentid.cn", "accepted"), Contact("processing.agentid.cn"), Contact("stale.agentid.cn"), Contact("timeout.agentid.cn"), Contact("internal.agentid.cn", "internal"), Contact("owner.agentid.cn", "owner"), Contact("old-removed.agentid.cn", "approved", "removed"), Contact("blocked.agentid.cn", state: "blocked"));
             a["deniedAids"] = new JsonArray("blocked.agentid.cn");
             var reverse = Request("done", "old-approved.agentid.cn", "approved", 900);
             reverse["reciprocal"] = new JsonObject { ["inviteId"] = "reverse", ["state"] = "pending", ["expiresAt"] = future };
@@ -169,15 +174,40 @@ done({agents:state.agents});
             await Confirm(blockedRows.Children.OfType<Button>().Single(), true, "agent-a.agentid.cn", "unknown-peer.agentid.cn");
             Check(TextOf(blockedRows).Contains("unknown-peer.agentid.cn"), "黑名单支持输入尚未列出的完整 AID");
             state = Read(); state["contactFail"] = true; await Save(state);
+            var pollsBeforeFailure = Calls("friends-status").Length;
             await Confirm(ButtonIn(ContactRow(rows, "old-accepted.agentid.cn"), "删除好友"), true, "agent-a.agentid.cn", "old-accepted.agentid.cn");
-            Check(TextOf(rows).Contains("old-accepted.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("联系人保存失败"), "保存失败保留原好友并报告真实错误");
-            state = Read(); state.Remove("contactFail"); state["processing"] = true; await Save(state);
-            await Confirm(ButtonIn(ContactRow(rows, "old-accepted.agentid.cn"), "删除好友"), true, "agent-a.agentid.cn", "old-accepted.agentid.cn");
-            Check(TextOf(rows).Contains("old-accepted.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("处理中"), "处理中回执不假称删除成功");
+            Check(TextOf(rows).Contains("old-accepted.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("联系人保存失败") && Calls("friends-status").Length == pollsBeforeFailure + 1, "异常后立即查询原操作，保留原好友并报告真实错误");
+            Check(!ButtonIn(ContactRow(rows, "old-accepted.agentid.cn"), "删除好友").IsEnabled && Control<TextBlock>("FriendsStatus").Text!.Contains("未找到与原请求凭证一致"), "未找到原操作时保持结果未知并锁定重复操作");
+            var callsBeforeUnknown = Calls("friends-remove").Length;
+            await Click(ButtonIn(ContactRow(rows, "old-accepted.agentid.cn"), "删除好友"), window);
+            Check(!window.OwnedWindows.Any() && Calls("friends-remove").Length == callsBeforeUnknown, "旧按钮事件也不能绕过结果未知锁重复提交");
+            state = Read(); state.Remove("contactFail"); state["timeout"] = true; await Save(state);
+            pollsBeforeFailure = Calls("friends-status").Length;
+            await Confirm(ButtonIn(ContactRow(rows, "timeout.agentid.cn"), "删除好友"), true, "agent-a.agentid.cn", "timeout.agentid.cn");
+            Check(Calls("friends-status").Length == pollsBeforeFailure + 1 && !ButtonIn(ContactRow(rows, "timeout.agentid.cn"), "删除好友").IsEnabled && Control<TextBlock>("FriendsStatus").Text!.Contains("revoking") && Control<TextBlock>("FriendsStatus").Text!.Contains("管理授权撤销暂时失败"), "超时后立即精确查回原操作，显示撤权阶段与错误并保持锁定");
+            state = Read(); state.Remove("timeout"); state["processing"] = true; await Save(state);
+            await Confirm(ButtonIn(ContactRow(rows, "processing.agentid.cn"), "删除好友"), true, "agent-a.agentid.cn", "processing.agentid.cn");
+            Check(TextOf(rows).Contains("processing.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("尚未全部完成") && !ButtonIn(ContactRow(rows, "processing.agentid.cn"), "删除好友").IsEnabled, "处理中回执不假称完成且禁止重复删除");
             state = Read(); state.Remove("processing"); state["staleReadback"] = true; await Save(state);
-            await Confirm(ButtonIn(ContactRow(rows, "old-accepted.agentid.cn"), "删除好友"), true, "agent-a.agentid.cn", "old-accepted.agentid.cn");
-            Check(TextOf(rows).Contains("old-accepted.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("回读尚未确认"), "关系回读仍是好友时不按回执假称删除成功");
-            state = Read(); state.Remove("staleReadback"); await Save(state);
+            await Confirm(ButtonIn(ContactRow(rows, "stale.agentid.cn"), "删除好友"), true, "agent-a.agentid.cn", "stale.agentid.cn");
+            Check(TextOf(rows).Contains("stale.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("回读尚未确认") && !ButtonIn(ContactRow(rows, "stale.agentid.cn"), "删除好友").IsEnabled, "完成回执仍须核对当前关系，未确认时继续锁定");
+            state = Read(); state.Remove("staleReadback");
+            var recoveryAgent = state["agents"]![0]!.AsObject();
+            var recovery = recoveryAgent["contactOperations"]!.AsArray().OfType<JsonObject>().Single(operation => operation["peerAid"]!.GetValue<string>() == "timeout.agentid.cn");
+            recovery["phase"] = "completed"; recovery["state"] = "removed"; recovery.Remove("error");
+            recovery["result"] = new JsonObject { ["aid"] = recoveryAgent["aid"]!.DeepClone(), ["peerAid"] = recovery["peerAid"]!.DeepClone(), ["ownerAid"] = recovery["ownerAid"]!.DeepClone(),
+                ["relationVersion"] = recovery["relationVersion"]!.DeepClone(), ["association"] = recovery["association"]!.DeepClone(), ["expectedAccessRevision"] = recovery["expectedAccessRevision"]!.DeepClone(),
+                ["operationId"] = recovery["operationId"]!.DeepClone(), ["state"] = "removed", ["phase"] = "completed", ["accessRevision"] = "recovered-access", ["contactGeneration"] = 1, ["managementState"] = "revoked" };
+            var recoveredContact = recoveryAgent["contacts"]!.AsArray().OfType<JsonObject>().Single(contact => contact["aid"]!.GetValue<string>() == "timeout.agentid.cn");
+            recoveredContact["state"] = "removed"; recoveredContact["contactGeneration"] = 1;
+            await Save(state); await window.RefreshFriendsAsync();
+            Check(!TextOf(rows).Contains("timeout.agentid.cn") && Control<TextBlock>("FriendRequestResult").Text!.Contains("已完成并回读确认") && !Control<TextBlock>("FriendsStatus").Text!.Contains("timeout.agentid.cn"), "后续刷新核验原冻结结果及当前关系后解除该对象锁");
+            var sendsBeforeRecovery = Calls("friends-invite").Length;
+            await window.SendFriendInviteAsync("agent-a.agentid.cn", "timeout.agentid.cn");
+            Check(Calls("friends-invite").Length == sendsBeforeRecovery + 1, "恢复完成后同对象可以重新申请好友");
+            var wrongRecovery = Read(); var wrong = wrongRecovery["agents"]![0]!["contactOperations"]!.AsArray().OfType<JsonObject>().Single(operation => operation["peerAid"]!.GetValue<string>() == "processing.agentid.cn");
+            wrong["expectedAccessRevision"] = "unrelated-revision"; await Save(wrongRecovery); await window.RefreshFriendsAsync();
+            Check(!ButtonIn(ContactRow(rows, "processing.agentid.cn"), "删除好友").IsEnabled && Control<TextBlock>("FriendsStatus").Text!.Contains("未找到与原请求凭证一致"), "对方与动作相同但原版本不符的操作不能解除未知锁");
             var oldNotice = notices[0].Single(notice => notice.RequestId == "approve");
             var unchanged = Read(); state = Read(); state["agents"]![0]!["ownerAid"] = "new-owner.agentid.cn"; await Save(state);
             try { await window.DecideFriendRequestAsync(oldNotice, "approve"); throw new Exception("旧通知意外通过"); }
@@ -219,6 +249,15 @@ done({agents:state.agents});
             Check((selector.SelectedItem as ComboBoxItem)?.Tag as string == "bridge.agentid.cn" && views.SelectedItem == Control<TabItem>("ContactsFriendsView") && TextOf(rows).Contains("agent-a.agentid.cn"), "桥接入口打开联系人好友视图并定位桥接 AID 的实际关联好友");
             state = Read(); var legacy = state["agents"]![1]!.AsObject(); legacy.Remove("contacts"); legacy.Remove("contactManagementSupported"); legacy["allowedAids"] = new JsonArray("legacy-friend.agentid.cn"); legacy["deniedAids"] = new JsonArray("legacy-blocked.agentid.cn"); await Save(state); await window.RefreshFriendsAsync(); Select("agent-b.agentid.cn");
             Check(TextOf(rows).Contains("legacy-friend.agentid.cn") && TextOf(blockedRows).Contains("legacy-blocked.agentid.cn") && Control<TextBlock>("FriendsStatus").Text!.Contains("升级后台") && !rows.GetLogicalDescendants().OfType<Button>().Any(button => button.Content?.ToString() is "删除好友" or "加入黑名单"), "旧服务只读显示显式名单并说明升级，不猜测管理能力");
+            state = Read(); var resumedBridge = state["agents"]![2]!.AsObject();
+            resumedBridge["contactOperations"] = new JsonArray(new JsonObject { ["peerAid"] = "agent-a.agentid.cn", ["action"] = "block", ["operationId"] = "contact-from-previous-window", ["phase"] = "revoking", ["state"] = "processing", ["ownerAid"] = resumedBridge["ownerAid"]!.DeepClone(),
+                ["relationVersion"] = resumedBridge["relationVersion"]!.DeepClone(), ["association"] = resumedBridge["association"]!.DeepClone(), ["expectedAccessRevision"] = resumedBridge["accessRevision"]!.DeepClone(), ["error"] = "后台恢复尚未完成" });
+            await Save(state); await window.RefreshFriendsAsync(); Select("bridge.agentid.cn");
+            Check(!ButtonIn(ContactRow(rows, "agent-a.agentid.cn"), "删除好友").IsEnabled && Control<TextBlock>("FriendsStatus").Text!.Contains("contact-from-previous-window") && Control<TextBlock>("FriendsStatus").Text!.Contains("后台恢复尚未完成"), "首次读取后台未完成操作也恢复对应身份对象锁及阶段错误");
+            var lockedNotice = new FriendRequestNotice("bridge.agentid.cn", "owner.agentid.cn", "agent-a.agentid.cn", "locked-request", "revision", true);
+            var previousDecisions = Calls("friends-mobile-decide").Length;
+            try { await window.DecideFriendRequestAsync(lockedNotice, "approve"); throw new Exception("未知操作对象意外提交审批"); }
+            catch (InvalidOperationException error) when (error.Message.Contains("原操作尚未确认")) { Check(Calls("friends-mobile-decide").Length == previousDecisions, "原操作未完成时直接审批入口也不能重建同对象好友"); }
             var opened = false;
             var noticeA = new FriendRequestNotice("agent-a.agentid.cn", "owner.agentid.cn", "notice-a.agentid.cn", "notice-a", "revision", true);
             var notification = new FriendRequestNotification([noticeA, noticeA with { Aid = "agent-b.agentid.cn", RequestId = "notice-b" }], () => opened = true);
