@@ -30,6 +30,7 @@ public partial class MainWindow
             if (Pages.SelectedItem != FriendRequestsPage) return;
             FriendRequestScroll.ScrollToHome();
             if (!friendsLoaded) await RefreshFriendsAsync();
+            if ((renderedFriendAgents as JsonArray)?.OfType<JsonObject>().Any(agent => Flag(agent, "canApprove") && agent["requests"] is JsonArray requests && requests.OfType<JsonObject>().Any(UnresolvedFriendRequest)) == true) ShowFriends();
         };
     }
 
@@ -115,9 +116,9 @@ public partial class MainWindow
         foreach (var agent in agents.OfType<JsonObject>().Where(agent => string.IsNullOrEmpty(Text(agent, "error"))))
         {
             lastVerifiedFriendAgents[Text(agent, "aid")!] = (JsonObject)agent.DeepClone();
+            if (Flag(agent, "canApprove")) pendingCount += ((JsonArray)agent["requests"]!).OfType<JsonObject>().Count(UnresolvedFriendRequest);
             foreach (var request in ((JsonArray)agent["requests"]!).OfType<JsonObject>().Where(PendingFriendRequest))
             {
-                if (Flag(agent, "canApprove")) pendingCount++;
                 if (notifiedFriendRequests.Add(Text(agent, "aid") + "\n" + Text(request, "id"))) newRequests.Add(RequestNotice(agent, request));
             }
         }
@@ -477,6 +478,7 @@ public partial class MainWindow
     }
 
     private static TextBlock FriendText(string text, bool heading = false) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontWeight = heading ? FontWeight.SemiBold : FontWeight.Normal };
+    private static bool UnresolvedFriendRequest(JsonObject request) => Text(request, "state") == "processing" || PendingFriendRequest(request);
     private static bool PendingFriendRequest(JsonObject request) => Text(request, "state") == "pending" && request["expiresAt"] is JsonValue value && value.TryGetValue<long>(out var timestamp) && timestamp > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private async void FriendsRefreshClicked(object? sender, RoutedEventArgs e) => await RefreshFriendsAsync();
     private async void BridgeFriendsClicked(object? sender, RoutedEventArgs e)
@@ -492,8 +494,8 @@ public partial class MainWindow
     {
         Pages.SelectedItem = FriendRequestsPage;
         ContactViews.SelectedItem = ContactsRequestsView;
-        var pending = (renderedFriendAgents as JsonArray)?.OfType<JsonObject>().FirstOrDefault(agent => Flag(agent, "canApprove") && agent["requests"] is JsonArray requests && requests.OfType<JsonObject>().Any(PendingFriendRequest));
-        if (pending is not null && !(CurrentContactAgent() is { } current && Flag(current, "canApprove") && current["requests"] is JsonArray currentRequests && currentRequests.OfType<JsonObject>().Any(PendingFriendRequest)))
+        var pending = (renderedFriendAgents as JsonArray)?.OfType<JsonObject>().FirstOrDefault(agent => Flag(agent, "canApprove") && agent["requests"] is JsonArray requests && requests.OfType<JsonObject>().Any(UnresolvedFriendRequest));
+        if (pending is not null && !(CurrentContactAgent() is { } current && Flag(current, "canApprove") && current["requests"] is JsonArray currentRequests && currentRequests.OfType<JsonObject>().Any(UnresolvedFriendRequest)))
             ContactIdentity.SelectedItem = ContactIdentity.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == Text(pending, "aid"));
         FriendRequestScroll.ScrollToHome();
     }
