@@ -6,10 +6,13 @@ import { AbilityApprovalMenuError } from "./ability-approval-menu";
 import { parseAbilityControlMessage } from "./ability-control";
 import { AunThreadError } from "./thread-types";
 import { AunFsError } from "./fs";
+import type { ContactRestriction, ContactRestrictionSource } from "./contact-owner-policies";
+export type { ContactRestriction } from "./contact-owner-policies";
 
 const requestTypes = new Set(["menu.token.request", "menu.list", "menu.query", "menu.options", "menu.update", "menu.action"]);
 const booleanResources = ["allowInternalContacts", "allowExternalContacts", "allowAllContacts"] as const;
 const resources = [...booleanResources, "allowedAids", "deniedAids", "requestLimit"] as const;
+const contactActions = ["contact_remove", "contact_block", "contact_unblock"];
 type Resource = typeof resources[number];
 export interface AccessPolicy {
   requestLimit: { maxTimes: number; coolDown: number };
@@ -19,14 +22,20 @@ export interface AccessPolicy {
   allowedAids: string[];
   deniedAids: string[];
 }
-interface AccessRecord { ownerAid: string; accessRevision: string; policy: AccessPolicy; legacyOpen?: true; }
+interface AccessRecord {
+  ownerAid: string; accessRevision: string; policy: AccessPolicy; legacyOpen?: true;
+  removedAids: string[]; contactGeneration: Record<string, number>;
+  contactRestrictions: Record<string, ContactRestriction[]>;
+}
 interface ChatAccessRequest {
   id: string; aid: string; peer: string; ownerAid: string; target: string;
   createdAt: number; expiresAt: number; state: "pending" | "approved" | "rejected";
-  nextNotifyAt: number; notifiedAt?: number;
+  nextNotifyAt: number; notifiedAt?: number; contactGeneration?: number;
 }
 export interface FriendAccessSnapshot extends AccessPolicy {
   accessRevision: string;
+  removedAids: string[];
+  contactGeneration: Record<string, number>;
   requests: Array<{ id: string; peer: string; state: string; createdAt: number; expiresAt: number }>;
 }
 const requestLifetime = 24 * 60 * 60_000;
@@ -37,6 +46,11 @@ interface MenuPort {
   owner(aid: string): Promise<string>;
   /** 以新鲜共识确认各受管 Agent 的内部联系人。 */
   internalPeerOwner?(aid: string, peer: string): Promise<string>;
+  internalPeers?(aid: string): string[];
+  contactChange?(aid: string, peer: string, ownerAid: string, target: string, action: "remove" | "block" | "unblock",
+    expectedAccessRevision: string, guard: () => Promise<void>): Promise<FriendAccessSnapshot>;
+  contactAction?(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown>;
+  contactQuery?(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown>;
   directory(aid: string, ownerAid: string): Promise<Record<string, any>>;
   send(aid: string, params: Record<string, unknown>): Promise<unknown>;
   allowFrom(): string | undefined;
@@ -66,6 +80,13 @@ function resourceValid(resource: Resource, value: unknown): boolean {
     && Number.isSafeInteger(value.coolDown) && value.coolDown >= 1 && value.coolDown <= 86_400;
   return typeof value === "boolean";
 }
+function restrictionsValid(value: unknown): value is ContactRestriction[] {
+  return Array.isArray(value) && value.length <= 4 && value.every(entry => object(entry)
+    && Object.keys(entry).every(key => key === "restriction_source" || key === "source_revision")
+    && ["manual", "legacy_local", "owner_directory", "channel_rule"].includes(entry.restriction_source)
+    && (entry.source_revision === undefined || typeof entry.source_revision === "string" && /^[A-Za-z0-9_.:-]{1,512}$/.test(entry.source_revision)))
+    && new Set(value.map(entry => entry.restriction_source)).size === value.length;
+}
 function volatileReply(version: unknown): boolean {
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version.trim())) return false;
   const parts = version.trim().split(".").map(Number);
@@ -93,6 +114,12 @@ export class AunMenu {
       || Object.values(file.records).some(entry => !object(entry) || typeof entry.ownerAid !== "string"
         || typeof entry.accessRevision !== "string" || !entry.accessRevision || !object(entry.policy)
         || entry.legacyOpen !== undefined && entry.legacyOpen !== true
+        || entry.removedAids !== undefined && !resourceValid("allowedAids", entry.removedAids)
+        || entry.contactGeneration !== undefined && (!object(entry.contactGeneration)
+          || Object.entries(entry.contactGeneration).some(([peer, generation]) => !resourceValid("allowedAids", [peer])
+            || !Number.isSafeInteger(generation) || (generation as number) < 0))
+        || entry.contactRestrictions !== undefined && (!object(entry.contactRestrictions)
+          || Object.entries(entry.contactRestrictions).some(([peer, restrictions]) => !resourceValid("allowedAids", [peer]) || !restrictionsValid(restrictions)))
         || resources.some(key => !resourceValid(key, entry.policy[key])))) throw new Error("AUN 访问策略文件无效，未启用通道");
     if (file.requests !== undefined && (!Array.isArray(file.requests) || file.requests.length > maxAccessRequests
       || file.requests.some((entry: unknown) => !object(entry) || !/^[0-9a-f-]{36}$/.test(entry.id)
@@ -100,6 +127,7 @@ export class AunMenu {
         || typeof entry.target !== "string" || !entry.target || entry.target.length > 4096
         || ![entry.createdAt, entry.expiresAt, entry.nextNotifyAt].every(value => Number.isSafeInteger(value) && value >= 0)
         || entry.expiresAt <= entry.createdAt || !["pending", "approved", "rejected"].includes(entry.state)
+        || entry.contactGeneration !== undefined && (!Number.isSafeInteger(entry.contactGeneration) || entry.contactGeneration < 0)
         || entry.notifiedAt !== undefined && (!Number.isSafeInteger(entry.notifiedAt) || entry.notifiedAt < 0))
       || new Set(file.requests.map((entry: ChatAccessRequest) => entry.id)).size !== file.requests.length)) throw new Error("AUN 聊天申请文件无效，未启用通道");
     this.records = file.records;
@@ -112,6 +140,22 @@ export class AunMenu {
     return mutation;
   }
 
+  private normalizeRecord(entry: AccessRecord): AccessRecord {
+    const contactRestrictions = Object.fromEntries(Object.entries(entry.contactRestrictions ?? {}).map(([peer, values]) => [peer, values.map(value => ({ ...value }))]));
+    for (const peer of entry.policy.deniedAids) {
+      const sources = contactRestrictions[peer] ??= [];
+      if (!sources.some(value => value.restriction_source === "manual" || value.restriction_source === "legacy_local")) sources.push({ restriction_source: "legacy_local" });
+    }
+    const blocked = Object.keys(contactRestrictions).filter(peer => contactRestrictions[peer].length);
+    const deniedAids = [...new Set([...entry.policy.deniedAids, ...blocked.filter(peer => contactRestrictions[peer]
+      .some(value => value.restriction_source === "manual" || value.restriction_source === "legacy_local"))])];
+    const removedAids = [...new Set([...(entry.removedAids ?? []), ...blocked])];
+    const contactGeneration = { ...entry.contactGeneration };
+    for (const peer of blocked) contactGeneration[peer] ??= 1;
+    return { ...entry, removedAids, contactGeneration, contactRestrictions,
+      policy: { ...entry.policy, deniedAids, allowedAids: entry.policy.allowedAids.filter(peer => !removedAids.includes(peer)) } };
+  }
+
   private async save(aid: string, ownerAid: string, target: string, records = this.records, requests = this.requests, guard?: () => void | Promise<void>): Promise<void> {
     const temporary = join(this.dataDir, `access-policy-${randomUUID()}.tmp`);
     try {
@@ -121,6 +165,8 @@ export class AunMenu {
       await rename(temporary, join(this.dataDir, "access-policy.json"));
       this.records = records;
       this.requests = requests;
+      const confirmed = JSON.parse(await readFile(join(this.dataDir, "access-policy.json"), "utf8"));
+      if (JSON.stringify(confirmed) !== JSON.stringify({ schemaVersion: 1, records, requests })) throw new MenuError("CONFLICT", "访问策略保存后回读不一致，请刷新核对");
     } finally { await rm(temporary, { force: true }); }
   }
 
@@ -156,7 +202,7 @@ export class AunMenu {
   }
 
   private async isBlocked(aid: string, ownerAid: string, peer: string): Promise<boolean> {
-    if (!allowedFrom(peer, this.port.allowFrom()) || this.records[aid]?.policy.deniedAids.includes(peer)) return true;
+    if (!allowedFrom(peer, this.port.allowFrom()) || this.contactRestrictions(aid, ownerAid, peer).length) return true;
     try {
       const directory = await this.port.directory(aid, ownerAid);
       return directory.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer);
@@ -173,7 +219,7 @@ export class AunMenu {
     const allowed = !blocked && await this.allowsChat(aid, peer);
     if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取期间 Owner 或 Agent 关联已变更");
     if (this.records[aid] !== current) throw new MenuError("CONFLICT", "联系人准入策略已变更，请重新读取后操作");
-    return { ownerAid, target, allowed, explicit: current?.ownerAid === ownerAid && current.policy.allowedAids.includes(peer), blocked };
+    return { ownerAid, target, allowed, explicit: current?.ownerAid === ownerAid && this.snapshot(aid, ownerAid).policy.allowedAids.includes(peer), blocked };
   }
 
   async grantBindingAccess(aid: string, peer: string, ownerAid: string, target: string, guard?: () => void | Promise<void>): Promise<{ added: boolean }> {
@@ -182,9 +228,10 @@ export class AunMenu {
       const access = await this.bindingAccess(aid, peer);
       if (access.ownerAid !== ownerAid || access.target !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联与绑定确认不符");
       if (access.blocked) throw new MenuError("NOT_ALLOWED", "Peer 仍被 allow_from 或屏蔽名单禁止，请先在原设置中解除限制");
+      if (this.snapshot(aid, ownerAid).removedAids.includes(peer)) throw new MenuError("CONFLICT", "联系人已删除，请通过当前代次的新申请恢复好友");
       if (access.allowed) return { added: false };
       const current = this.snapshot(aid, ownerAid);
-      await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+      await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ...current, ownerAid, accessRevision: randomUUID(),
         policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, peer])] } } }, this.requests,
       async () => { await guard?.(); renameAttempted = true; });
       const saved = await this.bindingAccess(aid, peer);
@@ -201,7 +248,7 @@ export class AunMenu {
       if (access.ownerAid !== ownerAid || access.target !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联与绑定确认不符");
       if (!access.explicit) return;
       const current = this.snapshot(aid, ownerAid);
-      await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+      await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ...current, ownerAid, accessRevision: randomUUID(),
         policy: { ...current.policy, allowedAids: current.policy.allowedAids.filter(item => item !== peer) } } }, this.requests, guard);
       const saved = await this.bindingAccess(aid, peer);
       if (saved.ownerAid !== ownerAid || saved.target !== target || saved.explicit) throw new MenuError("NOT_ALLOWED", "Owner、Agent 关联或联系人准入已变更，撤销结果未确认");
@@ -211,16 +258,121 @@ export class AunMenu {
   friendSnapshot(aid: string, ownerAid: string, target: string): FriendAccessSnapshot {
     const current = this.snapshot(aid, ownerAid);
     return { ...current.policy, allowedAids: [...current.policy.allowedAids], deniedAids: [...current.policy.deniedAids], accessRevision: current.accessRevision,
+      removedAids: [...current.removedAids], contactGeneration: { ...current.contactGeneration },
       requests: this.requests.filter(item => item.aid === aid && item.ownerAid === ownerAid && item.target === target)
         .map(({ id, peer, state, createdAt, expiresAt }) => ({ id, peer, state, createdAt, expiresAt })) };
   }
 
-  async approveFriend(aid: string, peer: string, ownerAid: string, target: string, guard: () => Promise<void>): Promise<string> {
+  contactGeneration(aid: string, ownerAid: string, peer: string): number {
+    return this.snapshot(aid, ownerAid).contactGeneration[peer] ?? 0;
+  }
+
+  contactRestrictions(aid: string, ownerAid: string, peer: string): ContactRestriction[] {
+    return (this.snapshot(aid, ownerAid).contactRestrictions[peer] ?? []).map(value => ({ ...value }));
+  }
+
+  contactCapturePolicy(aid: string, peer: string): { ownerAid: string; target: string; blocked: boolean;
+    contactGeneration: number; source: "manual" | "owner_directory" | "channel_rule"; ready?: boolean } | undefined {
+    const current = this.records[aid], target = this.port.target(aid);
+    if (!current || !target) return undefined;
+    const channelBlocked = !allowedFrom(peer, this.port.allowFrom());
+    const restrictions = this.contactRestrictions(aid, current.ownerAid, peer);
+    const source = restrictions.some(value => value.restriction_source === "manual" || value.restriction_source === "legacy_local") ? "manual"
+      : restrictions.some(value => value.restriction_source === "owner_directory") ? "owner_directory" : "channel_rule";
+    return { ownerAid: current.ownerAid, target, blocked: channelBlocked || !!restrictions.length,
+      contactGeneration: this.contactGeneration(aid, current.ownerAid, peer), source, ready: false };
+  }
+
+  async changeContact(aid: string, peer: string, ownerAid: string, target: string, action: "remove" | "block" | "unblock",
+    expectedAccessRevision: string, guard: () => Promise<void>,
+    ownerPolicy?: { restrictions: ContactRestriction[]; restrictionSource: ContactRestrictionSource }): Promise<FriendAccessSnapshot> {
+    if (![aid, peer, ownerAid].every(value => resourceValid("allowedAids", [value])) || !target
+      || !["remove", "block", "unblock"].includes(action) || !expectedAccessRevision) throw new MenuError("INVALID_ARGUMENT", "联系人操作参数无效");
+    if (ownerPolicy && (!object(ownerPolicy) || Object.keys(ownerPolicy).some(key => !["restrictions", "restrictionSource"].includes(key))
+      || !restrictionsValid(ownerPolicy.restrictions) || !["manual", "legacy_local", "owner_directory", "channel_rule"].includes(ownerPolicy.restrictionSource))) throw new MenuError("INVALID_ARGUMENT", "Owner 屏蔽来源无效");
+    return this.mutate(async () => {
+      const verify = async () => {
+        await guard();
+        if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联已变更，请刷新联系人");
+      };
+      await verify();
+      if (peer === ownerAid && action !== "unblock") throw new MenuError("NOT_ALLOWED", "真实 Owner 不能删除或拉黑");
+      const current = this.snapshot(aid, ownerAid);
+      if (current.accessRevision !== expectedAccessRevision) throw new MenuError("CONFLICT", "联系人准入策略已变更，请重新读取后操作");
+      const previous = current.contactRestrictions[peer] ?? [];
+      const source = ownerPolicy?.restrictionSource ?? (previous.some(value => value.restriction_source === "manual") ? "manual"
+        : previous.some(value => value.restriction_source === "legacy_local") ? "legacy_local" : "manual");
+      const restrictions = ownerPolicy ? ownerPolicy.restrictions.map(value => ({ ...value })) : action === "remove" ? previous
+        : [...previous.filter(value => value.restriction_source !== source), ...(action === "block" ? [{ restriction_source: source }] : [])];
+      const others = (values: ContactRestriction[]) => JSON.stringify(values.filter(value => action === "remove" || value.restriction_source !== source)
+        .map(value => ({ restriction_source: value.restriction_source, ...(value.source_revision === undefined ? {} : { source_revision: value.source_revision }) }))
+        .sort((left, right) => left.restriction_source.localeCompare(right.restriction_source)));
+      if (others(previous) !== others(restrictions) || action === "block" && !restrictions.some(value => value.restriction_source === source)
+        || action === "unblock" && restrictions.some(value => value.restriction_source === source)) throw new MenuError("CONFLICT", "联系人操作只能修改指定的屏蔽来源");
+      if (action === "unblock" && !ownerPolicy && !previous.some(value => value.restriction_source === source)) throw new MenuError("CONFLICT", "对象不在本机黑名单，请刷新后核对屏蔽来源");
+      const generation = this.contactGeneration(aid, ownerAid, peer);
+      if (action !== "unblock" && generation === Number.MAX_SAFE_INTEGER) throw new MenuError("CONFLICT", "联系人代次已达上限");
+      const next: AccessRecord = { ...current, accessRevision: randomUUID(),
+        ...(!this.records[aid] && current.policy.allowAllContacts ? { legacyOpen: true as const } : {}),
+        removedAids: [...new Set([...current.removedAids, peer])],
+        contactGeneration: { ...current.contactGeneration, [peer]: generation + (action === "unblock" ? 0 : 1) },
+        contactRestrictions: { ...current.contactRestrictions, [peer]: restrictions.sort((left, right) => left.restriction_source.localeCompare(right.restriction_source)) },
+        policy: { ...current.policy, allowedAids: current.policy.allowedAids.filter(value => value !== peer),
+          deniedAids: restrictions.some(value => value.restriction_source === "manual" || value.restriction_source === "legacy_local")
+            ? [...new Set([...current.policy.deniedAids, peer])] : current.policy.deniedAids.filter(value => value !== peer) } };
+      const requests = this.requests.map(request => request.aid === aid && request.ownerAid === ownerAid && request.target === target
+        && request.peer === peer && request.state === "pending" ? { ...request, state: "rejected" as const } : request);
+      await this.save(aid, ownerAid, target, { ...this.records, [aid]: next }, requests, verify);
+      await verify();
+      if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.records[aid] !== next
+        || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "联系人保存后 Owner、关联或策略已变化，请刷新核对");
+      return this.friendSnapshot(aid, ownerAid, target);
+    });
+  }
+
+  async contactCandidates(aid: string, ownerAid: string): Promise<Array<{ aid: string; label?: string; sources: string[] }>> {
+    const target = this.port.target(aid), current = this.records[aid];
+    if (!target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "联系人查询的 Owner 或关联无效");
+    const rows = new Map<string, { aid: string; label?: string; sources: string[] }>();
+    const confirm = async () => {
+      if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.records[aid] !== current
+        || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取联系人期间 Owner、关联或策略已变更");
+    };
+    const add = (peer: string, source: string, label?: string) => {
+      if (!resourceValid("allowedAids", [peer]) || peer === aid) return;
+      const row = rows.get(peer) ?? { aid: peer, sources: [] };
+      if (!row.sources.includes(source)) row.sources.push(source);
+      if (label && !row.label) row.label = label;
+      rows.set(peer, row);
+    };
+    for (const peer of this.snapshot(aid, ownerAid).policy.allowedAids) add(peer, "explicit");
+    add(ownerAid, "owner");
+    for (const peer of this.port.internalPeers?.(aid) ?? []) if (await this.port.internalPeerOwner?.(aid, peer) === ownerAid) add(peer, "internal");
+    let directory: Record<string, any>;
+    try { directory = await this.port.directory(aid, ownerAid); }
+    catch {
+      await confirm();
+      throw Object.assign(new MenuError("CONTACT_DIRECTORY_UNAVAILABLE", "Owner 名录不可读，已保留显式好友及可核验的本机身份"), { candidates: [...rows.values()], source: "directory" });
+    }
+    if (directory.personal_assistant) add(directory.personal_assistant.aid, "personal_assistant", directory.personal_assistant.name ?? directory.personal_assistant.remark);
+    for (const entry of directory.entries) add(entry.aid, "directory", entry.name ?? entry.remark);
+    for (const entry of directory.blocked_aids) if (entry.target_type === "aid") add(entry.target_id, "directory");
+    await confirm();
+    return [...rows.values()];
+  }
+
+  async approveFriend(aid: string, peer: string, ownerAid: string, target: string, guard: () => Promise<void>,
+    options?: { generation: number; restore?: boolean }): Promise<string> {
     return this.mutate(async () => {
       const access = await this.bindingAccess(aid, peer);
       if (access.ownerAid !== ownerAid || access.target !== target || access.blocked) throw new MenuError("NOT_ALLOWED", "当前 Owner、Agent 关联或屏蔽状态不允许批准好友");
       const current = this.snapshot(aid, ownerAid), saved = this.records[aid];
-      if (!access.explicit) await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+      const generation = this.contactGeneration(aid, ownerAid, peer);
+      if (options && (!Number.isSafeInteger(options.generation) || options.generation !== generation)
+        || current.removedAids.includes(peer) && options?.restore !== true) throw new MenuError("CONFLICT", "联系人已删除或代次已变化，请通过当前代次的新申请恢复好友");
+      await guard();
+      if (!access.explicit) await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ...current, ownerAid, accessRevision: randomUUID(),
+        removedAids: current.removedAids.filter(value => value !== peer),
         ...((!saved || saved.ownerAid === ownerAid && saved.legacyOpen) && current.policy.allowAllContacts ? { legacyOpen: true as const } : {}),
         policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, peer])] } } }, this.requests, guard);
       await guard();
@@ -247,7 +399,9 @@ export class AunMenu {
     const { aid, ownerAid, target } = request;
     if (approve && await this.isBlocked(aid, ownerAid, request.peer)) throw new MenuError("NOT_ALLOWED", "Peer 仍被 allow_from 或屏蔽名单禁止，请先在原设置中解除限制");
     const current = this.snapshot(aid, ownerAid);
-    const records = approve ? { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+    if (approve && (request.contactGeneration ?? 0) !== this.contactGeneration(aid, ownerAid, request.peer)) throw new MenuError("CONFLICT", "申请创建后联系人代次已变化，请重新申请");
+    const records = approve ? { ...this.records, [aid]: { ...current, ownerAid, accessRevision: randomUUID(),
+      removedAids: current.removedAids.filter(peer => peer !== request.peer),
       policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, request.peer])] } } } : this.records;
     await this.save(aid, ownerAid, target, records, this.requests.map(item => item.id === request.id
       ? { ...item, state: approve ? "approved" : "rejected" } : item), guard);
@@ -262,12 +416,14 @@ export class AunMenu {
         if (!target || !ownerAid || peer === ownerAid || this.records[aid]?.ownerAid !== ownerAid
           || await this.isBlocked(aid, ownerAid, peer) || await this.allowsChat(aid, peer)) return;
         let request = this.requests.find(item => item.aid === aid && item.peer === peer && item.ownerAid === ownerAid
-          && item.target === target && item.expiresAt > Date.now());
+          && item.target === target && item.expiresAt > Date.now()
+          && (item.contactGeneration ?? 0) === this.contactGeneration(aid, ownerAid, peer));
         if (!request) {
           const remaining = this.requests.filter(item => item.expiresAt > Date.now());
           if (remaining.length >= maxAccessRequests) { this.port.log("AUN 聊天准入申请数量已达上限", { aid, peer }); return; }
           request = { id: randomUUID(), aid, peer, ownerAid, target, createdAt: Date.now(),
-            expiresAt: Date.now() + requestLifetime, state: "pending", nextNotifyAt: 0 };
+            expiresAt: Date.now() + requestLifetime, state: "pending", nextNotifyAt: 0,
+            contactGeneration: this.contactGeneration(aid, ownerAid, peer) };
           await this.save(aid, ownerAid, target, this.records, [...remaining, request]);
         }
         if (request.state === "pending") await this.notifyAccess(request);
@@ -328,11 +484,11 @@ export class AunMenu {
   private snapshot(aid: string, ownerAid: string): AccessRecord {
     const exists = Object.hasOwn(this.records, aid);
     const saved = exists ? this.records[aid] : undefined;
-    if (saved?.ownerAid === ownerAid) return saved;
+    if (saved?.ownerAid === ownerAid) return this.normalizeRecord(saved);
     // 旧身份尚无策略时，查询如实反映既有全开放行为，显式写入后才启用名录准入。
     const policy: AccessPolicy = { requestLimit: { maxTimes: 600, coolDown: 3600 }, allowInternalContacts: !exists,
       allowExternalContacts: !exists, allowAllContacts: !exists, allowedAids: [], deniedAids: [] };
-    return { ownerAid, policy, accessRevision: `legacy-${hash(JSON.stringify([aid, ownerAid, saved?.accessRevision, policy]))}` };
+    return { ownerAid, policy, removedAids: [], contactGeneration: {}, contactRestrictions: {}, accessRevision: `legacy-${hash(JSON.stringify([aid, ownerAid, saved?.accessRevision, policy]))}` };
   }
 
   async accept(aid: string, raw: Record<string, any>): Promise<boolean> {
@@ -373,7 +529,8 @@ export class AunMenu {
         token.lastUsed = now;
         const authorized = () => this.tokens.get(subject) === token && this.port.target(aid) === target
           && Date.now() - token.lastUsed < this.idleSeconds * 1000;
-        if (req.type === "menu.update" || req.type === "menu.action" && (["ability", "topic", "agent"].includes(req.name) || ["/ability", "/topic", "/agent"].includes(req.cmd))) {
+        if (req.type === "menu.update" || req.type === "menu.action" && (["ability", "topic", "agent"].includes(req.name) || ["/ability", "/topic", "/agent"].includes(req.cmd)
+          || (req.name === "connect" || req.cmd === "/connect") && contactActions.includes(req.args?.action))) {
           const key = JSON.stringify([subject, req.id]), requestHash = hash(JSON.stringify({ ...req, menu_token: undefined }));
           for (const [key, item] of this.responses) if (now - item.at > 10 * 60_000) this.responses.delete(key);
           const cached = this.responses.get(key);
@@ -394,7 +551,10 @@ export class AunMenu {
         } else response = { ...header, data: await this.execute(req, aid, ownerAid, target, authorized) };
       }
     } catch (error) {
-      response = { ...header, error: error instanceof MenuError || error instanceof AbilityApprovalMenuError || error instanceof AunThreadError ? { code: error.code, message: error.message }
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      const known = error instanceof MenuError || error instanceof AbilityApprovalMenuError || error instanceof AunThreadError
+        || error instanceof Error && typeof code === "string" && /^(?:CONTACT|FRIEND)_[A-Z][A-Z0-9_]{0,63}$/.test(code);
+      response = { ...header, error: known ? { code, message: (error as Error).message }
         : { code: "INTERNAL_ERROR", message: "菜单处理失败，请稍后重试" } };
     }
     response.processing_ms ??= Date.now() - started;
@@ -489,6 +649,14 @@ export class AunMenu {
     if ((req.name !== "connect" && req.cmd !== "/connect") || req.name !== undefined && req.name !== "connect"
       || req.cmd !== undefined && req.cmd !== "/connect") throw new MenuError("NOT_SUPPORTED", "当前仅支持 connect/access 菜单");
     if (req.args?.self !== aid) throw new MenuError("INVALID_ARGUMENT", "connect 菜单需要当前 self AID");
+    if (req.type === "menu.action" && contactActions.includes(req.args?.action)) {
+      if (!this.port.contactAction) throw new MenuError("CONTACT_OWNER_SYNC_REQUIRED", "当前服务尚不支持 Owner 联系人策略同步");
+      return this.port.contactAction(aid, ownerAid, req, authorized);
+    }
+    if (req.type === "menu.query" && req.args?.view === "contact") {
+      if (!this.port.contactQuery) throw new MenuError("NOT_SUPPORTED", "当前服务尚不支持 Owner 联系人策略回读");
+      return this.port.contactQuery(aid, ownerAid, req, authorized);
+    }
     if (req.type === "menu.query" && req.args?.view === "access") {
       const snapshot = this.snapshot(aid, ownerAid);
       return { $schema_version: 1, self: aid, view: "access", policy: snapshot.policy, accessRevision: snapshot.accessRevision };
@@ -500,7 +668,31 @@ export class AunMenu {
     let value: unknown;
     try { value = JSON.parse(req.value); } catch { throw new MenuError("INVALID_ARGUMENT", "访问策略值必须是有效 JSON 字符串"); }
     if (!resourceValid(resource, value)) throw new MenuError("INVALID_ARGUMENT", "访问策略值的类型或范围无效");
+    const guard = async () => {
+      if (!authorized() || this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid
+        || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "菜单授权、Owner 或 Agent 关联已变化");
+    };
+    if (resource === "allowedAids" || resource === "deniedAids") {
+      const current = this.snapshot(aid, ownerAid), peers = value as string[];
+      if (current.accessRevision !== req.args.expectedAccessRevision) throw new MenuError("CONFLICT", "访问策略已变更，请重新读取后操作");
+      const added = peers.filter(peer => !current.policy[resource].includes(peer));
+      const removed = current.policy[resource].filter(peer => !peers.includes(peer));
+      if (resource === "allowedAids" && added.some(peer => current.removedAids.includes(peer) || current.policy.deniedAids.includes(peer))) throw new MenuError("CONFLICT", "联系人仍被删除或屏蔽，请通过当前代次的新申请恢复好友");
+      const transitions = resource === "deniedAids" ? [...added, ...removed] : removed;
+      if (transitions.length > 1 || transitions.length && resource === "allowedAids" && added.length) throw new MenuError("NOT_SUPPORTED", "请到联系人页逐个删除、拉黑或解除；本次未修改名单");
+      if (transitions.length) {
+        const peer = transitions[0], action = resource === "allowedAids" ? "remove" : added.length ? "block" : "unblock";
+        if (peer === ownerAid && action !== "unblock") throw new MenuError("NOT_ALLOWED", "真实 Owner 不能删除或拉黑");
+        if (!this.port.contactChange) throw new MenuError("CONTACT_OWNER_SYNC_REQUIRED", "联系人修改需要真实 Owner 的策略同步，请到联系人页操作");
+        await guard();
+        const updated = await this.port.contactChange(aid, peer, ownerAid, target, action, current.accessRevision, guard);
+        await guard();
+        return { $schema_version: 1, self: aid, resource, policy: this.snapshot(aid, ownerAid).policy,
+          accessRevision: updated.accessRevision, changed: true };
+      }
+    }
     return this.mutate(async () => {
+      await guard();
       const current = this.snapshot(aid, ownerAid);
       if (current.accessRevision !== req.args.expectedAccessRevision) throw new MenuError("CONFLICT", "访问策略已变更，请重新读取后操作");
       const changed = resource === "requestLimit"
@@ -509,20 +701,23 @@ export class AunMenu {
         : JSON.stringify(current.policy[resource]) !== JSON.stringify(value);
       const saved = this.records[aid];
       if (!changed && saved?.ownerAid === ownerAid) return { $schema_version: 1, self: aid, resource, policy: current.policy, accessRevision: current.accessRevision, changed };
-      const next: AccessRecord = { ownerAid, policy: { ...current.policy, [resource]: value }, accessRevision: randomUUID() };
+      if (resource === "allowedAids" && (value as string[]).some(peer => current.removedAids.includes(peer) || current.policy.deniedAids.includes(peer))) throw new MenuError("CONFLICT", "联系人已删除或屏蔽，请通过新申请恢复好友");
+      const next: AccessRecord = { ownerAid, removedAids: current.removedAids, contactGeneration: current.contactGeneration, contactRestrictions: current.contactRestrictions,
+        policy: { ...current.policy, [resource]: value }, accessRevision: randomUUID() };
       const records = { ...this.records, [aid]: next };
-      await this.save(aid, ownerAid, target, records);
+      await this.save(aid, ownerAid, target, records, this.requests, guard);
       return { $schema_version: 1, self: aid, resource, policy: next.policy, accessRevision: next.accessRevision, changed };
     });
   }
 
   async allowsChat(aid: string, peer: string, preserveOwnershipError = false): Promise<boolean> {
     const saved = this.records[aid];
-    if (!saved) return true;
+    if (!saved) return allowedFrom(peer, this.port.allowFrom());
     const target = this.port.target(aid);
     try {
       const ownerAid = await this.port.owner(aid);
-      if (saved.ownerAid !== ownerAid || saved.policy.deniedAids.includes(peer)) return false;
+      if (saved.ownerAid !== ownerAid || !allowedFrom(peer, this.port.allowFrom())
+        || this.contactRestrictions(aid, ownerAid, peer).length || this.snapshot(aid, ownerAid).removedAids.includes(peer)) return false;
       let directory: Record<string, any> | undefined;
       try { directory = await this.port.directory(aid, ownerAid); }
       catch { /* 名录不可读时，仍尊重 Owner 已保存的显式允许名单。 */ }

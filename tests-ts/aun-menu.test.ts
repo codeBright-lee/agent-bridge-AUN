@@ -22,7 +22,7 @@ async function fixture(allowFrom = "", agent = "workbuddy", callPluginAbility?: 
   const notified: Array<{ method: string; params: Record<string, unknown> }> = [];
   const logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
   let receive!: (value: unknown) => Promise<void>;
-  let chats = 0, failSend = false, directoryAvailable = true, currentOwner = owner, sendStatus = "delivered";
+  let chats = 0, failSend = false, directoryAvailable = true, currentOwner = owner, sendStatus = "delivered", ownerLocked = false;
   let onChat = async () => {};
   const directory: any = { schema_version: 3, scope: "contacts", owner: { aid: owner }, personal_assistant: { aid: pa },
     entries: [{ aid: "internal.agentid.cn", owner_aid: owner }, { aid: "external.agentid.cn", owner_aid: "other.agentid.cn" }],
@@ -31,7 +31,7 @@ async function fixture(allowFrom = "", agent = "workbuddy", callPluginAbility?: 
     AIDStore: class {
       list() { return { ok: true, data: { identities: [{ aid: self }] } }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
-      async resolve() { return { ok: true, data: { agent_md: { aid: self, verification: { status: "verified" }, content: `---\naid: ${self}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${self}\n---\n` }, ownership: { status: "consensus", sub_aid: self, owner_aid: currentOwner, cached: false } } }; }
+      async resolve() { return { ok: true, data: { agent_md: { aid: self, verification: { status: "verified" }, content: `---\naid: ${self}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${self}\n---\n` }, ownership: { status: "consensus", ...(ownerLocked ? { lock: "locked", relation_version: 1 } : {}), sub_aid: self, owner_aid: currentOwner, cached: false } } }; }
       close() {}
     } as any,
     AUNClient: class {
@@ -43,7 +43,7 @@ async function fixture(allowFrom = "", agent = "workbuddy", callPluginAbility?: 
         return { owner_aid: params.owner_aid, bucket: "default", object_key: params.object_key, version: 1,
           content: bytes.toString("base64"), size_bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
       } } };
-      async checkOwnershipConsensus() { return { status: "consensus", sub_aid: self, owner_aid: currentOwner, cached: false }; }
+      async checkOwnershipConsensus() { return { status: "consensus", ...(ownerLocked ? { lock: "locked", relation_version: 1 } : {}), sub_aid: self, owner_aid: currentOwner, cached: false }; }
       on(event: string, listener: (value: unknown) => void | Promise<void>) { if (event === "message.received") receive = value => receiveAunMessage(plugin, listener, value); return { unsubscribe() {} }; }
       async connect() {} async close() {}
       async call(_method: string, params: Record<string, any>) { sent.push(params); if (failSend) throw new Error("发送失败"); return { status: sendStatus }; }
@@ -65,6 +65,7 @@ async function fixture(allowFrom = "", agent = "workbuddy", callPluginAbility?: 
     chat: (from: string, text = "你好", threadId?: string) => receive({ from, to: self, encrypted: true, message_id: randomUUID(), payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) } }),
     setSendFailure(value: boolean) { failSend = value; }, setDirectoryAvailable(value: boolean) { directoryAvailable = value; }, setOwner(value: string) { currentOwner = value; },
     setSendStatus(value: string) { sendStatus = value; },
+    setOwnerLocked(value: boolean) { ownerLocked = value; },
     setChatHandler(handler: () => Promise<void>) { onChat = handler; },
     async restart() { await plugin.deactivate("reload"); await activate(); },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
@@ -472,11 +473,11 @@ test("AUN Menu：手机 Owner 前置查询和初始化白名单形成完整链�
   } finally { await f.close(); }
 });
 
-test("AUN Menu：六项 access 资源共用版本、校验和重启持久化", async () => {
+test("AUN Menu：access 资源共用版本，远端Owner旧黑名单修改要求同步且不落盘", async () => {
   const f = await fixture();
   try {
     const token = await f.token(); let state = (await f.request(query(token))).data;
-    for (const [resource, value] of [["allowedAids", [owner, pa, "a.agentid.cn", "ab.agentid.cn"]], ["deniedAids", ["external.agentid.cn"]], ["requestLimit", { maxTimes: 10, coolDown: 30 }]] as const) {
+    for (const [resource, value] of [["allowedAids", [owner, pa, "a.agentid.cn", "ab.agentid.cn"]], ["requestLimit", { maxTimes: 10, coolDown: 30 }]] as const) {
       const request = update(token, state.accessRevision, resource, value);
       const next = await f.request(request);
       assert.ok(next.data, JSON.stringify(next.error)); assert.deepEqual(next.data.policy[resource], value);
@@ -485,6 +486,13 @@ test("AUN Menu：六项 access 资源共用版本、校验和重启持久化", a
       assert.equal((await f.request(update(token, state.accessRevision, resource, value))).error.code, "CONFLICT");
       state = next.data;
     }
+    const original = await readFile(join(f.root, "access-policy.json"), "utf8");
+    f.setOwnerLocked(true);
+    const blocked = await f.request(update(token, state.accessRevision, "deniedAids", ["external.agentid.cn"]));
+    assert.equal(blocked.error.code, "CONTACT_OWNER_SYNC_REQUIRED"); assert.equal(blocked.data, undefined);
+    assert.equal(await readFile(join(f.root, "access-policy.json"), "utf8"), original);
+    assert.deepEqual((await f.request(query(token))).data.policy, state.policy);
+    f.setOwnerLocked(false);
     const unchanged = await f.request(update(token, state.accessRevision, "requestLimit", { coolDown: 30, maxTimes: 10 }));
     assert.equal(unchanged.data.changed, false); assert.equal(unchanged.data.accessRevision, state.accessRevision);
     for (const [resource, value] of [["allowedAids", [owner, owner]], ["deniedAids", ["非 AID"]], ["requestLimit", { maxTimes: 0, coolDown: 30 }], ["requestLimit", { maxTimes: 10, coolDown: 86401 }], ["requestLimit", { maxTimes: 10.5, coolDown: 30 }], ["requestLimit", { maxTimes: 10, coolDown: 30, other: 1 }]] as const) {
