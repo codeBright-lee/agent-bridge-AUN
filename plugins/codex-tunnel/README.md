@@ -39,7 +39,7 @@ AUN 与本插件均升级后，不同 Codex 话题按精确线程独立执行，
 
 ## 原生服务恢复与旧话题
 
-默认启用 `autoStart`：后台自动激活、升级接入及健康检查只读；明确启动插件或新任务遇到默认 socket 缺失、拒绝连接时，由后台共享运行层按 socket 串行执行 Codex 官方 `app-server daemon start`。已有健康服务直接复用，不结束原进程，不分配另一条测试 socket，也不重发已提交任务。需要支持此流程的后台版本 `>=1.0.133-0`。
+默认启用 `autoStart`：后台自动激活、升级接入及健康检查只读；明确启动插件或新任务遇到默认 socket 缺失、拒绝连接时，由后台共享运行层按 socket 串行执行 Codex 官方 `app-server daemon start`。已有健康服务直接复用，不结束原进程，不分配另一条测试 socket，也不重发已提交任务。需要支持此流程的后台版本 `>=1.0.133`。
 
 自定义 `socketPath`、固定 `terminalPid` 或 `autoStart=false` 表示只连接指定实例。测试必须在独立插件数据目录运行，不能把临时 socket 写入在线配置；若已残留，应备份并核对后通过配置接口设置 `{ "socketPath": "", "terminalPid": null }`，明确恢复默认目标。`codexHome` 保留原数据目录即可，不要为恢复创建替代用户目录。
 

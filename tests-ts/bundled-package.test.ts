@@ -104,7 +104,7 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
   }
   const doubao = JSON.parse(await readFile(join(process.cwd(), "packages", "doubao", "package.json"), "utf8"));
   const codex = JSON.parse(await readFile(join(process.cwd(), "packages", "codex-tunnel", "package.json"), "utf8"));
-  assert.equal(codex.agentBridge.requires["agent-bridge-aun"], ">=1.0.133-0", "Codex 默认服务恢复必须使用支持端点恢复的共享后台");
+  assert.equal(codex.agentBridge.requires["agent-bridge-aun"], ">=1.0.133", "Codex 默认服务恢复必须使用支持端点恢复的共享后台");
   await access(join(process.cwd(), "packages", "codex-tunnel", "dist/src-ts/plugins/codex-tunnel/daemon-start.js"));
   assert.equal(doubao.dependencies?.yaml, "2.9.1", "豆包独立包需声明共享技能的 YAML 解析依赖");
   for (const id of ["doubao", "workbuddy", "qwenwork", "dsh", "dsh-chrome", "zcode", "chatgpt"]) {
