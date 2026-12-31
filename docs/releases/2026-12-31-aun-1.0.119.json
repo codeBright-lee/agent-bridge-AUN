@@ -1,0 +1,59 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "e76889a1099cc4b7c876497f5df39b6daedf24af",
+  "implementationCommit": "7fecc075765989d86beb81a6b59ba04cecec6f3a",
+  "previousVersion": "1.0.118",
+  "name": "agent-bridge-auncore",
+  "version": "1.0.119",
+  "latest": "1.0.119",
+  "integrity": "sha512-qxAPNjA09451zyCMKkKXsOSPkAHJ/psL6E4wM6bYQVsaANi+gbtw3TyFBYLn8HRrV5bcdKexuWp2Pd5aKkzrDQ==",
+  "shasum": "c1e016adb7cb360d034c67a0f251a514a30387c2",
+  "tarballSha256": "0925255951e71a84caf45f1801f3fbde1647f5ed0fbdff6849632974536b83d3",
+  "bytesMatchCandidate": true,
+  "registryInstall": {
+    "name": "agent-bridge-auncore",
+    "version": "1.0.119",
+    "loaded": true,
+    "schemaParsed": true,
+    "filesMatchCandidate": 65,
+    "lockIntegrity": "sha512-qxAPNjA09451zyCMKkKXsOSPkAHJ/psL6E4wM6bYQVsaANi+gbtw3TyFBYLn8HRrV5bcdKexuWp2Pd5aKkzrDQ=="
+  },
+  "behavior": [
+    "AUN 私聊回复将裸 HTTP 和 HTTPS 网址转成显式 CommonMark 链接，并按 Markdown 发送",
+    "保留已有链接、代码和 JSON 回执，分片时尽可能保持链接完整"
+  ],
+  "validation": {
+    "baseline": "发布前 npmjs、主线和 .246 在线 AUN 插件版本均为 1.0.118",
+    "focused": {
+      "tests": 261,
+      "pass": 261,
+      "fail": 0,
+      "skipped": 0
+    },
+    "fullTest": {
+      "tests": 4316,
+      "pass": 4262,
+      "fail": 0,
+      "skipped": 54,
+      "skipReason": "平台及既有条件，以及一项受托管会话临时目录限制的跨文件系统测试"
+    },
+    "buildPackages": "通过",
+    "preflight": "通过，含 npm pack --dry-run",
+    "candidateInstall": "隔离安装并加载成功，逐一核对 65 个包文件及插件清单、编译入口和配置 schema",
+    "host246": {
+      "hostname": "DESKTOP-HANKUMD",
+      "mode": "隔离安装",
+      "candidate": "普通消息和带编号消息的真实 AUN 加密回包通过。豆包桌面模型真实返回裸网址，插件将其转成完整 Markdown 链接并加密送达",
+      "registry": "安装已校验的 npmjs 归档后，普通消息和带编号消息的真实 AUN 加密回包复测通过"
+    },
+    "registryTarball": "npmjs 归档字节与在 .246 验收的候选一致，SHA-512、SHA-1 和 SHA-256 均已核对",
+    "diffCheck": "通过"
+  },
+  "limitations": [
+    "本次验收覆盖真实协议收发，未实点 ACP-APP 手机界面",
+    ".246 使用隔离安装验收，在线插件未升级",
+    "群聊手机点击修复提交 c2718fd9 晚于本版构建，未进入本版归档"
+  ],
+  "publishResult": "npmjs latest 已指向 1.0.119，按版本隔离安装及 .246 加密协议复测通过",
+  "releaseTag": "agent-bridge-auncore@1.0.119"
+}
