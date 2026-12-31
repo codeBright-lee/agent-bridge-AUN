@@ -25,6 +25,7 @@ async function main() {
   const adapters = [['doubao', 'DoubaoCdpClient', 'Doubao.exe'], ['workbuddy', 'WorkbuddyCdpClient', 'WorkBuddy.exe'], ['dsh', 'DshCdpClient', 'DeepSeek Harness.exe'], ['zcode', 'ZcodeCdpClient', 'ZCode.exe'], ['chatgpt', 'ChatgptCdpClient', 'ChatGPT.exe'], ['qwenwork', 'QwenCdpClient', 'QwenWorkCN.exe']];
   try {
     for (const [id, name, executableName] of adapters) {
+      try {
       const installed = listed.find(item => item.id === id);
       if (!installed) { report.plugins.push({ id, skipped: '未安装' }); continue; }
       const health = await api(`/api/plugins/${id}/health`), config = await api(`/api/plugins/${id}/config`);
@@ -55,6 +56,7 @@ async function main() {
         assert.equal((await api(`/api/plugins/${id}/health`)).status, 'ready');
         report.plugins.push({ id, version: installed.version, port, reconnects: connections - 1, originalProcessHash: createHash('sha256').update(original).digest('hex'), ok: true });
       } finally { controller.abort(); }
+      } catch (error) { report.plugins.push({ id, ok: false, error: error.stack }); }
       await fs.writeFile(output, JSON.stringify(report, null, 2));
     }
     report.ok = report.plugins.every(item => item.ok || item.skipped);
