@@ -13,17 +13,24 @@ function sleep(ms: number): Promise<void> { return new Promise((resolve) => setT
 import { isInteractionResponse, type AgentInteraction, type AgentInteractionResponse } from "../../agent-interaction";
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
-type WorkbuddyInteraction = { native?: { id: string; category: string; options: Array<{ optionId: string; kind: string }> }; prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
+type WorkbuddyInteraction = { native?: { id: string; category: string; options: Array<{ optionId: string; kind: string }> }; creditApproval?: { id: string; toolKind: string }; prompt: string; options: string[]; messageId?: string; continuationMessageId?: string; initialText?: string; sessionId?: string; snapshot?: AgentInteraction; taskBound?: boolean };
 type PreparationRequest = Pick<AgentRequest, "signal" | "onMessage">;
 type PreparationRecovery = { stage: string; attempts: number; request?: PreparationRequest };
-const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button[class*="_optionItem_"],button[class*="conversation-"][class*="__option"],[class*="_questionFloating_"] [role="button"]:has([data-opt-key])';
-const interactionRootSelector = '[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval,[class*="_questionFloating_"]';
+const creditApprovalSelector = '.conversation-high-credit-approval';
+const interactionRootSelector = `[role="dialog"],.pending-sandbox-panel,${creditApprovalSelector},[class*="_questionFloating_"]`;
+const interactionOptionSelector = `.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button[class*="_optionItem_"],${creditApprovalSelector} button.conversation-high-credit-approval__option,button[class*="conversation-"][class*="__option"],[class*="_questionFloating_"] [role="button"]:has([data-opt-key])`;
+const interactionNodesScript = `(() => {
+  const nodes = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})];
+  const root = nodes[0]?.closest(${JSON.stringify(interactionRootSelector)});
+  return root ? nodes.filter(node => node.closest(${JSON.stringify(interactionRootSelector)}) === root) : nodes;
+})()`;
 const interactionSnapshotScript = `(nodes => {
   if (!nodes.length) return null;
   const root = nodes[0].closest(${JSON.stringify(interactionRootSelector)}) || nodes[0].parentElement;
   const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean);
   const sandbox = root?.matches?.('.pending-sandbox-panel');
   let native;
+  let creditApproval;
   if (sandbox) {
     const key = Object.keys(root).find(key => key.startsWith('__reactFiber'));
     for (let fiber = root[key]; fiber; fiber = fiber.return) {
@@ -36,13 +43,26 @@ const interactionSnapshotScript = `(nodes => {
     }
     if (!native) throw new Error('WorkBuddy 沙箱缺少原生交互标识，未按普通正文完成');
   }
+  if (root?.matches?.(${JSON.stringify(creditApprovalSelector)})) {
+    const key = Object.keys(root).find(key => key.startsWith('__reactFiber'));
+    for (let fiber = root[key]; fiber; fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (typeof props?.pendingId !== 'string' || !props.pendingId || typeof props.toolKind !== 'string') continue;
+      creditApproval = { id: props.pendingId, toolKind: props.toolKind };
+      break;
+    }
+  }
   let prompt = sandbox ? root.querySelector('[class*="_header_"]')?.innerText?.trim() || ''
     : root?.matches?.('[class*="_questionFloating_"]') ? root.querySelector('[class*="_title_"]')?.innerText?.trim() || '' : root?.innerText?.trim() || '';
   if (!sandbox) for (const option of rawOptions) prompt = prompt.replace(option, '');
   return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()),
     messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined,
-    initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '', ...(native ? { native } : {}) };
+    initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '',
+    ...(native ? { native } : {}), ...(creditApproval ? { creditApproval } : {}) };
 })`;
+function interactionIdentity(value: WorkbuddyInteraction): unknown[] {
+  return [value.messageId, value.prompt, value.options, value.native, value.creditApproval];
+}
 export const WORKBUDDY_MAX_WAIT_MS = 20 * 60 * 1000;
 class WorkbuddyCdpTransportError extends Error {}
 class WorkbuddyConversationStateUnknownError extends Error {}
@@ -84,7 +104,7 @@ export interface WorkbuddyClient {
   createCollaborationTask?(name?: string, request?: PreparationRequest): Promise<string>;
   claimDailyPoints?(): Promise<{ clicked: string[]; skipped: number }>;
 }
-export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection; windowsExecutable?: DesktopCdpOptions["windowsExecutable"]; }
+export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; autoApproveAudioTranscription?: boolean; fetchImpl?: typeof fetch; createCdp?: (options: DesktopCdpOptions) => DesktopCdpConnection; windowsExecutable?: DesktopCdpOptions["windowsExecutable"]; }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
 const taskMessageSelector = '.cr-agent[data-message-id],.cr-self-message[data-user-message-id]';
@@ -98,13 +118,15 @@ const editorTextFunction = `(editor => {
 const generatingReplyScript = `Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]') || [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.matches?.('.cr-message-list-viewport') && !item.closest?.('.cr-message-list__hydration-skeleton-content')))`;
 // 原生当前会话可能尚未渲染在侧栏，旧版没有公开属性时才回退 DOM。
 const currentConversationIdScript = `(() => { const conversations = globalThis.wb?.conversations; if (conversations && 'currentId' in conversations) return conversations.currentId || null; return [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || null; })()`;
-const conversationStateFunction = `(id => {
+const conversationStateFunction = `((id, waitingForReply) => {
     const selected = ${currentConversationIdScript};
     const editor = document.querySelector(${JSON.stringify(editorSelector)});
-    if (!editor) return 'unknown';
-    const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
+    // 待确认时 WorkBuddy 可隐藏输入框，确认卡仍挂在同一个原生会话的输入区。
+    const anchor = editor || (waitingForReply && id !== null ? document.querySelector('.conversation-input-area') : null);
+    if (!anchor) return 'unknown';
+    const key = Object.keys(anchor).find(key => key.startsWith('__reactFiber'));
     // DOM 上保留的 Fiber 可能属于上次渲染；沿当前树核验输入框，避免把旧首页属性当成新任务。
-    let root = editor[key];
+    let root = anchor[key];
     while (root?.return) root = root.return;
     if (root?.stateNode?.current) {
       const stack = [{ fiber: root.stateNode.current, viewId: undefined }];
@@ -113,8 +135,8 @@ const conversationStateFunction = `(id => {
         const { fiber, viewId: parentViewId } = stack.pop();
         const props = fiber.memoizedProps;
         const viewId = props && typeof props === 'object' && 'viewConversationId' in props ? props.viewConversationId || null : parentViewId;
-        if (fiber.stateNode === editor) {
-          if (viewId === undefined) return selected ? selected === id ? 'match' : 'mismatch' : id === null ? 'match' : 'unknown';
+        if (fiber.stateNode === anchor) {
+          if (viewId === undefined) return !editor ? 'unknown' : selected ? selected === id ? 'match' : 'mismatch' : id === null ? 'match' : 'unknown';
           if (viewId !== selected) return 'unknown';
           return viewId === id ? 'match' : 'mismatch';
         }
@@ -123,7 +145,7 @@ const conversationStateFunction = `(id => {
       }
       return 'unknown';
     }
-    for (let fiber = editor[key]; fiber; fiber = fiber.return) {
+    for (let fiber = anchor[key]; fiber; fiber = fiber.return) {
       if (fiber.memoizedProps && 'viewConversationId' in fiber.memoizedProps) {
         const viewId = fiber.memoizedProps.viewConversationId || null;
         if (viewId !== selected) return 'unknown';
@@ -132,6 +154,7 @@ const conversationStateFunction = `(id => {
       }
     }
     // 旧版界面没有输入组件会话属性，沿用侧栏校验。
+    if (!editor) return 'unknown';
     if (!selected) return id === null ? 'match' : 'unknown';
     return selected === id ? 'match' : 'mismatch';
   })`;
@@ -157,9 +180,9 @@ export const chineseLocaleScript = `(() => {
 export class WorkbuddyCdpClient implements WorkbuddyClient {
   private layoutProfile?: LayoutProfile;
   private get layoutConversationStateFunction(): string { return conversationStateFunction.replaceAll(JSON.stringify(editorSelector), JSON.stringify(this.layoutEditorSelector)); }
-  private get layoutConversationFunction(): string { return `(id => ${this.layoutConversationStateFunction}(id) === 'match')`; }
-  private layoutConversationMatches(id: string | null): string { return `${this.layoutConversationFunction}(${JSON.stringify(id)})`; }
-  private layoutConversationState(id: string | null): string { return `${this.layoutConversationStateFunction}(${JSON.stringify(id)})`; }
+  private get layoutConversationFunction(): string { return `((id, waitingForReply) => ${this.layoutConversationStateFunction}(id, waitingForReply) === 'match')`; }
+  private layoutConversationMatches(id: string | null, waitingForReply = false): string { return `${this.layoutConversationFunction}(${JSON.stringify(id)}, ${waitingForReply})`; }
+  private layoutConversationState(id: string | null, waitingForReply = false): string { return `${this.layoutConversationStateFunction}(${JSON.stringify(id)}, ${waitingForReply})`; }
   setLayoutProfile(profile?: LayoutProfile): void {
     if (profile && profile.identity.pluginId !== "workbuddy") throw new Error("不能将其他插件布局应用到 WorkBuddy");
     this.layoutProfile = profile ? structuredClone(profile) : undefined;
@@ -254,6 +277,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   private pendingInteractionCleanup?: string[];
   private recentlyCreatedConversationId?: string;
   private replyDeadline?: number;
+  private readonly autoApproveAudioTranscription: boolean;
   private collaboration?: WorkbuddyCollaborationTools;
   private collaborationCallbacks?: WorkbuddyCollaborationCallbacks;
   private readonly transport?: DesktopCdpConnection;
@@ -261,6 +285,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   private initialization?: Promise<void>;
   private port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch;
   constructor(options: WorkbuddyCdpOptions = {}) {
+    this.autoApproveAudioTranscription = options.autoApproveAudioTranscription !== false;
     this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229");
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -582,7 +607,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       this.recentlyCreatedConversationId = undefined;
       let conversationMatches = expectedConversationId === undefined ? "true" : this.layoutConversationMatches(expectedConversationId);
       if (expectedBlankTaskToken) conversationMatches = `(${conversationMatches}) && globalThis.__agentBridgeWorkbuddyBlankTask?.token === ${JSON.stringify(expectedBlankTaskToken)} && globalThis.__agentBridgeWorkbuddyBlankTask.editor === document.querySelector(${JSON.stringify(this.layoutEditorSelector)})`;
-      if (typeof expectedConversationId === "string") await this.waitForConversation(expectedConversationId, "WorkBuddy 原会话页面未恢复，暂时无法确认会话");
+      if (typeof expectedConversationId === "string") await this.waitForConversation(expectedConversationId, "WorkBuddy 原会话页面未恢复，暂时无法确认会话", true);
       else if (expectedConversationId === null && !await this.evaluate(conversationMatches)) throw new Error("WorkBuddy 桌面任务与预期会话不符，未输入消息或确认选项");
       if (!this.pendingInteraction && request.sessionId && !newTask && !expert) {
         const interaction = await this.readInteraction(expectedConversationId);
@@ -592,7 +617,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         if (this.pendingInteraction.taskBound) throw new Error("WorkBuddy 原任务正在等待结构化确认，普通正文不能代替确认");
         if (this.pendingInteraction.sessionId && this.pendingInteraction.sessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
         stage = "继续 WorkBuddy 待确认的任务";
-        return await this.continueInteraction(text, timeoutMs, request.onMessage, request.signal, expectedConversationId);
+        return await this.continueInteraction(text, timeoutMs, request.onMessage, request.signal, expectedConversationId, this.pendingInteraction);
       }
       if (expert) {
         const assignedId = await this.selectExpert(expert, expectedConversationId);
@@ -688,7 +713,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
               if (!id) return state.candidate ? null : false;
               if (state.existingIds.includes(id) || state.candidate && state.candidate !== id) return null;
               state.candidate = id;
-              return ${this.layoutConversationFunction}(id) ? id : false;
+              return ${this.layoutConversationFunction}(id, true) ? id : false;
             })()`);
             if (observed !== false) { assignedId = observed; break; }
             await sleep(Math.max(1, Math.min(200, deadline - Date.now())));
@@ -737,12 +762,36 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const index = snapshot.options.findIndex(option => option.optionId === response.optionId);
     if (index < 0) throw new Error("WorkBuddy 原生选项不存在，未确认");
     signal?.throwIfAborted();
-    if (await this.conversationState(snapshot.sessionId) !== "match") throw new Error("WorkBuddy 桌面会话变化，未确认");
+    if (await this.conversationState(snapshot.sessionId, true) !== "match") throw new Error("WorkBuddy 桌面会话变化，未确认");
     const current = await this.readInteraction(snapshot.sessionId);
-    if (!current || current.prompt !== pending.prompt || current.messageId !== pending.messageId || JSON.stringify(current.options) !== JSON.stringify(pending.options) || JSON.stringify(current.native) !== JSON.stringify(pending.native)) throw new Error("WorkBuddy 待确认选项已变化或过期，未确认");
+    if (!current || JSON.stringify(interactionIdentity(current)) !== JSON.stringify(interactionIdentity(pending))) throw new Error("WorkBuddy 待确认选项已变化或过期，未确认");
     // 点击前消费凭证；传输故障只读取原任务，不能再次消费积分。
     delete pending.snapshot;
     return this.continueInteraction(String(index + 1), WORKBUDDY_MAX_WAIT_MS, onMessage, signal, snapshot.sessionId, pending);
+  }
+  private async clickInteraction(index: number, expectedConversationId: string | null | undefined, expectedInteraction: WorkbuddyInteraction, signal?: AbortSignal): Promise<boolean> {
+    signal?.throwIfAborted();
+    const conversationMatches = expectedConversationId === undefined ? "true" : this.layoutConversationMatches(expectedConversationId, true);
+    return await this.evaluate(`(async () => {
+      if (!(${conversationMatches})) return false;
+      const options = ${interactionNodesScript};
+      const current = ${interactionSnapshotScript}(options);
+      if (!current || JSON.stringify([current.messageId, current.prompt, current.options, current.native, current.creditApproval]) !== ${JSON.stringify(JSON.stringify(interactionIdentity(expectedInteraction)))}) return false;
+      const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false;
+      const floating = option.closest('[class*="_questionFloating_"]');
+      const submit = floating?.matches?.('[class*="_questionFloating_"]') ? floating.querySelector('button[aria-label="发送"]') : undefined;
+      const title = submit && floating.querySelector('[class*="_title_"]')?.innerText?.trim();
+      if (floating?.matches?.('[class*="_questionFloating_"]') && (!submit || submit.disabled || floating.querySelector('[class*="_pageInfo_"]')?.textContent?.trim() !== '1/1')) return false;
+      option.click();
+      if (submit) {
+        // 新版浮层先选择再发送；等 React 更新后核对选中项，不能提交默认答案。
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (!floating.isConnected || !String(option.className).includes('_selected_') || submit.disabled || submit.getAttribute('aria-disabled') === 'true'
+          || floating.querySelector('[class*="_title_"]')?.innerText?.trim() !== title) return false;
+        submit.click();
+      }
+      return true;
+    })()`, undefined, false) === true;
   }
   private async continueInteraction(answer: string, timeoutMs: number, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, expectedInteraction?: WorkbuddyInteraction): Promise<AgentResponse> {
     const interaction = this.pendingInteraction!;
@@ -751,30 +800,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const temporaryPaths = this.pendingInteractionCleanup;
     const before = JSON.parse(String(await this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => element.getAttribute('data-message-id'))) `))) as unknown;
     const beforeIds = new Set((Array.isArray(before) ? before : []).filter((id): id is string => typeof id === "string"));
-    const conversationMatches = expectedConversationId === undefined ? "true" : this.layoutConversationMatches(expectedConversationId);
     let submissionError: WorkbuddyCdpTransportError | undefined;
     try {
-      signal?.throwIfAborted();
-      if (!await this.evaluate(`(async () => {
-        if (!(${conversationMatches})) return false;
-        const options = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})];
-        ${expectedInteraction ? `const current = ${interactionSnapshotScript}(options);
-        if (!current || current.messageId !== ${JSON.stringify(expectedInteraction.messageId)} || current.prompt !== ${JSON.stringify(expectedInteraction.prompt)} || JSON.stringify(current.options) !== ${JSON.stringify(JSON.stringify(expectedInteraction.options))} || JSON.stringify(current.native) !== ${JSON.stringify(JSON.stringify(expectedInteraction.native))}) return false;` : ""}
-        const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false;
-        const floating = option.closest('[class*="_questionFloating_"]');
-        const submit = floating?.matches?.('[class*="_questionFloating_"]') ? floating.querySelector('button[aria-label="发送"]') : undefined;
-        const title = submit && floating.querySelector('[class*="_title_"]')?.innerText?.trim();
-        if (floating?.matches?.('[class*="_questionFloating_"]') && (!submit || submit.disabled || floating.querySelector('[class*="_pageInfo_"]')?.textContent?.trim() !== '1/1')) return false;
-        option.click();
-        if (submit) {
-          // 新版浮层先选择再发送；等 React 更新后核对选中项，不能提交默认答案。
-          await new Promise(resolve => requestAnimationFrame(resolve));
-          if (!floating.isConnected || !String(option.className).includes('_selected_') || submit.disabled || submit.getAttribute('aria-disabled') === 'true'
-            || floating.querySelector('[class*="_title_"]')?.innerText?.trim() !== title) return false;
-          submit.click();
-        }
-        return true;
-      })()`)) throw new Error("WorkBuddy 选择项不可用或桌面会话已切换，未确认选项");
+      if (!await this.clickInteraction(index, expectedConversationId, expectedInteraction ?? interaction, signal)) throw new Error("WorkBuddy 选择项不可用或桌面会话已切换，未确认选项");
     } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
     this.pendingInteraction = undefined;
     let failure: unknown;
@@ -828,7 +856,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
               this.close();
               await this.connect(undefined, this.transport ? true : undefined);
               if (!originalConversationId) throw new Error("重连后无法确认原任务（原会话 未知）；未切换任务");
-              if (await this.conversationState(originalConversationId) === "mismatch") throw new Error("重连后桌面会话与原任务不一致；未切换任务");
+              if (await this.conversationState(originalConversationId, true) === "mismatch") throw new Error("重连后桌面会话与原任务不一致；未切换任务");
               recovered = true;
               break;
             } catch (failure) {
@@ -849,6 +877,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const stablePolls = new Map<string, number>();
     let forwarded = "";
     let progressSignature = "";
+    const autoAttempts = new Map<string, "manual" | "submitted">();
+    const approvalNotices: string[] = [];
     try {
       while (Date.now() < (signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline)) {
         this.replyDeadline = signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline;
@@ -859,7 +889,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           stablePolls.clear();
         }
         if (originalConversationId) {
-          const state = await read(() => this.conversationState(originalConversationId!));
+          const state = await read(() => this.conversationState(originalConversationId!, true));
           if (state === "mismatch") throw conversationChangedError();
           if (state === "unknown") {
             conversationStateUnknown = true;
@@ -867,7 +897,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           }
           conversationStateUnknown = false;
         }
-        if (!submissionConfirmed && !await read(() => this.evaluate(`${editorTextFunction}(document.querySelector(${JSON.stringify(this.layoutEditorSelector)})) === ''`))) continue;
+        if (!submissionConfirmed && !await read(() => this.evaluate(`(() => {
+          const editor = document.querySelector(${JSON.stringify(this.layoutEditorSelector)});
+          return ${editorTextFunction}(editor) === '' || !editor && Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)}));
+        })()`))) continue;
         let current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(submittedText === undefined ? '.cr-agent[data-message-id]' : taskMessageSelector)})].map(element => {
           const conversationId = ${currentConversationIdScript};
           const content = element.querySelector('[data-assistant-content]');
@@ -951,20 +984,45 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           forwarded = reply;
         }
         if (interaction) {
+          const approval = interaction.creditApproval;
+          if (approval && autoAttempts.get(approval.id) === "submitted") continue;
+          if (approval?.toolKind === "audioTranscribe" && originalConversationId && this.autoApproveAudioTranscription && !signal?.aborted
+            && !autoAttempts.has(approval.id) && /^(本次会话始终允许|Always allow this session)$/.test(interactionText(interaction.options[1] ?? ""))) {
+            let notice: string | undefined;
+            try {
+              const clicked = await this.clickInteraction(1, originalConversationId, interaction, signal);
+              autoAttempts.set(approval.id, clicked ? "submitted" : "manual");
+              if (clicked) notice = `WorkBuddy 已按默认策略选择 2「${interaction.options[1]}」。`;
+            }
+            catch (error) {
+              if (!(error instanceof WorkbuddyCdpTransportError)) throw error;
+              // 点击回执丢失时只恢复读取，禁止自动重试原选择。
+              autoAttempts.set(approval.id, "submitted");
+              initialReadError = error;
+              notice = "WorkBuddy 自动选择第 2 项时连接中断，尚未取得回执，正在核对原任务。";
+            }
+            if (notice) {
+              const text = `${formatInteraction(interaction)}\n\n${notice}`;
+              if (onMessage) await onMessage(text);
+              else approvalNotices.push(text);
+            }
+            // 重新读取会话和弹窗。选项不可用时，下次按当前快照透传手动确认。
+            continue;
+          }
           const latest = candidates.at(-1) ?? current.at(-1);
           this.pendingInteraction = { ...interaction, continuationMessageId: interaction.messageId ?? latest?.id ?? undefined,
             initialText: interaction.messageId ? interaction.initialText ?? latest?.text ?? "" : latest?.text ?? "", sessionId, ...(taskBound ? { taskBound: true } : {}) };
           const nativeSessionId = originalConversationId;
           let snapshot: AgentInteraction | undefined;
           if (nativeSessionId && interaction.options.length <= 32) {
-            const revision = createHash("sha256").update(JSON.stringify([nativeSessionId, interaction.messageId, interaction.prompt, interaction.options, interaction.native])).digest("hex");
+            const revision = createHash("sha256").update(JSON.stringify([nativeSessionId, ...interactionIdentity(interaction)])).digest("hex");
             snapshot = { interactionId: randomUUID(), revision, sessionId: nativeSessionId, prompt: interaction.prompt, options: interaction.options.map((label, index) => {
               const kind = interaction.native?.options[index]?.kind;
               return { optionId: `${revision}:${index}`, label, ...(kind === "allow_once" || kind === "reject_once" ? { kind } : {}) };
             }) };
             this.pendingInteraction.snapshot = snapshot;
           }
-          return { text: [reply, formatInteraction(this.pendingInteraction)].filter(Boolean).join("\n\n"), ...(snapshot ? { interaction: snapshot } : {}) };
+          return { text: [...approvalNotices, reply, formatInteraction(this.pendingInteraction)].filter(Boolean).join("\n\n"), ...(snapshot ? { interaction: snapshot } : {}) };
         }
         const latest = candidates.at(-1);
         const completed = candidates.filter((item) => item.finished || Boolean(item.stopped && (stablePolls.get(item.id!) ?? 0) >= 2));
@@ -981,8 +1039,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             if (error instanceof AgentOperationError) throw error;
             throw new AgentOperationError("WORKBUDDY_ARTIFACT_READ_FAILED", "读取 WorkBuddy 已完成任务的产物（尚未上传 AUN FS）", error);
           }
-          if (attachments.length) return { text: reply ?? "", attachments, ...(usage ? { usage } : {}) };
-          if (reply || forwarded) return { text: reply, ...(usage ? { usage } : {}) };
+          const text = [...approvalNotices, reply].filter(Boolean).join("\n\n");
+          if (attachments.length) return { text, attachments, ...(usage ? { usage } : {}) };
+          if (reply || forwarded) return { text, ...(usage ? { usage } : {}) };
           if (signal?.aborted && latest.finished) throw new AgentOperationError("WORKBUDDY_REQUEST_CANCELLED", "等待 WorkBuddy 取消后的任务结束", new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件"));
         }
       }
@@ -992,23 +1051,23 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     }
   }
   private async readInteraction(expectedConversationId?: string | null): Promise<WorkbuddyInteraction | undefined> {
-    const conversationState = expectedConversationId === undefined ? "'match'" : this.layoutConversationState(expectedConversationId);
-    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify(${interactionSnapshotScript}([...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})])); })()`);
+    const conversationState = expectedConversationId === undefined ? "'match'" : this.layoutConversationState(expectedConversationId, true);
+    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify(${interactionSnapshotScript}(${interactionNodesScript})); })()`);
     if (raw === false) throw conversationChangedError();
     if (raw === '__WORKBUDDY_STATE_UNKNOWN__') throw new WorkbuddyConversationStateUnknownError('WorkBuddy 会话状态暂时未知，等待页面恢复');
     if (!raw || raw === "null" || raw === "undefined") return undefined;
     const value = JSON.parse(String(raw)) as Partial<WorkbuddyInteraction>;
     if (!Array.isArray(value.options) || value.options.length === 0 || value.options.some((option) => typeof option !== "string" || !option.trim())) return undefined;
-    return { prompt: typeof value.prompt === "string" ? value.prompt : "请选择：", options: value.options, ...(value.native ? { native: value.native } : {}), ...(typeof value.messageId === "string" ? { messageId: value.messageId } : {}), ...(typeof value.initialText === "string" ? { initialText: value.initialText } : {}) };
+    return { prompt: typeof value.prompt === "string" ? value.prompt : "请选择：", options: value.options, ...(value.native ? { native: value.native } : {}), ...(value.creditApproval ? { creditApproval: value.creditApproval } : {}), ...(typeof value.messageId === "string" ? { messageId: value.messageId } : {}), ...(typeof value.initialText === "string" ? { initialText: value.initialText } : {}) };
   }
-  private async conversationState(expectedConversationId: string | null): Promise<"match" | "mismatch" | "unknown"> {
-    const value = await this.evaluate(this.layoutConversationState(expectedConversationId));
+  private async conversationState(expectedConversationId: string | null, waitingForReply = false): Promise<"match" | "mismatch" | "unknown"> {
+    const value = await this.evaluate(this.layoutConversationState(expectedConversationId, waitingForReply));
     return value === "match" || value === "mismatch" ? value : "unknown";
   }
-  private async waitForConversation(expectedConversationId: string, message: string): Promise<void> {
+  private async waitForConversation(expectedConversationId: string, message: string, waitingForReply = false): Promise<void> {
     const deadline = Date.now() + this.timeoutMs;
     while (Date.now() < deadline) {
-      const state = await this.conversationState(expectedConversationId);
+      const state = await this.conversationState(expectedConversationId, waitingForReply);
       if (state === "match") return;
       if (state === "mismatch") throw conversationChangedError();
       await sleep(200);

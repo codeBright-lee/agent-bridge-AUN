@@ -106,12 +106,12 @@ export class WorkbuddyPlugin {
         const bindingId = this.abilityBindings.get(value.sessionId);
         if (!bindingId || !this.client?.respondInteraction || this.client.pendingInteractionSessionId?.() !== bindingId) throw new Error("原任务待确认状态未知或已失效，未发送消息");
         const owner = this.interactionOwners.get(value.sessionId);
-        if (!owner || owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid || owner.interactionId !== value.interactionId) throw new Error("确认不属于原任务的认证调用者");
+        if (!owner?.taskBound || owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid || owner.interactionId !== value.interactionId) throw new Error("确认不属于原任务的认证调用者");
         if (!this.client.connected()) await this.client.connect(context.signal, true);
         context.signal.throwIfAborted();
         this.interactionOwners.delete(value.sessionId);
         const response = await this.client.respondInteraction(value, bindingId, context.onMessage, context.signal);
-        if (response.interaction) this.interactionOwners.set(value.sessionId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
+        if (response.interaction) this.interactionOwners.set(value.sessionId, { ...owner, interactionId: response.interaction.interactionId });
         const task = createTaskAbility(async () => response, false, true);
         return { ...await task.handler({ task: "原任务确认" }, context) as object, sessionId: value.sessionId };
       });
@@ -145,7 +145,7 @@ export class WorkbuddyPlugin {
   private desktopSessionValid = true;
   private readonly knownSessions = new Set<string>();
   private readonly abilityBindings = new Map<string, string>();
-  private readonly interactionOwners = new Map<string, { providerAid: string; callerAid?: string; interactionId: string }>();
+  private readonly interactionOwners = new Map<string, { providerAid: string; callerAid?: string; interactionId: string; taskBound: boolean }>();
   private pendingAbilityTask?: { sessionId: string; bindingId: string; token: string };
   private sessionDataDir?: string;
   private sessionWrites: Promise<void> = Promise.resolve();
@@ -238,6 +238,7 @@ export class WorkbuddyPlugin {
     }
     this.activeCdpPort = port;
     this.client = this.options.client ?? new WorkbuddyCdpClient({ port, createCdp: context.desktop?.createCdp,
+      autoApproveAudioTranscription: config.autoApproveAudioTranscription !== false,
       windowsExecutable: () => findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath),
     });
     try { await this.connectOrStart(config, context.logger, port, context.dataDir, preferredPort, context.desktopStartup === "connect-only"); }
@@ -446,7 +447,7 @@ export class WorkbuddyPlugin {
     const preparation = { signal: context.signal };
     const state = await client.historyAvailability(preparation);
     const ownInteraction = bindingId && client.pendingInteractionSessionId?.() === bindingId;
-    if (state.generating || state.waiting && !ownInteraction || client.pendingInteractionSessionId?.() && !ownInteraction) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未切换或发送任务");
+    if (state.generating && !state.waiting || (state.waiting || client.pendingInteractionSessionId?.()) && !ownInteraction) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未切换或发送任务");
     if (state.conversationId !== await client.conversationId(preparation)) throw new Error("WorkBuddy 当前任务身份变化，未切换或发送任务");
     return client;
   }
@@ -466,6 +467,13 @@ export class WorkbuddyPlugin {
 
   private async selectAbilityTask(sessionId: string | undefined, context: PluginAbilityInvocation): Promise<{ sessionId: string; title: string }> {
     await this.releaseStaleAbilityTask();
+    const pendingBinding = sessionId && this.abilityBindings.get(sessionId);
+    if (sessionId && pendingBinding && this.client?.pendingInteractionSessionId?.() === pendingBinding) {
+      this.requireTextInteractionOwner(sessionId, context);
+      const client = await this.abilityTaskState(context, pendingBinding);
+      if (await client.conversationId!({ signal: context.signal }) !== sessionId) throw new Error("WorkBuddy 原会话已切换，未确认选项");
+      return { sessionId, title: "WorkBuddy 待确认任务" };
+    }
     const client = await this.abilityTaskState(context);
     context.signal.throwIfAborted();
     if (this.pendingAbilityTask) throw new Error("WorkBuddy 当前空白任务已绑定，请先完成该任务首条消息");
@@ -502,6 +510,11 @@ export class WorkbuddyPlugin {
     return { sessionId: handle, title: "WorkBuddy 临时空白任务（尚未分配原生 ID）" };
   }
 
+  private requireTextInteractionOwner(sessionId: string, context: PluginAbilityInvocation): void {
+    const owner = this.interactionOwners.get(sessionId);
+    if (owner?.taskBound || owner && (owner.providerAid !== context.providerAid || owner.callerAid !== context.callerAid)) throw new Error("WorkBuddy 待确认操作须由原任务调用者按原方式选择");
+  }
+
   private async runAbilityTask(request: AgentRequest, selectedId: string | undefined, context: PluginAbilityInvocation): Promise<AgentResponse & { sessionId: string }> {
     const execution = context.aunExecution ?? request.aunExecution;
     this.requireNativeCollaborationSupport({ ...request, aunExecution: execution });
@@ -516,6 +529,7 @@ export class WorkbuddyPlugin {
     const pending = this.pendingAbilityTask;
     const bindingId = pending?.sessionId === selectedId ? pending.bindingId : this.abilityBindings.get(selectedId);
     if (!bindingId) throw new Error("WorkBuddy 任务绑定已失效，未发送消息");
+    if (this.client?.pendingInteractionSessionId?.() === bindingId) this.requireTextInteractionOwner(selectedId, context);
     const client = await this.abilityTaskState(context, bindingId);
     let expectedNativeId: string | undefined;
     if (pending?.sessionId === selectedId) {
@@ -537,7 +551,8 @@ export class WorkbuddyPlugin {
       if (!nativeId || expectedNativeId && nativeId !== expectedNativeId || response.sessionId && response.sessionId !== nativeId) throw new Error("WorkBuddy 回复后任务身份变化，未接受其他任务结果");
       await this.synchronizeSession();
       this.abilityBindings.set(nativeId, bindingId);
-      if (response.interaction && request.interactionMode === "task-bound") this.interactionOwners.set(nativeId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId });
+      if (response.interaction) this.interactionOwners.set(nativeId, { providerAid: context.providerAid, callerAid: context.callerAid, interactionId: response.interaction.interactionId, taskBound: request.interactionMode === "task-bound" });
+      else if (this.client?.pendingInteractionSessionId?.() !== bindingId) this.interactionOwners.delete(nativeId);
       if (pending?.sessionId === selectedId) this.pendingAbilityTask = undefined;
       return { ...response, sessionId: nativeId };
     } catch (error) { this.desktopSessionValid = false; throw error; }

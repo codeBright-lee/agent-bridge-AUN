@@ -25,6 +25,14 @@ Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/workbuddy/start" -Method Post -Ti
 
 CDP 模式下，桌面进程存在但连接断开时，插件在空闲期间尝试重连，端口连接失败则清理旧实例并以 CDP 模式启动；桌面进程不存在时保持离线，直到收到新任务。
 
+### 任务确认
+
+WorkBuddy 等待确认时，AUN 原话题会收到提示、积分说明和选项。支持结构化交互的客户端可在确认卡中选择，普通对话可在原话题回复选项编号或完整选项文字。
+
+`autoApproveAudioTranscription` 默认开启。音频文件转文字出现积分确认，且第 2 项为「本次会话始终允许」时，插件会选择第 2 项，把原提示和所选项回传给 AUN，然后继续原任务。图片、视频和沙箱等其他确认仍由用户选择。
+
+要逐次确认音频转文字，在 ABWeb 的 WorkBuddy 插件配置中将 `autoApproveAudioTranscription` 设为 `false`。该设置适用于此后的确认，应用后，已在 WorkBuddy 中选择「本次会话始终允许」的任务可能继续使用该会话已有的授权。
+
 将本目录作为本地插件安装，或发布后安装 `agent-bridge-workbuddy`；在 AUN 通道配置中把 `agent_plugin` 设为 `workbuddy`。插件串行处理消息。需要 AUN `/new` 时，安装包含该会话能力的最新 WorkBuddy 插件，并将 `transport` 固定为 `cdp`；通用会话层解析命令，插件通过 CDP 创建并核验真实桌面任务。CLI 模式及检测到 CLI 的 `auto` 模式不支持 `/new`，也不接受带会话标识的请求。
 
 CDP 新建、恢复和发送任务均不因输入框已有内容而拒绝；发送时替换已有正文，未发送草稿可能丢失。技能与附件标签不计入正文，生成中、待确认、会话身份和发送正文一致性检查继续生效。

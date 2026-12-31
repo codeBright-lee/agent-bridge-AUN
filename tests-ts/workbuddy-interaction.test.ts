@@ -206,6 +206,75 @@ function sandboxFixture() {
   return { client, native, clicks, root };
 }
 
+for (const mode of ["默认", "关闭", "其他工具", "选项失效"] as const) test(`WorkBuddy 隐藏输入框的积分确认：${mode}`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const client = new WorkbuddyCdpClient({ ...(mode === "关闭" ? { autoApproveAudioTranscription: false } : {}) }) as any;
+  const task = "把音频文件转成文字";
+  const prompt = `确认开始${mode === "其他工具" ? "生成视频" : "音频文件转文字"}？ 产生积分消耗\n当前模型将消耗额外积分，约 0.6 积分/分钟。`;
+  const labels = ["确认", "本次会话始终允许", "拒绝"];
+  const native = { pendingId: "credit-one", toolKind: mode === "其他工具" ? "videoGen" : "audioTranscribe" };
+  const inputArea = { __reactFiberTest: { memoizedProps: { viewConversationId: "native-task" } } };
+  const root = {
+    __reactFiberTest: { return: { memoizedProps: native } },
+    innerText: `${prompt}\n${labels.map((label, index) => `${index + 1}\n${label}`).join("\n")}`,
+    matches: (selector: string) => selector === ".conversation-high-credit-approval",
+  };
+  const clicks: number[] = [];
+  const notices: string[] = [];
+  let visible = true;
+  const options = labels.map((label, index) => ({
+    innerText: `${index + 1}\n${label}`,
+    disabled: mode === "选项失效" && index === 1,
+    getAttribute: () => null,
+    closest: (selector: string) => selector.includes('[role="dialog"]') ? root : null,
+    click: () => { clicks.push(index + 1); },
+  }));
+  client.readArtifacts = async () => [];
+  client.evaluate = async (script: string) => {
+    if (script.includes("finished:")) return JSON.stringify([
+      { id: "user-one", userText: task },
+      { id: "reply-one", text: visible ? "" : "原任务已继续", finished: !visible, userId: "user-one" },
+    ]);
+    if (script.startsWith("JSON.stringify")) return '["reply-one"]';
+    return runInNewContext(script, { wb: { conversations: { currentId: "native-task" } }, document: {
+      querySelector: (selector: string) => selector === ".conversation-input-area" ? inputArea : selector.includes("pending-sandbox-panel") && visible ? options[0] : null,
+      querySelectorAll: (selector: string) => selector.includes("conversation-high-credit-approval__option") && visible ? options : [],
+    } });
+  };
+  const tick = async () => { t.mock.timers.tick(1000); await flush(); };
+  const result = client.waitForReply(new Set(), 6500, undefined, undefined, "logical-task", async (text: string, options?: { delta?: boolean }) => {
+    if (!options?.delta) notices.push(text);
+  }, undefined, "native-task", undefined, true, task);
+  await tick();
+  await tick();
+  if (mode === "默认") {
+    assert.deepEqual(clicks, [2]);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /0\.6 积分\/分钟[\s\S]+3\. 拒绝[\s\S]+默认策略选择 2/);
+    visible = false;
+    await tick();
+    assert.deepEqual(await result, { text: "原任务已继续" });
+  } else {
+    const pending = await result;
+    assert.deepEqual(clicks, []);
+    assert.equal(pending.interaction.prompt, prompt);
+    assert.deepEqual(pending.interaction.options.map(({ label }: { label: string }) => label), labels);
+    const { interactionId, revision, sessionId } = pending.interaction;
+    const answer = { requestId: "request-one", responseId: "answer-one", interactionId, revision, sessionId, optionId: pending.interaction.options[2].optionId };
+    native.pendingId = "credit-two";
+    await assert.rejects(client.respondInteraction(answer, "logical-task"), /过期|变化/);
+    assert.deepEqual(clicks, []);
+    native.pendingId = "credit-one";
+    const continued = client.respondInteraction(answer, "logical-task");
+    await flush();
+    assert.deepEqual(clicks, [3]);
+    visible = false;
+    await tick();
+    assert.deepEqual(await continued, { text: "原任务已继续" });
+    assert.deepEqual(notices, []);
+  }
+});
+
 test("WorkBuddy 沙箱按原生选项类型识别，网址和完全访问入口不是答案", async () => {
   const { client } = sandboxFixture();
   const value = await client.readInteraction("native-task");

@@ -229,6 +229,37 @@ test("WorkBuddy 原生任务回复后的身份不符时拒绝结果，自己绑�
   } finally { await f.close(); }
 });
 
+test("WorkBuddy 原生话题可由原调用者回复编号，待确认时不激活其他任务", async () => {
+  const f = await fixture();
+  let bindingId: string | undefined;
+  f.client.pendingInteractionSessionId = () => bindingId;
+  f.client.complete = async (request: AgentRequest) => {
+    if (bindingId) {
+      assert.equal(request.sessionId, bindingId);
+      assert.equal(request.task, "2");
+      bindingId = undefined;
+      f.busy({});
+      return { text: "音频转文字已继续" };
+    }
+    bindingId = request.sessionId;
+    f.busy({ waiting: true });
+    const prompt = "确认开始音频文件转文字？约 0.6 积分/分钟。";
+    return { text: `${prompt}\n1. 确认\n2. 本次会话始终允许\n3. 拒绝`, interaction: {
+      interactionId: "credit", revision: "r1", sessionId: "task-old", prompt,
+      options: ["确认", "本次会话始终允许", "拒绝"].map((label, index) => ({ optionId: String(index + 1), label })),
+    } };
+  };
+  try {
+    await f.call("switch", { sessionId: "task-old" });
+    assert.match((await f.call("run", { task: "转写音频" })).text, /0\.6 积分\/分钟/);
+    await assert.rejects(f.call("switch", { sessionId: "task-old" }, "other.agentid.cn"), /原任务调用者/);
+    await assert.rejects(f.call("switch", { sessionId: "task-current" }), /待确认/);
+    assert.equal((await f.call("switch", { sessionId: "task-old" })).sessionId, "task-old");
+    assert.equal((await f.call("run", { task: "2" })).text, "音频转文字已继续");
+    assert.deepEqual(f.changes, ["task-old"]);
+  } finally { await f.close(); }
+});
+
 test("WorkBuddy 续聊恢复任务时允许列表读取后出现的草稿", async () => {
   const f = await fixture();
   try {
@@ -397,7 +428,9 @@ test("WorkBuddy CDP 待确认选项不受读取消息后出现的草稿阻拦", 
       __reactFiberTest: { memoizedProps: { viewConversationId: "native" } },
       cloneNode: () => ({ textContent: draft, querySelectorAll: () => [] }),
     };
-    const option = { disabled: false, getAttribute: () => null, closest: () => null, click: () => { clicked++; } };
+    const dialog = { innerText: "请选择\n1. 同意" };
+    const option = { innerText: "1. 同意", disabled: false, getAttribute: () => null,
+      closest: (selector: string) => selector.includes('[role="dialog"]') ? dialog : null, click: () => { clicked++; } };
     client.evaluate = async (expression: string) => {
       if (expression.startsWith("JSON.stringify")) draft = "用户刚输入的草稿";
       return runInNewContext(expression, { document: {

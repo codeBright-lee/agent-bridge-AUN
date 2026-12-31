@@ -10,6 +10,7 @@
     "autoStart": { "type": "boolean", "default": true, "description": "未连接时自动启动 WorkBuddy" },
     "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000 },
     "timeoutMs": { "type": "integer", "minimum": 1, "default": 1200000, "description": "连续无新输出时等待回复的毫秒数；有流式输出会重新计时，超时不终止桌面任务" },
+    "autoApproveAudioTranscription": { "type": "boolean", "default": true, "description": "音频文件转文字需要积分确认时，自动选择本次会话始终允许；关闭后等待用户选择" },
     "dailyPoints": { "type": "boolean", "default": true, "description": "每天自动检查并领取页面明确提供的免费积分" },
     "dailyPointsHour": { "type": "integer", "minimum": 0, "maximum": 23, "default": 9, "description": "每日免费积分领取时间（本机小时）" },
     "dailyPointsMinute": { "type": "integer", "minimum": 0, "maximum": 59, "default": 0, "description": "每日免费积分领取时间（本机分钟）" }
