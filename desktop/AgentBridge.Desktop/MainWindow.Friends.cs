@@ -269,6 +269,8 @@ public partial class MainWindow
 
     private static string ContactActionLabel(string action) => action == "remove" ? "删除好友" : action == "block" ? "加入黑名单" : "移出黑名单";
     private static string ContactResultState(string action) => action == "remove" ? "removed" : action == "block" ? "blocked" : "unblocked";
+    private static bool ContactNotApplied(JsonObject operation) => Text(operation, "phase") == "invalidated" && Text(operation, "state") == "unconfirmed"
+        && Flag(operation, "retryable") && operation["result"] is null;
     private static JsonObject ContactInput(JsonObject agent, string peer) => new()
     {
         ["aid"] = Text(agent, "aid"), ["peerAid"] = peer, ["ownerAid"] = Text(agent, "ownerAid"), ["relationVersion"] = agent["relationVersion"]!.DeepClone(),
@@ -300,7 +302,7 @@ public partial class MainWindow
     {
         foreach (var agent in agents.OfType<JsonObject>().Where(agent => string.IsNullOrEmpty(Text(agent, "error"))))
         {
-            foreach (var operation in (agent["contactOperations"] as JsonArray ?? []).OfType<JsonObject>().Where(row => Text(row, "phase") != "completed"))
+            foreach (var operation in (agent["contactOperations"] as JsonArray ?? []).OfType<JsonObject>().Where(row => Text(row, "phase") != "completed" && !ContactNotApplied(row)))
             {
                 if (Text(operation, "action") is not ("remove" or "block" or "unblock") || string.IsNullOrEmpty(Text(operation, "peerAid"))
                     || string.IsNullOrEmpty(Text(operation, "operationId")) || string.IsNullOrEmpty(Text(operation, "ownerAid")) || operation["relationVersion"] is null
@@ -323,6 +325,13 @@ public partial class MainWindow
             var operation = operations[0]; change.OperationId = Text(operation, "operationId");
             var phase = Text(operation, "phase");
             var operationError = Text(operation, "error") ?? change.Error;
+            if (ContactNotApplied(operation))
+            {
+                change.Message = ContactActionLabel(change.Action) + "原操作未生效，请刷新核对最新关系后重新操作。" + (operationError is null ? "" : "\n" + operationError);
+                pendingContactChanges.Remove(key); resolved = true;
+                if (Text(change.Input, "aid") == SelectedContactAid) FriendRequestResult.Text = change.Message;
+                continue;
+            }
             change.Message = $"原操作 {change.OperationId} · 阶段 {phase} · 处理状态 {Text(operation, "state")}；尚未全部完成，禁止重复提交。"
                 + (operationError is null ? "" : "\n" + operationError);
             if (phase != "completed") continue;
