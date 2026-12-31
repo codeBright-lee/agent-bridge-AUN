@@ -11,6 +11,14 @@ const save = (file, value) => fs.writeFile(file, JSON.stringify(value, null, 2) 
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
+async function preserveCorePlugins(current, staged) {
+  const bundled = join(current, 'plugins');
+  if (!existsSync(bundled)) return;
+  assert.equal(existsSync(join(staged, 'plugins')), false, '候选已含插件目录，停止覆盖并先核对迁移方案');
+  // 旧后台仍可能携带未迁入独立包的网页插件，核心归档不拥有这些文件。
+  await fs.cp(bundled, join(staged, 'plugins'), { recursive: true });
+}
+
 async function syncPayload(source, target) {
   const info = await fs.lstat(source);
   assert.equal(info.isSymbolicLink(), false, '候选载荷不得包含外部链接');
@@ -37,10 +45,15 @@ async function selfTest() {
     await fs.mkdir(source); await fs.mkdir(target);
     await fs.writeFile(join(source, 'helper.exe'), '相同程序'); await fs.writeFile(join(target, 'helper.exe'), '相同程序');
     await fs.writeFile(join(source, 'code.js'), '新版'); await fs.writeFile(join(target, 'code.js'), '旧版');
+    await fs.mkdir(join(target, 'plugins', 'abweb'), { recursive: true });
+    await fs.writeFile(join(target, 'plugins', 'abweb', 'plugin.json'), '原网页插件');
     await fs.writeFile(join(target, 'retired.js'), '已退役'); await fs.cp(target, backup, { recursive: true });
     const stamp = (await fs.stat(join(target, 'helper.exe'))).mtimeMs;
+    await preserveCorePlugins(target, source);
+    await assert.rejects(preserveCorePlugins(target, source), /候选已含插件目录/);
     await syncPayload(source, target);
     assert.equal(await fs.readFile(join(target, 'code.js'), 'utf8'), '新版');
+    assert.equal(await fs.readFile(join(target, 'plugins', 'abweb', 'plugin.json'), 'utf8'), '原网页插件');
     assert.equal(existsSync(join(target, 'retired.js')), false);
     assert.equal((await fs.stat(join(target, 'helper.exe'))).mtimeMs, stamp);
     await syncPayload(backup, target);
@@ -159,6 +172,7 @@ async function deploy(run, directory, manifest) {
     const bundlePath = join(install, 'bundle.json'), bundle = await fs.readFile(bundlePath);
     const fresh = join(run, 'fresh-core'), old = join(run, 'original-core');
     await fs.cp(candidate, fresh, { recursive: true });
+    await preserveCorePlugins(target, fresh);
     await fs.cp(target, old, { recursive: true });
     const installed = (await api('/api/plugins')).plugins;
     report.plugins = [];
