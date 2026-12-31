@@ -145,14 +145,15 @@ if($running){'true'}else{'false'}`;
   return result === "true";
 }
 
-export async function windowsDesktopEndpointIdentity(executable: string, port: number, signal: AbortSignal): Promise<string> {
+export async function windowsDesktopEndpointIdentity(executable: string, port: number, signal: AbortSignal, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<string> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("桌面调试端口无效");
   const target = resolve(executable).replace(/'/g, "''");
   const script = `$ErrorActionPreference='Stop'
 $target='${target}'
 $versions=if([IO.Path]::GetFileName($target) -match '^WorkBuddy(?:AI)?\\.exe$'){[IO.Path]::Combine([IO.Path]::GetDirectoryName($target),'versions')+'\\'}else{$null}
+$qwenRoot=if([IO.Path]::GetFileName($target) -ieq 'QwenWorkCN.exe' -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($target)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$'){[IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($target))}else{$null}
 function MatchesDesktop($item) {
-  $item.ExecutablePath -ieq $target -or ($versions -and $item.Name -ieq 'WorkBuddy-app.exe' -and $item.ExecutablePath -and $item.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase))
+  $item.ExecutablePath -ieq $target -or ($versions -and $item.Name -ieq 'WorkBuddy-app.exe' -and $item.ExecutablePath -and $item.ExecutablePath.StartsWith($versions,[StringComparison]::OrdinalIgnoreCase)) -or ($qwenRoot -and $item.Name -ieq 'QwenWorkCN.exe' -and $item.ExecutablePath -and [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($item.ExecutablePath)) -ieq $qwenRoot -and [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($item.ExecutablePath)) -match '^\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9]+)*$')
 }
 $owners=@(Get-NetTCPConnection -State Listen -LocalPort ${port} | Select-Object -ExpandProperty OwningProcess -Unique)
 if($owners.Count -ne 1 -or $owners[0] -eq 0){throw 'CDP 端口进程不唯一'}
@@ -167,7 +168,7 @@ while($current){
   $current=$parent
 }
 "$($current.ProcessId):$($current.CreationDate.Ticks)"`;
-  const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true, signal });
+  const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true, signal });
   const identity = stdout.trim();
   if (!/^\d+:\d+$/.test(identity)) throw new Error("CDP 进程归属无法确认");
   return identity;
