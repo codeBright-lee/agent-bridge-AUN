@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { existsSync, openSync, closeSync } = require('node:fs');
-const { join, resolve, dirname, delimiter } = require('node:path');
+const { join, resolve, dirname, sep } = require('node:path');
 const { createRequire } = require('node:module');
 const { homedir, tmpdir } = require('node:os');
 const { createHash } = require('node:crypto');
@@ -11,6 +11,14 @@ const read = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const save = (file, value) => fs.writeFile(file, JSON.stringify(value, null, 2) + '\n');
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function checkDependencyLayout(root) {
+  const metadata = await read(join(root, 'package.json'));
+  const require = createRequire(join(root, 'package.json'));
+  for (const name of Object.keys(metadata.dependencies ?? {})) {
+    assert.ok(require.resolve(name).startsWith(resolve(root, 'node_modules') + sep), `${metadata.name} 的依赖 ${name} 未随载荷携带，请使用 --install-strategy=nested 安装候选`);
+  }
+}
 
 async function preserveCorePlugins(current, staged) {
   const bundled = join(current, 'plugins');
@@ -64,9 +72,15 @@ async function selfTest() {
     await fs.mkdir(installed, { recursive: true });
     await fs.mkdir(join(root, 'install/node_modules/probe'), { recursive: true });
     await fs.writeFile(join(root, 'install/node_modules/probe/index.js'), 'module.exports = 42;');
+    await save(join(installed, 'package.json'), { name: '验收载荷', dependencies: { probe: '*' } });
+    await assert.rejects(checkDependencyLayout(installed), /未随载荷携带/);
+    await fs.mkdir(join(installed, 'node_modules'), { recursive: true });
+    await fs.cp(join(root, 'install/node_modules/probe'), join(installed, 'node_modules/probe'), { recursive: true });
+    await fs.cp(installed, join(root, 'isolated'), { recursive: true });
+    await checkDependencyLayout(join(root, 'isolated'));
     assert.equal(execFileSync(process.execPath, ['-e', 'process.stdout.write(String(require("probe")))'], {
-      cwd: target, env: { ...process.env, NODE_PATH: createRequire(join(installed, 'package.json')).resolve.paths('ws').join(delimiter) }, encoding: 'utf8',
-    }), '42', '隔离后台必须保留原安装器上层的依赖解析路径');
+      cwd: join(root, 'isolated'), env: { ...process.env, NODE_PATH: '' }, encoding: 'utf8',
+    }), '42', '隔离后台必须仅依赖随载荷复制的模块');
     console.log('载荷差异切换及回滚自检通过');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
@@ -115,7 +129,7 @@ async function isolated(run, installed, candidate, manifest) {
     const fd = openSync(join(root, 'daemon.log'), 'a');
     try {
       child = spawn(process.execPath, [join(target, 'dist/src-ts/cli.js'), 'start'], {
-        env: { ...process.env, NODE_PATH: createRequire(join(installed, 'package.json')).resolve.paths('ws').join(delimiter), AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, 'plugins'), AGENT_BRIDGE_HOST: '127.0.0.1', AGENT_BRIDGE_PORT: '0', AGENT_BRIDGE_TOKEN: '', AGENT_BRIDGE_CORE_UPDATE_CHILD: '1' },
+        env: { ...process.env, NODE_PATH: '', AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, 'plugins'), AGENT_BRIDGE_HOST: '127.0.0.1', AGENT_BRIDGE_PORT: '0', AGENT_BRIDGE_TOKEN: '', AGENT_BRIDGE_CORE_UPDATE_CHILD: '1' },
         stdio: ['ignore', fd, fd], windowsHide: true,
       });
     } finally { closeSync(fd); }
@@ -243,6 +257,7 @@ async function main() {
   for (const item of manifest.packages) assert.equal(hash(await fs.readFile(join(artifacts, item.file))), item.sha256);
   await check(resolve(directory), manifest);
   if (mode === 'check') return console.log(JSON.stringify({ ok: true, sourceCommit: manifest.sourceCommit, packageCount: manifest.packages.length }));
+  for (const item of manifest.packages) await checkDependencyLayout(join(resolve(directory), 'node_modules', item.name));
   assert.ok(run && !existsSync(run), '验收目录必须全新'); await fs.mkdir(run, { recursive: true });
   await deploy(resolve(run), resolve(directory), manifest);
 }
