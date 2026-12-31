@@ -12,6 +12,30 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "bridge.agentid.cn", peer = "steward.agentid.cn";
 
+for (const numbered of [false, true]) test(`豆包${numbered ? "带编号的" : "普通"}回复合并断开的裸网址并保留原消息关联`, async () => {
+  const url = "https://example.com/a(b)?x=1&y=2#section";
+  const f = await fixture(async message => {
+    await message.reply("查询完成。\n链接：htt");
+    assert.deepEqual(f.sent.map(item => item.payload.text), numbered ? [] : ["查询完成。\n"]);
+    await message.reply("ps://example.com/a(b)?x=1&");
+    assert.equal(f.sent.length, numbered ? 0 : 1);
+    await message.reply("y=2#section，另见 [帮助](https://example.org/help) 和 `https://example.net/code`。");
+  }, "doubao");
+  try {
+    await f.receive({ type: "text", text: "查一下链接", thread_id: "topic-links", ...(numbered ? { request_id: "request-links" } : {}) });
+    assert.equal(f.sent.length, numbered ? 1 : 2);
+    assert.equal(f.sent.map(item => item.payload.text).join(""), `查询完成。\n链接：<${url}>，另见 [帮助](https://example.org/help) 和 \`https://example.net/code\`。`);
+    for (const item of f.sent) {
+      assert.equal(item.encrypt, true);
+      assert.equal(item.payload.format, "markdown");
+      assert.equal(item.payload.thread_id, "topic-links");
+      assert.equal(item.payload.ref_message_id, numbered ? "original-request" : undefined);
+      assert.equal(item.payload.request_id, numbered ? "request-links" : undefined);
+      assert.equal(item.payload.reply_state, numbered ? "completed" : undefined);
+    }
+  } finally { await f.close(); }
+});
+
 async function fixture(run: (message: ChannelMessage) => Promise<void>, agent = "manager", options: { ready?: boolean; storage?: unknown; sendFailure?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-default-return-"));
   let handler!: (raw: unknown) => void | Promise<void>;

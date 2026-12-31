@@ -17,6 +17,7 @@ import type { AunCollaborationPort, AunFsReader, ChannelIdentity, Plugin, Plugin
 import type { PluginManifest } from "../../plugin-manifest";
 import { assertIndependentAunPath, assertIndependentAunStore, isForeignIdentityPath, migrateAunHome } from "./identity-paths";
 import { DuplicateTracker, isAunReply, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
+import { aunReplyMarkdownUnits, formatAunReplyMarkdown, readyAunReplyLength } from "./reply-markdown";
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
@@ -1717,18 +1718,31 @@ export class AunPlugin implements Plugin {
       }
       await guard();
       this.context?.logger.info("AUN 群消息开始路由", { ...routeFields, agentPlugin, stage: "投递Agent" });
+      let pendingText = "";
+      const reply = async (text: string, replySignal?: AbortSignal) => {
+        if (text.trim()) await send({ type: "text", text: formatAunReplyMarkdown(text), format: "markdown" }, replySignal);
+      };
       await this.ingress!.publish({ channel: "aun", recipientId: aid, chatId: `group:${message.groupAid}`, peerId: message.groupAid,
         threadId: message.threadId, messageId: message.messageId, traceId: message.messageId, agentPlugin,
         text: control ? text : `群 ${message.groupAid}，发言人 ${message.senderAid}：\n${text}`,
         ...(attachments.length ? { attachments } : {}), signal, ...(personal ? { cancelPending } : {}),
-        reply: async (text, replySignal) => { if (text.trim()) await send({ type: "text", text, format: "markdown" }, replySignal); },
+        reply: async (text, replySignal) => {
+          pendingText += text;
+          const cut = readyAunReplyLength(pendingText);
+          const ready = pendingText.slice(0, cut);
+          pendingText = pendingText.slice(cut);
+          await reply(ready, replySignal);
+        },
         replyAttachments: async (items, text, replySignal) => {
           await guard(replySignal);
           if (!connection.client.storage) throw new Error("AUN SDK 不支持群附件存储接口");
           const refs = await uploadAunAttachments({ storage: connection.client.storage }, aid, message.groupAid, items);
-          for (const [index, item] of items.entries()) await send({ type: item.kind, attachments: [refs[index]], ...(text ? { text } : {}) }, replySignal);
+          const caption = formatAunReplyMarkdown(pendingText + (text ?? ""));
+          for (const [index, item] of items.entries()) await send({ type: item.kind, attachments: [refs[index]], ...(caption ? { text: caption } : {}) }, replySignal);
+          if (items.length) pendingText = "";
         },
       });
+      await reply(pendingText);
     };
     const dispatch = async () => {
       if (!await allowed()) return ignored("群消息准入", current() ? "发言人未获聊天准入" : "原关联已变化");
@@ -4228,11 +4242,12 @@ export class AunPlugin implements Plugin {
     const streaming = <T>(work: () => Promise<T>) => this.replyContext.run({ ...this.replyContext.getStore(), aid, peer: message.peerId,
       requestId: this.replyContext.getStore()?.requestId, replyState: "streaming" }, work);
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
-    const flushPendingDelta = async (): Promise<void> => {
+    const flushPendingDelta = async (complete = false): Promise<void> => {
       clearTimer();
-      if (pendingDelta.trim()) {
-        const text = pendingDelta;
-        pendingDelta = "";
+      const cut = complete ? pendingDelta.length : readyAunReplyLength(pendingDelta);
+      const text = pendingDelta.slice(0, cut);
+      if (text.trim()) {
+        pendingDelta = pendingDelta.slice(cut);
         delivery = delivery.then(async () => {
           if (failure) return;
           signal.throwIfAborted(); await guard();
@@ -4263,9 +4278,9 @@ export class AunPlugin implements Plugin {
           if (!timer) { timer = setTimeout(() => { void flushPendingDelta().catch(() => undefined); }, 100); timer.unref(); }
           return;
         }
-        await flushPendingDelta();
+        await flushPendingDelta(true);
         await guard(); signal.throwIfAborted();
-        await streaming(() => this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard));
+        await streaming(() => this.sendText(aid, message.peerId, formatAunReplyMarkdown(text), topic.threadId, true, "markdown", topic, guard));
         forwarded.add(text);
       },
       finish: async (result: NativeTaskResult, continuing = false): Promise<NativeTaskResult> => {
@@ -4361,7 +4376,7 @@ export class AunPlugin implements Plugin {
       await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
     }
     await guard(); signal.throwIfAborted();
-    if (result.text.trim()) for (const text of splitUtf8(result.text, 8_800)) {
+    if (result.text.trim()) for (const text of splitUtf8(aunReplyMarkdownUnits(result.text, 8_800), 8_800)) {
       await guard(); signal.throwIfAborted();
       await this.sendText(aid, message.peerId, text, topic.threadId, true, "markdown", topic, guard);
     }
@@ -5500,7 +5515,8 @@ export class AunPlugin implements Plugin {
       signal?.throwIfAborted();
       if (!text.trim()) return;
       try {
-        await this.sendText(aid, message.peerId, agentPlugin === "manager" ? bridgeHelpReply(message.text, text) : text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard, state);
+        const body = agentPlugin === "manager" ? bridgeHelpReply(message.text, text) : text;
+        await this.sendText(aid, message.peerId, formatAunReplyMarkdown(body), message.threadId, agentPlugin === "cc-tunnel", "markdown", topic, guard, state);
         replied = true;
         this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
       } catch (error) {
@@ -5533,7 +5549,13 @@ export class AunPlugin implements Plugin {
           if (completeReply && Buffer.byteLength(JSON.stringify(pendingReplyText + text)) > 96 * 1024) throw new AgentOperationError("AUN_REPLY_TOO_LARGE", "汇总 AUN 任务结果", new Error("完整回复的 JSON 正文超过 96 KiB，请通过附件交付长正文"));
           pendingReplyText += text; return;
         }
-        await sendReply(text, signal);
+        pendingReplyText += text;
+        const cut = readyAunReplyLength(pendingReplyText);
+        const ready = pendingReplyText.slice(0, cut);
+        if (ready.trim()) {
+          pendingReplyText = pendingReplyText.slice(cut);
+          await sendReply(ready, signal);
+        }
       },
       replyAttachments: async (items, text, signal) => {
         await guard();
@@ -5562,7 +5584,8 @@ export class AunPlugin implements Plugin {
           }
           groupsCount = groups.size;
           const captionKind = (groupsCount === 1 ? groups.keys().next().value : undefined) ?? "attachment";
-          const payloadText = withAttachmentDownloadLinks((completeReply ? pendingReplyText : "") + (text || "") || (captionKind === "image" ? "图片已生成。" : captionKind === "video" ? "视频已生成。" : captionKind === "file" ? "文件已生成。" : "附件已生成。"), captionKind, refs);
+          const caption = pendingReplyText + (text || "") || (captionKind === "image" ? "图片已生成。" : captionKind === "video" ? "视频已生成。" : captionKind === "file" ? "文件已生成。" : "附件已生成。");
+          const payloadText = formatAunReplyMarkdown(withAttachmentDownloadLinks(caption, captionKind, refs) ?? caption);
           fallbackLinks = attachmentDownloadLinks(refs);
           if (completeReply && Buffer.byteLength(JSON.stringify(payloadText)) > 112 * 1024) {
             fallbackText = "附件已上传，完整正文超过回包预算。";
@@ -5591,7 +5614,7 @@ export class AunPlugin implements Plugin {
                 if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 附件正文发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
                 if (topic) await this.recordThreadSend(topic, result, "text", payloadText);
                 replied = true;
-                if (completeReply) pendingReplyText = "";
+                pendingReplyText = "";
                 this.context?.logger.info("AUN 附件正文已发送", { ...trace, stage: "发送附件正文" });
               } catch (error) {
                 throw new AgentOperationError("AUN_ATTACHMENT_CAPTION_SEND_FAILED", "附件已发送，发送 AUN 附件正文（结果未确认，不自动重发）", error);
@@ -5605,7 +5628,8 @@ export class AunPlugin implements Plugin {
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
           failureText = `附件回传失败${progress}：${safeError(errorDetails(failure))}`;
           const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown", topic, guard, completeReply ? "failed" : undefined); } catch { /* 尽力反馈 */ }
+          const errorReply = formatAunReplyMarkdown(`附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`);
+          try { await this.sendText(aid, message.peerId, errorReply, message.threadId, true, "markdown", topic, guard, completeReply ? "failed" : undefined); } catch { /* 尽力反馈 */ }
           throw failure;
         }
       },
@@ -5821,12 +5845,14 @@ function isLoopback(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
 }
 
-function splitUtf8(value: string, maxBytes: number): string[] {
+function splitUtf8(value: Iterable<string>, maxBytes: number): string[] {
   const chunks: string[] = [];
-  let current = "";
-  for (const character of value) {
-    if (current && Buffer.byteLength(current + character, "utf8") > maxBytes) { chunks.push(current); current = ""; }
-    current += character;
+  let current = "", currentBytes = 0;
+  for (const unit of value) {
+    const bytes = Buffer.byteLength(unit);
+    if (current && currentBytes + bytes > maxBytes) { chunks.push(current); current = ""; currentBytes = 0; }
+    current += unit;
+    currentBytes += bytes;
   }
   if (current || !chunks.length) chunks.push(current);
   return chunks;

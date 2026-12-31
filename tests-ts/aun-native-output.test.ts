@@ -3,14 +3,15 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { AunPlugin } from "../src-ts/plugins/aun";
 
-function fixture(guard = async () => {}) {
+function fixture(guard = async () => {}, useWireMarkdown = false) {
   const plugin = new AunPlugin() as any;
   const controller = new AbortController();
   const sent: string[] = [];
-  plugin.sendNativeThreadResult = async (_aid: string, _message: unknown, _topic: unknown, result: { text: string }) => { await guard(); sent.push(result.text); };
+  if (!useWireMarkdown) plugin.sendNativeThreadResult = async (_aid: string, _message: unknown, _topic: unknown, result: { text: string }) => { await guard(); sent.push(result.text); };
   plugin.sendText = async (_aid: string, _peer: string, text: string) => { await guard(); sent.push(text); };
-  const output = plugin.nativeTaskOutput("self.agentid.cn", { peerId: "peer.agentid.cn", threadId: "thread-original" },
-    { threadId: "thread-original", nativeTask: { sessionId: "native-original" } }, controller.signal, guard);
+  const threadId = "thread-12345678-1234-5678-9abc-1234567890ab";
+  const output = plugin.nativeTaskOutput("self.agentid.cn", { peerId: "peer.agentid.cn", threadId },
+    { threadId, nativeTask: { sessionId: "native-original" } }, controller.signal, guard);
   return { output, sent, controller };
 }
 
@@ -35,6 +36,24 @@ test("AUN 已即时转发完整回复时最终结果去重", async () => {
     assert.deepEqual(f.sent, ["最终回复"]);
     assert.equal((await f.output.finish({ sessionId: "native-original", text: "最终回复" })).text, "");
   } finally { await f.output.close?.(); }
+});
+
+test("AUN 原生增量跨定时批次及字节分片时整条网址只发一次", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(undefined, true);
+  const url = "https://example.com/report?name=meeting&week=2";
+  const linkLine = `${"字".repeat(2928)} ${url}。`;
+  try {
+    await f.output.onMessage(`进度已更新。\n${linkLine.slice(0, -13)}`, { delta: true });
+    t.mock.timers.tick(100); await setImmediate();
+    assert.deepEqual(f.sent, ["进度已更新。\n"]);
+    await f.output.onMessage(linkLine.slice(-13), { delta: true });
+    t.mock.timers.tick(100); await setImmediate();
+    const final = await f.output.finish({ sessionId: "native-original", text: `进度已更新。\n${linkLine}` });
+    assert.equal(final.text, "");
+    assert.deepEqual(f.sent, ["进度已更新。\n", `${"字".repeat(2928)} `, `<${url}>。`]);
+    assert.ok(f.sent.every(item => Buffer.byteLength(item) <= 8_800));
+  } finally { await f.output.close(); }
 });
 
 test("AUN 任务结束或取消后不再由定时器投递旧增量", async t => {

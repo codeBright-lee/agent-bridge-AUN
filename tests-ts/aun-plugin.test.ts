@@ -94,7 +94,7 @@ test("AUN 图片与说明分开发送，避免网页因普通正文隐藏图片�
     });
     assert.deepEqual(sent[1], {
       to: "peer.agentid.cn", encrypt: true,
-      payload: { type: "text", role: "reply", text: `生成完成\n附件下载链接：\nhttps://local.agentid.cn/${storage.writes[0].path.slice(1)}`, thread_id: "topic-1", ref_message_id: "pic-1", format: "markdown" },
+      payload: { type: "text", role: "reply", text: `生成完成\n附件下载链接：\n<https://local.agentid.cn/${storage.writes[0].path.slice(1)}>`, thread_id: "topic-1", ref_message_id: "pic-1", format: "markdown" },
     });
   }, async (message) => { await message.replyAttachments?.([image], "生成完成"); });
 });
@@ -240,7 +240,7 @@ test("AUN 普通文件成功回传时提供下载链接和标准文件附件", a
     assert.equal(sent[0].payload.type, "file");
     assert.equal(sent[0].payload.text, undefined);
     assert.equal(sent[1].payload.type, "text");
-    assert.equal(sent[1].payload.text, `文件已生成。\n文件下载链接：\n${url}`);
+    assert.equal(sent[1].payload.text, `文件已生成。\n文件下载链接：\n<${url}>`);
     assert.equal(sent[0].payload.thread_id, "topic-file");
     assert.equal(sent[0].payload.ref_message_id, "file-link-1");
     assert.equal(sent[0].payload.attachments[0].filename, file.filename);
@@ -483,7 +483,7 @@ test("AUN 视频按可预览消息发送，与普通文件分组并保留原会�
     assert.deepEqual(sent.map((item) => item.payload.type), ["video", "file", "text"]);
     assert.equal(sent[0].payload.text, undefined);
     assert.equal(sent[1].payload.text, undefined);
-    assert.equal(sent[2].payload.text, `附件已生成。\n附件下载链接：\n${storage.writes.map((item: any) => `https://local.agentid.cn/${item.path.slice(1)}`).join("\n")}`);
+    assert.equal(sent[2].payload.text, `附件已生成。\n附件下载链接：\n${storage.writes.map((item: any) => `<https://local.agentid.cn/${item.path.slice(1)}>`).join("\n")}`);
     assert.deepEqual(sent.filter(item => item.payload.attachments).map((item) => item.payload.attachments.map((ref: any) => ref.filename)), [["视频.mp4", "视频.webm"], ["报告.txt"]]);
     for (const item of sent) {
       assert.equal(item.to, "peer.agentid.cn");
