@@ -49,6 +49,7 @@
     "android-prefab-builddirs.gradle": "90593823a9d148e49eff2de2dddd2ac6b1bce1356fc80ed0968f947a78566994",
     "contacts-friends-readonly.png": "172a4d251d7c2a0c5d6a83aaaf96e58ff43c55b1ada72cf29ae5e0b2e3110928",
     "contacts-requests.png": "71849d5ab1b2346986b12e90fbdfb1288dcda343e193666af0c826240647527e",
-    "contacts-blacklist.png": "099b490a0572c65702381df97d9059c7f5c47c475aee35fb18d90485d382e5ac"
+    "contacts-blacklist.png": "099b490a0572c65702381df97d9059c7f5c47c475aee35fb18d90485d382e5ac",
+    "contacts-requests-expanded.png": "287f0b7dde48cae25f5857829be091291078f6e24f4a63fbaa768eaeb35a3eb9"
   }
 }
