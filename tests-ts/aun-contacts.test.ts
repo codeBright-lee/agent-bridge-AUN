@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,11 +10,13 @@ import { AunMenu } from "../src-ts/plugins/aun/menu";
 const aid = "contacts.agentid.cn", owner = "owner.agentid.cn", peer = "friend.agentid.cn", second = "second.agentid.cn";
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "aun-contacts-"));
-  let canApprove = true, failSend = false;
+  let canApprove = true, failSend = false, channelRules = "";
   const binding = (target: string): FriendBinding => ({ aid: target, ownerAid: owner, relationVersion: 2, pluginId: "qwen", association: `${target}@1`, canApprove });
   const sent: Array<{ from: string; to: string; payload: Record<string, any> }> = [];
+  const directory: { entries: Array<Record<string, any>>; blocked_aids: Array<Record<string, any>>; personal_assistant: null } = { entries: [], blocked_aids: [], personal_assistant: null };
+  const menuReplies: Array<Record<string, any>> = [];
   const menu = new AunMenu(root, { target: target => `${target}@1`, baseagent: () => "qwen", owner: async () => owner,
-    directory: async () => ({ entries: [], blocked_aids: [], personal_assistant: null }), allowFrom: () => "", send: async () => ({}), log() {} });
+    directory: async () => directory, allowFrom: () => channelRules, send: async (_aid, params) => { menuReplies.push(params); return { status: "delivered" }; }, log() {} });
   await menu.load();
   const port: FriendPort = { agents: () => [{ aid, pluginId: "qwen" }, { aid: second, pluginId: "qwen" }], binding: async target => binding(target), menu,
     peerOwner: async () => "remote-owner.agentid.cn", verifyResult: async () => true,
@@ -24,8 +27,10 @@ async function fixture() {
   const capture = (payload: Record<string, any>, self = aid, messageId = `message-${payload.invite_id}`) => friends.capture(self, { from: payload.responder_aid ?? payload.applicant_aid, to: self, encrypted: true, message_id: messageId, payload });
   const view = async () => (await friends.list(aid)).agents[0];
   const expected = async () => { const row = await view(); return { ownerAid: owner, relationVersion: 2, association: `${aid}@1`, expectedAccessRevision: row.accessRevision! }; };
-  return { root, port, menu, sent, invite, capture, view, expected, get friends() { return friends; },
+  return { root, port, menu, sent, invite, capture, view, expected, directory, get friends() { return friends; },
     setApprove(value: boolean) { canApprove = value; }, setOffline(value: boolean) { failSend = value; },
+    setRules(value: string) { channelRules = value; },
+    async menuRequest(payload: Record<string, unknown>) { const id = randomUUID(); await menu.accept(aid, { from: owner, to: aid, encrypted: true, payload: { ...payload, id } }); return menuReplies.find(row => row.payload?.id === id)?.payload; },
     async restart() { await friends.close(); friends = new AunFriends(root, port); await friends.load(); },
     async close() { await friends.close(); await rm(root, { recursive: true, force: true }); } };
 }
@@ -306,5 +311,112 @@ test("2048条未完成联系人操作时拒绝新意图并保留可重启账本�
     assert.equal(JSON.parse(await readFile(file, "utf8")).contactOperations.length, 2048);
     const policy = f.menu.friendSnapshot(aid, owner, `${aid}@1`); assert.equal(policy.accessRevision, expected.expectedAccessRevision); assert.equal(policy.removedAids.includes(peer), false);
     await f.restart(); assert.equal(JSON.parse(await readFile(file, "utf8")).contactOperations.length, 2048);
+  } finally { await f.close(); }
+});
+
+test("仅Owner名录屏蔽且本机无denied时，新邀请进入自动账本并由真实Owner可靠拒绝", async () => {
+  const f = await fixture();
+  const { ContactOwnerPolicies } = await import("../src-ts/plugins/aun/contact-owner-policies");
+  const authority = new ContactOwnerPolicies(join(f.root, "directory-owner"), { binding: target => f.port.binding(target), connection: () => "directory-owner-connection",
+    ownerSources: async () => [{ restriction_source: "owner_directory", source_revision: "directory-2" }],
+    send: (from, to, payload, params, guard) => f.port.send(from, to, payload, params, guard) });
+  try {
+    await authority.load(); await f.menu.approveFriend(aid, "another.agentid.cn", owner, `${aid}@1`, async () => {});
+    f.directory.blocked_aids = [{ target_type: "aid", target_id: peer }];
+    f.port.autoReject = async (binding, context, guard) => {
+      assert.equal(context.policySource, "owner_directory");
+      const sources = [{ restriction_source: "owner_directory" as const, source_revision: "directory-2" }];
+      await authority.recordApplied(binding, peer, true, context.policyGeneration, sources, guard);
+      return authority.remoteAutoReject(binding, context, guard);
+    };
+    await f.capture(f.invite("directory-only-invite")); await f.friends.flush();
+    assert.deepEqual(f.menu.friendSnapshot(aid, owner, `${aid}@1`).deniedAids, []);
+    assert.equal((await f.view()).requests.some(row => row.state === "pending"), false);
+    assert.equal(f.sent.find(row => row.payload.invite_id === "directory-only-invite")?.payload.status, "rejected");
+    const { FriendAutoRejections } = await import("../src-ts/plugins/aun/friend-auto-rejections");
+    const ledger = new FriendAutoRejections(f.root); await ledger.load([aid]);
+    assert.equal(ledger.groups(aid)[0].group.state, "sent"); assert.equal(ledger.groups(aid)[0].group.policySource, "owner_directory");
+  } finally { await authority.close(); await f.close(); }
+});
+
+test("普通菜单版本并发更新后未生效联系人意图终结，刷新新版本可重新操作", async () => {
+  const f = await fixture();
+  try {
+    await f.menu.approveFriend(aid, peer, owner, `${aid}@1`, async () => {});
+    const token = (await f.menuRequest({ type: "menu.token.request" })).data.menu_token;
+    const expected = await f.expected(), originalBinding = f.port.binding; let changed = false;
+    f.port.binding = async target => {
+      const binding = await originalBinding(target);
+      const disk = await readFile(join(f.root, "friends.json"), "utf8").then(JSON.parse).catch(() => undefined);
+      if (!changed && disk?.contactOperations?.some((row: any) => row.phase === "intent")) {
+        changed = true;
+        const reply = await f.menuRequest({ type: "menu.update", name: "connect", menu_token: token, value: JSON.stringify({ maxTimes: 7, coolDown: 60 }),
+          args: { self: aid, resource: "requestLimit", expectedAccessRevision: expected.expectedAccessRevision } });
+        assert.equal(reply.data.changed, true);
+      }
+      return binding;
+    };
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", expected), { code: "CONFLICT" });
+    assert.equal((await f.menu.bindingAccess(aid, peer)).explicit, true);
+    const failed = (await f.view()).contactOperations?.find(row => row.expectedAccessRevision === expected.expectedAccessRevision);
+    assert.equal(failed?.phase, "invalidated"); assert.equal(failed?.state, "unconfirmed"); assert.equal(failed?.retryable, true); assert.equal(failed?.result, undefined);
+    const result = await f.friends.changeContact(aid, peer, "remove", await f.expected()); assert.equal(result.state, "removed");
+    await f.restart(); assert.equal((await f.view()).contactOperations?.find(row => row.operationId === failed.operationId)?.state, "unconfirmed");
+  } finally { await f.close(); }
+});
+
+test("联系人writer已写入后返回冲突时保留原操作恢复，不把已应用关系标可重试", async () => {
+  const f = await fixture();
+  try {
+    await f.menu.approveFriend(aid, peer, owner, `${aid}@1`, async () => {});
+    const change = f.menu.changeContact.bind(f.menu), expected = await f.expected();
+    f.menu.changeContact = async (...args) => { await change(...args); throw Object.assign(new Error("写后确认中断"), { code: "CONFLICT" }); };
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", expected), { code: "CONFLICT" });
+    const disk = JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")); assert.equal(disk.contactOperations[0].phase, "intent");
+    assert.equal(f.menu.contactGeneration(aid, owner, peer), 1); assert.equal((await f.menu.bindingAccess(aid, peer)).allowed, false);
+    f.menu.changeContact = change; await f.friends.flush();
+    const saved = (await f.view()).contactOperations?.find(row => row.expectedAccessRevision === expected.expectedAccessRevision);
+    assert.equal(saved?.phase, "completed"); assert.equal(saved?.retryable, undefined); assert.equal(saved?.result?.state, "removed");
+  } finally { await f.close(); }
+});
+
+test("黑名单详情投影等待Owner、投递确认与处理错误，不影响修改能力", async () => {
+  const f = await fixture();
+  try {
+    await f.friends.changeContact(aid, peer, "block", await f.expected()); f.setApprove(false);
+    await f.capture(f.invite("status-reason")); await f.friends.flush();
+    assert.match((await f.view()).contacts?.find(row => row.aid === peer)?.reason ?? "", /等待 Owner 策略确认/);
+    f.setApprove(true); f.setOffline(true); await f.friends.flush();
+    const row = (await f.view()).contacts?.find(row => row.aid === peer);
+    assert.match(row?.reason ?? "", /等待持久投递确认/); assert.match(row?.reason ?? "", /暂时离线/); assert.equal(row?.canUnblock, true);
+  } finally { await f.close(); }
+});
+
+test("真实通道规则限制的邀请不冒充Owner黑名单自动拒绝", async () => {
+  for (const existingPolicy of [false, true]) {
+    const f = await fixture();
+    try {
+      if (existingPolicy) await f.menu.approveFriend(aid, "another.agentid.cn", owner, `${aid}@1`, async () => {});
+      f.setRules(owner); let invoked = false; f.port.autoReject = async () => { invoked = true; return undefined; };
+      await f.capture(f.invite(`channel-limited-${existingPolicy}`)); await f.friends.flush();
+      assert.equal((await f.menu.bindingAccess(aid, peer)).blockSource, "channel_rule"); assert.equal(invoked, false); assert.equal(f.sent.length, 0);
+      const { FriendAutoRejections } = await import("../src-ts/plugins/aun/friend-auto-rejections");
+      const ledger = new FriendAutoRejections(f.root); await ledger.load([aid]); assert.equal(ledger.groups(aid).length, 0);
+    } finally { await f.close(); }
+  }
+});
+
+test("旧版仅名录屏蔽隔离收据在无本机策略记录时仍可迁移并可靠拒绝", async () => {
+  const f = await fixture();
+  try {
+    const invite = f.invite("legacy-directory-quarantine"); await f.friends.close();
+    await writeFile(join(f.root, "friends.json"), JSON.stringify({ schemaVersion: 1, requests: [], outbox: [], inbox: [{ id: "legacy-directory-receipt", aid,
+      from: peer, messageId: "legacy-source-message", receivedAt: Date.now(), payload: invite, state: "quarantined", error: "申请人已被明确禁止" }] }));
+    f.directory.blocked_aids = [{ target_type: "aid", target_id: peer }]; await f.restart(); await f.friends.flush();
+    assert.equal(f.sent.find(row => row.payload.invite_id === invite.invite_id)?.payload.status, "rejected");
+    const { FriendAutoRejections } = await import("../src-ts/plugins/aun/friend-auto-rejections");
+    const ledger = new FriendAutoRejections(f.root); await ledger.load([aid]);
+    assert.equal(ledger.groups(aid)[0].backlog, true); assert.equal(ledger.groups(aid)[0].group.policySource, "owner_directory");
+    assert.equal(JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")).inbox.length, 0);
   } finally { await f.close(); }
 });

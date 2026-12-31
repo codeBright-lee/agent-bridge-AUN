@@ -63,9 +63,10 @@ interface Request {
 interface Outbox { id: string; from: string; to: string; binding: FriendBinding; payload: Record<string, unknown>; sent: boolean; initiated?: true; result?: InviteResult; localGrant?: "pending" | "applied" | "cancelled"; contactGeneration?: number; cancelled?: true; transferKey?: string; }
 interface ContactOperation {
   id: string; binding: FriendBinding; peer: string; action: ContactAction; generation: number; expectedAccessRevision: string;
-  phase: "intent" | "revoking" | "completed"; managementState?: string; reason?: string; error?: string;
+  phase: "intent" | "revoking" | "completed" | "invalidated"; managementState?: string; reason?: string; error?: string;
   result?: Record<string, unknown>;
   ownerAuthorization?: ContactOwnerAuthorization;
+  initialContact?: { explicit: boolean; removed: boolean; restrictions: ContactRestriction[] };
 }
 interface State { schemaVersion: 1; inbox: Receipt[]; requests: Request[]; outbox: Outbox[]; contactOperations?: ContactOperation[]; }
 export interface FriendAgentView extends Partial<FriendAccessSnapshot> {
@@ -73,7 +74,7 @@ export interface FriendAgentView extends Partial<FriendAccessSnapshot> {
   relationVersion?: number; association?: string; contactManagementSupported?: boolean; contacts?: ContactView[]; directoryError?: string;
   contactOperations?: Array<{ operationId: string; peerAid: string; action: ContactAction; phase: string; expectedAccessRevision: string;
     ownerAid: string; relationVersion: number; association: string; state: string; result?: Record<string, unknown>; managementState?: string; error?: string;
-    policyRevision?: number; expectedContactGeneration?: number; restrictions?: ContactRestriction[]; restrictionSource?: ContactRestrictionSource }>;
+    policyRevision?: number; expectedContactGeneration?: number; restrictions?: ContactRestriction[]; restrictionSource?: ContactRestrictionSource; retryable?: true }>;
   invitations?: Array<{ inviteId: string; peer: string; state: string; createdAt: number; expiresAt: number }>;
   requests: Array<{ id: string; peer: string; state: string; createdAt: number; expiresAt: number; revision?: string; introduction?: string;
     reciprocal?: { inviteId: string; state: string; expiresAt: number } }>;
@@ -184,7 +185,10 @@ function restrictionDigest(values: ContactRestriction[]): string {
 function validContactOperation(value: unknown): value is ContactOperation {
   if (!object(value) || !validId(value.id) || !validBinding(value.binding) || !validAid(value.peer) || value.peer === value.binding.aid
     || !["remove", "block", "unblock"].includes(value.action) || !Number.isSafeInteger(value.generation) || value.generation < 0
-    || typeof value.expectedAccessRevision !== "string" || !value.expectedAccessRevision || !["intent", "revoking", "completed"].includes(value.phase)) return false;
+    || typeof value.expectedAccessRevision !== "string" || !value.expectedAccessRevision || !["intent", "revoking", "completed", "invalidated"].includes(value.phase)
+    || value.initialContact !== undefined && (!object(value.initialContact) || typeof value.initialContact.explicit !== "boolean"
+      || typeof value.initialContact.removed !== "boolean" || !validRestrictions(value.initialContact.restrictions))
+    || value.phase === "invalidated" && (!value.initialContact || typeof value.error !== "string" || !value.error || value.result !== undefined)) return false;
   const authorization = value.ownerAuthorization;
   if (authorization !== undefined && (!object(authorization) || authorization.operationId !== value.id || !Number.isSafeInteger(authorization.policyRevision)
     || authorization.policyRevision < 1 || authorization.expectedContactGeneration !== value.generation
@@ -311,9 +315,10 @@ export class AunFriends {
     return { id: digest([aid, invite.applicant_aid, invite.invite_id]), aid, from, messageId, receivedAt, invite: structuredClone(invite),
       contactGeneration: generation, policyGeneration, policySource, transferKeys, state: "waiting_policy" };
   }
-  private migrationGroups(binding: FriendBinding, peer: string, policyGeneration: number): AutoRejectionGroup[] {
+  private migrationGroups(binding: FriendBinding, peer: string, policyGeneration: number, source?: string): AutoRejectionGroup[] {
     const groups = new Map<string, AutoRejectionGroup>();
-    const policySource = this.port.menu.contactCapturePolicy(binding.aid, peer)?.source ?? "manual";
+    const local = this.port.menu.contactCapturePolicy(binding.aid, peer);
+    const policySource = source ?? (local?.blocked ? local.source : "owner_directory");
     for (const receipt of this.state.inbox) {
       if (receipt.transferKey || !["friend.invite.v1", "friend.invite.proof.v1", "friend.request.v1"].includes(receipt.payload.type)) continue;
       let invite: Invite; try { ({ invite } = parseReceiptInvite(receipt)); } catch { continue; }
@@ -367,8 +372,9 @@ export class AunFriends {
     });
   }
   private async migrateBlocked(binding: FriendBinding, peer: string): Promise<void> {
-    if (this.port.menu.contactCapturePolicy(binding.aid, peer)?.source === "channel_rule") return;
-    const rows = this.migrationGroups(binding, peer, this.generation(binding, peer)); if (!rows.length) return;
+    const access = await this.port.menu.bindingAccess(binding.aid, peer);
+    if (!access.blocked || access.blockSource === "channel_rule") return;
+    const rows = this.migrationGroups(binding, peer, this.generation(binding, peer), access.blockSource ?? "owner_directory"); if (!rows.length) return;
     await this.automatic.put(binding.aid, rows, true);
     await this.serial(async () => {
       const next = structuredClone(this.state);
@@ -521,10 +527,11 @@ export class AunFriends {
       } else if (!binding.canApprove) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "联系人修改需要真实 Owner 的授权同步，当前身份不能直接修改");
       if (binding.ownerAid === peer) throw new FriendError("CONTACT_OWNER_PROTECTED", "真实 Owner 需要正式归属转移，不能删除或屏蔽");
       if (binding.pluginId === "manager" && !this.port.revokeManagement) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "当前版本不能核验桥接管理授权来源，未修改关系");
-      const existing = this.state.contactOperations?.find(row => row.binding.aid === aid && row.peer === peer && (row.phase !== "completed" || authorization && row.id === authorization.operationId));
+      const existing = this.state.contactOperations?.find(row => row.binding.aid === aid && row.peer === peer && (!["completed", "invalidated"].includes(row.phase) || authorization && row.id === authorization.operationId));
       if (existing) {
         if (existing.action !== action || existing.expectedAccessRevision !== expected.expectedAccessRevision || authorization && digest(existing.ownerAuthorization) !== digest(authorization)) throw new FriendError("CONTACT_CONFLICT", "该联系人仍有原操作待恢复，请查询原操作");
         if (existing.phase === "completed" && existing.result) return structuredClone(existing.result);
+        if (existing.phase === "invalidated") throw new FriendError("CONTACT_CONFLICT", existing.error ?? "原联系人意图已因版本冲突终结，请刷新后创建新操作");
         return this.finishContactChange(existing.id);
       }
       const policy = this.port.menu.friendSnapshot(aid, binding.ownerAid, binding.association);
@@ -535,19 +542,23 @@ export class AunFriends {
       if (authorization && generation !== authorization.expectedContactGeneration) throw new FriendError("CONTACT_CONFLICT", "Owner 同步的原联系人代次已变化");
       if (action === "block") await this.automatic.preflight(aid, this.migrationGroups(binding, peer, generation + 1), true);
       const operation: ContactOperation = { id: authorization?.operationId ?? `contact-${randomUUID()}`, binding, peer, action, generation,
-        expectedAccessRevision: expected.expectedAccessRevision, phase: "intent", ...(authorization ? { ownerAuthorization: structuredClone(authorization) } : {}) };
+        expectedAccessRevision: expected.expectedAccessRevision, phase: "intent", initialContact: { explicit: policy.allowedAids.includes(peer),
+          removed: policy.removedAids.includes(peer), restrictions: this.port.menu.contactRestrictions(aid, binding.ownerAid, peer) },
+        ...(authorization ? { ownerAuthorization: structuredClone(authorization) } : {}) };
       await this.serial(async () => {
-        const next = structuredClone(this.state), previous = next.contactOperations ?? [], pending = previous.filter(row => row.phase !== "completed");
+        const next = structuredClone(this.state), previous = next.contactOperations ?? [], pending = previous.filter(row => !["completed", "invalidated"].includes(row.phase));
         if (pending.length >= capacity) throw new FriendError("FRIEND_CAPACITY", "联系人未完成操作已达上限，请先恢复原操作");
         const retain = Math.min(255, capacity - pending.length - 1);
-        next.contactOperations = [...pending, ...(retain ? previous.filter(row => row.phase === "completed").slice(-retain) : []), operation]; await this.save(next);
+        next.contactOperations = [...pending, ...(retain ? previous.filter(row => ["completed", "invalidated"].includes(row.phase)).slice(-retain) : []), operation]; await this.save(next);
       });
       const result = await this.finishContactChange(operation.id); this.schedule(); return result;
     });
   }
   private async finishContactChange(id: string): Promise<Record<string, unknown>> {
     let operation = this.state.contactOperations?.find(row => row.id === id); if (!operation) throw new FriendError("CONTACT_NOT_FOUND", "原联系人操作不存在");
+    if (operation.phase === "invalidated") throw new FriendError("CONTACT_CONFLICT", operation.error ?? "原联系人意图已终结");
     const { binding, peer, action, generation } = operation;
+    let policyAttempted = false;
     const guard = async () => {
       await this.current(binding, !operation!.ownerAuthorization);
       if (operation!.ownerAuthorization) {
@@ -563,8 +574,12 @@ export class AunFriends {
         const alreadyApplied = sourcesMatch && (action === "unblock" ? snapshot.removedAids.includes(peer) && (operation.ownerAuthorization || !snapshot.deniedAids.includes(peer))
           && this.generation(binding, peer) === generation : this.generation(binding, peer) === generation + 1
           && snapshot.removedAids.includes(peer) && (operation.ownerAuthorization || action !== "block" || snapshot.deniedAids.includes(peer)));
-        if (!alreadyApplied) await this.port.menu.changeContact(binding.aid, peer, binding.ownerAid, binding.association, action, operation.expectedAccessRevision, guard,
-          operation.ownerAuthorization ? { restrictions: operation.ownerAuthorization.restrictions, restrictionSource: operation.ownerAuthorization.restrictionSource } : undefined);
+        if (!alreadyApplied) {
+          policyAttempted = true;
+          await this.port.menu.changeContact(binding.aid, peer, binding.ownerAid, binding.association, action, operation.expectedAccessRevision, guard,
+            operation.ownerAuthorization ? { restrictions: operation.ownerAuthorization.restrictions, restrictionSource: operation.ownerAuthorization.restrictionSource } : undefined);
+          policyAttempted = false;
+        }
         await this.serial(async () => {
           const next = structuredClone(this.state); next.contactOperations!.find(row => row.id === id)!.phase = "revoking";
           for (const row of next.requests) if (sameBinding(row.binding, binding) && row.peer === peer && ["pending", "processing"].includes(row.state) && (row.contactGeneration ?? 0) !== this.generation(binding, peer) && action !== "block") { row.state = "invalidated"; row.revision = randomUUID(); }
@@ -596,9 +611,23 @@ export class AunFriends {
         await this.save(next);
       });
     } catch (error) {
-      await this.serial(async () => { const next = structuredClone(this.state), saved = next.contactOperations!.find(row => row.id === id)!; saved.error = error instanceof Error ? error.message : "联系人操作待恢复"; await this.save(next); });
+      let unappliedConflict = false;
+      if (policyAttempted && operation.phase === "intent" && operation.initialContact && (error as { code?: string }).code === "CONFLICT") {
+        try {
+          await this.current(binding);
+          const access = await this.port.menu.bindingAccess(binding.aid, peer), snapshot = this.port.menu.friendSnapshot(binding.aid, binding.ownerAid, binding.association);
+          unappliedConflict = access.ownerAid === binding.ownerAid && access.target === binding.association && snapshot.accessRevision !== operation.expectedAccessRevision
+            && this.generation(binding, peer) === generation && access.explicit === operation.initialContact.explicit
+            && snapshot.removedAids.includes(peer) === operation.initialContact.removed
+            && restrictionDigest(this.port.menu.contactRestrictions(binding.aid, binding.ownerAid, peer)) === restrictionDigest(operation.initialContact.restrictions);
+          await this.current(binding);
+          unappliedConflict &&= this.port.menu.friendSnapshot(binding.aid, binding.ownerAid, binding.association).accessRevision === snapshot.accessRevision;
+        } catch { unappliedConflict = false; }
+      }
+      await this.serial(async () => { const next = structuredClone(this.state), saved = next.contactOperations!.find(row => row.id === id)!;
+        saved.error = error instanceof Error ? error.message : "联系人操作待恢复"; if (unappliedConflict) saved.phase = "invalidated"; await this.save(next); });
       operation = this.state.contactOperations!.find(row => row.id === id)!;
-      if (operation.phase === "intent") throw error;
+      if (["intent", "invalidated"].includes(operation.phase)) throw error;
     }
     operation = this.state.contactOperations!.find(row => row.id === id)!;
     if (operation.phase === "completed" && operation.result) return structuredClone(operation.result);
@@ -619,15 +648,19 @@ export class AunFriends {
       }
       if (changed) await this.save(next);
     });
-    for (const operation of this.state.contactOperations?.filter(row => row.phase !== "completed") ?? []) {
+    for (const operation of this.state.contactOperations?.filter(row => !["completed", "invalidated"].includes(row.phase)) ?? []) {
       if (this.closed) return;
       try { await this.runContact(operation.binding.aid, () => this.finishContactChange(operation.id)); }
       catch (error) { this.port.log("联系人原操作等待恢复", { id: operation.id, error: error instanceof Error ? error.message : "处理失败" }); }
     }
     for (const agent of this.port.agents()) {
-      const local = this.port.menu.contactCapturePolicy(agent.aid, "probe.agentid.cn"); if (!local) continue;
-      const policy = this.port.menu.friendSnapshot(agent.aid, local.ownerAid, local.target);
-      const blocked = [...new Set([...policy.deniedAids, ...policy.removedAids.filter(peer => this.port.menu.contactRestrictions(agent.aid, local.ownerAid, peer).length)])];
+      const local = this.port.menu.contactCapturePolicy(agent.aid, "probe.agentid.cn");
+      const policy = local ? this.port.menu.friendSnapshot(agent.aid, local.ownerAid, local.target) : undefined;
+      const blocked = [...new Set([...(policy?.deniedAids ?? []), ...(policy?.removedAids.filter(peer => this.port.menu.contactRestrictions(agent.aid, local!.ownerAid, peer).length) ?? []),
+        ...this.state.requests.filter(row => row.binding.aid === agent.aid && ["pending", "processing"].includes(row.state)).map(row => row.peer),
+        ...this.state.inbox.filter(row => row.state === "quarantined" && row.error === "申请人已被明确禁止"
+          && (row.payload.type === "friend.invite.v1" ? row.payload.target_aid : row.payload.invite?.target_aid) === agent.aid)
+          .map(row => String(row.payload.type === "friend.invite.v1" ? row.payload.applicant_aid : row.payload.invite?.applicant_aid))])];
       if (!blocked.length) continue;
       try { const binding = await this.port.binding(agent.aid); for (const peer of blocked) await this.migrateBlocked(binding, peer); }
       catch (error) { this.port.log("黑名单已有申请迁移等待恢复", { aid: agent.aid, error: error instanceof Error ? error.message : "处理失败" }); }
@@ -700,9 +733,8 @@ export class AunFriends {
     await this.current(binding);
     const autoId = digest([target, invite.applicant_aid, invite.invite_id]), previous = this.automatic.find(target, autoId);
     if (previous || access.blocked) {
-      const local = this.port.menu.contactCapturePolicy(target, invite.applicant_aid);
-      if (previous || local?.source !== "channel_rule") {
-        const group = this.autoGroup(target, receipt.from, receipt.messageId, receipt.receivedAt, invite, receipt.contactGeneration ?? 0, this.generation(binding, invite.applicant_aid), local?.source ?? "owner_directory", [receipt.id]);
+      if (previous || access.blockSource !== "channel_rule") {
+        const group = this.autoGroup(target, receipt.from, receipt.messageId, receipt.receivedAt, invite, receipt.contactGeneration ?? 0, this.generation(binding, invite.applicant_aid), previous?.policySource ?? access.blockSource ?? "owner_directory", [receipt.id]);
         group.binding = binding;
         await this.putAutomatic(group); await this.restoreTransfers(); return;
       }
@@ -940,7 +972,7 @@ export class AunFriends {
       && await this.port.verifyResult(item.to, binding.aid, item.result.responder_aid, item.result.relation_version)) merge({ aid: item.to, sources: ["accepted"] });
     for (const peer of policy.removedAids) merge({ aid: peer, sources: [] });
     for (const peer of policy.deniedAids) merge({ aid: peer, sources: [] });
-    const contacts: ContactView[] = [];
+    const contacts: ContactView[] = [], automaticGroups = this.automatic.groups(binding.aid).map(value => value.group);
     for (const row of candidates.values()) {
       let allowed = false, blocked = policy.deniedAids.includes(row.aid), reason: string | undefined;
       try { const access = await this.port.menu.bindingAccess(binding.aid, row.aid); allowed = access.allowed; blocked ||= access.blocked; }
@@ -949,9 +981,16 @@ export class AunFriends {
       if (!blocked && !removed && !allowed && !row.sources.some(source => ["approved", "accepted"].includes(source))) continue;
       const state = blocked ? "blocked" : removed || !allowed ? "removed" : "friend";
       const mutable = binding.canApprove && !isOwner && !reason && (binding.pluginId !== "manager" || !!this.port.revokeManagement);
+      const detail = isOwner ? "真实 Owner 的管理身份需要正式归属转移" : reason ?? (blocked && !policy.deniedAids.includes(row.aid) ? "上级名录或通道规则屏蔽，当前身份不能解除"
+        : !allowed && !removed && !blocked ? "历史关系当前未取得有效准入" : undefined);
+      const automatic = blocked ? automaticGroups.filter(group => group.invite.applicant_aid === row.aid) : [];
+      const waiting = automatic.some(group => group.state === "waiting_policy") ? "自动拒绝等待 Owner 策略确认" : undefined;
+      const delivery = automatic.some(group => group.state === "waiting") ? "自动拒绝等待持久投递确认" : undefined;
+      const error = automatic.find(group => group.error && group.state !== "sent")?.error;
+      const description = [detail, waiting, delivery, error ? `自动拒绝处理情况：${error}` : undefined].filter(Boolean).join("；");
       contacts.push({ ...row, state, contactGeneration: this.generation(binding, row.aid), canRemove: mutable && state === "friend",
         canBlock: mutable && !blocked, canUnblock: mutable && policy.deniedAids.includes(row.aid),
-        ...(isOwner ? { reason: "真实 Owner 的管理身份需要正式归属转移" } : reason ? { reason } : blocked && !policy.deniedAids.includes(row.aid) ? { reason: "上级名录或通道规则屏蔽，当前身份不能解除" } : !allowed && !removed && !blocked ? { reason: "历史关系当前未取得有效准入" } : {}) });
+        ...(description ? { reason: description } : {}) });
     }
     return { contacts, ...(directoryError ? { directoryError } : {}) };
   }
@@ -973,7 +1012,8 @@ export class AunFriends {
         const contacts = await this.contactView(binding, policy); await this.current(binding);
         const contactOperations = (this.state.contactOperations ?? []).filter(row => sameBinding(row.binding, binding)).map(row => ({ operationId: row.id,
           peerAid: row.peer, action: row.action, phase: row.phase, expectedAccessRevision: row.expectedAccessRevision, ownerAid: row.binding.ownerAid,
-          relationVersion: row.binding.relationVersion, association: row.binding.association, state: row.phase === "completed" ? String(row.result?.state ?? "unconfirmed") : "processing",
+          relationVersion: row.binding.relationVersion, association: row.binding.association, state: row.phase === "completed" ? String(row.result?.state ?? "unconfirmed") : row.phase === "invalidated" ? "unconfirmed" : "processing",
+          ...(row.phase === "invalidated" ? { retryable: true as const } : {}),
           ...(row.ownerAuthorization ? { policyRevision: row.ownerAuthorization.policyRevision, expectedContactGeneration: row.ownerAuthorization.expectedContactGeneration,
             restrictions: structuredClone(row.ownerAuthorization.restrictions), restrictionSource: row.ownerAuthorization.restrictionSource } : {}),
           ...(row.result ? { result: structuredClone(row.result) } : {}), ...(row.managementState ? { managementState: row.managementState } : {}), ...(row.error ? { error: row.error } : {}) }));
