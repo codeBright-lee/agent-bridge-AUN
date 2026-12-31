@@ -3255,14 +3255,19 @@ export class AunPlugin implements Plugin {
     if (current.ownerAid !== binding.ownerAid || current.relationVersion !== binding.relationVersion || current.association !== binding.association) throw new FriendError("CONTACT_CONFLICT", "联系人查询期间归属或关联已变化");
     const snapshot = this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association);
     const record = this.contactOwnerPolicies?.currentPolicy(binding, peer);
-    const operation = operationId && (await this.friends!.list(binding.aid)).agents[0]?.contactOperations?.find(row => row.operationId === operationId && row.peerAid === peer && row.phase === "completed");
+    const operation = operationId && (await this.friends!.list(binding.aid)).agents[0]?.contactOperations?.find(row => row.operationId === operationId && row.peerAid === peer
+      && row.ownerAid === binding.ownerAid && row.relationVersion === binding.relationVersion && row.association === binding.association
+      && Number.isSafeInteger(row.policyRevision) && row.policyRevision! > 0 && (row.phase === "completed"
+        || row.phase === "invalidated" && row.state === "unconfirmed" && row.retryable === true && row.result === undefined
+          && record?.operationId === row.operationId && record.policyRevision === row.policyRevision));
     const access = await this.menu!.bindingAccess(binding.aid, peer), latest = await this.friendBinding(binding.aid);
     if (latest.ownerAid !== binding.ownerAid || latest.relationVersion !== binding.relationVersion || latest.association !== binding.association
       || this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association).accessRevision !== snapshot.accessRevision) throw new FriendError("CONTACT_CONFLICT", "联系人回读期间策略、归属或关联已变化，请刷新原操作");
     await guard();
     return { aid: binding.aid, peerAid: peer, ownerAid: binding.ownerAid, relationVersion: binding.relationVersion, association: binding.association,
       accessRevision: snapshot.accessRevision, contactGeneration: snapshot.contactGeneration[peer] ?? 0, blocked: access.blocked,
-      ...(operation && operation.policyRevision !== undefined ? { operationId: operation.operationId, policyRevision: operation.policyRevision }
+      ...(operation && operation.policyRevision !== undefined ? { operationId: operation.operationId, policyRevision: operation.policyRevision,
+        ...(operation.phase === "invalidated" ? { invalidated: true as const } : {}) }
         : record?.phase === "applied" && (!operationId || record.operationId === operationId) ? { operationId: record.operationId, policyRevision: record.policyRevision } : {}) };
   }
 

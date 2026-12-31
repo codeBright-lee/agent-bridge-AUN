@@ -23,11 +23,12 @@ export interface ContactPolicyIntent {
 export interface ContactTargetSnapshot {
   aid: string; peerAid: string; ownerAid: string; relationVersion: number; association: string;
   accessRevision: string; contactGeneration: number; blocked: boolean; operationId?: string; policyRevision?: number;
+  invalidated?: true;
 }
 export interface ContactOwnerPolicy {
   binding: FriendBinding; peerAid: string; authority: "owner" | "mirror"; removed: true; contactGeneration: number;
-  policyRevision: number; operationId: string; restrictions: ContactRestriction[]; phase: "prepared" | "applied";
-  accessRevision: string; intent?: ContactPolicyIntent; error?: string;
+  policyRevision: number; operationId: string; restrictions: ContactRestriction[]; phase: "prepared" | "applied" | "invalidated";
+  accessRevision: string; intent?: ContactPolicyIntent; priorRestrictions?: ContactRestriction[]; error?: string;
 }
 export interface ContactOwnerPolicyPort {
   binding(targetAid: string): Promise<FriendBinding>;
@@ -101,14 +102,18 @@ function validIntent(value: unknown): value is ContactPolicyIntent {
 function validPolicy(value: unknown): value is ContactOwnerPolicy {
   if (!object(value) || !validBinding(value.binding) || !aid(value.peerAid) || value.peerAid === value.binding.aid || value.peerAid === value.binding.ownerAid
     || !["owner", "mirror"].includes(value.authority) || value.removed !== true || !integer(value.contactGeneration)
-    || !integer(value.policyRevision, 1) || !id(value.operationId) || !["prepared", "applied"].includes(value.phase) || !id(value.accessRevision)
+    || !integer(value.policyRevision, 1) || !id(value.operationId) || !["prepared", "applied", "invalidated"].includes(value.phase) || !id(value.accessRevision)
     || value.error !== undefined && typeof value.error !== "string") return false;
   try { if (hash(restrictions(value.restrictions)) !== hash(value.restrictions)) return false; } catch { return false; }
-  if (value.phase === "prepared" && !value.intent || value.intent !== undefined && (!validIntent(value.intent)
+  if (value.priorRestrictions !== undefined) {
+    try { if (!value.intent || hash(restrictions(value.priorRestrictions)) !== hash(value.priorRestrictions)) return false; } catch { return false; }
+  }
+  if (["prepared", "invalidated"].includes(value.phase) && !value.intent || value.phase === "invalidated" && value.priorRestrictions === undefined
+    || value.intent !== undefined && (!validIntent(value.intent)
     || value.intent.target_agent_aid !== value.binding.aid || value.intent.applicant_aid !== value.peerAid || value.intent.owner_aid !== value.binding.ownerAid
     || value.intent.relation_version !== value.binding.relationVersion || value.intent.association !== value.binding.association
     || value.intent.operation_id !== value.operationId || value.intent.policy_revision !== value.policyRevision
-    || hash(restrictions(value.intent.restrictions)) !== hash(restrictions(value.restrictions)))) return false;
+    || hash(value.phase === "invalidated" ? value.priorRestrictions : value.intent.restrictions) !== hash(value.restrictions))) return false;
   return true;
 }
 function validRequest(value: unknown): value is AutoRequest {
@@ -299,9 +304,19 @@ export class ContactOwnerPolicies {
   }
   private snapshot(value: ContactTargetSnapshot, binding: FriendBinding, peer: string): void {
     if (!object(value) || value.aid !== binding.aid || value.peerAid !== peer || value.ownerAid !== binding.ownerAid || value.relationVersion !== binding.relationVersion
-      || value.association !== binding.association || !id(value.accessRevision) || !integer(value.contactGeneration) || typeof value.blocked !== "boolean") {
+      || value.association !== binding.association || !id(value.accessRevision) || !integer(value.contactGeneration) || typeof value.blocked !== "boolean"
+      || value.operationId !== undefined && !id(value.operationId) || value.policyRevision !== undefined && !integer(value.policyRevision, 1)
+      || value.invalidated !== undefined && value.invalidated !== true || value.invalidated && (!id(value.operationId) || !integer(value.policyRevision, 1))) {
       failure("CONTACT_POLICY_INVALIDATED", "目标联系人回读与当前归属或关联不匹配");
     }
+  }
+  private async confirmInvalidation(record: ContactOwnerPolicy, snapshot: ContactTargetSnapshot, guard: () => Promise<void>): Promise<void> {
+    if (!snapshot.invalidated || snapshot.operationId !== record.operationId || snapshot.policyRevision !== record.policyRevision) return;
+    if (record.priorRestrictions === undefined) failure("CONTACT_POLICY_BASE_UNAVAILABLE", "原同步意图未保存操作前授权，需核验原授权材料后再处理");
+    await this.current(record.binding, guard, record.authority === "owner");
+    await this.savePolicy({ ...record, phase: "invalidated", restrictions: structuredClone(record.priorRestrictions), accessRevision: snapshot.accessRevision,
+      error: "目标已确认原同步操作未应用，请刷新后创建新操作" }, record);
+    failure("CONTACT_POLICY_INVALIDATED", "目标已确认原同步操作未应用，请刷新后创建新操作");
   }
   async prepare(binding: FriendBinding, peer: string, action: OwnerContactAction, source: ContactRestrictionSource,
     guard: () => Promise<void>, sourceRevision?: string): Promise<ContactOwnerPolicy> {
@@ -326,7 +341,8 @@ export class ContactOwnerPolicies {
       relation_version: binding.relationVersion, association: binding.association, expectedAccessRevision: snapshot.accessRevision,
       expectedContactGeneration: snapshot.contactGeneration, restrictions: nextSources };
     const record: ContactOwnerPolicy = { binding: structuredClone(binding), peerAid: peer, authority: "owner", removed: true, contactGeneration: snapshot.contactGeneration,
-      policyRevision: intent.policy_revision, operationId: intent.operation_id, restrictions: nextSources, phase: "prepared", accessRevision: snapshot.accessRevision, intent };
+      policyRevision: intent.policy_revision, operationId: intent.operation_id, restrictions: nextSources, phase: "prepared", accessRevision: snapshot.accessRevision, intent,
+      priorRestrictions: structuredClone(previous?.restrictions ?? []) };
     await this.current(binding, guard, true); await this.savePolicy(record, previous ?? null); return structuredClone(record);
   }
   async synchronize(binding: FriendBinding, peer: string, guard: () => Promise<void>): Promise<ContactOwnerPolicy> {
@@ -337,13 +353,16 @@ export class ContactOwnerPolicies {
     const record = this.currentPolicy(binding, peer);
     if (!record) return failure("CONTACT_POLICY_NOT_FOUND", "没有可恢复的 Owner 授权意图");
     if (record.phase === "applied") return record;
+    if (record.phase === "invalidated") return failure("CONTACT_POLICY_INVALIDATED", "原同步操作已确认未应用，请刷新后创建新操作");
     if (!this.supported(binding, "target") || !this.port.queryTarget || !this.port.applyTarget) failure("CONTACT_POLICY_UNSUPPORTED", "目标尚未确认当前连接的同步能力");
     try {
       let snapshot = await this.port.queryTarget(binding, peer, record.operationId, guard); this.snapshot(snapshot, binding, peer);
+      await this.confirmInvalidation(record, snapshot, guard);
       if (snapshot.operationId !== record.operationId || snapshot.policyRevision !== record.policyRevision) {
         if (snapshot.accessRevision !== record.intent!.expectedAccessRevision || snapshot.contactGeneration !== record.intent!.expectedContactGeneration) failure("CONTACT_POLICY_CONFLICT", "目标策略已经变化，请先核对原同步操作");
         await this.current(binding, guard, true); await this.port.applyTarget(binding, record.intent!, guard);
         snapshot = await this.port.queryTarget(binding, peer, record.operationId, guard); this.snapshot(snapshot, binding, peer);
+        await this.confirmInvalidation(record, snapshot, guard);
       }
       if (snapshot.operationId !== record.operationId || snapshot.policyRevision !== record.policyRevision || snapshot.blocked !== !!record.restrictions.length
         || snapshot.contactGeneration < record.intent!.expectedContactGeneration + (record.intent!.action === "contact_unblock" ? 0 : 1)) failure("CONTACT_POLICY_UNCONFIRMED", "目标未回读确认原 Owner 同步操作");
@@ -371,6 +390,7 @@ export class ContactOwnerPolicies {
     const previous = this.currentPolicy(binding, intent.applicant_aid);
     if (previous && (previous.policyRevision > intent.policy_revision || previous.policyRevision === intent.policy_revision && previous.operationId !== intent.operation_id)) failure("CONTACT_POLICY_INVALIDATED", "Owner 策略版本已经失效");
     if (previous?.operationId === intent.operation_id && hash(previous.intent) !== hash(intent)) failure("CONTACT_POLICY_CONFLICT", "同一 Owner 操作的参数发生变化");
+    if (previous?.operationId === intent.operation_id && previous.phase === "invalidated") failure("CONTACT_POLICY_INVALIDATED", "原 Owner 同步操作已确认未应用，不能重新执行");
     if (previous?.operationId === intent.operation_id && previous.phase === "applied") return previous;
     if (previous?.phase === "prepared" && previous.operationId !== intent.operation_id) failure("CONTACT_POLICY_PENDING", "当前联系人仍有未完成同步意图");
     const sourceValue: ContactRestriction = { restriction_source: intent.restriction_source, ...(intent.source_revision === undefined ? {} : { source_revision: intent.source_revision }) };
@@ -379,13 +399,16 @@ export class ContactOwnerPolicies {
     if (hash(expectedSources) !== hash(intent.restrictions)) failure("CONTACT_POLICY_CONFLICT", "Owner 操作只能修改指定的屏蔽来源");
     const record: ContactOwnerPolicy = { binding: structuredClone(binding), peerAid: intent.applicant_aid, authority: "mirror", removed: true,
       contactGeneration: intent.expectedContactGeneration, policyRevision: intent.policy_revision, operationId: intent.operation_id, restrictions: restrictions(intent.restrictions),
-      phase: "prepared", accessRevision: intent.expectedAccessRevision, intent: structuredClone(intent) };
+      phase: "prepared", accessRevision: intent.expectedAccessRevision, intent: structuredClone(intent),
+      priorRestrictions: structuredClone(previous?.operationId === intent.operation_id ? previous.priorRestrictions : previous?.restrictions ?? []) };
     await this.savePolicy(record, previous ?? null);
     let snapshot = await this.port.queryTarget(binding, intent.applicant_aid, intent.operation_id, guard); this.snapshot(snapshot, binding, intent.applicant_aid);
+    await this.confirmInvalidation(record, snapshot, guard);
     if (snapshot.operationId !== intent.operation_id || snapshot.policyRevision !== intent.policy_revision) {
       if (snapshot.accessRevision !== intent.expectedAccessRevision || snapshot.contactGeneration !== intent.expectedContactGeneration) failure("CONTACT_POLICY_CONFLICT", "目标策略版本已变化，未应用 Owner 操作");
       await this.current(binding, guard); await this.port.applyTarget(binding, intent, guard);
       snapshot = await this.port.queryTarget(binding, intent.applicant_aid, intent.operation_id, guard); this.snapshot(snapshot, binding, intent.applicant_aid);
+      await this.confirmInvalidation(record, snapshot, guard);
     }
     if (snapshot.operationId !== intent.operation_id || snapshot.policyRevision !== intent.policy_revision || snapshot.blocked !== !!intent.restrictions.length
       || snapshot.contactGeneration < intent.expectedContactGeneration + (intent.action === "contact_unblock" ? 0 : 1)) failure("CONTACT_POLICY_UNCONFIRMED", "目标关系写入尚未得到匹配回读");
@@ -450,7 +473,9 @@ export class ContactOwnerPolicies {
     if (old && (old.state === "invalidated" || old.request.policy_revision !== request.policy_revision || old.request.contact_generation !== request.contact_generation)) return undefined;
     if (!old) await this.saveTask({ binding: structuredClone(binding), request, role: "target", state: "waiting_owner" });
     const task = old ?? { binding, request, role: "target" as const, state: "waiting_owner" as const };
-    if (task.ack?.result && ["sent", "expired"].includes(task.ack.state)) return { decision: structuredClone(task.ack.result), delivered: true };
+    if (task.ack?.result && ["queued", "sent", "expired"].includes(task.ack.state)) {
+      return { decision: structuredClone(task.ack.result), delivered: task.ack.state !== "queued" };
+    }
     if (!["sent", "expired", "invalidated", "queued"].includes(task.state)) {
       await this.send(binding, binding.aid, binding.ownerAid, request, async () => {
         await guard(); const latest = this.currentPolicy(binding, context.invite.applicant_aid);

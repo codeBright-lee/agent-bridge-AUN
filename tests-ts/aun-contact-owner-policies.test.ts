@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ContactOwnerPolicies, type ContactOwnerPolicyPort, type ContactRestriction, type ContactTargetSnapshot } from "../src-ts/plugins/aun/contact-owner-policies";
-import type { AutoRejectContext, FriendBinding } from "../src-ts/plugins/aun/friends";
+import { AunFriends, type AutoRejectContext, type FriendBinding, type FriendPort } from "../src-ts/plugins/aun/friends";
 import { AunMenu } from "../src-ts/plugins/aun/menu";
 
 const targetAid = "target.agentid.cn", ownerAid = "owner.agentid.cn", peerAid = "friend.agentid.cn";
@@ -96,6 +96,91 @@ test("同一对象只保留一个 prepared 意图，另一来源必须等待原�
   } finally { await f.close(); }
 });
 
+test("目标明确未应用的远端冲突终结原意图，保留原屏蔽并允许新版本同步", async () => {
+  const f = await fixture();
+  let friends: AunFriends | undefined;
+  try {
+    const binding = f.binding(false), menu = new AunMenu(f.targetRoot, { target: () => binding.association, baseagent: () => "qwen", owner: async () => ownerAid,
+      directory: async () => ({ entries: [], blocked_aids: [], personal_assistant: null }), allowFrom: () => "", send: async () => ({}), log() {} });
+    await menu.load();
+    const port: FriendPort = { agents: () => [{ aid: targetAid, pluginId: "qwen" }], binding: async () => binding, menu,
+      peerOwner: async () => "remote-owner.agentid.cn", verifyResult: async () => true, send: f.targetPort.send, log() {},
+      authorizeOwnerContact: async (_binding, _peer, _action, authorization, before) => {
+        await before(); const record = f.target.currentPolicy(binding, peerAid);
+        assert.equal(record?.phase, "prepared"); assert.equal(record.operationId, authorization.operationId); assert.equal(record.policyRevision, authorization.policyRevision);
+      } };
+    friends = new AunFriends(f.targetRoot, port); await friends.load();
+    f.targetPort.queryTarget = f.ownerPort.queryTarget = async (_binding, peer, operationId) => {
+      const snapshot = menu.friendSnapshot(targetAid, ownerAid, binding.association);
+      const operation = (await friends!.list(targetAid)).agents[0].contactOperations?.find(value => value.operationId === operationId);
+      const terminal = operation?.phase === "completed" || operation?.phase === "invalidated" && operation.retryable === true && !operation.result;
+      return { aid: targetAid, peerAid: peer, ownerAid, relationVersion: binding.relationVersion, association: binding.association,
+        accessRevision: snapshot.accessRevision, contactGeneration: snapshot.contactGeneration[peer] ?? 0, blocked: (await menu.bindingAccess(targetAid, peer)).blocked,
+        ...(terminal ? { operationId: operation.operationId, policyRevision: operation.policyRevision, ...(operation.phase === "invalidated" ? { invalidated: true as const } : {}) } : {}) };
+    };
+    f.targetPort.applyTarget = async (_binding, intent) => {
+      await friends!.applyOwnerContact(targetAid, peerAid, intent.action === "contact_unblock" ? "unblock" : "block",
+        { ownerAid, relationVersion: binding.relationVersion, association: binding.association, expectedAccessRevision: intent.expectedAccessRevision },
+        { operationId: intent.operation_id, policyRevision: intent.policy_revision, expectedContactGeneration: intent.expectedContactGeneration,
+          restrictions: intent.restrictions, restrictionSource: intent.restriction_source });
+      return f.targetPort.queryTarget!(binding, peerAid, intent.operation_id, guard);
+    };
+    await f.capabilities(); const applied = await f.owner.sync(f.binding(true), peerAid, "contact_block", "manual", guard);
+    const prepared = await f.owner.prepare(f.binding(true), peerAid, "contact_unblock", "manual", guard);
+    const change = menu.changeContact.bind(menu); let conflict = true;
+    menu.changeContact = async (...args) => {
+      if (conflict) { conflict = false; await change(targetAid, "second.agentid.cn", ownerAid, binding.association, "remove",
+        menu.friendSnapshot(targetAid, ownerAid, binding.association).accessRevision, guard); }
+      return change(...args);
+    };
+    await assert.rejects(f.owner.synchronize(f.binding(true), peerAid, guard), { code: "CONFLICT" });
+    const failed = (await friends.list(targetAid)).agents[0].contactOperations!.find(value => value.operationId === prepared.operationId)!;
+    assert.equal(failed.phase, "invalidated"); assert.equal(failed.retryable, true); assert.equal(failed.result, undefined);
+    await f.restartOwner(); await f.owner.discover(f.binding(true), guard, "target");
+    await assert.rejects(f.owner.recover(), AggregateError); await assert.rejects(f.target.recover(), AggregateError);
+    const invalidated = f.owner.currentPolicy(f.binding(true), peerAid)!;
+    assert.equal(invalidated.phase, "invalidated"); assert.equal(invalidated.operationId, prepared.operationId); assert.equal(invalidated.policyRevision, prepared.policyRevision);
+    assert.deepEqual(invalidated.restrictions, applied.restrictions); assert.equal(invalidated.contactGeneration, applied.contactGeneration);
+    assert.equal((await menu.bindingAccess(targetAid, peerAid)).blocked, true);
+    await f.restartOwner(); await f.owner.discover(f.binding(true), guard, "target");
+    const replacement = await f.owner.prepare(f.binding(true), peerAid, "contact_unblock", "manual", guard);
+    assert.notEqual(replacement.operationId, prepared.operationId); assert.equal(replacement.policyRevision, prepared.policyRevision + 1);
+    const completed = await f.owner.synchronize(f.binding(true), peerAid, guard);
+    assert.equal(completed.phase, "applied"); assert.equal((await menu.bindingAccess(targetAid, peerAid)).blocked, false);
+    assert.equal((await friends.list(targetAid)).agents[0].contactOperations!.find(value => value.operationId === replacement.operationId)?.phase, "completed");
+  } finally { await friends?.close(); await f.close(); }
+});
+
+test("结果未知或终态不匹配原操作时仍保留 prepared，不能新建冲突意图", async () => {
+  for (const invalidated of [undefined, true] as const) {
+    const f = await fixture();
+    try {
+      await f.capabilities(); const prepared = await f.owner.prepare(f.binding(true), peerAid, "contact_block", "manual", guard);
+      f.ownerPort.queryTarget = async () => ({ ...f.snapshot, accessRevision: "changed-while-pending", operationId: "another-operation",
+        policyRevision: prepared.policyRevision, ...(invalidated ? { invalidated } : {}) });
+      await assert.rejects(f.owner.synchronize(f.binding(true), peerAid, guard), { code: "CONTACT_POLICY_CONFLICT" });
+      assert.equal(f.owner.currentPolicy(f.binding(true), peerAid)?.phase, "prepared"); assert.equal(f.applyCount, 0);
+      await assert.rejects(f.owner.prepare(f.binding(true), peerAid, "contact_unblock", "manual", guard), { code: "CONTACT_POLICY_PENDING" });
+    } finally { await f.close(); }
+  }
+});
+
+test("旧 prepared 缺少操作前来源时保留待核验，不根据目标终态补造原授权", async () => {
+  const f = await fixture();
+  try {
+    await f.capabilities(); const prepared = await f.owner.prepare(f.binding(true), peerAid, "contact_block", "manual", guard);
+    const path = join(f.ownerRoot, "friend-contact-policies.json"), previous = JSON.parse(await readFile(path, "utf8"));
+    delete previous.policies[0].priorRestrictions; await writeFile(path, JSON.stringify(previous));
+    await f.restartOwner(); await f.owner.discover(f.binding(true), guard, "target");
+    f.ownerPort.queryTarget = async () => ({ ...f.snapshot, operationId: prepared.operationId, policyRevision: prepared.policyRevision, invalidated: true });
+    await assert.rejects(f.owner.synchronize(f.binding(true), peerAid, guard), { code: "CONTACT_POLICY_BASE_UNAVAILABLE" });
+    assert.equal(f.owner.currentPolicy(f.binding(true), peerAid)?.phase, "prepared"); assert.equal(f.applyCount, 0);
+    previous.policies[0].phase = "invalidated"; await writeFile(path, JSON.stringify(previous));
+    const reloaded = new ContactOwnerPolicies(f.ownerRoot, f.ownerPort);
+    await assert.rejects(reloaded.load(), { code: "CONTACT_POLICY_STORE_INVALID" });
+  } finally { await f.close(); }
+});
+
 test("多来源取并集，解除手工来源不解除 Owner 名录屏蔽", async () => {
   const f = await fixture();
   try {
@@ -141,7 +226,9 @@ test("离线保留原决定，queued 不算送达，恢复后沿用决定与决�
     const context = f.context(); await f.target.remoteAutoReject(f.binding(false), context, guard);
     f.offline(true); await assert.rejects(f.owner.flush(), AggregateError);
     const queued = f.target.remoteAutoRejectStatus(f.binding(false), context.requestId);
-    assert.equal(queued?.state, "queued"); assert.equal(await f.target.remoteAutoReject(f.binding(false), context, guard), undefined);
+    assert.equal(queued?.state, "queued");
+    const pending = await f.target.remoteAutoReject(f.binding(false), context, guard);
+    assert.equal(pending?.delivered, false); assert.deepEqual(pending?.decision, queued?.result);
     await f.restartOwner(); await f.owner.discover(f.binding(true), guard, "target"); f.offline(false); await f.owner.flush();
     const completed = await f.target.remoteAutoReject(f.binding(false), context, guard);
     assert.equal(completed?.delivered, true); assert.equal(completed?.decision.decision_id, queued?.decision_id);

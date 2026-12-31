@@ -315,3 +315,38 @@ test("Owner连接断开使子目标已确认的能力同时失效，旧挑战结
     assert.equal(f.internal.contactOwnerPolicies.supported(binding), false);
   } finally { await f.close(); }
 });
+
+
+test("远端Owner原意图确定未应用后，真实查询只透传匹配原凭证的失效终态并允许新版重试", async () => {
+  const f = await fixture(false, [peer, other]);
+  try {
+    await f.internal.flushContacts();
+    const challenge = f.sent.filter(item => item.params.payload?.type === "friend.contacts.capabilities.query.v1").at(-1)!.params.payload;
+    await f.receive({ from: owner, payload: { ...challenge, type: "friend.contacts.capabilities.result.v1", policy_sync_version: 1, auto_reject_version: 1, scope: { target_agent_aid: self, owner_aid: owner } } });
+    const token = (await f.menu({ type: "menu.token.request" })).data.menu_token, state = await f.list();
+    const operationId = "remote-unapplied-conflict", menu = f.internal.menu, change = menu.changeContact.bind(menu);
+    let conflict = true;
+    menu.changeContact = async (...args: any[]) => {
+      if (conflict && args[1] === peer) {
+        conflict = false;
+        await change(self, other, owner, state.association, "remove", state.accessRevision, async () => {});
+      }
+      return change(...args);
+    };
+    const apply = (revision: number, id: string, snapshot: any) => f.menu({ type: "menu.action", name: "connect", menu_token: token, args: { self, action: "contact_block", operation_id: id, policy_revision: revision,
+      target_agent_aid: self, applicant_aid: peer, owner_aid: owner, relation_version: snapshot.relationVersion, association: snapshot.association,
+      expectedAccessRevision: snapshot.accessRevision, expectedContactGeneration: snapshot.contactGeneration[peer] ?? 0, restriction_source: "manual", restrictions: [{ restriction_source: "manual" }] } });
+    const rejected = await apply(1, operationId, state); assert.equal(rejected.error.code, "CONFLICT");
+    const operation = (await f.list()).contactOperations.find((row: any) => row.operationId === operationId);
+    assert.equal(operation.phase, "invalidated"); assert.equal(operation.state, "unconfirmed"); assert.equal(operation.retryable, true); assert.equal(operation.result, undefined);
+    const query = (id: string) => f.menu({ type: "menu.query", name: "connect", menu_token: token, args: { self, view: "contact", peerAid: peer, operation_id: id } });
+    const terminal = await query(operationId);
+    assert.equal(terminal.error, undefined, JSON.stringify(terminal)); assert.equal(terminal.data.operationId, operationId); assert.equal(terminal.data.policyRevision, 1); assert.equal(terminal.data.invalidated, true);
+    assert.equal(terminal.data.blocked, false); assert.equal(terminal.data.contactGeneration, 0);
+    const unmatched = await query("another-operation"); assert.equal(unmatched.data.invalidated, undefined); assert.equal(unmatched.data.operationId, undefined);
+    await assert.rejects(f.internal.contactOwnerPolicies.recover());
+    assert.equal(f.internal.contactOwnerPolicies.currentPolicy(await f.internal.friendBinding(self), peer).phase, "invalidated");
+    const completed = await apply(2, "remote-retry-after-conflict", await f.list());
+    assert.equal(completed.error, undefined, JSON.stringify(completed)); assert.equal(completed.data.blocked, true); assert.equal(completed.data.policyRevision, 2); assert.equal(completed.data.invalidated, undefined);
+  } finally { await f.close(); }
+});
