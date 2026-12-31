@@ -1,7 +1,7 @@
 {
   "name": "agent-bridge-codex-tunnel",
-  "version": "1.0.11",
-  "description": "连接用户已在 CMD 中运行的 Codex app-server 进程并通过 AUN 收发消息。",
+  "version": "1.0.12-test.20261231.1",
+  "description": "连接并按需恢复当前用户的 Codex 原生服务，通过 AUN 收发消息。",
   "keywords": [
     "mu-agent-bridge-plugin",
     "mu-agent-bridge-agent",
@@ -24,7 +24,8 @@
     "plugin": "./plugin.json",
     "type": "agent",
     "requires": {
-      "mu-agent-daemon": ">=1.0.100"
+      "mu-agent-daemon": ">=1.0.100",
+      "agent-bridge-aun": ">=1.0.133-0"
     }
   },
   "publishConfig": {

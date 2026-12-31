@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { abortable, type AgentRequest, type AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
@@ -17,7 +17,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.11", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.12-test.20261231.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -38,6 +38,13 @@ function socketPath(config: Readonly<Record<string, unknown>>): string {
   const home = textConfig(config, "codexHome") ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   return join(home, "app-server-control", "app-server-control.sock");
 }
+function managedSocketPath(config: Readonly<Record<string, unknown>>): string {
+  return join(textConfig(config, "codexHome") ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"), "app-server-control", "app-server-control.sock");
+}
+function socketUnavailable(error: unknown): boolean {
+  return !!error && typeof error === "object" && (["ENOENT", "ECONNREFUSED"].includes(String((error as NodeJS.ErrnoException).code))
+    || /CODEX_SOCKET_(?:UNAVAILABLE|DIRECTORY_MISSING)/.test(String(error)));
+}
 function visibleTurns(turns: unknown[]): SessionHistoryTurn[] {
   return turns.flatMap((turn: any) => (Array.isArray(turn?.items) ? turn.items : []).flatMap((item: any) => {
     const role = item?.type === "userMessage" ? "user" : item?.type === "agentMessage" ? "assistant" : undefined;
@@ -50,6 +57,9 @@ export class CodexTunnelPlugin implements Plugin {
   readonly manifest = manifest;
   readonly attachmentInput = true;
   private client?: CodexAppServerClient;
+  private clientOptions?: CodexAppServerOptions;
+  private connecting?: Promise<void>;
+  private lifecycle?: AbortController;
   private context?: PluginContext;
   private failure?: string;
   private bindings: Binding[] = [];
@@ -68,9 +78,9 @@ export class CodexTunnelPlugin implements Plugin {
 
   constructor() {
     this.taskAbilities = new AgentTaskAbilities({
-      execute: async <T>(context: PluginAbilityInvocation, _action: "run" | "recent" | "read" | "switch" | "new", work: () => Promise<T>) => {
+      execute: async <T>(context: PluginAbilityInvocation, action: "run" | "recent" | "read" | "switch" | "new", work: () => Promise<T>) => {
         context.signal.throwIfAborted();
-        if (!this.client?.connected()) throw new Error(this.failure ?? "Codex app-server 未连接，请检查原 CMD 进程");
+        await this.ensureClient(action === "run" || action === "new", context.signal);
         const result = await work();
         context.signal.throwIfAborted();
         return result;
@@ -142,6 +152,14 @@ export class CodexTunnelPlugin implements Plugin {
       },
     }];
     const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
+    this.abilities = [...this.abilities, {
+      definition: { ...template, path: "agent/session/recover", name: "核验并恢复原 Codex 话题",
+        summary: "明确授权后核对当前调用者的原线程、落盘历史、任务及队列，仅恢复空闲原话题的进程绑定和终端，不提交模型任务。自定义 socket 变化、活动任务或状态未知时拒绝恢复。",
+        params_schema: { type: "object", required: ["sessionId"], additionalProperties: false, properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 } } },
+        result_schema: { type: "object", required: ["sessionId", "text"], additionalProperties: false, properties: { sessionId: { type: "string" }, text: { type: "string" } } },
+        effects: ["state.read", "state.write", "system.interact"] },
+      handler: (value, invocation) => this.recoverSession(value, invocation),
+    }];
     this.abilities = [...this.abilities, {
       definition: { ...template, path: "agent/model/read", name: "读取 Codex 模型信息", summary: "读取原生模型、推理强度和可选目录；不读取凭据，不修改设置。",
         params_schema: { type: "object", properties: { includeCatalog: { type: "boolean" }, provider: { type: "string", minLength: 1, maxLength: 160 } }, required: ["includeCatalog"], additionalProperties: false },
@@ -270,6 +288,7 @@ export class CodexTunnelPlugin implements Plugin {
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context; this.failure = undefined;
+    this.lifecycle = new AbortController();
     try {
       const data = JSON.parse(await readFile(join(context.dataDir, "model-selections.json"), "utf8"));
       if (!data || typeof data !== "object" || Array.isArray(data) || Object.entries(data).some(([aid, value]) => !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(aid) || !modelSelection(value))) throw new Error("Codex 模型选择文件无效");
@@ -281,7 +300,7 @@ export class CodexTunnelPlugin implements Plugin {
       this.bindings = data;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; this.bindings = []; }
     const terminalPid = context.config.terminalPid;
-    if (terminalPid !== undefined && (!Number.isSafeInteger(terminalPid) || Number(terminalPid) <= 0)) throw new Error("Codex CMD 进程 PID 必须是正整数");
+    if (terminalPid != null && (!Number.isSafeInteger(terminalPid) || Number(terminalPid) <= 0)) throw new Error("Codex CMD 进程 PID 必须是正整数");
     const options: CodexAppServerOptions = { socketPath: socketPath(context.config), timeoutMs: timeoutConfig(context.config), clientVersion: manifest.version,
       onThreadActivity: id => this.recordTerminalActivity(id),
       onReconnect: (attempt, error) => {
@@ -290,9 +309,14 @@ export class CodexTunnelPlugin implements Plugin {
         if (error) context.logger.warn("Codex 自动重连失败", { attempt, maxAttempts: 2, error: error.message });
         else context.logger.info("Codex 自动重连成功，原进程和会话绑定保留", { attempt, maxAttempts: 2 });
       }, ...(terminalPid ? { terminalPid: Number(terminalPid) } : {}) };
-    this.client = new CodexAppServerClient(options);
-    try { await this.client.connect(); }
-    catch (error) { this.failure = error instanceof Error ? error.message : String(error); context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); this.client.close(); throw error; }
+    this.clientOptions = options;
+    try { await this.ensureClient(context.desktopStartup !== "connect-only", context.signal); }
+    catch (error) {
+      if (context.desktopStartup !== "connect-only" || !this.canStartManaged() || !socketUnavailable(error)) {
+        context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); throw error;
+      }
+      context.logger.warn("Codex 原生服务尚未运行，真实任务将通过后台按需启动", { socketPath: options.socketPath });
+    }
     const configured = context.config.terminalIdleTimeoutMs;
     const idleMs = typeof configured === "number" && Number.isSafeInteger(configured) && configured >= 0 ? configured : 86_400_000;
     if (idleMs) {
@@ -336,9 +360,11 @@ export class CodexTunnelPlugin implements Plugin {
     }
   }
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
+    this.lifecycle?.abort(new Error("Codex 插件已停止"));
     clearInterval(this.idleTimer); this.idleTimer = undefined; this.idleLifecycle?.abort();
     await this.idleCleanup; this.terminalActivity.clear();
-    this.taskAbilities.reset(); this.startupReviews.clear(); this.client?.close(); this.client = undefined; this.context = undefined;
+    this.taskAbilities.reset(); this.startupReviews.clear(); this.client?.close(); this.client = undefined; this.context = undefined; this.clientOptions = undefined;
+    await this.connecting?.catch(() => undefined);
     await this.modelWrite;
   }
   private recordTerminalActivity(_threadId: string): void {
@@ -406,19 +432,68 @@ export class CodexTunnelPlugin implements Plugin {
     }
   }
   async health(): Promise<PluginHealth> {
-    return this.client?.connected() ? { status: "ready", details: { transport: "codex-app-server", mode: "existing-process" } } : { status: "failed", message: this.failure ?? "原 Codex socket 已断开，请检查原 CMD 进程", details: { transport: "codex-app-server", mode: "existing-process" } };
+    const managed = this.canStartManaged();
+    return { status: this.client?.connected() ? "ready" : managed ? "degraded" : "failed",
+      ...(!this.client?.connected() ? { message: this.failure ?? "Codex 通道已断开，默认原生服务可在真实任务前恢复" } : {}),
+      details: { transport: "codex-app-server", mode: managed ? "managed-daemon" : "existing-process" } };
+  }
+  private canStartManaged(): boolean {
+    const config = this.context?.config;
+    if (!config || config.autoStart === false || config.terminalPid != null) return false;
+    const normalize = (path: string) => process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
+    return normalize(socketPath(config)) === normalize(managedSocketPath(config));
+  }
+  private async ensureClient(allowStart: boolean, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.client?.connected()) return;
+    const context = this.context, options = this.clientOptions;
+    if (!context || !options) throw new Error("Codex 插件未激活");
+    if (this.connecting) return abortable(this.connecting, signal);
+    const combined = AbortSignal.any([...(this.lifecycle ? [this.lifecycle.signal] : []), ...(context.signal ? [context.signal] : []), ...(signal ? [signal] : [])]);
+    const previous = this.client;
+    let candidate: CodexAppServerClient | undefined;
+    const connect = async () => {
+      combined.throwIfAborted(); candidate?.close();
+      candidate = new CodexAppServerClient(options);
+      try { await abortable(candidate.connect(), combined); }
+      catch (error) { candidate.close(); throw error; }
+    };
+    const operation = (async () => {
+      try {
+        try { await connect(); }
+        catch (error) {
+          combined.throwIfAborted();
+          if (!socketUnavailable(error)) throw error;
+          if (!this.canStartManaged()) throw new CodexAppServerError("CODEX_EXISTING_PROCESS_UNAVAILABLE", `显式 socket、terminalPid 或 autoStart=false 限定的 Codex 目标不可用；当前 socket=${options.socketPath}，terminalPid=${options.terminalPid ?? "未设置"}。请恢复该目标，或移除旧 socket/PID 后使用默认原生服务；未自动切换目标`, { cause: error });
+          if (!allowStart) throw error;
+          if (!context.desktop?.ensureEndpoint) throw new Error("CODEX_RECOVERY_HOST_REQUIRED：当前后台不支持原生服务恢复，请升级后台");
+          await context.desktop.ensureEndpoint({ endpoint: options.socketPath, executable: process.execPath, args: [join(__dirname, "daemon-start.js")],
+            env: { CODEX_HOME: textConfig(context.config, "codexHome") ?? process.env.CODEX_HOME ?? join(homedir(), ".codex") },
+            connect, retryable: socketUnavailable, timeoutMs: 45_000, signal: combined });
+          context.logger.info("Codex 原生服务已通过后台共享运行层恢复，原任务未重发", { socketPath: options.socketPath });
+        }
+        combined.throwIfAborted();
+        if (this.context !== context) throw new Error("Codex 插件已停止，恢复连接未发布");
+        previous?.close(); this.client = candidate; this.failure = undefined;
+      } catch (error) {
+        candidate?.close(); this.failure = error instanceof Error ? error.message : String(error); throw error;
+      }
+    })();
+    this.connecting = operation;
+    try { await operation; }
+    finally { if (this.connecting === operation) this.connecting = undefined; }
   }
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.handleThread(request);
   }
   private async handleThread(request: AgentRequest, selectedId?: string, providerAid = request.aunExecution?.providerAid): Promise<AgentResponse> {
-    const client = this.client, context = this.context;
-    if (!client?.connected() || !context) throw new Error(this.failure ?? "Codex app-server 未连接，请检查原 CMD 进程并重载插件");
     validateAttachments(request.attachments);
     if (request.attachments?.some(item => item.kind !== "image")) throw new Error("CODEX_ATTACHMENT_NOT_SUPPORTED：Codex 进程通道目前仅支持 PNG、JPEG、WebP 图片附件");
     const task = request.task?.trim(); if (!task) throw new Error("Codex 消息内容不能为空");
     if (request.attachments?.length && task.startsWith("/")) throw new Error("CODEX_IMAGE_COMMAND_INVALID：图片不能与会话控制命令一起发送，请单独发送图片及说明");
     if (/^\/goal(?:\s|$)/i.test(task)) throw new Error("请由已确认 Owner 在当前 AUN 话题发送 /goal；目标命令不能作为模型输入执行");
+    await this.ensureClient(true, request.signal);
+    const client = this.client!, context = this.context!;
     let busyThreadId: string | undefined;
     try {
       const key = request.sessionId?.trim() || randomUUID();
@@ -501,6 +576,56 @@ export class CodexTunnelPlugin implements Plugin {
     return { ...snapshot, ...(selection && (!provider || provider === selection.provider) ? selection : {}), writable: true };
   }
 
+  private async recoverSession(value: unknown, invocation: PluginAbilityInvocation): Promise<{ sessionId: string; text: string }> {
+    invocation.signal.throwIfAborted();
+    const params = value as { sessionId?: unknown };
+    if (!invocation.callerAid || !params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => key !== "sessionId")
+      || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512 || /[\u0000-\u001f\u007f]/.test(params.sessionId)) throw new Error("Codex 话题恢复需要认证调用者和精确线程 ID");
+    const threadId = params.sessionId, key = JSON.stringify(["native-topic", invocation.providerAid, invocation.callerAid, threadId]);
+    const binding = this.bindings.find(item => item.sessionId === key && item.threadId === threadId);
+    const context = this.context;
+    if (!context || !binding) throw new Error("当前调用者没有该 Codex 原话题绑定，拒绝猜测或接管其它话题");
+    if (!this.canStartManaged() || resolve(binding.socketPath) !== resolve(managedSocketPath(context.config))) throw new Error("原 Codex socket 或固定进程约束已变化，请先核对原配置，不能自动迁移");
+    if (this.busyThreads.has(threadId) || this.exitingThreads.has(threadId)) throw new Error("Codex 原话题仍在使用，暂不能恢复绑定");
+    this.busyThreads.add(threadId);
+    try {
+      await this.ensureClient(true, invocation.signal);
+      const client = this.client!, identity = client.getIdentity();
+      let expected = binding;
+      const check = () => {
+        invocation.signal.throwIfAborted();
+        if (this.context !== context || this.client !== client || !client.connected() || client.getIdentity() !== identity || !this.bindings.includes(expected)) throw new Error("Codex 连接或话题绑定已变化，恢复已停止");
+      };
+      const read = await client.request("thread/read", { threadId, includeTurns: true }, 15_000, invocation.signal);
+      const queue = await client.request("thread/queue/list", { threadId }, 15_000, invocation.signal), goal = await client.goalStatus(threadId);
+      check();
+      if (read.thread?.id !== threadId || !["idle", "notLoaded"].includes(read.thread.status?.type) || !Array.isArray(read.thread.turns)
+        || !read.thread.turns.every((turn: any) => ["completed", "failed", "interrupted"].includes(turn?.status))
+        || !Array.isArray(queue?.data) || queue.data.length || queue.nextCursor || !["none", "complete"].includes(goal)) throw new Error("Codex 原话题有活动任务、排队消息或未知状态，保留绑定且不重发任务");
+      if (typeof read.thread.path !== "string") throw new Error("Codex 原话题缺少可核验的落盘历史，保留原绑定");
+      const home = textConfig(context.config, "codexHome") ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
+      const history = await realpath(read.thread.path), directory = await realpath(join(home, "sessions")), path = relative(directory, history);
+      if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new Error("Codex 历史不在原数据目录，拒绝迁移绑定");
+      const file = await open(history, "r");
+      try {
+        const header = Buffer.alloc(65_536), { bytesRead } = await file.read(header, 0, header.length, 0);
+        const line = JSON.parse(header.subarray(0, bytesRead).toString("utf8").split("\n")[0]);
+        if (line.type !== "session_meta" || line.payload?.id !== threadId) throw new Error("Codex 落盘历史与原线程身份不符，保留原绑定");
+      } finally { await file.close(); }
+      check();
+      const recovered = { ...binding, identity };
+      await this.saveBinding(recovered, context.dataDir, binding, check);
+      expected = recovered;
+      const terminals = await codexTerminalProcesses(socketPath(context.config));
+      check();
+      if (!terminals.some(item => item.threadId === threadId)) {
+        await openCodexTerminal({ threadId, socketPath: socketPath(context.config), codexHome: home, cwd: read.thread.cwd, dataDir: context.dataDir });
+      }
+      context.logger.info("Codex 原话题已明确授权恢复，历史核验通过且未重发任务", { threadId });
+      return { sessionId: threadId, text: "原话题历史、任务及队列已核验，已恢复进程绑定和对应终端；没有重发原任务。" };
+    } finally { this.busyThreads.delete(threadId); }
+  }
+
   private async writeModels(value: unknown, invocation: PluginAbilityInvocation): Promise<import("./app-server-client").CodexModelSnapshot> {
     const context = this.context, client = this.client, params = value as Record<string, string>;
     const check = () => {
@@ -550,15 +675,19 @@ export class CodexTunnelPlugin implements Plugin {
     }
   }
 
-  private async saveBinding(binding: Binding, dataDir: string): Promise<void> {
+  private async saveBinding(binding: Binding, dataDir: string, previous?: Binding, check: () => void = () => {}): Promise<void> {
     // 不同线程可同时回答，绑定文件的写入仍串行，避免后写覆盖其他线程。
     const operation = this.bindingWrite.then(async () => {
-      const next = [...this.bindings, binding];
+      check();
+      const next = previous ? this.bindings.map(item => item === previous ? binding : item) : [...this.bindings, binding];
       await mkdir(dataDir, { recursive: true, mode: 0o700 });
       const file = join(dataDir, "bindings.json"), pending = `${file}.${randomUUID()}.tmp`;
-      await writeFile(pending, JSON.stringify(next) + "\n", { mode: 0o600 });
-      await rename(pending, file);
-      this.bindings = next;
+      try {
+        await writeFile(pending, JSON.stringify(next) + "\n", { mode: 0o600 });
+        check();
+        await rename(pending, file);
+        this.bindings = next;
+      } finally { await rm(pending, { force: true }); }
     });
     this.bindingWrite = operation.catch(() => undefined);
     return operation;

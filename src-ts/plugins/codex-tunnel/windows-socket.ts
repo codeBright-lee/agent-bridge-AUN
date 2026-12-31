@@ -5,6 +5,7 @@ import { Duplex, Readable, Writable } from "node:stream";
 const relayScript = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 try {
 Add-Type @'
 using System;
@@ -50,7 +51,8 @@ public static class MabCodexSocket {
   var parent=Path.GetDirectoryName(Path.GetFullPath(path));
   using(var pin=CreateFile(parent,0x20081,3,IntPtr.Zero,3,0x02200000,IntPtr.Zero)) {
    AttributeTag info;
-   if(pin.IsInvalid || !GetFileInformationByHandleEx(pin,9,out info,8) || (info.Attributes&0x410)!=0x10)throw new IOException("CODEX_SOCKET_DIRECTORY_UNTRUSTED");
+   if(pin.IsInvalid) { var error=Marshal.GetLastWin32Error(); throw new IOException(error==2 || error==3 ? "CODEX_SOCKET_DIRECTORY_MISSING" : "CODEX_SOCKET_DIRECTORY_UNTRUSTED"); }
+   if(!GetFileInformationByHandleEx(pin,9,out info,8) || (info.Attributes&0x410)!=0x10)throw new IOException("CODEX_SOCKET_DIRECTORY_UNTRUSTED");
    var acl=new DirectoryInfo(parent).GetAccessControl(AccessControlSections.Owner|AccessControlSections.Access);
    var rules=acl.GetAccessRules(true,true,typeof(SecurityIdentifier));
    using(var current=WindowsIdentity.GetCurrent()) {
@@ -59,7 +61,8 @@ public static class MabCodexSocket {
     if(!rule.IdentityReference.Equals(current.User) || rule.AccessControlType!=AccessControlType.Allow || rule.FileSystemRights!=FileSystemRights.FullControl || rule.InheritanceFlags!=(InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit) || rule.PropagationFlags!=PropagationFlags.None)throw new IOException("CODEX_SOCKET_ACL_UNTRUSTED");
    }
    using(var socket=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified)) {
-    socket.Connect(new UnixPoint(path));
+    try { socket.Connect(new UnixPoint(path)); }
+    catch(SocketException error) { if(error.SocketErrorCode==SocketError.ConnectionRefused || error.SocketErrorCode==SocketError.AddressNotAvailable)throw new IOException("CODEX_SOCKET_UNAVAILABLE",error); throw; }
     var output=new byte[4]; socket.IOControl(unchecked((int)0x58000100),null,output);
     uint peerPid=BitConverter.ToUInt32(output,0); VerifyUser(peerPid);
     long terminalStart=0;
@@ -81,7 +84,7 @@ public static class MabCodexSocket {
 }
 '@
 [MabCodexSocket]::Run($env:MAB_CODEX_SOCKET, [int]$env:MAB_CODEX_TERMINAL_PID)
-} catch { [Console]::Error.WriteLine('MAB_SOCKET_ERROR:' + $_.Exception.Message); exit 1 }
+} catch { $socketFailure=$_.Exception;while($socketFailure.InnerException -and $socketFailure.Message -notmatch 'CODEX_'){$socketFailure=$socketFailure.InnerException};[Console]::Error.WriteLine('MAB_SOCKET_ERROR:' + $socketFailure.Message); exit 1 }
 `;
 
 export function connectWindowsSocket(socketPath: string, terminalPid?: number): Promise<{ stream: Duplex; identity: string }> {

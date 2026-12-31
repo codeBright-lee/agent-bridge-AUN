@@ -4,6 +4,7 @@ import { abortable } from "./agent";
 import { DesktopCdp, type DesktopCdpLog } from "./desktop-cdp";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import { recoverDesktop, retainDesktop, type DesktopRecoveryRequest, type DesktopRuntime } from "./plugins/desktop-runtime";
+import { runDesktopCommand, waitFor } from "./plugins/desktop-launch";
 
 /** 后台按安装路径串行恢复，避免多个消息同时清理并拉起同一桌面。 */
 export class DesktopProcessManager {
@@ -22,6 +23,19 @@ export class DesktopProcessManager {
     return {
       createCdp: options => new DesktopCdp(options, cdp ? AbortSignal.any([signal, cdp.signal]) : signal, cdp?.log),
       supportsAsyncLaunch: true,
+      ensureEndpoint: request => {
+        const combined = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
+        return this.exclusive(request.endpoint, combined, async () => {
+          try { return await abortable(request.connect(), combined); }
+          catch (error) { combined.throwIfAborted(); if (!request.retryable(error)) throw error; }
+          const stopped = new AbortController(), deadline = AbortSignal.any([combined, stopped.signal, AbortSignal.timeout(request.timeoutMs)]);
+          await runDesktopCommand(request.executable, request.args, request.env, deadline);
+          return waitFor(async () => {
+            try { return await request.connect(); }
+            catch (error) { if (!request.retryable(error)) stopped.abort(error); throw error; }
+          }, request.timeoutMs, 250, deadline);
+        });
+      },
       recover: async request => {
         const result = await this.run(request, signal, onProcess);
         signal.throwIfAborted();

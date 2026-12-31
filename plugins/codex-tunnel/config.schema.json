@@ -3,6 +3,12 @@
   "type": "object",
   "title": "Codex 进程通道配置",
   "properties": {
+    "autoStart": {
+      "type": "boolean",
+      "default": true,
+      "title": "按需启动默认原生服务",
+      "description": "默认启用；仅恢复当前 Codex 数据目录的默认 managed app-server。显式指定其它 socket 或 terminalPid 时不启动、不切换目标。自动激活与健康检查不启动进程。"
+    },
     "codexHome": {
       "type": "string",
       "title": "Codex 数据目录",
@@ -37,10 +43,10 @@
       "description": "通过 AUN 通道设置关联。"
     },
     "terminalPid": {
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 1,
       "title": "原 CMD 的 Codex 进程 PID",
-      "description": "Windows 可配置；持续核对该进程，退出后关闭通道，避免转交给其他 Codex。"
+      "description": "Windows 可配置；持续核对该进程，退出后关闭通道，避免转交给其他 Codex。设为 null 明确清除固定进程限制，使用默认原生服务恢复。"
     },
     "terminalIdleTimeoutMs": {
       "type": "integer",

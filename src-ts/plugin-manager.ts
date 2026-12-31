@@ -598,7 +598,7 @@ export class PluginManager {
       await instance.activate({
         dataDir,
         signal: pluginSignal,
-        ...(isDesktopAgent(id) && (connectOnly || this.upgrades.has(id)) ? { desktopStartup: "connect-only" as const } : {}),
+        ...((isDesktopAgent(id) || id === "codex-tunnel") && (connectOnly || this.upgrades.has(id)) ? { desktopStartup: "connect-only" as const } : {}),
         registerDesktopProcess: child => { this.desktopProcesses.set(id, { instance: instance!, process: child }); },
         desktop: this.desktopManager.forPlugin(layoutRepairSignal, child => {
           if (child) this.desktopProcesses.set(id, { instance: instance!, process: child });
@@ -1681,7 +1681,7 @@ export class PluginManager {
     try { health = await abortable(instance.health(), abilitySignal); }
     catch (error) { abilitySignal.throwIfAborted(); return []; }
     abilitySignal.throwIfAborted();
-    if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready" && !isDesktopAgent(targetId)) return [];
+    if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready" && !isDesktopAgent(targetId) && targetId !== "codex-tunnel") return [];
     return this.abilityDefinitions(target);
   }
   private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void | Promise<void>, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"], aunExecution?: AunExecutionContext, diagnosticRequestId?: string): Promise<unknown> {

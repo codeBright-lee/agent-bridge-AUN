@@ -24,8 +24,21 @@ export interface DesktopRuntime {
   createCdp?(options: DesktopCdpOptions): DesktopCdpConnection;
   /** 当前宿主能正确等待异步交互会话启动回执。旧宿主缺少此能力。 */
   supportsAsyncLaunch?: true;
+  /** 按端点串行执行原生幂等启动命令，不清理端口或结束已有进程。 */
+  ensureEndpoint?<T>(request: DesktopEndpointRequest<T>): Promise<T>;
   recover<T>(request: DesktopRecoveryRequest<T>): Promise<T>;
   retain(executable: string, port: number): Promise<void>;
+}
+
+export interface DesktopEndpointRequest<T> {
+  endpoint: string;
+  executable: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  connect(): Promise<T>;
+  retryable(error: unknown): boolean;
+  timeoutMs: number;
+  signal?: AbortSignal;
 }
 
 export function isDesktopCdpUnavailable(error: unknown): boolean {

@@ -189,3 +189,30 @@ test("保留实例的恢复等待期间再次核验进程，并在取消后停�
     assert.equal(launch.mock.callCount(), 1);
   } finally { Object.defineProperty(process, "platform", platform); }
 });
+
+test("后台端点恢复按地址串行启动，同一服务只执行一次启动命令", async t => {
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  const entered = deferred<void>(), resume = deferred<void>();
+  let ready = false, starts = 0;
+  t.mock.method(desktop, "runDesktopCommand", async () => { starts++; entered.resolve(); await resume.promise; ready = true; });
+  const options = { endpoint: "/codex/app-server-control.sock", executable: process.execPath, args: ["daemon-start.js"], env: {}, timeoutMs: 1000,
+    retryable: (error: any) => error.code === "ECONNREFUSED", connect: async () => { if (!ready) throw Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" }); return "原生连接"; } };
+  const first = host.ensureEndpoint!(options);
+  await entered.promise;
+  const second = host.ensureEndpoint!(options);
+  resume.resolve();
+  assert.deepEqual(await Promise.all([first, second]), ["原生连接", "原生连接"]);
+  assert.equal(starts, 1);
+});
+
+test("端点身份错误和停止信号不能触发进程启动", async t => {
+  const controller = new AbortController();
+  const host = new DesktopProcessManager().forPlugin(controller.signal, () => {});
+  const start = t.mock.method(desktop, "runDesktopCommand", async () => { throw new Error("不应启动"); });
+  const options = { endpoint: "/codex/control.sock", executable: process.execPath, args: [], env: {}, timeoutMs: 100,
+    retryable: () => false, connect: async () => { throw new Error("对端身份不符"); } };
+  await assert.rejects(host.ensureEndpoint!(options), /身份不符/);
+  controller.abort(new Error("后台已停止"));
+  await assert.rejects(host.ensureEndpoint!(options), /后台已停止/);
+  assert.equal(start.mock.callCount(), 0);
+});
