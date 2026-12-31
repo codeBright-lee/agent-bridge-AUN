@@ -112,6 +112,8 @@ async function deploy(run, directory, manifest) {
   const report = { sourceCommit: manifest.sourceCommit, published: false, startedAt: new Date().toISOString(), checks: [] };
   const release = await acquireCoreUpdateLock(join(user, 'core-update.lock'));
   try {
+    try { await api('/api/health'); }
+    catch { await worker.start(); report.checks.push('通过候选维护入口恢复原后台，保留桌面并避免重复自升级'); }
     assert.equal((await api('/api/health')).status, 'ok');
     report.rollback = await isolated(run, target, candidate, manifest);
     await save(join(run, 'deployment.json'), report);
