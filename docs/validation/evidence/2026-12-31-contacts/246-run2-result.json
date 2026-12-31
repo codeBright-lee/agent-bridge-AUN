@@ -1,0 +1,706 @@
+{
+  "sourceCommit": "f236b4179553f3a8de454d415e1bd0f85f379c55",
+  "source": "C:\\Users\\molian\\.agent-bridge\\verification\\contacts-f236b417-source",
+  "sdkRoot": "C:\\Users\\molian\\AppData\\Local\\mu-agent-bridge\\app\\node_modules\\agent-bridge-aun\\node_modules\\@agentunion\\fastaun",
+  "root": "C:\\Users\\molian\\.agent-bridge\\verification\\contacts-f236b417-run2",
+  "host": "DESKTOP-HANKUMD",
+  "platform": "win32",
+  "nodeVersion": "v24.24.0",
+  "bridge": "contacts-bridge-479dc085c0e9.agentid.cn",
+  "peer": "contacts-peer-479dc085c0e9.agentid.cn",
+  "mocked": false,
+  "isolated": true,
+  "passed": true,
+  "timeoutMs": 300000,
+  "observationWindowMs": 1500,
+  "scope": "真实加密邀请、后台审批、联系人持久化、删除撤权及黑名单；未覆盖桌面 UI、远端 Owner 或 t3code-aun 页面",
+  "identityCleanup": "保留本轮专用身份和隔离状态，仅关闭客户端、存储与隔离后台",
+  "startedAt": "2026-12-31T10:57:15.973Z",
+  "checks": [
+    {
+      "name": "核对候选源码与 SDK",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:15.975Z",
+      "finishedAt": "2026-12-31T10:57:27.156Z"
+    },
+    {
+      "name": "启动专用插件、配置、状态与控制端口",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:27.158Z",
+      "finishedAt": "2026-12-31T10:57:28.157Z"
+    },
+    {
+      "name": "真实加密申请进入 Owner 待办并批准为已有好友",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:28.158Z",
+      "evidence": {
+        "inviteId": "7787d3d7-c2bc-4ea7-9fa3-3f0de92541b1",
+        "requestId": "5372d55479ac9f3b5fd748c016f0e78b3a73a287cee2cecbd019819b1e1f4070",
+        "receipt": {
+          "time": "2026-12-31T10:57:29.986Z",
+          "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "to": "contacts-peer-479dc085c0e9.agentid.cn",
+          "encrypted": true,
+          "messageId": "friend-fd454991-116a-416f-8b5f-cd5b345fca80",
+          "type": "friend.invite.result.v1",
+          "inviteId": "7787d3d7-c2bc-4ea7-9fa3-3f0de92541b1",
+          "status": "accepted"
+        },
+        "contact": {
+          "aid": "contacts-peer-479dc085c0e9.agentid.cn",
+          "sources": [
+            "explicit",
+            "approved"
+          ],
+          "state": "friend",
+          "contactGeneration": 0,
+          "canRemove": true,
+          "canBlock": true,
+          "canUnblock": false
+        },
+        "management": {
+          "threadId": "8aec61c8-0b19-4b98-9980-085a53c70390",
+          "messageId": "e69b37c3-065f-45ac-bb1e-c7997ef68aad",
+          "allowed": true
+        }
+      },
+      "finishedAt": "2026-12-31T10:57:30.818Z"
+    },
+    {
+      "name": "重启后已有好友仍显示，重复读取不重发邀请或补写关系",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:30.820Z",
+      "evidence": {
+        "contact": {
+          "aid": "contacts-peer-479dc085c0e9.agentid.cn",
+          "sources": [
+            "explicit",
+            "approved"
+          ],
+          "state": "friend",
+          "contactGeneration": 0,
+          "canRemove": true,
+          "canBlock": true,
+          "canUnblock": false
+        },
+        "management": {
+          "threadId": "f73269f1-3d92-43fc-b758-3bea95648448",
+          "messageId": "4dc7f95e-c884-45d4-90aa-e36a3658be0a",
+          "allowed": true
+        },
+        "unchangedFiles": [
+          "state/aun/access-policy.json",
+          "state/aun/friends.json",
+          "state/aun/friend-management-grants.json",
+          "state/manager/config.json"
+        ]
+      },
+      "finishedAt": "2026-12-31T10:57:35.617Z"
+    },
+    {
+      "name": "删除好友并撤销原代次好友管理来源",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:35.618Z",
+      "evidence": {
+        "argv": [
+          "friends",
+          "remove",
+          "contacts-peer-479dc085c0e9.agentid.cn",
+          "--self",
+          "contacts-bridge-479dc085c0e9.agentid.cn",
+          "--owner",
+          "contacts-bridge-479dc085c0e9.agentid.cn",
+          "--relation-version",
+          "1",
+          "--association",
+          "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+          "--revision",
+          "49c632cf-f705-44f3-8096-3ac6c8a448e0"
+        ],
+        "receipt": {
+          "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+          "operationId": "contact-54800636-3e48-4589-baec-b3988dacc623",
+          "state": "removed",
+          "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "relationVersion": 1,
+          "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+          "expectedAccessRevision": "49c632cf-f705-44f3-8096-3ac6c8a448e0",
+          "accessRevision": "12a27650-19be-46a3-8cc2-7f0481987ff3",
+          "contactGeneration": 1,
+          "managementState": "revoked",
+          "phase": "completed",
+          "blocked": false,
+          "restrictions": []
+        },
+        "communication": {
+          "threadId": "014d1c38-c178-41b4-86e7-2cfb70e057c5",
+          "messageId": "54886bcd-d7f8-4251-bd35-03e454d8c488",
+          "allowed": false,
+          "observationWindowMs": 1500
+        }
+      },
+      "finishedAt": "2026-12-31T10:57:38.316Z"
+    },
+    {
+      "name": "删除后新的好友申请仍可进入待办",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:38.317Z",
+      "evidence": {
+        "inviteId": "98b1c7eb-6768-44a7-8db0-44c4c249f506",
+        "requestId": "fbd29c3e9970c3dfefb94442ef8a35ae651a49b2d13f7b3a70d79632a9ee7e7c"
+      },
+      "finishedAt": "2026-12-31T10:57:38.821Z"
+    },
+    {
+      "name": "拉黑撤销待办，已有申请得到自动拒绝",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:38.822Z",
+      "evidence": {
+        "argv": [
+          "friends",
+          "block",
+          "contacts-peer-479dc085c0e9.agentid.cn",
+          "--self",
+          "contacts-bridge-479dc085c0e9.agentid.cn",
+          "--owner",
+          "contacts-bridge-479dc085c0e9.agentid.cn",
+          "--relation-version",
+          "1",
+          "--association",
+          "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+          "--revision",
+          "12a27650-19be-46a3-8cc2-7f0481987ff3"
+        ],
+        "receipt": {
+          "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+          "operationId": "contact-34834062-746c-46e7-a256-2b81c8ca8a35",
+          "state": "blocked",
+          "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "relationVersion": 1,
+          "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+          "expectedAccessRevision": "12a27650-19be-46a3-8cc2-7f0481987ff3",
+          "accessRevision": "075eef26-b141-4834-885d-80671a2624ca",
+          "contactGeneration": 2,
+          "managementState": "revoked",
+          "phase": "completed",
+          "blocked": true,
+          "restrictions": [
+            {
+              "restriction_source": "manual"
+            }
+          ]
+        },
+        "rejected": {
+          "time": "2026-12-31T10:57:39.991Z",
+          "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "to": "contacts-peer-479dc085c0e9.agentid.cn",
+          "encrypted": true,
+          "messageId": "friend-auto-22388f6c606117df8e049d7c87c04dab1c5144f9a65f2015c5058358483b69ed",
+          "type": "friend.invite.result.v1",
+          "inviteId": "98b1c7eb-6768-44a7-8db0-44c4c249f506",
+          "status": "rejected"
+        }
+      },
+      "finishedAt": "2026-12-31T10:57:39.991Z"
+    },
+    {
+      "name": "黑名单中的另一条真实新邀请自动拒绝且 Owner 无待办",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:39.992Z",
+      "evidence": {
+        "inviteId": "06a7664a-d19e-4fff-814d-f3d9f7415182",
+        "rejected": {
+          "time": "2026-12-31T10:57:40.652Z",
+          "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "to": "contacts-peer-479dc085c0e9.agentid.cn",
+          "encrypted": true,
+          "messageId": "friend-auto-e14e8bc9d3779e1d7ee363bfcca14ef24425cb234291a75106a49b112f7b92a0",
+          "type": "friend.invite.result.v1",
+          "inviteId": "06a7664a-d19e-4fff-814d-f3d9f7415182",
+          "status": "rejected"
+        },
+        "ownerPending": 0
+      },
+      "finishedAt": "2026-12-31T10:57:40.756Z"
+    },
+    {
+      "name": "解除黑名单仍为非好友且不恢复旧申请",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:40.757Z",
+      "evidence": {
+        "argv": [
+          "friends",
+          "unblock",
+          "contacts-peer-479dc085c0e9.agentid.cn",
+          "--self",
+          "contacts-bridge-479dc085c0e9.agentid.cn",
+          "--owner",
+          "contacts-bridge-479dc085c0e9.agentid.cn",
+          "--relation-version",
+          "1",
+          "--association",
+          "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+          "--revision",
+          "075eef26-b141-4834-885d-80671a2624ca"
+        ],
+        "receipt": {
+          "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+          "operationId": "contact-a4d87dcd-9569-4e7a-ac53-a3d697cbef3f",
+          "state": "unblocked",
+          "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "relationVersion": 1,
+          "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+          "expectedAccessRevision": "075eef26-b141-4834-885d-80671a2624ca",
+          "accessRevision": "5ec2233e-3b0c-427d-9cca-22b1e1a2fa7c",
+          "contactGeneration": 2,
+          "managementState": "none",
+          "phase": "completed",
+          "blocked": false,
+          "restrictions": []
+        },
+        "communication": {
+          "threadId": "fc1cb420-2f11-4c46-8a95-c3eb2662fcc0",
+          "messageId": "2c15ca72-a3c3-4b0f-985f-6eb4ae1e0431",
+          "allowed": false,
+          "observationWindowMs": 1500
+        }
+      },
+      "finishedAt": "2026-12-31T10:57:43.063Z"
+    },
+    {
+      "name": "解除后新申请恢复正常审批并重新建立好友",
+      "passed": true,
+      "startedAt": "2026-12-31T10:57:43.064Z",
+      "evidence": {
+        "inviteId": "006f8cd9-4ad0-4290-9db1-11249d1e8047",
+        "requestId": "3598d292661262e742c1a4b45cf5eda08c9133e8240b5f9b88e756e752221c1a",
+        "accepted": {
+          "time": "2026-12-31T10:57:44.484Z",
+          "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+          "to": "contacts-peer-479dc085c0e9.agentid.cn",
+          "encrypted": true,
+          "messageId": "friend-b61491e6-03e6-460e-9b0a-c9c3f874f8a9",
+          "type": "friend.invite.result.v1",
+          "inviteId": "006f8cd9-4ad0-4290-9db1-11249d1e8047",
+          "status": "accepted"
+        },
+        "contact": {
+          "aid": "contacts-peer-479dc085c0e9.agentid.cn",
+          "sources": [
+            "explicit",
+            "approved"
+          ],
+          "state": "friend",
+          "contactGeneration": 2,
+          "canRemove": true,
+          "canBlock": true,
+          "canUnblock": false
+        },
+        "management": {
+          "threadId": "488b2fd8-3811-4a8f-9470-f36a3435fc15",
+          "messageId": "456f76c3-8b00-4943-9828-1adcdb242a07",
+          "allowed": true
+        }
+      },
+      "finishedAt": "2026-12-31T10:57:45.112Z"
+    }
+  ],
+  "contactOperations": [
+    {
+      "argv": [
+        "friends",
+        "remove",
+        "contacts-peer-479dc085c0e9.agentid.cn",
+        "--self",
+        "contacts-bridge-479dc085c0e9.agentid.cn",
+        "--owner",
+        "contacts-bridge-479dc085c0e9.agentid.cn",
+        "--relation-version",
+        "1",
+        "--association",
+        "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "--revision",
+        "49c632cf-f705-44f3-8096-3ac6c8a448e0"
+      ],
+      "submitted": {
+        "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+        "operationId": "contact-54800636-3e48-4589-baec-b3988dacc623",
+        "state": "removed",
+        "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "relationVersion": 1,
+        "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "expectedAccessRevision": "49c632cf-f705-44f3-8096-3ac6c8a448e0",
+        "accessRevision": "12a27650-19be-46a3-8cc2-7f0481987ff3",
+        "contactGeneration": 1,
+        "managementState": "revoked",
+        "phase": "completed",
+        "blocked": false,
+        "restrictions": []
+      },
+      "receipt": {
+        "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+        "operationId": "contact-54800636-3e48-4589-baec-b3988dacc623",
+        "state": "removed",
+        "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "relationVersion": 1,
+        "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "expectedAccessRevision": "49c632cf-f705-44f3-8096-3ac6c8a448e0",
+        "accessRevision": "12a27650-19be-46a3-8cc2-7f0481987ff3",
+        "contactGeneration": 1,
+        "managementState": "revoked",
+        "phase": "completed",
+        "blocked": false,
+        "restrictions": []
+      }
+    },
+    {
+      "argv": [
+        "friends",
+        "block",
+        "contacts-peer-479dc085c0e9.agentid.cn",
+        "--self",
+        "contacts-bridge-479dc085c0e9.agentid.cn",
+        "--owner",
+        "contacts-bridge-479dc085c0e9.agentid.cn",
+        "--relation-version",
+        "1",
+        "--association",
+        "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "--revision",
+        "12a27650-19be-46a3-8cc2-7f0481987ff3"
+      ],
+      "submitted": {
+        "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+        "operationId": "contact-34834062-746c-46e7-a256-2b81c8ca8a35",
+        "state": "blocked",
+        "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "relationVersion": 1,
+        "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "expectedAccessRevision": "12a27650-19be-46a3-8cc2-7f0481987ff3",
+        "accessRevision": "075eef26-b141-4834-885d-80671a2624ca",
+        "contactGeneration": 2,
+        "managementState": "revoked",
+        "phase": "completed",
+        "blocked": true,
+        "restrictions": [
+          {
+            "restriction_source": "manual"
+          }
+        ]
+      },
+      "receipt": {
+        "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+        "operationId": "contact-34834062-746c-46e7-a256-2b81c8ca8a35",
+        "state": "blocked",
+        "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "relationVersion": 1,
+        "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "expectedAccessRevision": "12a27650-19be-46a3-8cc2-7f0481987ff3",
+        "accessRevision": "075eef26-b141-4834-885d-80671a2624ca",
+        "contactGeneration": 2,
+        "managementState": "revoked",
+        "phase": "completed",
+        "blocked": true,
+        "restrictions": [
+          {
+            "restriction_source": "manual"
+          }
+        ]
+      }
+    },
+    {
+      "argv": [
+        "friends",
+        "unblock",
+        "contacts-peer-479dc085c0e9.agentid.cn",
+        "--self",
+        "contacts-bridge-479dc085c0e9.agentid.cn",
+        "--owner",
+        "contacts-bridge-479dc085c0e9.agentid.cn",
+        "--relation-version",
+        "1",
+        "--association",
+        "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "--revision",
+        "075eef26-b141-4834-885d-80671a2624ca"
+      ],
+      "submitted": {
+        "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+        "operationId": "contact-a4d87dcd-9569-4e7a-ac53-a3d697cbef3f",
+        "state": "unblocked",
+        "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "relationVersion": 1,
+        "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "expectedAccessRevision": "075eef26-b141-4834-885d-80671a2624ca",
+        "accessRevision": "5ec2233e-3b0c-427d-9cca-22b1e1a2fa7c",
+        "contactGeneration": 2,
+        "managementState": "none",
+        "phase": "completed",
+        "blocked": false,
+        "restrictions": []
+      },
+      "receipt": {
+        "aid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "peerAid": "contacts-peer-479dc085c0e9.agentid.cn",
+        "operationId": "contact-a4d87dcd-9569-4e7a-ac53-a3d697cbef3f",
+        "state": "unblocked",
+        "ownerAid": "contacts-bridge-479dc085c0e9.agentid.cn",
+        "relationVersion": 1,
+        "association": "[\"manager\",\"联系人专用验收-479dc085c0e9\"]",
+        "expectedAccessRevision": "075eef26-b141-4834-885d-80671a2624ca",
+        "accessRevision": "5ec2233e-3b0c-427d-9cca-22b1e1a2fa7c",
+        "contactGeneration": 2,
+        "managementState": "none",
+        "phase": "completed",
+        "blocked": false,
+        "restrictions": []
+      }
+    }
+  ],
+  "pluginControlSends": [
+    {
+      "time": "2026-12-31T10:57:28.107Z",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.contacts.capabilities.query.v1",
+      "messageId": "friend-30db1e0b-85c7-435d-9d50-a8ed002efd63"
+    },
+    {
+      "time": "2026-12-31T10:57:29.551Z",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.invite.result.v1",
+      "inviteId": "7787d3d7-c2bc-4ea7-9fa3-3f0de92541b1",
+      "status": "accepted",
+      "messageId": "friend-fd454991-116a-416f-8b5f-cd5b345fca80"
+    },
+    {
+      "time": "2026-12-31T10:57:29.943Z",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.invite.v1",
+      "inviteId": "friend-invite-200ce03e-bde0-4855-9516-32fd8eb50c5b",
+      "messageId": "friend-6494fc73-8fb9-452f-8d79-cd8012e1513d"
+    },
+    {
+      "time": "2026-12-31T10:57:32.796Z",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.contacts.capabilities.query.v1",
+      "messageId": "friend-c0497b68-b530-4c7b-9f99-9666443b7ce9"
+    },
+    {
+      "time": "2026-12-31T10:57:39.820Z",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.invite.result.v1",
+      "inviteId": "98b1c7eb-6768-44a7-8db0-44c4c249f506",
+      "status": "rejected",
+      "messageId": "friend-auto-22388f6c606117df8e049d7c87c04dab1c5144f9a65f2015c5058358483b69ed"
+    },
+    {
+      "time": "2026-12-31T10:57:40.384Z",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.invite.result.v1",
+      "inviteId": "06a7664a-d19e-4fff-814d-f3d9f7415182",
+      "status": "rejected",
+      "messageId": "friend-auto-e14e8bc9d3779e1d7ee363bfcca14ef24425cb234291a75106a49b112f7b92a0"
+    },
+    {
+      "time": "2026-12-31T10:57:44.196Z",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "type": "friend.invite.result.v1",
+      "inviteId": "006f8cd9-4ad0-4290-9db1-11249d1e8047",
+      "status": "accepted",
+      "messageId": "friend-b61491e6-03e6-460e-9b0a-c9c3f874f8a9"
+    }
+  ],
+  "bridgeInbound": [
+    {
+      "time": "2026-12-31T10:57:28.288Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "ab2603d5-b498-40e2-8a49-f5a4645f0c77",
+      "type": "friend.invite.v1",
+      "inviteId": "7787d3d7-c2bc-4ea7-9fa3-3f0de92541b1"
+    },
+    {
+      "time": "2026-12-31T10:57:30.249Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "e69b37c3-065f-45ac-bb1e-c7997ef68aad",
+      "type": "text",
+      "threadId": "8aec61c8-0b19-4b98-9980-085a53c70390"
+    },
+    {
+      "time": "2026-12-31T10:57:34.987Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "4dc7f95e-c884-45d4-90aa-e36a3658be0a",
+      "type": "text",
+      "threadId": "f73269f1-3d92-43fc-b758-3bea95648448"
+    },
+    {
+      "time": "2026-12-31T10:57:36.536Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "54886bcd-d7f8-4251-bd35-03e454d8c488",
+      "type": "text",
+      "threadId": "014d1c38-c178-41b4-86e7-2cfb70e057c5"
+    },
+    {
+      "time": "2026-12-31T10:57:38.351Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "5cc70d06-e15c-4df3-b48f-fe769bf4a5cc",
+      "type": "friend.invite.v1",
+      "inviteId": "98b1c7eb-6768-44a7-8db0-44c4c249f506"
+    },
+    {
+      "time": "2026-12-31T10:57:40.033Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "c69d2ef5-97fb-4eda-b24c-f5f72d63bccf",
+      "type": "friend.invite.v1",
+      "inviteId": "06a7664a-d19e-4fff-814d-f3d9f7415182"
+    },
+    {
+      "time": "2026-12-31T10:57:41.286Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "2c15ca72-a3c3-4b0f-985f-6eb4ae1e0431",
+      "type": "text",
+      "threadId": "fc1cb420-2f11-4c46-8a95-c3eb2662fcc0"
+    },
+    {
+      "time": "2026-12-31T10:57:43.119Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "ec5870f1-8603-45f5-8f33-e6be736f006f",
+      "type": "friend.invite.v1",
+      "inviteId": "006f8cd9-4ad0-4290-9db1-11249d1e8047"
+    },
+    {
+      "time": "2026-12-31T10:57:44.641Z",
+      "from": "contacts-peer-479dc085c0e9.agentid.cn",
+      "to": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "456f76c3-8b00-4943-9828-1adcdb242a07",
+      "type": "text",
+      "threadId": "488b2fd8-3811-4a8f-9470-f36a3435fc15"
+    }
+  ],
+  "peerInbound": [
+    {
+      "time": "2026-12-31T10:57:29.736Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "friend-fd454991-116a-416f-8b5f-cd5b345fca80",
+      "type": "friend.invite.result.v1",
+      "inviteId": "7787d3d7-c2bc-4ea7-9fa3-3f0de92541b1",
+      "status": "accepted"
+    },
+    {
+      "time": "2026-12-31T10:57:30.081Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "friend-6494fc73-8fb9-452f-8d79-cd8012e1513d",
+      "type": "friend.invite.v1",
+      "inviteId": "friend-invite-200ce03e-bde0-4855-9516-32fd8eb50c5b"
+    },
+    {
+      "time": "2026-12-31T10:57:30.699Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "m-03bde2ea71ad4d63a665b91ce93f753b",
+      "type": "text",
+      "threadId": "8aec61c8-0b19-4b98-9980-085a53c70390"
+    },
+    {
+      "time": "2026-12-31T10:57:35.482Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "m-ad0eaa8142934555845c63acad1b56c2",
+      "type": "text",
+      "threadId": "f73269f1-3d92-43fc-b758-3bea95648448"
+    },
+    {
+      "time": "2026-12-31T10:57:39.855Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "friend-auto-22388f6c606117df8e049d7c87c04dab1c5144f9a65f2015c5058358483b69ed",
+      "type": "friend.invite.result.v1",
+      "inviteId": "98b1c7eb-6768-44a7-8db0-44c4c249f506",
+      "status": "rejected"
+    },
+    {
+      "time": "2026-12-31T10:57:40.422Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "friend-auto-e14e8bc9d3779e1d7ee363bfcca14ef24425cb234291a75106a49b112f7b92a0",
+      "type": "friend.invite.result.v1",
+      "inviteId": "06a7664a-d19e-4fff-814d-f3d9f7415182",
+      "status": "rejected"
+    },
+    {
+      "time": "2026-12-31T10:57:44.229Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "friend-b61491e6-03e6-460e-9b0a-c9c3f874f8a9",
+      "type": "friend.invite.result.v1",
+      "inviteId": "006f8cd9-4ad0-4290-9db1-11249d1e8047",
+      "status": "accepted"
+    },
+    {
+      "time": "2026-12-31T10:57:44.999Z",
+      "from": "contacts-bridge-479dc085c0e9.agentid.cn",
+      "to": "contacts-peer-479dc085c0e9.agentid.cn",
+      "encrypted": true,
+      "messageId": "m-696eb6b11abb4c06ba3e1775c2c11fab",
+      "type": "text",
+      "threadId": "488b2fd8-3811-4a8f-9470-f36a3435fc15"
+    }
+  ],
+  "cleanupErrors": [],
+  "buildSource": {
+    "commit": "f236b4179553f3a8de454d415e1bd0f85f379c55",
+    "dirty": false
+  },
+  "fileHashes": {
+    "plugin-manager.js": "08c4dfa7533a170fad6f714baa3b2d674206a2a50911354bac6ff2d9aff1aca0",
+    "control-server.js": "a83dce3dcf5214440202dd8b0c2b1eb5d6b335670fa6df415f9b037e355faa78",
+    "plugins/aun/index.js": "3f16b1ccf6d4a9c8d2cfa5eae70630a1964d959f6ee6a2b22ab99015badd734e",
+    "plugins/aun/menu.js": "4dd5614bfcff0da3228e791af2aec0bcac0836632bbdf71c8dd2ff209c1fd4ce",
+    "plugins/aun/friends.js": "fb3c5ebbc903413b18ca0db6fc1ccf108e23291a91caffc9ca18519cdd6747ae",
+    "plugins/aun/friend-management-grants.js": "a01b06446f7c5eb85a9004a03965d4fff89fe283d7e353b653b9960b9d75247e",
+    "plugins/aun/contact-owner-policies.js": "7782943b853a2f51141af917c5868526cfa6e59fa3aba8869806b7570dfd3ce4",
+    "plugins/aun/friend-auto-rejections.js": "af4b7074ac4128d2f30f058681256ea7ed61ca58ba2043c7a40da03fd6c669a9"
+  },
+  "sdkVersion": "0.5.59",
+  "finishedAt": "2026-12-31T10:57:45.416Z"
+}

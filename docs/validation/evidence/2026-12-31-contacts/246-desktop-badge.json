@@ -1,0 +1,9 @@
+{
+  "sourceCommit": "d7767d4121e83521b9a0147e336916aad78408c7",
+  "startedAt": "2026-12-31T11:16:25.130Z",
+  "finishedAt": "2026-12-31T11:16:40.314Z",
+  "status": 0,
+  "signal": null,
+  "stdout": "通过：95 项桌面界面回归验证。\r\n",
+  "stderr": ""
+}

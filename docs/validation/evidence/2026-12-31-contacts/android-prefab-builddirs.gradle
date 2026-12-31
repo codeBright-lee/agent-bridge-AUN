@@ -1,0 +1,9 @@
+// 等全局输出重定位完成，再为含等号的 Android 原生库选择隔离目录。
+gradle.beforeProject { project ->
+    project.plugins.withId("com.android.library") {
+        if (project.name in ["react-native-reanimated", "react-native-worklets", "expo-modules-core", "react-native-pdf-jsi", "react-native-gesture-handler"] && project.layout.buildDirectory.get().asFile.canonicalPath.contains("=")) {
+            def name = project.rootProject.name + project.path.replace(":", "-")
+            project.layout.buildDirectory.set(new File("/data/lihui/build/contacts-prefab-2e190e2e", name))
+        }
+    }
+}
