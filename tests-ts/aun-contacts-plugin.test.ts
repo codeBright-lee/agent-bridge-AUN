@@ -13,7 +13,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 const self = "contacts.agentid.cn", owner = "owner.agentid.cn", peer = "friend.agentid.cn", other = "second.agentid.cn";
 async function fixture(localOwner = true, initialPeers = [peer]) {
   const root = await mkdtemp(join(tmpdir(), "aun-contacts-plugin-")), routes = new Map<string, any>();
-  const sent: Array<{ from: string; params: Record<string, any> }> = [], listeners = new Map<string, (raw: unknown) => void | Promise<void>>();
+  const sent: Array<{ from: string; params: Record<string, any> }> = [], listeners = new Map<string, (raw: unknown) => void | Promise<void>>(), states = new Map<string, (raw: unknown) => void | Promise<void>>();
   let managerRevision = 0;
   let managerPeers: string[] = [];
   const identities = localOwner ? [self, owner] : [self];
@@ -35,8 +35,9 @@ async function fixture(localOwner = true, initialPeers = [peer]) {
       close() {}
     },
     AUNClient: class {
+      state = "ready";
       constructor(readonly aid: string) {}
-      on(event: string, listener: (raw: unknown) => void | Promise<void>) { if (event === "message.received") listeners.set(this.aid, listener); return { unsubscribe() {} }; }
+      on(event: string, listener: (raw: unknown) => void | Promise<void>) { if (event === "message.received") listeners.set(this.aid, listener); if (event === "state_change") states.set(this.aid, listener); return { unsubscribe() {} }; }
       async connect() {} async close() {}
       async checkOwnershipConsensus() { return { status: "consensus" }; }
       async call(_method: string, params: Record<string, any>) { sent.push({ from: this.aid, params }); return { status: "delivered", storage: "persistent", persistent_seq: sent.length }; }
@@ -76,6 +77,7 @@ async function fixture(localOwner = true, initialPeers = [peer]) {
   };
   return { plugin, internal, root, sent, run, list, receive, menu, change, association,
     managerPeers: () => [...managerPeers],
+    async emitState(aid: string, state: string) { internal.clients.get(aid).client.state = state; await states.get(aid)!({ state }); },
     seedLegacyManagerPeer() { managerPeers = [peer]; managerRevision++; },
     manualManagerPeers: (peers: string[]) => plugin.updateAunManagementPeers(owner, `manager-${managerRevision}`, peers, async () => {
       managerPeers = [...peers]; managerRevision++; return { action: "reload" as const, restartRequired: false };
@@ -281,4 +283,35 @@ test("真实HTTP管理配置进入AUN来源账本，好友内部直接writer同�
     for (const id of ["aun", "manager"]) await core.stop(id).catch(() => {});
     await core.logs.flush(); await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test("桌面联系人身份范围只含桥接与共享桌面清单，未连接身份保留且普通CLI名单兼容", async () => {
+  const f = await fixture();
+  try {
+    const offline = "offline-desktop.agentid.cn", service = "service.agentid.cn";
+    f.internal.bindings[offline] = "hermes"; f.internal.bindings[service] = "personal-assistant";
+    const full = await f.run(["list"]); assert.equal(full.ok, true, full.message);
+    assert.ok(full.data.agents.some((agent: any) => agent.aid === service));
+    const desktop = await f.run(["list", "--desktop"]); assert.equal(desktop.ok, true, desktop.message);
+    assert.deepEqual(desktop.data.agents.map((agent: any) => agent.aid), [self, owner, offline]);
+    const unavailable = desktop.data.agents.find((agent: any) => agent.aid === offline);
+    assert.equal(unavailable.pluginId, "hermes"); assert.equal(unavailable.canApprove, false); assert.match(unavailable.error, /连接/);
+  } finally { await f.close(); }
+});
+
+test("Owner连接断开使子目标已确认的能力同时失效，旧挑战结果不能恢复授权", async () => {
+  const f = await fixture();
+  try {
+    await f.internal.flushContacts();
+    const challenge = f.sent.filter(item => item.params.payload?.type === "friend.contacts.capabilities.query.v1" && item.params.payload.target_agent_aid === self).at(-1)!.params.payload;
+    const payload = { ...challenge, type: "friend.contacts.capabilities.result.v1", policy_sync_version: 1, auto_reject_version: 1, scope: { target_agent_aid: self, owner_aid: owner } };
+    await f.receive({ from: owner, payload });
+    const binding = await f.internal.friendBinding(self);
+    assert.equal(f.internal.contactOwnerPolicies.supported(binding), true);
+    await f.emitState(owner, "closed");
+    assert.equal(f.internal.contactOwnerPolicies.supported(binding), false);
+    await f.receive({ from: owner, payload });
+    assert.equal(f.internal.contactOwnerPolicies.supported(binding), false);
+  } finally { await f.close(); }
 });

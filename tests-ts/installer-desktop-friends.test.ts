@@ -69,7 +69,7 @@ test("好友查询完整透传联系人、黑名单、能力与未完成原操�
     contacts: [{ aid: contactInput.peerAid, state: "friend", sources: ["explicit", "approved"], contactGeneration: 0 }], deniedAids: ["blocked.agentid.cn"], operations: [{ operationId: "contact-operation-1", state: "processing", phase: "revoking" }] }] };
   const calls: string[][] = [], service = new DesktopFriends({ command: async (args: string[]) => { calls.push(args); return { data: listing }; } } as any);
   assert.strictEqual(await service.run("friends-status", {}), listing);
-  assert.deepEqual(calls, [["friends", "list"]]);
+  assert.deepEqual(calls, [["friends", "list", "--desktop"]]);
 });
 
 test("桌面好友接口只接受单一目标和原申请，不能提交任意白名单或 Owner", () => {
@@ -86,7 +86,7 @@ test("桌面批准只交给 AUN 原请求处理，再回读实际各 Agent 名�
   const api: any = { command: async (args: string[]) => { calls.push(args); return { data: { agents } }; } };
   const service = new DesktopFriends(api);
   assert.deepEqual(await service.run("friends-decide", { aid: "qwen.agentid.cn", requestId: "friend-request-123", decision: "approve" }), { agents });
-  assert.deepEqual(calls, [["friends", "approve", "friend-request-123", "--self", "qwen.agentid.cn"], ["friends", "list"]]);
+  assert.deepEqual(calls, [["friends", "approve", "friend-request-123", "--self", "qwen.agentid.cn"], ["friends", "list", "--desktop"]]);
 });
 
 test("拒绝与归属变更失败不伪装成空白名单或已成功", async () => {

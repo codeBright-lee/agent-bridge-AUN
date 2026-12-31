@@ -52,6 +52,7 @@ import { threadMenu } from "./thread-menu";
 import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv, threadTextPrefix } from "./thread-commands";
 import { AunThreadError, isTopicAid, isTopicId, mainTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
 import { AID_PATTERN } from "../../aid-pattern";
+import { isDesktopAgent } from "../../desktop-agents";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
 import { collaborationDeadlineSignal, parseCollaborationChain, type CollaborationChain } from "./collaboration-context";
@@ -187,7 +188,7 @@ const cliCommands = [
   { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "aba aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
   { name: "desktop-owner", summary: "为桌面管理员提交首次用户归属或自身 Owner 转移", usage: "aba aun desktop-owner <已连接管理员 AID> --owner <用户 Owner AID> [--json]" },
-  { name: "friends", summary: "查看联系人、黑名单、邀请与处理好友申请", usage: "aba aun friends list [--self <Agent AID>] | invite <目标 AID> --self <Agent AID> [--note <介绍>] | status <邀请ID> --self <Agent AID> | approve|reject <申请ID> --self <Agent AID> | remove|block|unblock <对方 AID> --self <自身 AID> --owner <Owner AID> --relation-version <关系版本> --association <关联> --revision <策略版本> [--json]" },
+  { name: "friends", summary: "查看联系人、黑名单、邀请与处理好友申请", usage: "aba aun friends list [--self <Agent AID> | --desktop] | invite <目标 AID> --self <Agent AID> [--note <介绍>] | status <邀请ID> --self <Agent AID> | approve|reject <申请ID> --self <Agent AID> | remove|block|unblock <对方 AID> --self <自身 AID> --owner <Owner AID> --relation-version <关系版本> --association <关联> --revision <策略版本> [--json]" },
   { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "aba aun repair-old-aids [--json]" },
   { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["aba fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "aba aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
@@ -1854,7 +1855,7 @@ export class AunPlugin implements Plugin {
       if (event?.state !== "ready") {
         connection.groupReady = false;
         this.contactConnections.delete(connection);
-        this.contactOwnerPolicies?.invalidate(aid);
+        this.contactOwnerPolicies?.invalidate();
       }
       if (event?.state === "ready") {
         if (connection.recoveryTimer) clearTimeout(connection.recoveryTimer);
@@ -3314,6 +3315,10 @@ export class AunPlugin implements Plugin {
     if (!this.friends) throw new AunCommandError("好友待办服务尚未就绪", 503, { code: "FRIEND_UNAVAILABLE" });
     try {
       if (args.length === 1 && args[0] === "list") return { message: "已读取各 Agent 好友白名单与待办", data: await this.friends.list() };
+      if (args.length === 2 && args[0] === "list" && args[1] === "--desktop") {
+        const data = await this.friends.list();
+        return { message: "已读取桥接与桌面 Agent 联系人", data: { ...data, agents: data.agents.filter(agent => agent.pluginId === "manager" || isDesktopAgent(agent.pluginId)) } };
+      }
       if (args.length === 3 && args[0] === "list" && args[1] === "--self" && aidPattern.test(args[2])) return { message: "已读取目标 Agent 好友白名单与待办", data: await this.friends.list(args[2]) };
       if (args.length === 12 && ["remove", "block", "unblock"].includes(args[0]) && aidPattern.test(args[1]) && args[2] === "--self" && aidPattern.test(args[3])
         && args[4] === "--owner" && aidPattern.test(args[5]) && args[6] === "--relation-version" && /^[1-9]\d*$/.test(args[7]) && Number.isSafeInteger(Number(args[7]))
@@ -3335,7 +3340,7 @@ export class AunPlugin implements Plugin {
         const data = await this.friends.decide(args[3], args[1], args[0] as "approve" | "reject", args.length === 8 ? { ownerAid: args[5], revision: args[7] } : undefined);
         return { message: data.state === "approved" ? "该 Agent 好友白名单已保存并回读确认" : "该 Agent 好友申请已拒绝", data };
       }
-      throw new FriendError("FRIEND_ARGUMENT_INVALID", "用法：aba aun friends list [--self <Agent AID>]；invite <目标 AID> --self <Agent AID> [--note <介绍>]；status <邀请ID> --self <Agent AID>；approve|reject <申请ID> --self <Agent AID>；remove|block|unblock <对方 AID> --self <自身 AID> --owner <Owner AID> --relation-version <关系版本> --association <关联> --revision <策略版本>");
+      throw new FriendError("FRIEND_ARGUMENT_INVALID", "用法：aba aun friends list [--self <Agent AID> | --desktop]；invite <目标 AID> --self <Agent AID> [--note <介绍>]；status <邀请ID> --self <Agent AID>；approve|reject <申请ID> --self <Agent AID>；remove|block|unblock <对方 AID> --self <自身 AID> --owner <Owner AID> --relation-version <关系版本> --association <关联> --revision <策略版本>");
     } catch (error) { throw new AunCommandError(safeError(error), 409, { code: error instanceof FriendError ? error.code : "FRIEND_FAILED" }); }
   }
 

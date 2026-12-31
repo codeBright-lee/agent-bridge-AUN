@@ -39,7 +39,7 @@ for (const id of ids) {
     await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));
     await cp(join(compiled, "dsh-paths.js"), join(target, "dsh-paths.js"));
   }
-  if (id === "manager") await cp(join(compiled, "desktop-agents.js"), join(target, "desktop-agents.js"));
+  if (["manager", "aun"].includes(id)) await cp(join(compiled, "desktop-agents.js"), join(target, "desktop-agents.js"));
   // 引用 AID 形态校验的独立包必须携带该模块。
   if (["aun", "manager", "personal-assistant"].includes(id)) await cp(join(compiled, "aid-pattern.js"), join(target, "aid-pattern.js"));
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });

@@ -60,7 +60,7 @@ export class DesktopFriends {
       return { state: result.data.state };
     }
     if (operation === "friends-decide") await this.api.command(["friends", input.decision, input.requestId, "--self", input.aid]);
-    const result = await this.api.command<any>(["friends", "list"]);
+    const result = await this.api.command<any>(["friends", "list", "--desktop"]);
     if (!result.data || !Array.isArray(result.data.agents)) throw new Error("好友列表返回无效，未把查询失败视为空名单。");
     return result.data;
   }
