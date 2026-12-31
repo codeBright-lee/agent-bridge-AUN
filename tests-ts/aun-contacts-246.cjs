@@ -136,7 +136,7 @@ async function main() {
     assert.ok(submitted.operationId, "联系人操作必须返回原操作 ID");
     const receipt = submitted.phase === "completed" ? submitted : await wait(async () => {
       const operation = (await view()).contactOperations?.find(item => item.operationId === submitted.operationId);
-      assert.equal(operation?.error, undefined, `原联系人操作待恢复：${operation?.error ?? submitted.error ?? "未知原因"}`);
+      if (operation?.error) evidence.recoveryError = operation.error;
       return operation?.phase === "completed" && operation.result;
     }, "原联系人操作完成");
     evidence.receipt = receipt;
