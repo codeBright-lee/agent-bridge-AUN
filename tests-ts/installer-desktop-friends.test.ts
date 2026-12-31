@@ -2,6 +2,75 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DesktopFriends, validateFriendsInput } from "../installer/node/desktop-friends";
 import { validateDesktopInput } from "../installer/node/desktop";
+import { BridgeApiError } from "../installer/node/common";
+
+const contactInput = { aid: "bridge.agentid.cn", peerAid: "peer.agentid.cn", ownerAid: "owner.agentid.cn", relationVersion: 3, association: " [\"manager\",\"关联 v1\"] ", expectedAccessRevision: " 策略版本/1 " };
+
+test("联系人维护严格接受六个原始比较字段，并校验类型、AID 与边界", () => {
+  const invalid: unknown[] = [null, [], "联系人", { ...contactInput, allowedAids: [] }, { ...contactInput, aid: contactInput.peerAid }];
+  for (const field of Object.keys(contactInput)) {
+    const missing: Record<string, unknown> = { ...contactInput };
+    delete missing[field];
+    invalid.push(missing, { ...contactInput, [field]: undefined });
+  }
+  for (const field of ["aid", "peerAid", "ownerAid"])
+    for (const aid of ["", "agent", "other agent.agentid.cn", `${"a".repeat(244)}.agentid.cn`, 1]) invalid.push({ ...contactInput, [field]: aid });
+  for (const relationVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "3", null]) invalid.push({ ...contactInput, relationVersion });
+  for (const [field, limit] of [["association", 4096], ["expectedAccessRevision", 256]] as const)
+    for (const value of ["", " \n ", "x".repeat(limit + 1), "关联\0版本", 1, null]) invalid.push({ ...contactInput, [field]: value });
+  for (const operation of ["friends-remove", "friends-block", "friends-unblock"]) {
+    assert.strictEqual(validateDesktopInput(operation, contactInput), contactInput);
+    assert.doesNotThrow(() => validateFriendsInput(operation, { ...contactInput, aid: `${"a".repeat(243)}.agentid.cn`, relationVersion: Number.MAX_SAFE_INTEGER, association: "x".repeat(4096), expectedAccessRevision: "x".repeat(256) }));
+    for (const value of invalid) assert.throws(() => validateFriendsInput(operation, value));
+  }
+});
+
+test("联系人操作逐项固定转译原始期望值，仅接受与目标一致的完成回执", async () => {
+  for (const [action, state] of [["remove", "removed"], ["block", "blocked"], ["unblock", "unblocked"]]) {
+    for (const managementState of ["revoked", "retained", "none", "not_applicable"]) {
+      const calls: string[][] = [], receipt = { aid: contactInput.aid, peerAid: contactInput.peerAid, state, accessRevision: "新策略/2", contactGeneration: 1, managementState, managementNote: "独立授权按原权限保留" };
+      const service = new DesktopFriends({ command: async (args: string[]) => { calls.push(args); return { data: receipt }; } } as any);
+      assert.strictEqual(await service.run(`friends-${action}`, contactInput), receipt);
+      assert.deepEqual(calls, [["friends", action, contactInput.peerAid, "--self", contactInput.aid, "--owner", contactInput.ownerAid, "--relation-version", String(contactInput.relationVersion), "--association", contactInput.association, "--revision", contactInput.expectedAccessRevision]]);
+    }
+  }
+});
+
+test("联系人维护拒绝错误目标、无效版本、未确认撤权及处理中回执，保留原操作详情", async () => {
+  const receipt = { aid: contactInput.aid, peerAid: contactInput.peerAid, state: "removed", accessRevision: "revision-2", contactGeneration: 1, managementState: "revoked" };
+  const invalid: unknown[] = [undefined, null, [], { ...receipt, aid: "other.agentid.cn" }, { ...receipt, peerAid: "other.agentid.cn" }, { ...receipt, state: "blocked" }, { ...receipt, error: "保存失败" }];
+  for (const field of Object.keys(receipt)) {
+    const missing: Record<string, unknown> = { ...receipt };
+    delete missing[field];
+    invalid.push(missing);
+  }
+  for (const accessRevision of ["", " ", "x".repeat(257), "新\0版本", 2]) invalid.push({ ...receipt, accessRevision });
+  for (const contactGeneration of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, "1"]) invalid.push({ ...receipt, contactGeneration });
+  for (const managementState of ["", "revoking", "processing", "failed", true]) invalid.push({ ...receipt, managementState });
+  invalid.push({ ...receipt, state: "processing", managementState: "revoking", operationId: "contact-operation-1", phase: "revoking", error: "管理撤权待确认" });
+  for (const data of invalid) {
+    const service = new DesktopFriends({ command: async () => ({ data }) } as any);
+    await assert.rejects(service.run("friends-remove", contactInput), error => error instanceof BridgeApiError && error.data === data && /尚未核验/.test(error.message));
+  }
+  const failed = new DesktopFriends({ command: async () => ({ ok: false, data: receipt }) } as any);
+  await assert.rejects(failed.run("friends-remove", contactInput), /尚未核验/);
+});
+
+test("联系人并发冲突原样传播，不回读或替换用户确认的期望值", async () => {
+  const calls: string[][] = [], conflict = new BridgeApiError("Owner、关联或访问策略已变化，请刷新", { code: "CONTACT_CONFLICT", accessRevision: "new-revision", operationId: "original-operation" });
+  const service = new DesktopFriends({ command: async (args: string[]) => { calls.push(args); throw conflict; } } as any);
+  await assert.rejects(service.run("friends-block", contactInput), error => error === conflict);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(5), ["--owner", contactInput.ownerAid, "--relation-version", String(contactInput.relationVersion), "--association", contactInput.association, "--revision", contactInput.expectedAccessRevision]);
+});
+
+test("好友查询完整透传联系人、黑名单、能力与未完成原操作", async () => {
+  const listing = { agents: [{ aid: contactInput.aid, ownerAid: contactInput.ownerAid, relationVersion: contactInput.relationVersion, association: contactInput.association, accessRevision: contactInput.expectedAccessRevision, contactManagementSupported: true,
+    contacts: [{ aid: contactInput.peerAid, state: "friend", sources: ["explicit", "approved"], contactGeneration: 0 }], deniedAids: ["blocked.agentid.cn"], operations: [{ operationId: "contact-operation-1", state: "processing", phase: "revoking" }] }] };
+  const calls: string[][] = [], service = new DesktopFriends({ command: async (args: string[]) => { calls.push(args); return { data: listing }; } } as any);
+  assert.strictEqual(await service.run("friends-status", {}), listing);
+  assert.deepEqual(calls, [["friends", "list"]]);
+});
 
 test("桌面好友接口只接受单一目标和原申请，不能提交任意白名单或 Owner", () => {
   assert.deepEqual(validateDesktopInput("friends-status", {}), {});

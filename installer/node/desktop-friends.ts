@@ -1,10 +1,19 @@
-import { aidPattern, Api } from "./common";
+import { aidPattern, Api, BridgeApiError } from "./common";
+
+const contactOperations = ["friends-remove", "friends-block", "friends-unblock"];
+const contactFields = ["aid", "peerAid", "ownerAid", "relationVersion", "association", "expectedAccessRevision"];
+const opaqueString = (value: unknown, limit: number): value is string => typeof value === "string" && !!value.trim() && value.length <= limit && !value.includes("\0");
 
 export function validateFriendsInput(operation: string, input: unknown): Record<string, any> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("好友操作输入必须是 JSON 对象。");
   const value = input as Record<string, any>;
-  const fields = operation === "friends-status" ? [] : operation === "friends-invite" ? ["aid", "peerAid", "introduction"] : operation === "friends-mobile-decide" ? ["aid", "requestId", "decision", "ownerAid", "peerAid", "revision"] : operation === "friends-decide" ? ["aid", "requestId", "decision"] : undefined;
+  const isContactOperation = contactOperations.includes(operation);
+  const fields = isContactOperation ? contactFields : operation === "friends-status" ? [] : operation === "friends-invite" ? ["aid", "peerAid", "introduction"] : operation === "friends-mobile-decide" ? ["aid", "requestId", "decision", "ownerAid", "peerAid", "revision"] : operation === "friends-decide" ? ["aid", "requestId", "decision"] : undefined;
   if (!fields || Object.keys(value).some(key => !fields.includes(key))) throw new Error("好友操作包含不支持的参数。");
+  if (isContactOperation && (contactFields.some(key => !Object.hasOwn(value, key))
+    || ![value.aid, value.peerAid, value.ownerAid].every(aid => typeof aid === "string" && aid.length <= 254 && aidPattern.test(aid))
+    || value.aid === value.peerAid || !Number.isSafeInteger(value.relationVersion) || value.relationVersion <= 0
+    || !opaqueString(value.association, 4096) || !opaqueString(value.expectedAccessRevision, 256))) throw new Error("联系人操作需要完整的双方 AID、原 Owner、正整数关系版本、原关联和访问策略版本。");
   if (operation === "friends-invite" && (![value.aid, value.peerAid].every(aid => typeof aid === "string" && aid.length <= 254 && aidPattern.test(aid))
     || value.aid === value.peerAid || value.introduction !== undefined && (typeof value.introduction !== "string" || !value.introduction.trim() || value.introduction.length > 1000 || value.introduction.includes("\0")))) throw new Error("好友邀请需要有效的自身和目标 AID，说明最多 1000 字。");
   if (["friends-decide", "friends-mobile-decide"].includes(operation) && (typeof value.aid !== "string" || value.aid.length > 254 || !aidPattern.test(value.aid)
@@ -19,6 +28,16 @@ export class DesktopFriends {
   constructor(readonly api: Api) {}
   async run(operation: string, raw: unknown): Promise<any> {
     const input = validateFriendsInput(operation, raw);
+    if (contactOperations.includes(operation)) {
+      const action = operation.slice("friends-".length), state = action === "remove" ? "removed" : action === "block" ? "blocked" : "unblocked";
+      const result = await this.api.command<any>(["friends", action, input.peerAid, "--self", input.aid, "--owner", input.ownerAid, "--relation-version", String(input.relationVersion), "--association", input.association, "--revision", input.expectedAccessRevision]);
+      const data = result?.data;
+      if (result?.ok === false || result?.error || !data || typeof data !== "object" || Array.isArray(data) || data.error
+        || data.aid !== input.aid || data.peerAid !== input.peerAid || data.state !== state || !opaqueString(data.accessRevision, 256)
+        || !Number.isSafeInteger(data.contactGeneration) || data.contactGeneration < 0 || !["revoked", "retained", "none", "not_applicable"].includes(data.managementState))
+        throw new BridgeApiError("联系人操作尚未核验，请刷新原操作与实际关系，不要重复提交。", data);
+      return data;
+    }
     if (operation === "friends-invite") {
       const args = ["friends", "invite", input.peerAid, "--self", input.aid];
       if (input.introduction !== undefined) args.push("--note", input.introduction);
