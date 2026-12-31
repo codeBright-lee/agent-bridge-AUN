@@ -11,6 +11,7 @@ const { WorkbuddyCdpClient } = require(join(candidate, "dist/src-ts/plugins/work
 const { WorkbuddyPlugin } = require(join(candidate, "dist/src-ts/plugins/workbuddy/index.js"));
 const report = { checks: [], connections: 0, clicks: 0, replies: [] };
 const lifecycle = new AbortController();
+const requests = new AbortController();
 let phase = "idle", client, plugin, original, nativeId;
 
 async function api(path) {
@@ -68,16 +69,23 @@ async function main() {
   const nonce = randomUUID().slice(0, 8);
   const tokens = [`WB_RECOVERY_${nonce}_A`, `WB_RECOVERY_${nonce}_B`];
   const prompts = tokens.map(code => `这是连接恢复验收。只回复 ${code}，无需执行任何操作。`);
-  const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(150_000)]);
+  const signal = AbortSignal.any([requests.signal, lifecycle.signal, AbortSignal.timeout(150_000)]);
   phase = "before";
   const responses = await Promise.all(prompts.map((task, index) => plugin.handle({ task, sessionId: logicalId, timeoutMs: 45_000, signal,
     aunExecution: { requestId: `wb-recovery-${nonce}-${index}`, providerAid: "workbuddy246.agentid.cn", callerAid: "validation.agentid.cn" },
     onMessage: async text => { report.replies.push(text); },
   })));
   for (const [index, response] of responses.entries()) assert.ok(response.text.includes(tokens[index]), `第 ${index + 1} 条消息未收到对应校验码`);
-  const history = await client.readHistorySnapshot();
-  const turns = history.messages.filter(item => item.role === "user");
-  for (const prompt of prompts) assert.equal(turns.filter(item => item.text === prompt).length, 1, "原任务中每条用户消息只允许出现一次");
+  assert.equal(await client.conversationId(), nativeId);
+  const counts = await client.evaluate(`(async () => {
+    const id = ${JSON.stringify(nativeId)};
+    const task = await globalThis.wb.conversations.get(id);
+    if (task.info.id !== id || task.info.transport !== 'local') throw new Error('验收会话身份不匹配');
+    const history = await task.requests({ resultScope: 'all' });
+    return ${JSON.stringify(prompts)}.map(prompt => history.items.filter(item => JSON.stringify(item.userMessage).includes(prompt)).length);
+  })()`);
+  assert.deepEqual(counts, [1, 1], "原任务中每条用户消息只允许出现一次");
+  report.nativeRequestCounts = counts;
   assert.equal(report.clicks, 2);
   assert.ok(report.connections >= 3);
   assert.equal(report.timeoutMethod, "Runtime.evaluate");
@@ -85,7 +93,7 @@ async function main() {
   report.checks.push("原会话中的两条用户消息各出现一次，均返回对应校验码，输出无连接错误");
 }
 
-main().catch(error => { report.error = error.stack; process.exitCode = 1; }).finally(async () => {
+main().catch(error => { requests.abort(); report.error = error.stack; process.exitCode = 1; }).finally(async () => {
   try {
     phase = "idle";
     if (original && nativeId && await client.conversationId() === nativeId) await client.activateConversation(original, true);
