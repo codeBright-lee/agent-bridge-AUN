@@ -81,6 +81,7 @@ test("插件自动发现一直等待时，本地 API 和 AUN 仍已就绪", { sk
   const root = await mkdtemp(join(tmpdir(), "mab-startup-"));
   const plugin = join(root, "plugins", "aun");
   const state = join(root, "state");
+  const home = join(root, "home");
   const preload = join(root, "hold-updates.cjs");
   let child: ReturnType<typeof spawn> | undefined;
   try {
@@ -89,7 +90,7 @@ test("插件自动发现一直等待时，本地 API 和 AUN 仍已就绪", { sk
     await writeFile(join(plugin, "index.cjs"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
     await writeFile(preload, `require(${JSON.stringify(resolve(__dirname, "../src-ts/core-updater.js"))}).updateCoreAtStartup=async()=>false;require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.discoverTrustedPackages=async()=>{console.log('DISCOVERY_BLOCKED');return new Promise(()=>{});};`);
     child = spawn(process.execPath, ["--require", preload, resolve(__dirname, "../src-ts/cli.js"), "start"], {
-      env: { ...process.env, AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
+      env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     await waitForDaemonLog(state, "DISCOVERY_BLOCKED");
@@ -195,6 +196,8 @@ test("同一安装的符号链接路径也能识别，避免自动更新留下�
 test("核心升级等待旧后台慢停，且只认可新进程的健康状态", { skip: process.platform === "win32", timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-update-restart-"));
   const state = join(root, "state");
+  const home = join(root, "home");
+  const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: "", AUN_HOME: "", AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_TOKEN: "" };
   const addressFile = join(state, "daemon-address.json");
   const stoppedFile = join(root, "old-stopped");
   const preload = join(root, "update.cjs");
@@ -209,7 +212,7 @@ test("核心升级等待旧后台慢停，且只认可新进程的健康状态",
     const oldPreload = join(root, "old.cjs");
     await writeFile(oldPreload, `require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.discoverTrustedPackages=async()=>{};require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.checkPackageUpdates=async()=>{console.log('READY');return [];};`);
     old = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "start"], {
-      env: { ...process.env, NODE_OPTIONS: `--require=${oldPreload}`, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "slow-plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
+      env: { ...env, NODE_OPTIONS: `--require=${oldPreload}`, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", AGENT_BRIDGE_PLUGINS_DIR: join(root, "slow-plugins"), AGENT_BRIDGE_PORT: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     await waitForDaemonLog(state, "READY");
@@ -261,7 +264,7 @@ test("核心升级等待旧后台慢停，且只认可新进程的健康状态",
       };
     `);
     const { stdout } = await promisify(execFile)(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "update"], {
-      env: { ...process.env, NODE_OPTIONS: `--require=${preload}`, AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: String(previous.port), AGENT_BRIDGE_TOKEN: "" },
+      env: { ...env, NODE_OPTIONS: `--require=${preload}`, AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_PORT: String(previous.port) },
       timeout: 10_000,
     });
     assert.match(stdout, /UPDATER_HEALTH=true/);

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
-import { receiveAunMessage } from "./aun-test-helpers";
+import { isStartupContactQuery, mockAunOwnership, receiveAunMessage } from "./aun-test-helpers";
 
 const bridge = "bridge.agentid.cn", owner = "owner.agentid.cn", peer = "steward.agentid.cn", manual = "manual.agentid.cn";
 
@@ -13,7 +13,7 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
   const state = { actor: "local" as string | undefined, session: "管理会话" as string | undefined, owner, peerOwner: "other-owner.agentid.cn", revision: 0,
     manager: { aid: bridge, allowedPeers: [manual], allowedAgents: ["workbuddy"] } as Record<string, any>,
     sent: [] as any[], chats: [] as string[], controls: [] as any[], status: "ready", resolveHook: undefined as (() => void) | undefined,
-    patchHook: undefined as (() => void) | undefined, savedHook: undefined as (() => void) | undefined, publishHook: undefined as (() => Promise<void>) | undefined, patchError: false, patchAction: "reload", restartRequired: false, failSend: false };
+    patchHook: undefined as (() => void) | undefined, savedHook: undefined as (() => void) | undefined, publishHook: undefined as (() => Promise<void>) | undefined, patchError: false, patchAction: "reload" as "hot" | "reload" | "restart", restartRequired: false, failSend: false };
   if (options.corrupt) await writeFile(join(root, "bridge-bindings.json"), "无法解析的账本");
   if (options.restricted) await writeFile(join(root, "access-policy.json"), JSON.stringify({ schemaVersion: 1, records: {
     [bridge]: { ownerAid: owner, accessRevision: "initial", policy: { requestLimit: { maxTimes: 12, coolDown: 60 }, allowInternalContacts: false,
@@ -24,15 +24,6 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
     const path = new URL(String(input)).pathname, method = init?.method ?? "GET";
     state.controls.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (path === "/api/plugins/manager/config" && method === "GET") return Response.json({ ...state.manager, _revision: String(state.revision) });
-    if (path === "/api/plugins/manager/config" && method === "PATCH") {
-      state.patchHook?.();
-      if (state.patchError) return Response.json({ error: "重载未完成" }, { status: 502 });
-      const body = JSON.parse(String(init?.body));
-      if (body._expectedRevision !== String(state.revision)) return Response.json({ error: "配置已变化" }, { status: 409 });
-      state.manager = { ...state.manager, ...body._changes }; state.revision++;
-      state.savedHook?.();
-      return Response.json({ ok: true, action: state.patchAction, restartRequired: state.restartRequired });
-    }
     if (path === "/api/plugins/manager/stop") { state.status = "disabled"; return Response.json({ ok: true }); }
     if (path === "/api/plugins/manager/reload") return Response.json({ ok: true });
     throw new Error(`意外控制请求：${method} ${path}`);
@@ -44,8 +35,7 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
       async resolve(aid: string) {
         state.resolveHook?.();
         const currentOwner = aid === bridge || aid === manual ? state.owner : state.peerOwner;
-        return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${aid}\n---\n`, verification: { status: "verified" } },
-          ownership: { status: "consensus", sub_aid: aid, owner_aid: currentOwner, cached: false, lock: "locked" } } };
+        return mockAunOwnership(aid, currentOwner);
       }
       close() {}
     },
@@ -56,17 +46,36 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
       async checkOwnershipConsensus() { return { status: "consensus" }; }
       async call(method: string, params: any) {
         assert.equal(method, "message.send");
+        if (isStartupContactQuery(params)) return { status: "delivered" };
         if (state.failSend) throw new Error("消息未确认");
         state.sent.push(params); return { status: "delivered" };
       }
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => { state.chats.push(message.text); await state.publishHook?.(); } } });
+  const saveManager = async (revision: string, peers: string[]) => {
+    state.controls.push({ path: "/api/plugins/manager/config", method: "PATCH", body: { _expectedRevision: revision, _changes: { allowedPeers: peers } } });
+    state.patchHook?.();
+    if (state.patchError) throw Object.assign(new Error("重载未完成"), { statusCode: 502 });
+    if (revision !== String(state.revision)) throw Object.assign(new Error("配置已变化"), { statusCode: 409 });
+    state.manager = { ...state.manager, allowedPeers: [...peers] };
+    state.revision++;
+    state.savedHook?.();
+    return { action: state.patchAction, restartRequired: state.restartRequired };
+  };
+  const saveManualPeers = (peers: string[]) => {
+    const revision = String(state.revision);
+    return plugin.updateAunManagementPeers(bridge, revision, peers, () => saveManager(revision, peers));
+  };
   try {
     await plugin.activate({ dataDir: root, config: { aun_path: join(root, "identities"), created_aids: [bridge], bindings: { [bridge]: "manager" }, binding_times: { [bridge]: "关联一" }, allow_from: options.allowFrom ?? "" },
       logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => state.status as any,
       managementActor: () => state.actor as any, managementSession: () => state.session ? { id: state.session } as any : undefined,
       runtime: { controlUrl: "http://127.0.0.1:8899/" } as any,
+      saveAunManagementPeers: (aid, revision, peers) => plugin.updateAunManagementPeers(aid, revision, peers, async () => {
+        assert.equal(aid, bridge);
+        return saveManager(revision, peers);
+      }),
       http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
     let serial = 0;
     const command = async (args: string[]) => {
@@ -93,7 +102,7 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
       await receive(`${created.command}`);
       return { ...created, ack: JSON.parse(state.sent.at(-1).payload.text) };
     };
-    await run({ root, state, plugin, command, receive, create, request });
+    await run({ root, state, plugin, command, receive, create, request, saveManualPeers });
   } finally { globalThis.fetch = originalFetch; await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 
@@ -109,10 +118,20 @@ test("预授权 bind 与本机取消共用写队列，生命周期变化不能�
     const created = await create();
     let release!: () => void;
     (plugin as any).bridgeBindingWrites = new Promise<void>(resolve => { release = resolve; });
+    const runContact = (plugin as any).runContact.bind(plugin);
+    let entered!: () => void;
+    const queued = new Promise<void>(resolve => { entered = resolve; });
+    (plugin as any).runContact = (...args: any[]) => {
+      const operation = runContact(...args);
+      entered();
+      return operation;
+    };
     const cancelled = command(["reject", created.invitation.invitationId]);
+    await queued;
     const bind = receive(created.command);
     release(); await Promise.all([cancelled, bind]);
-    assert.equal(JSON.parse(state.sent.at(-1).payload.text).kind, "bridge.binding.error");
+    assert.equal((await command(["list"])).body.data.records[0].state, "rejected");
+    assert.equal(state.sent.some((item: any) => JSON.parse(item.payload.text).bindingState === "bound"), false);
     assert.deepEqual(state.manager.allowedPeers, [manual]);
     assert.equal(state.controls.some((call: any) => call.method === "PATCH"), false);
   });
@@ -465,8 +484,8 @@ test("同 Owner 默认准入不依赖 contacts 或配对，显式禁止和归属
   assert.equal(state.chats.length, 1);
 }, { restricted: true }));
 
-test("已有手工 Peer 和联系人不因撤销绑定被删除", () => fixture(async ({ request, command, state, receive }) => {
-  state.manager.allowedPeers.push(peer);
+test("已有手工 Peer 和联系人不因撤销绑定被删除", () => fixture(async ({ request, command, state, receive, saveManualPeers }) => {
+  await saveManualPeers([manual, peer]);
   const created = await request();
   const approved = await command(["approve", created.invitation.invitationId]);
   assert.equal(approved.body.data.addedPeer, false);
@@ -661,14 +680,16 @@ test("成功保存但仍需重启保留来源，hot 保存显式重载后才完�
   });
 });
 
-test("联系人保存期间手工新增同 Peer 时不把既有权限记作流程新增", () => fixture(async ({ request, command, state, plugin }) => {
+test("联系人保存期间外部新增同 Peer 时保留未经本次绑定写入的名单", () => fixture(async ({ request, command, state, plugin }) => {
   const created = await request(), menu = (plugin as any).menu, grant = menu.grantBindingAccess.bind(menu);
   menu.grantBindingAccess = async (...args: any[]) => {
     const result = await grant(...args); state.manager.allowedPeers.push(peer); state.revision++; return result;
   };
   const approved = await command(["approve", created.invitation.invitationId]);
   assert.equal(approved.statusCode, 200, approved.body.message); assert.equal(approved.body.data.addedPeer, false);
-  assert.equal((await command(["revoke", approved.body.data.bindingId])).statusCode, 200);
+  const revoked = await command(["revoke", approved.body.data.bindingId]);
+  assert.equal(revoked.statusCode, 502);
+  assert.match(revoked.body.message, /已撤销.*清理尚未完成/);
   assert.deepEqual(state.manager.allowedPeers, [manual, peer]);
 }));
 

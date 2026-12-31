@@ -62,7 +62,7 @@ import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from ".
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 import { AunFriends, FriendError, type FriendBinding, type ContactAction, type ContactOwnerAuthorization, type AutoRejectContext } from "./friends";
 import { ContactOwnerPolicies, ContactOwnerPolicyError, type ContactPolicyIntent, type ContactTargetSnapshot, type ContactRestriction } from "./contact-owner-policies";
-import { FriendManagementGrants, type FriendManagementSnapshot } from "./friend-management-grants";
+import { BindingPeerWriteConflict, FriendManagementGrants, type FriendManagementSnapshot } from "./friend-management-grants";
 import { AunGroupInvites } from "./group-invites";
 import { AunGroupCursors } from "./group-cursors";
 import { parseAunGroupMessage, aunGroupConversationKey, aunGroupLogFields, aunGroupMentionDecision } from "./group-messages";
@@ -3204,7 +3204,10 @@ export class AunPlugin implements Plugin {
     await guard();
     const context = this.context;
     if (!context?.saveAunManagementPeers) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "后台尚未提供同链管理授权条件写入端口");
-    const saved = await this.managementConfigWrite.run(true, () => context.saveAunManagementPeers!(binding.aid, revision, peers));
+    const saved = await this.managementConfigWrite.run(true, () => context.saveAunManagementPeers!(binding.aid, revision, peers)).catch((error: unknown) => {
+      if ((error as { statusCode?: unknown })?.statusCode === 409) throw new BindingPeerWriteConflict(safeError(error), { cause: error });
+      throw error;
+    });
     if (saved.restartRequired === true || saved.action === "restart") throw new FriendError("CONTACT_MANAGEMENT_UNCONFIRMED", "管理名单已保存，manager 重启仍待确认");
     if (saved.action === "hot") { await guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
     await guard();
@@ -3611,7 +3614,6 @@ export class AunPlugin implements Plugin {
         if (!this.sameBridge(snapshot, current) || JSON.stringify(current.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("manager 身份或桌面授权范围已变化，请重新确认", 409);
         const currentSameOwner = peer === current.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === current.ownerAid;
         if (currentSameOwner !== sameOwner) throw new AunCommandError("调用者归属在授权期间变化，请重新确认", 409);
-        if (current.allowedPeers.includes(peer) || currentSameOwner) await updateSources({ addedPeer: false });
         guard(); contactAttempted = true;
         const grant = await this.menu!.grantBindingAccess(record.bridgeAid, peer, snapshot.ownerAid, target, guard);
         if (!grant.added) await updateSources({ addedContact: false });
@@ -3620,16 +3622,19 @@ export class AunPlugin implements Plugin {
         guard();
         const latestSameOwner = peer === latest.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === latest.ownerAid;
         if (latestSameOwner !== sameOwner) throw new AunCommandError("调用者归属在授权期间变化，请重新确认", 409);
-        if (!this.friendManagement || !applying.bindingId) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "正式绑定缺少可登记的管理授权来源");
-        peerAttempted = true;
-        const friendBinding = await this.friendBinding(applying.bridgeAid);
-        await this.friendManagement.recordSource(friendBinding, peer, "binding", applying.bindingId, guard);
+        if (latest.allowedPeers.includes(peer) || latestSameOwner) await updateSources({ addedPeer: false });
+        if (!latestSameOwner) {
+          if (!this.friendManagement || !applying.bindingId) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "正式绑定缺少可登记的管理授权来源");
+          peerAttempted = true;
+          const friendBinding = await this.friendBinding(applying.bridgeAid);
+          await this.friendManagement.recordSource(friendBinding, peer, "binding", applying.bindingId, guard);
+        }
         const verified = await this.bridgeSnapshot(applying.bridgeAid), contact = await this.menu!.bindingAccess(applying.bridgeAid, peer);
         guard();
         if (!this.sameBridge(applying, verified) || JSON.stringify(verified.allowedAgents) !== JSON.stringify(record.allowedAgents)
           || !(verified.allowedPeers.includes(peer) || peer === verified.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === verified.ownerAid) || !contact.allowed || contact.blocked || this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("授权写入后回读或 manager 就绪状态未通过", 409);
       } catch (error) {
-        await updateSources({ ...(!peerAttempted ? { addedPeer: false } : {}),
+        await updateSources({ ...(!peerAttempted || error instanceof BindingPeerWriteConflict ? { addedPeer: false } : {}),
           ...(!contactAttempted || (error as { bindingAccessAdded?: boolean }).bindingAccessAdded === false ? { addedContact: false } : {}) });
         throw error;
       }
@@ -3665,12 +3670,15 @@ export class AunPlugin implements Plugin {
         }
         if (!self) throw new AunCommandError("创建邀请需要 --self 指定已连接的 Bridge AID");
         if (!caller) throw new AunCommandError("创建邀请需要 --caller 指定上级管家自身的 AID");
-        if (this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("manager 已停止或未就绪，请通过原管理入口恢复 manager 后再创建邀请", 409);
-        const snapshot = await this.bridgeSnapshot(self);
-        await this.menu!.bindingAccess(self, snapshot.ownerAid);
-        guard();
-        const created = await store.create({ ...snapshot, expectedCallerAid: caller, preauthorized: true }, guard);
-        return { message: "已授权指定管家并生成短期邀请，管家执行一次引导即可绑定", data: { ...created, qrSvg: await QRCode.toString(JSON.stringify(created.invitation), { type: "svg" }) } };
+        return this.runContact(self, async () => {
+          guard();
+          if (context?.pluginStatus("manager") !== "ready") throw new AunCommandError("manager 已停止或未就绪，请通过原管理入口恢复 manager 后再创建邀请", 409);
+          const snapshot = await this.bridgeSnapshot(self);
+          await this.menu!.bindingAccess(self, snapshot.ownerAid);
+          guard();
+          const created = await store.create({ ...snapshot, expectedCallerAid: caller, preauthorized: true }, guard);
+          return { message: "已授权指定管家并生成短期邀请，管家执行一次引导即可绑定", data: { ...created, qrSvg: await QRCode.toString(JSON.stringify(created.invitation), { type: "svg" }) } };
+        });
       }
       if (values.length !== 1 || !["approve", "reject", "revoke", "unbind", "skill"].includes(verb)) throw new AunCommandError("pair 子命令或参数无效");
       let record = await store.get(values[0]);
@@ -3691,11 +3699,12 @@ export class AunPlugin implements Plugin {
       } else {
         guard();
         result = await store.revoke(record.invitationId, async revoked => {
+          if (!revoked.bindingId) return;
           const snapshot = await this.bridgeSnapshot(revoked.bridgeAid);
           guard();
           if (!this.sameBridge(revoked, snapshot)) throw new AunCommandError("绑定已撤销，Owner 或关联变化使旧白名单不能自动清理", 409);
           const peer = revoked.callerAid!;
-          if (!this.friendManagement || !revoked.bindingId) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "正式绑定的管理授权来源尚未就绪");
+          if (!this.friendManagement) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "正式绑定的管理授权来源尚未就绪");
           await this.friendManagement.invalidate(await this.friendBinding(revoked.bridgeAid), peer, "binding", revoked.bindingId, guard);
           guard();
           if (revoked.addedContact) await this.menu!.removeBindingAccess(revoked.bridgeAid, peer, revoked.ownerAid, JSON.stringify(["manager", revoked.association]), guard);
@@ -3709,8 +3718,8 @@ export class AunPlugin implements Plugin {
         : "邀请已拒绝";
       return { message, data: { ...result, ...(verb === "unbind" ? { managerStopped } : {}), ...(cleanupInstruction ? { cleanupInstruction } : {}) } };
     };
-    if (!["create", "approve", "reject", "revoke", "unbind"].includes(verb)) return run();
-    const selected = verb === "create" ? values[values.indexOf("--self") + 1] : (await this.bindingStore().get(values[0]))?.bridgeAid;
+    if (!decision || verb === "create") return run();
+    const selected = (await this.bindingStore().get(values[0]))?.bridgeAid;
     if (!selected || !aidPattern.test(selected)) throw new AunCommandError("无法核验绑定操作的 Bridge 身份", 409);
     return this.runContact(selected, run);
   }

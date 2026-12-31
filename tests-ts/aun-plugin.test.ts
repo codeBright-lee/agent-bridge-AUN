@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
-import { receiveAunMessage } from "./aun-test-helpers";
+import { isStartupContactQuery, mockAunOwnership, receiveAunMessage } from "./aun-test-helpers";
 import { addOwnerContact, OWNER_CONTACTS_PATH } from "../src-ts/plugins/aun/owner-directory";
 import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
@@ -389,13 +389,14 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
     },
   };
   const sdk = {
-    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } async resolve(aid: string) { return mockAunOwnership(aid); } close() {} },
     AUNClient: class {
       storage = storage;
       on(_event: string, receive: typeof handler) { handler = receive; return { unsubscribe() {} }; }
       async connect() {} async close() {}
+      async checkOwnershipConsensus() { return { status: "consensus" }; }
       async notify(method: string, params: Record<string, unknown>, options: Record<string, unknown>) { notified.push({ method, params, options }); if ((config as any).notifyFailure) throw new Error("notify 失败"); }
-      async call(_method: string, params: any) { sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } return (storage as any).sendResult; }
+      async call(_method: string, params: any) { if (isStartupContactQuery(params)) return { status: "delivered" }; sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } return (storage as any).sendResult; }
     },
   } as unknown as AunSdk;
   const capture = (message: string, fields?: Record<string, unknown>) => { logs.push(JSON.stringify([message, fields])); };

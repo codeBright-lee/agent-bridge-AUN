@@ -45,6 +45,9 @@ const key = (binding: FriendBinding, peer: string) => JSON.stringify([binding.ai
 const sourceKey = (grant: Grant) => JSON.stringify([grant.source, grant.sourceId]);
 
 export class FriendManagementError extends Error { constructor(readonly code: string, message: string) { super(message); } }
+export class BindingPeerWriteConflict extends Error {
+  readonly statusCode = 409;
+}
 function failure(code: string, message: string): never { throw new FriendManagementError(code, message); }
 function validBinding(value: unknown): value is FriendBinding {
   return object(value) && fields(value, ["aid", "pluginId", "ownerAid", "relationVersion", "association", "canApprove"])
@@ -202,6 +205,11 @@ export class FriendManagementGrants {
       }
       grant.phase = "applied"; delete grant.error; await this.save();
     } catch (error) {
+      if (grant.source === "binding" && error instanceof BindingPeerWriteConflict) {
+        record.grants = record.grants.filter(value => value !== grant);
+        await this.save();
+        throw error;
+      }
       if ((error as { code?: string }).code === "CONTACT_MANAGEMENT_INVALIDATED" && active(grant)) {
         grant.phase = "revoking"; await this.save(); await this.cleanup(record, guard);
       } else if (grant.phase === "applied") grant.phase = "intent";
@@ -344,6 +352,10 @@ export class FriendManagementGrants {
     if (binding.pluginId !== "manager") return { managementState: "not_applicable" };
     this.assertInput(binding, peer);
     if (!["binding", "manual", "legacy"].includes(source) || !text(sourceId)) failure("CONTACT_MANAGEMENT_INVALID", "待撤销的独立管理授权来源无效");
+    await guard();
+    if (source === "binding" && !this.find(binding, peer)?.grants.some(grant => grant.source === source && grant.sourceId === sourceId && grant.phase !== "revoked")) {
+      return { managementState: "none" };
+    }
     await this.recoverManual(binding, guard);
     const snapshot = await this.snapshot(binding, guard); await this.takeover(binding, snapshot);
     const record = this.record(binding, peer);

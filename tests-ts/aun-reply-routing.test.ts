@@ -6,7 +6,7 @@ import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { normalizeAunMessage } from "../src-ts/plugins/aun/messages";
 import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
-import { receiveAunMessage } from "./aun-test-helpers";
+import { isStartupContactQuery, mockAunOwnership, receiveAunMessage } from "./aun-test-helpers";
 import { AunThreadStore } from "../src-ts/plugins/aun/thread-store";
 
 const self = "local.agentid.cn", peer = "peer.agentid.cn";
@@ -27,11 +27,12 @@ for (const agent of ["codex-tunnel", "manager", "qwenwork"]) test(`${agent} å¿½ç
   let handler!: (raw: unknown) => void | Promise<void>;
   const sent: any[] = [], tasks: string[] = [];
   const sdk = {
-    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: self }] } }; } load() { return { ok: true, data: { aid: self } }; } close() {} },
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: self }] } }; } load() { return { ok: true, data: { aid: self } }; } async resolve(aid: string) { return mockAunOwnership(aid); } close() {} },
     AUNClient: class {
       on(event: string, receive: typeof handler) { if (event === "message.received") handler = receive; return { unsubscribe() {} }; }
       async connect() {} async close() {} async notify() {}
-      async call(_method: string, params: any) { sent.push(params); return { status: "delivered" }; }
+      async checkOwnershipConsensus() { return { status: "consensus" }; }
+      async call(_method: string, params: any) { if (!isStartupContactQuery(params)) sent.push(params); return { status: "delivered" }; }
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {

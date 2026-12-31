@@ -8,7 +8,7 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
 import { ManagerPlugin } from "../src-ts/plugins/manager";
 import type { RequestManagement } from "../src-ts/plugin";
-import { receiveAunMessage } from "./aun-test-helpers";
+import { isStartupContactQuery, mockAunOwnership, receiveAunMessage } from "./aun-test-helpers";
 
 const self = "bridge.agentid.cn", peer = "steward.agentid.cn";
 
@@ -41,12 +41,13 @@ async function fixture(run: (message: ChannelMessage) => Promise<void>, agent = 
   let handler!: (raw: unknown) => void | Promise<void>;
   const sent: Array<{ to: string; encrypt: boolean; payload: Record<string, any> }> = [];
   const sdk = {
-    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: self }] } }; } load() { return { ok: true, data: { aid: self } }; } close() {} },
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: self }] } }; } load() { return { ok: true, data: { aid: self } }; } async resolve(aid: string) { return mockAunOwnership(aid); } close() {} },
     AUNClient: class {
       storage = options.storage;
       on(event: string, receive: typeof handler) { if (event === "message.received") handler = receive; return { unsubscribe() {} }; }
       async connect() {} async close() {} async notify() {}
-      async call(_method: string, params: typeof sent[number]) { sent.push(params); if (options.sendFailure) throw new Error("发送结果未知"); return { status: "delivered" }; }
+      async checkOwnershipConsensus() { return { status: "consensus" }; }
+      async call(_method: string, params: typeof sent[number]) { if (!isStartupContactQuery(params)) { sent.push(params); if (options.sendFailure) throw new Error("发送结果未知"); } return { status: "delivered" }; }
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: run } });
