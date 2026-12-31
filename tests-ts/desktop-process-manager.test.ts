@@ -216,3 +216,13 @@ test("端点身份错误和停止信号不能触发进程启动", async t => {
   await assert.rejects(host.ensureEndpoint!(options), /后台已停止/);
   assert.equal(start.mock.callCount(), 0);
 });
+
+for (const exitCode of [null, 23]) test(`原生启动回执以端点就绪为准，失败退出立即中止：${exitCode}`, async t => {
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  let started = false;
+  t.mock.method(desktop, "runDesktopCommand", async () => { started = true; return { pid: 1, exitCode, signalCode: null, unref() {} }; });
+  const operation = host.ensureEndpoint!({ endpoint: "/codex/start.sock", executable: process.execPath, args: [], env: {}, timeoutMs: 100,
+    retryable: () => true, connect: async () => { if (started && exitCode === null) return "已连接"; throw new Error("服务尚未就绪"); } });
+  if (exitCode === null) assert.equal(await operation, "已连接");
+  else await assert.rejects(operation, /启动命令失败（23）/);
+});

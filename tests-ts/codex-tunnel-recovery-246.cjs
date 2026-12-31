@@ -37,6 +37,7 @@ async function codex(args) {
 }
 (async () => {
   before = await snapshot();
+  await fs.mkdir(dataDir, { recursive: true });
   await fs.mkdir(codexHome, { recursive: true });
   const account = (await run('whoami.exe', [])).stdout.trim();
   await run('icacls.exe', [codexHome, '/inheritance:r', '/grant:r', `${account}:(OI)(CI)F`]);

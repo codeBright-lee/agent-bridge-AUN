@@ -29,8 +29,12 @@ export class DesktopProcessManager {
           try { return await abortable(request.connect(), combined); }
           catch (error) { combined.throwIfAborted(); if (!request.retryable(error)) throw error; }
           const stopped = new AbortController(), deadline = AbortSignal.any([combined, stopped.signal, AbortSignal.timeout(request.timeoutMs)]);
-          await runDesktopCommand(request.executable, request.args, request.env, deadline);
+          const child = await runDesktopCommand(request.executable, request.args, request.env, deadline);
           return waitFor(async () => {
+            if (child && (child.exitCode !== null && child.exitCode !== 0 || child.signalCode)) {
+              const error = new Error(`原生服务启动命令失败（${child.exitCode ?? child.signalCode}），请检查桌面进程日志`);
+              stopped.abort(error); throw error;
+            }
             try { return await request.connect(); }
             catch (error) { if (!request.retryable(error)) stopped.abort(error); throw error; }
           }, request.timeoutMs, 250, deadline);

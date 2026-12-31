@@ -52,18 +52,14 @@ export async function launchWindowsDesktopInteractive(executable: string, args: 
   };
 }
 
-/** 原生服务自行管理长期进程；这里只等待启动命令，不接管或终止服务。 */
-export async function runDesktopCommand(executable: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<void> {
+/** 原生服务自行管理长期进程；Windows 回执仅确认启动，端点就绪由宿主核验。 */
+export async function runDesktopCommand(executable: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<ManagedDesktopProcess | void> {
   signal.throwIfAborted();
   if (process.platform !== "win32") {
     await execFileAsync(executable, args, { env: { ...process.env, ...env }, timeout: 30_000, signal });
     return;
   }
-  const child = await launchWindowsDesktopInteractive(executable, args, env, [], signal);
-  await waitFor(async () => {
-    if (child.exitCode === null && child.signalCode === null) throw new Error("原生服务启动命令尚未完成");
-  }, 30_000, 100, signal);
-  if (child.exitCode !== 0 || child.signalCode) throw new Error(`原生服务启动命令失败（${child.exitCode ?? child.signalCode}），请检查桌面进程日志`);
+  return launchWindowsDesktopInteractive(executable, args, env, [], signal);
 }
 
 const versionDirectory = /^(?:app[-_ ]?)?v?\d+(?:[.-]\d+)+$/i;
