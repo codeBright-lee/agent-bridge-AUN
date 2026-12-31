@@ -1,0 +1,44 @@
+{
+  "sourceCommit": "f236b4179553f3a8de454d415e1bd0f85f379c55",
+  "buildSource": {
+    "commit": "f236b4179553f3a8de454d415e1bd0f85f379c55",
+    "dirty": false
+  },
+  "archive": {
+    "name": "contacts-f236b417.tar.gz",
+    "sha256": "e0d5fca1e0d4ef779b499e977680183047794c4d3de2bb102edb30dfd01f4a9e"
+  },
+  "backendTests": [
+    {
+      "log": "/tmp/agent-bridge-contacts-build-6yocuu4z/verified-f236b417-tests.log",
+      "sha256": "346f32ff277d061e96f11253239ca051397ee8ba84114a8c2c931b904fc0ca80",
+      "tests": 190,
+      "pass": 190,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "log": "/tmp/agent-bridge-contacts-build-6yocuu4z/verified-f236b417-bridge-menu-tests.log",
+      "sha256": "ff8efddf94ab5cfeb12fbe912729b6b90c0d8331f696c038c445528636075ab5",
+      "tests": 15,
+      "pass": 15,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  ],
+  "t3codeAun": {
+    "branch": "feat/aun-sharing",
+    "commit": "2e190e2e4441c4af2e6c43e97185b06627e235e3",
+    "testFiles": 4,
+    "passed": 65,
+    "log": "/tmp/contacts-t3-final-tests.log"
+  },
+  "evidenceSha256": {
+    "246-result.json": "3c86b7455187a323179d3d6a4643dec4944cd8e69cd81a61fd45bdd9603238f7",
+    "246-desktop-ui.json": "4f5a1ea7b0ee1c7ded72093916ab5011aa994b6137d7d86731cb871a87e8a355"
+  }
+}
