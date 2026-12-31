@@ -527,6 +527,11 @@ export class AunFriends {
       } else if (!binding.canApprove) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "联系人修改需要真实 Owner 的授权同步，当前身份不能直接修改");
       if (binding.ownerAid === peer) throw new FriendError("CONTACT_OWNER_PROTECTED", "真实 Owner 需要正式归属转移，不能删除或屏蔽");
       if (binding.pluginId === "manager" && !this.port.revokeManagement) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "当前版本不能核验桥接管理授权来源，未修改关系");
+      const settled = this.state.contactOperations?.find(row => ["completed", "invalidated"].includes(row.phase) && sameBinding(row.binding, binding) && row.peer === peer
+        && row.action === action && row.expectedAccessRevision === expected.expectedAccessRevision
+        && (authorization ? row.id === authorization.operationId && digest(row.ownerAuthorization ?? null) === digest(authorization) : !row.ownerAuthorization));
+      if (settled?.phase === "completed" && settled.result) return structuredClone(settled.result);
+      if (settled?.phase === "invalidated") throw new FriendError("CONTACT_CONFLICT", settled.error ?? "原联系人意图未生效，请刷新后创建新操作");
       const existing = this.state.contactOperations?.find(row => row.binding.aid === aid && row.peer === peer && (!["completed", "invalidated"].includes(row.phase) || authorization && row.id === authorization.operationId));
       if (existing) {
         if (existing.action !== action || existing.expectedAccessRevision !== expected.expectedAccessRevision || authorization && digest(existing.ownerAuthorization) !== digest(authorization)) throw new FriendError("CONTACT_CONFLICT", "该联系人仍有原操作待恢复，请查询原操作");
@@ -535,22 +540,32 @@ export class AunFriends {
         return this.finishContactChange(existing.id);
       }
       const policy = this.port.menu.friendSnapshot(aid, binding.ownerAid, binding.association);
-      if (policy.accessRevision !== expected.expectedAccessRevision) throw new FriendError("CONTACT_CONFLICT", "联系人策略版本已变化，请刷新后重试");
-      if (!authorization && action === "remove" && policy.deniedAids.includes(peer)) throw new FriendError("CONTACT_CONFLICT", "对象已在黑名单，请使用解除黑名单操作");
-      if (!authorization && action === "unblock" && !policy.deniedAids.includes(peer)) throw new FriendError("CONTACT_CONFLICT", "对象不在本机黑名单，请刷新后核对屏蔽来源");
+      const conflict = policy.accessRevision !== expected.expectedAccessRevision ? new FriendError("CONTACT_CONFLICT", "联系人策略版本已变化，本次关系未修改，请刷新后重试") : undefined;
+      if (!conflict && !authorization && action === "remove" && policy.deniedAids.includes(peer)) throw new FriendError("CONTACT_CONFLICT", "对象已在黑名单，请使用解除黑名单操作");
+      if (!conflict && !authorization && action === "unblock" && !policy.deniedAids.includes(peer)) throw new FriendError("CONTACT_CONFLICT", "对象不在本机黑名单，请刷新后核对屏蔽来源");
       const generation = this.generation(binding, peer);
-      if (authorization && generation !== authorization.expectedContactGeneration) throw new FriendError("CONTACT_CONFLICT", "Owner 同步的原联系人代次已变化");
-      if (action === "block") await this.automatic.preflight(aid, this.migrationGroups(binding, peer, generation + 1), true);
-      const operation: ContactOperation = { id: authorization?.operationId ?? `contact-${randomUUID()}`, binding, peer, action, generation,
-        expectedAccessRevision: expected.expectedAccessRevision, phase: "intent", initialContact: { explicit: policy.allowedAids.includes(peer),
+      if (!conflict && authorization && generation !== authorization.expectedContactGeneration) throw new FriendError("CONTACT_CONFLICT", "Owner 同步的原联系人代次已变化");
+      if (!conflict && action === "block") await this.automatic.preflight(aid, this.migrationGroups(binding, peer, generation + 1), true);
+      const operation: ContactOperation = { id: authorization?.operationId ?? (conflict
+        ? `contact-conflict-${digest([aid, peer, action, expected.ownerAid, expected.relationVersion, expected.association, expected.expectedAccessRevision])}` : `contact-${randomUUID()}`),
+        binding, peer, action, generation: conflict && authorization ? authorization.expectedContactGeneration : generation,
+        expectedAccessRevision: expected.expectedAccessRevision, phase: conflict ? "invalidated" : "intent", ...(conflict ? { error: conflict.message } : {}), initialContact: { explicit: policy.allowedAids.includes(peer),
           removed: policy.removedAids.includes(peer), restrictions: this.port.menu.contactRestrictions(aid, binding.ownerAid, peer) },
         ...(authorization ? { ownerAuthorization: structuredClone(authorization) } : {}) };
       await this.serial(async () => {
+        if (conflict) await this.current(binding, !authorization);
         const next = structuredClone(this.state), previous = next.contactOperations ?? [], pending = previous.filter(row => !["completed", "invalidated"].includes(row.phase));
+        const duplicate = previous.find(row => row.id === operation.id);
+        if (duplicate) {
+          if (conflict && duplicate.phase === "invalidated" && sameBinding(duplicate.binding, binding) && duplicate.peer === peer && duplicate.action === action
+            && duplicate.expectedAccessRevision === expected.expectedAccessRevision && digest(duplicate.ownerAuthorization ?? null) === digest(authorization ?? null)) return;
+          throw new FriendError("CONTACT_CONFLICT", "原联系人操作凭证已被使用，请查询原操作");
+        }
         if (pending.length >= capacity) throw new FriendError("FRIEND_CAPACITY", "联系人未完成操作已达上限，请先恢复原操作");
         const retain = Math.min(255, capacity - pending.length - 1);
         next.contactOperations = [...pending, ...(retain ? previous.filter(row => ["completed", "invalidated"].includes(row.phase)).slice(-retain) : []), operation]; await this.save(next);
       });
+      if (conflict) throw conflict;
       const result = await this.finishContactChange(operation.id); this.schedule(); return result;
     });
   }

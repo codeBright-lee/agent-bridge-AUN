@@ -308,6 +308,7 @@ test("2048条未完成联系人操作时拒绝新意图并保留可重启账本�
       generation: 0, expectedAccessRevision: "original-access", phase: "revoking" }));
     const file = join(f.root, "friends.json"); await writeFile(file, JSON.stringify({ schemaVersion: 1, inbox: [], requests: [], outbox: [], contactOperations }));
     await f.restart(); await assert.rejects(f.friends.changeContact(aid, peer, "remove", expected), { code: "FRIEND_CAPACITY" });
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", { ...expected, expectedAccessRevision: "earlier-access" }), { code: "FRIEND_CAPACITY" });
     assert.equal(JSON.parse(await readFile(file, "utf8")).contactOperations.length, 2048);
     const policy = f.menu.friendSnapshot(aid, owner, `${aid}@1`); assert.equal(policy.accessRevision, expected.expectedAccessRevision); assert.equal(policy.removedAids.includes(peer), false);
     await f.restart(); assert.equal(JSON.parse(await readFile(file, "utf8")).contactOperations.length, 2048);
@@ -418,5 +419,57 @@ test("旧版仅名录屏蔽隔离收据在无本机策略记录时仍可迁移�
     const ledger = new FriendAutoRejections(f.root); await ledger.load([aid]);
     assert.equal(ledger.groups(aid)[0].backlog, true); assert.equal(ledger.groups(aid)[0].group.policySource, "owner_directory");
     assert.equal(JSON.parse(await readFile(join(f.root, "friends.json"), "utf8")).inbox.length, 0);
+  } finally { await f.close(); }
+});
+
+test("写意图前策略版本冲突保存唯一未生效终态，刷新后可操作原好友", async () => {
+  const f = await fixture(), otherPeer = "other-contact.agentid.cn";
+  try {
+    await f.menu.approveFriend(aid, peer, owner, `${aid}@1`, async () => {});
+    await f.menu.approveFriend(aid, otherPeer, owner, `${aid}@1`, async () => {});
+    const stale = await f.expected();
+    await f.friends.changeContact(aid, otherPeer, "remove", stale);
+    const before = await readFile(join(f.root, "access-policy.json"), "utf8");
+    await Promise.all(Array.from({ length: 2 }, () => assert.rejects(f.friends.changeContact(aid, peer, "remove", stale), { code: "CONTACT_CONFLICT" })));
+    let records = (await f.view()).contactOperations?.filter(row => row.peerAid === peer && row.action === "remove" && row.expectedAccessRevision === stale.expectedAccessRevision) ?? [];
+    assert.equal(records.length, 1); const failed = records[0];
+    assert.equal(failed.phase, "invalidated"); assert.equal(failed.state, "unconfirmed"); assert.equal(failed.retryable, true); assert.equal(failed.result, undefined);
+    assert.equal(failed.ownerAid, stale.ownerAid); assert.equal(failed.relationVersion, stale.relationVersion); assert.equal(failed.association, stale.association);
+    assert.equal((await f.menu.bindingAccess(aid, peer)).explicit, true); assert.equal(await readFile(join(f.root, "access-policy.json"), "utf8"), before);
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", stale), { code: "CONTACT_CONFLICT" });
+    await f.restart();
+    records = (await f.view()).contactOperations?.filter(row => row.peerAid === peer && row.action === "remove" && row.expectedAccessRevision === stale.expectedAccessRevision) ?? [];
+    assert.equal(records.length, 1); assert.equal(records[0].operationId, failed.operationId);
+    const fresh = await f.expected(), result = await f.friends.changeContact(aid, peer, "remove", fresh); assert.equal(result.state, "removed");
+    assert.deepEqual(await f.friends.changeContact(aid, peer, "remove", fresh), result);
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", stale), { code: "CONTACT_CONFLICT" });
+    assert.equal((await f.view()).contactOperations?.filter(row => row.peerAid === peer && row.expectedAccessRevision === stale.expectedAccessRevision).length, 1);
+  } finally { await f.close(); }
+});
+
+test("远端Owner写意图前版本冲突沿用原operationId和policyRevision且重复不增加终态", async () => {
+  const f = await fixture();
+  try {
+    const stale = await f.expected(); await f.menu.approveFriend(aid, "other-contact.agentid.cn", owner, `${aid}@1`, async () => {});
+    f.setApprove(false); f.port.authorizeOwnerContact = async (_binding, _peer, _action, _authorization, guard) => { await guard(); };
+    const authorization: ContactOwnerAuthorization = { operationId: "owner-stale-access-operation", policyRevision: 7, expectedContactGeneration: 0,
+      restrictions: [{ restriction_source: "manual" }], restrictionSource: "manual" };
+    for (let index = 0; index < 2; index++) await assert.rejects(f.friends.applyOwnerContact(aid, peer, "block", stale, authorization), { code: "CONTACT_CONFLICT" });
+    const rows = (await f.view()).contactOperations?.filter(row => row.operationId === authorization.operationId) ?? [];
+    assert.equal(rows.length, 1); assert.equal(rows[0].phase, "invalidated"); assert.equal(rows[0].retryable, true);
+    assert.equal(rows[0].policyRevision, 7); assert.equal(rows[0].expectedAccessRevision, stale.expectedAccessRevision); assert.equal(rows[0].result, undefined);
+    assert.equal(f.menu.contactGeneration(aid, owner, peer), 0); assert.deepEqual((await f.view()).deniedAids, []);
+    await f.restart(); assert.equal((await f.view()).contactOperations?.find(row => row.operationId === authorization.operationId)?.policyRevision, 7);
+  } finally { await f.close(); }
+});
+
+test("写意图前原Owner或关联不匹配及无审批权限时不生成当前范围终态", async () => {
+  const f = await fixture();
+  try {
+    const stale = await f.expected(); await f.menu.approveFriend(aid, "other-contact.agentid.cn", owner, `${aid}@1`, async () => {});
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", { ...stale, ownerAid: "former-owner.agentid.cn" }), { code: "CONTACT_CONFLICT" });
+    await assert.rejects(f.friends.changeContact(aid, peer, "remove", { ...stale, association: "former-binding@1" }), { code: "CONTACT_CONFLICT" });
+    f.setApprove(false); await assert.rejects(f.friends.changeContact(aid, peer, "remove", stale), { code: "CONTACT_OWNER_SYNC_REQUIRED" });
+    assert.deepEqual((await f.view()).contactOperations, []);
   } finally { await f.close(); }
 });
