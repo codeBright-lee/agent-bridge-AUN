@@ -3,13 +3,52 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { existsSync, openSync, closeSync } = require('node:fs');
 const { join, resolve, dirname } = require('node:path');
-const { homedir } = require('node:os');
+const { homedir, tmpdir } = require('node:os');
 const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const read = async file => JSON.parse(await fs.readFile(file, 'utf8'));
 const save = (file, value) => fs.writeFile(file, JSON.stringify(value, null, 2) + '\n');
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function syncPayload(source, target) {
+  const info = await fs.lstat(source);
+  assert.equal(info.isSymbolicLink(), false, '候选载荷不得包含外部链接');
+  if (info.isDirectory()) {
+    await fs.mkdir(target, { recursive: true });
+    const entries = await fs.readdir(source);
+    for (const name of entries) await syncPayload(join(source, name), join(target, name));
+    for (const name of await fs.readdir(target)) if (!entries.includes(name)) await fs.rm(join(target, name), { recursive: true, force: true });
+    return;
+  }
+  const content = await fs.readFile(source);
+  const previous = await fs.readFile(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (previous?.equals(content)) return;
+  // 相同辅助程序可能正被桌面映射；仅替换有变化的文件，不触碰一致的程序。
+  const temporary = target + `.candidate-${process.pid}`;
+  try { await fs.writeFile(temporary, content); await fs.rename(temporary, target); }
+  finally { await fs.rm(temporary, { force: true }); }
+}
+
+async function selfTest() {
+  const root = await fs.mkdtemp(join(tmpdir(), 'cdp-payload-check-'));
+  try {
+    const source = join(root, 'new'), target = join(root, 'current'), backup = join(root, 'old');
+    await fs.mkdir(source); await fs.mkdir(target);
+    await fs.writeFile(join(source, 'helper.exe'), '相同程序'); await fs.writeFile(join(target, 'helper.exe'), '相同程序');
+    await fs.writeFile(join(source, 'code.js'), '新版'); await fs.writeFile(join(target, 'code.js'), '旧版');
+    await fs.writeFile(join(target, 'retired.js'), '已退役'); await fs.cp(target, backup, { recursive: true });
+    const stamp = (await fs.stat(join(target, 'helper.exe'))).mtimeMs;
+    await syncPayload(source, target);
+    assert.equal(await fs.readFile(join(target, 'code.js'), 'utf8'), '新版');
+    assert.equal(existsSync(join(target, 'retired.js')), false);
+    assert.equal((await fs.stat(join(target, 'helper.exe'))).mtimeMs, stamp);
+    await syncPayload(backup, target);
+    assert.equal(await fs.readFile(join(target, 'code.js'), 'utf8'), '旧版');
+    assert.equal(await fs.readFile(join(target, 'retired.js'), 'utf8'), '已退役');
+    console.log('载荷差异切换及回滚自检通过');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+}
 
 async function check(directory, manifest) {
   assert.match(manifest.sourceCommit, /^[a-f0-9]{40}$/);
@@ -70,16 +109,15 @@ async function isolated(run, installed, candidate, manifest) {
   };
   try {
     await start(); await stop();
-    await fs.rename(target, backup);
-    await fs.cp(candidate, target, { recursive: true });
+    await fs.cp(target, backup, { recursive: true });
+    await syncPayload(candidate, target);
     await start(); await stop();
     // 模拟新版健康验收不通过，真实恢复旧目录并重新启动旧后台。
-    await fs.rename(target, join(root, 'rejected-core'));
-    await fs.rename(backup, target);
+    await syncPayload(backup, target);
     await start();
     const oldVersion = (await read(join(target, 'package.json'))).version;
     await stop();
-    await fs.rename(target, backup); await fs.cp(candidate, target, { recursive: true });
+    await syncPayload(candidate, target);
     await start(); await stop(); await start();
     assert.equal((await read(join(target, 'dist/src-ts/build-source.json'))).commit, manifest.sourceCommit);
     return { ok: true, previousVersion: oldVersion, candidateVersion: (await read(join(candidate, 'package.json'))).version, checks: ['原后台健康', '候选后台健康', '失败恢复旧版并健康', '再次升级并重启健康'] };
@@ -121,6 +159,7 @@ async function deploy(run, directory, manifest) {
     const bundlePath = join(install, 'bundle.json'), bundle = await fs.readFile(bundlePath);
     const fresh = join(run, 'fresh-core'), old = join(run, 'original-core');
     await fs.cp(candidate, fresh, { recursive: true });
+    await fs.cp(target, old, { recursive: true });
     const installed = (await api('/api/plugins')).plugins;
     report.plugins = [];
     const switches = [];
@@ -133,18 +172,19 @@ async function deploy(run, directory, manifest) {
       const staging = join(run, 'fresh-' + id), backup = join(run, 'original-' + id);
       await fs.mkdir(join(staging, 'node_modules'), { recursive: true });
       await fs.cp(join(directory, 'node_modules', item.name), join(staging, 'node_modules', item.name), { recursive: true });
+      await fs.cp(prefix, backup, { recursive: true });
       switches.push({ prefix, staging, backup, moved: false, switched: false });
       report.plugins.push({ id, previousVersion: previous.version, version: item.version });
     }
-    let moved = false, switched = false;
+    let stopped = false, switched = false;
     try {
       await worker.stop(false, undefined, 'upgrade');
-      await fs.rename(target, old); moved = true;
-      await fs.rename(fresh, target); switched = true;
+      stopped = true; switched = true;
+      await syncPayload(fresh, target);
       // 保留旧目录内仍被桌面进程映射的辅助程序，不删除或终止这些客户端。
       for (const item of switches) {
-        await fs.rename(item.prefix, item.backup); item.moved = true;
-        await fs.rename(item.staging, item.prefix); item.switched = true;
+        item.switched = true;
+        await syncPayload(item.staging, item.prefix);
       }
       const core = manifest.packages.find(item => item.name === 'agent-bridge-aun');
       await saveJson(bundlePath, { ...JSON.parse(bundle), version: core.version, coreSourceCommit: manifest.sourceCommit, coreIntegrity: core.integrity });
@@ -155,11 +195,10 @@ async function deploy(run, directory, manifest) {
     } catch (error) {
       if (switched) await worker.stop(false, undefined, true);
       for (const item of [...switches].reverse()) {
-        if (item.switched) await fs.rename(item.prefix, item.staging);
-        if (item.moved) await fs.rename(item.backup, item.prefix);
+        if (item.switched) await syncPayload(item.backup, item.prefix);
       }
-      if (switched) await fs.rename(target, join(run, 'failed-core'));
-      if (moved) { await fs.rename(old, target); await fs.writeFile(bundlePath, bundle); await worker.start(); }
+      if (switched) { await syncPayload(old, target); await fs.writeFile(bundlePath, bundle); }
+      if (stopped) await worker.start();
       throw error;
     }
     for (const item of report.plugins.filter(item => !item.skipped)) item.health = await api(`/api/plugins/${item.id}/health`);
@@ -176,6 +215,7 @@ async function deploy(run, directory, manifest) {
 
 async function main() {
   const [mode, artifacts, directory, run] = process.argv.slice(2);
+  if (mode === 'self-test') return selfTest();
   assert.ok(['check', 'deploy'].includes(mode), '用法：check|deploy <归档目录> <已安装候选目录> [独立验收目录]');
   const manifest = await read(join(resolve(artifacts), 'manifest.json'));
   for (const item of manifest.packages) assert.equal(hash(await fs.readFile(join(artifacts, item.file))), item.sha256);
