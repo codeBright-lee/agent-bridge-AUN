@@ -287,8 +287,11 @@ export class ContactOwnerPolicies {
     if (previous?.phase === "prepared" && previous.operationId !== metadata?.operationId) failure("CONTACT_POLICY_PENDING", "该联系人已有未完成的 Owner 同步意图");
     if (previous && generation < previous.contactGeneration) failure("CONTACT_POLICY_INVALIDATED", "不能用旧联系人代次登记 Owner 授权");
     if (previous?.phase === "applied" && previous.authority === "owner" && previous.contactGeneration === generation && hash(previous.restrictions) === hash(active)
-      && (metadata?.accessRevision === undefined || metadata.accessRevision === previous.accessRevision)
-      && (metadata?.operationId === undefined || metadata.operationId === previous.operationId)) return previous;
+      && (metadata?.operationId === undefined || metadata.operationId === previous.operationId)) {
+      if (metadata?.accessRevision === undefined || metadata.accessRevision === previous.accessRevision) return previous;
+      const refreshed = { ...previous, accessRevision: metadata.accessRevision };
+      await this.current(binding, guard, true); await this.savePolicy(refreshed, previous); return structuredClone(refreshed);
+    }
     const record: ContactOwnerPolicy = { binding: structuredClone(binding), peerAid: peer, authority: "owner", removed: true,
       contactGeneration: generation, policyRevision: previous && metadata?.operationId === previous.operationId ? previous.policyRevision : (previous?.policyRevision ?? 0) + 1,
       operationId: metadata?.operationId ?? randomUUID(), restrictions: active, phase: "applied", accessRevision: metadata?.accessRevision ?? previous?.accessRevision ?? randomUUID() };

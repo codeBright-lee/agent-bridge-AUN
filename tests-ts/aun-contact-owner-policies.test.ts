@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ContactOwnerPolicies, type ContactOwnerPolicyPort, type ContactRestriction, type ContactTargetSnapshot } from "../src-ts/plugins/aun/contact-owner-policies";
 import type { AutoRejectContext, FriendBinding } from "../src-ts/plugins/aun/friends";
+import { AunMenu } from "../src-ts/plugins/aun/menu";
 
 const targetAid = "target.agentid.cn", ownerAid = "owner.agentid.cn", peerAid = "friend.agentid.cn";
 const guard = async () => {};
@@ -173,6 +174,37 @@ test("本机 Owner 登记与决定幂等，目录来源变更前不签发", asyn
     assert.equal(first?.delivered, true); assert.deepEqual(second, first); assert.equal(f.sent.filter(row => row.payload.type === "friend.invite.result.v1").length, 1);
     await f.owner.recordApplied(f.binding(true), peerAid, true, 2, [{ restriction_source: "owner_directory", source_revision: "directory-1" }], guard);
     assert.equal(await f.owner.remoteAutoReject(f.binding(true), { ...f.context("directory"), policyGeneration: 2 }, guard), undefined);
+  } finally { await f.close(); }
+});
+
+test("删除其他联系人改变访问版本后，离线拒绝仍恢复原对象策略与原决定", async () => {
+  const f = await fixture();
+  try {
+    const binding = f.binding(true), secondPeer = "second.agentid.cn";
+    const menu = new AunMenu(f.root, { target: () => binding.association, baseagent: () => "qwen", owner: async () => ownerAid,
+      directory: async () => ({ entries: [], blocked_aids: [], personal_assistant: null }), allowFrom: () => "", send: async () => ({}), log() {} });
+    await menu.load();
+    await menu.approveFriend(targetAid, secondPeer, ownerAid, binding.association, guard);
+    const before = menu.friendSnapshot(targetAid, ownerAid, binding.association);
+    const blocked = await menu.changeContact(targetAid, peerAid, ownerAid, binding.association, "block", before.accessRevision, guard);
+    const initial = await f.owner.recordAppliedWithinContact(binding, peerAid, true, blocked.contactGeneration[peerAid], ["manual"], guard,
+      { accessRevision: blocked.accessRevision });
+    const context = { ...f.context("offline-before-remove"), policyGeneration: blocked.contactGeneration[peerAid] };
+    f.offline(true); await assert.rejects(f.owner.remoteAutoReject(binding, context, guard), AggregateError);
+    const path = join(f.ownerRoot, "friend-owner-auto-rejections", `${createHash("sha256").update(JSON.stringify(targetAid)).digest("hex")}.json`);
+    const decision = JSON.parse(await readFile(path, "utf8")).tasks[0].result;
+    const removed = await menu.changeContact(targetAid, secondPeer, ownerAid, binding.association, "remove", blocked.accessRevision, guard);
+    assert.notEqual(removed.accessRevision, blocked.accessRevision); assert.equal(removed.contactGeneration[peerAid], blocked.contactGeneration[peerAid]);
+    const refreshed = await f.owner.recordAppliedWithinContact(binding, peerAid, true, removed.contactGeneration[peerAid], ["manual"], guard,
+      { accessRevision: removed.accessRevision });
+    assert.equal(refreshed.policyRevision, initial.policyRevision); assert.equal(refreshed.operationId, initial.operationId);
+    assert.equal(refreshed.accessRevision, removed.accessRevision);
+    await f.restartOwner(); f.offline(false);
+    const recovered = await f.owner.remoteAutoReject(binding, context, guard);
+    assert.equal(recovered?.delivered, true); assert.equal(recovered?.decision.decision_id, decision.decision_id);
+    assert.equal(recovered?.decision.decided_at_ms, decision.decided_at_ms);
+    await f.owner.remoteAutoReject(binding, context, guard);
+    assert.equal(f.sent.filter(row => row.payload.type === "friend.invite.result.v1").length, 1);
   } finally { await f.close(); }
 });
 
