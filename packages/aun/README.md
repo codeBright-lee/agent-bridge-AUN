@@ -21,6 +21,8 @@ Invoke-RestMethod -Uri "$BridgeUrl/api/plugins/aun/start" -Method Post -TimeoutS
 
 ## 使用说明
 
+Codex 私聊同一话题收到新消息时默认立即插入：先中断旧任务、取消旧排队消息，再沿用原生会话处理新指令，保留终端和历史。ACP-APP 的 `input_mode: interrupt` 采用同一流程；明确发送 `input_mode: follow_up` 时保留排队。当前不提供原生 `steer` 追加，按立即插入处理。中断结果未确认时会返回失败说明，不把新指令排到未知任务之后。其它话题互不影响，`/stop` 仍只停止而不发送新指令。
+
 ## 清理 Owner 名录中的离线桥接
 
 ```sh

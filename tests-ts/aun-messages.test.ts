@@ -15,6 +15,13 @@ test("AUN 来源白名单使用 * 时接受所有 Peer", () => {
   assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", "*")?.peerId, "peer.agentid.cn");
 });
 
+test("AUN 保留 App 消息的明确输入模式，未指定时由通道采用默认行为", () => {
+  for (const input_mode of ["interrupt", "follow_up", "steer"] as const) {
+    assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "下一条指令", input_mode } }, "self.agentid.cn")?.inputMode, input_mode);
+  }
+  assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "默认立即插入" } }, "self.agentid.cn")?.inputMode, undefined);
+});
+
 test("AUN 来源白名单可用逗号分隔限制来源，包含 * 时仍接受所有 Peer", () => {
   assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", "other.agentid.cn, *")?.peerId, "peer.agentid.cn");
   assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", "other.agentid.cn"), undefined);

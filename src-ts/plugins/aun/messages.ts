@@ -7,6 +7,7 @@ export interface NormalizedAunMessage {
   text: string;
   requestId?: string;
   taskBoundInteraction?: boolean;
+  inputMode?: "interrupt" | "follow_up" | "steer";
   threadId?: string;
   topicName?: string;
   topicStatus?: unknown;
@@ -51,6 +52,7 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
     text,
     ...(typeof body.request_id === "string" ? { requestId: body.request_id } : {}),
     ...(body.interaction_mode === "task-bound" ? { taskBoundInteraction: true } : {}),
+    ...(["interrupt", "follow_up", "steer"].includes(String(body.input_mode)) ? { inputMode: body.input_mode as NormalizedAunMessage["inputMode"] } : {}),
     ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}),
     ...(typeof body.topicName === "string" ? { topicName: body.topicName } : {}),
     ...(body.topicStatus !== undefined ? { topicStatus: body.topicStatus } : {}),

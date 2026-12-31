@@ -109,7 +109,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.117", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.118", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -291,6 +291,7 @@ export class AunPlugin implements Plugin {
   private readonly pendingBindings = new Map<string, { pluginId: string; bindingTime?: string; error?: string }>();
   private bindingRecovery?: Promise<void>;
   private readonly pendingMessages = new Map<string, Promise<void>>();
+  private readonly codexInputStops = new Map<string, Promise<unknown>>();
   private readonly pendingThreadSessions = new Map<string, string>();
   private readonly queueCancellations = new Map<string, AbortController>();
   private readonly activeRuntimeSources = new Set<string>();
@@ -3841,6 +3842,7 @@ export class AunPlugin implements Plugin {
     let topic: ThreadRecord | undefined;
     const topicAssociation = this.bindingTimes[aid] ?? "";
     let lease: import("./thread-runtime").ThreadLease | undefined;
+    let beforeInput: Promise<unknown> | undefined;
     if (this.threads && directTopicMessage
       && (!message.threadId || isTopicId(message.threadId) || message.threadId.startsWith("main:"))) {
       try {
@@ -3853,7 +3855,7 @@ export class AunPlugin implements Plugin {
           if (!this.acceptingMessages || this.bindings[aid] !== agentPlugin) throw new AunThreadError("NOT_ALLOWED", "接收期间 AUN 身份关联已变更");
         } });
         if (topic.deleted) return;
-        lease = this.threads.runtime.begin(topic);
+        ({ lease, before: beforeInput } = this.beginThreadMessage(topic, message, aid, agentPlugin, sourceKey));
       } catch (error) {
         await this.sendText(aid, message.peerId, `话题接收失败：${error instanceof AunThreadError ? `${error.code}：${error.message}` : "无法保存话题"}`, message.threadId, true);
         return;
@@ -3869,7 +3871,7 @@ export class AunPlugin implements Plugin {
     const cancellation = personal ? this.queueCancellations.get(sourceKey) ?? new AbortController() : undefined;
     if (cancellation) this.queueCancellations.set(sourceKey, cancellation);
     const executionSignal = lease ? AbortSignal.any([lease.signal, ...(cancellation ? [cancellation.signal] : [])]) : cancellation?.signal;
-    const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal).then(async () => {
+    const current = (beforeInput ?? Promise.resolve()).then(() => abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal)).then(async () => {
       executionSignal?.throwIfAborted();
       if (!currentBinding()) return;
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
@@ -3888,9 +3890,14 @@ export class AunPlugin implements Plugin {
     this.pendingMessages.set(sourceKey, current);
     if (topic) this.pendingThreadSessions.set(sourceKey, topic.sessionId);
     // 排队状态走在线事件，不发送会触发对端模型回合的会话消息。
-    if (pending && !executionSignal?.aborted) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
+    if (pending && !beforeInput && !executionSignal?.aborted) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
     try { await current; }
-    catch (error) { if (!executionSignal?.aborted) throw error; }
+    catch (error) {
+      if (!executionSignal?.aborted) {
+        if (error instanceof AunThreadError && error.code === "CODEX_INPUT_INTERRUPT_UNCONFIRMED") await this.sendText(aid, message.peerId, error.message, message.threadId, true, undefined, topic, undefined, "failed");
+        else throw error;
+      }
+    }
     finally {
       lease?.finish();
       if (this.pendingMessages.get(sourceKey) === current) {
@@ -4020,6 +4027,47 @@ export class AunPlugin implements Plugin {
     const client = this.clients.get(aid)?.client;
     if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
     return abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
+  }
+
+  private serializeCodexStop<T>(sourceKey: string, work: () => Promise<T>): Promise<T> {
+    const stopping = (this.codexInputStops.get(sourceKey) ?? Promise.resolve()).then(work);
+    this.codexInputStops.set(sourceKey, stopping);
+    return stopping.finally(() => { if (this.codexInputStops.get(sourceKey) === stopping) this.codexInputStops.delete(sourceKey); });
+  }
+
+  private beginThreadMessage(topic: ThreadRecord, message: NormalizedAunMessage, aid: string, agentPlugin: string, sourceKey: string): { lease: import("./thread-runtime").ThreadLease; before?: Promise<unknown> } {
+    const threads = this.threads!, context = this.context!, nativeTopics = this.nativeTopics!;
+    const pending = this.pendingMessages.get(sourceKey);
+    const interrupt = agentPlugin === "codex-tunnel" && (pending || message.inputMode === "interrupt") && message.inputMode !== "follow_up"
+      && !message.attachmentError && message.text.length <= 20_000;
+    if (!interrupt) return { lease: threads.runtime.begin(topic), before: this.codexInputStops.get(sourceKey) };
+    const active = this.activeNativeRequests.get(JSON.stringify([aid, message.peerId, topic.threadId]));
+    threads.runtime.interrupt(topic);
+    const lease = threads.runtime.begin(topic), association = this.bindingTimes[aid] ?? "";
+    const mapping = (record: ThreadRecord) => JSON.stringify([record.nativeTask, record.nativeProjection, record.agentSessionId, record.nativeAssociation]);
+    const source = mapping(topic), sessionId = topic.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic.nativeProjection ? topic.agentSessionId : undefined;
+    const startGuard = () => {
+      if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages || this.unbindingAids.has(aid)
+        || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association || context.pluginStatus(agentPlugin) !== "ready") throw new AunThreadError("NOT_ALLOWED", "立即插入期间话题关联或插件状态已变化");
+    };
+    const guard = async () => {
+      startGuard();
+      if (topic.nativeProjection ? await this.threadOwner(aid) !== message.peerId : !await this.menu?.allowsChat(aid, message.peerId)) throw new AunThreadError("NOT_ALLOWED", "立即插入期间话题访问权限已变化");
+      const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId && !r.deleted);
+      if (!current || current.sessionId !== topic.sessionId || current.generation !== topic.generation || mapping(current) !== source) throw new AunThreadError("INVALID_STATE", "立即插入期间原生会话映射已变化");
+      startGuard();
+    };
+    // 中断先完成再处理下一条，避免迟到的停止请求误伤刚插入的新任务。
+    const before = this.serializeCodexStop(sourceKey, async () => {
+      if (lease.signal.aborted) return;
+      await guard();
+      if (!sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "原任务尚未返回可确认的原生会话，未重复创建或发送");
+      await nativeTopics.sessionControl({ agentPlugin, providerAid: aid, callerAid: message.peerId, association }, sessionId, { action: "stop" },
+        context.signal ? AbortSignal.any([context.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000), guard, startGuard);
+      active?.stopped();
+      context.logger.info("Codex 新消息已中断原任务，将沿用当前话题", { aid, peer: message.peerId, threadId: topic.threadId, sessionId, inputMode: message.inputMode ?? "interrupt" });
+    }).catch(error => { throw new AunThreadError("CODEX_INPUT_INTERRUPT_UNCONFIRMED", `立即插入未确认，消息未作为新任务发送：${safeError(errorDetails(error))}`); });
+    return { lease, before };
   }
 
   private async processCreatedThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
@@ -4340,10 +4388,10 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN 原生话题状态回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
       return;
     }
-    let lease: import("./thread-runtime").ThreadLease;
-    try { lease = this.threads.runtime.begin(topic); }
-    catch { return; }
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
+    let lease: import("./thread-runtime").ThreadLease, beforeInput: Promise<unknown> | undefined;
+    try { ({ lease, before: beforeInput } = this.beginThreadMessage(topic, message, aid, agentPlugin, sourceKey)); }
+    catch { return; }
     const pending = this.pendingMessages.get(sourceKey);
     const executionSignal = lease.signal;
     const context = this.context, nativeTopics = this.nativeTopics;
@@ -4372,7 +4420,7 @@ export class AunPlugin implements Plugin {
         || this.context.pluginStatus(topic.agentPlugin!) !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "原生话题启动前身份关联已变化"), { code: "provider_invalidated" });
       executionSignal.throwIfAborted();
     };
-    const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal).then(async () => {
+    const current = (beforeInput ?? Promise.resolve()).then(() => abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal)).then(async () => {
       executionSignal.throwIfAborted();
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       await guard();
@@ -4398,7 +4446,7 @@ export class AunPlugin implements Plugin {
     });
     this.pendingMessages.set(sourceKey, current);
     this.pendingThreadSessions.set(sourceKey, topic.sessionId);
-    if (pending) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
+    if (pending && !beforeInput) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
     try { await current; }
     catch (error) {
       if (executionSignal.aborted || !this.acceptingMessages || context.signal?.aborted || context.pluginStatus("aun") !== "ready") return;
@@ -4724,7 +4772,7 @@ export class AunPlugin implements Plugin {
         threads.runtime.interrupt(topic);
       }
       lease = threads.runtime.begin(topic);
-      const signal = lease.signal;
+      const signal = isStop ? context.signal ? AbortSignal.any([context.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) : lease.signal;
       const startGuard = () => {
         signal.throwIfAborted();
         if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
@@ -4773,9 +4821,10 @@ export class AunPlugin implements Plugin {
           finishGoalControl = () => { previousWatch!.controls--; };
         }
         const baseline = watchGoal ? previousWatch ?? await nativeTopics.codexEvents(nativeContext, sessionId, undefined, signal, guard) : undefined;
-        const result = await nativeTopics.sessionControl(nativeContext, sessionId,
+        const executeControl = () => nativeTopics.sessionControl(nativeContext, sessionId!,
           isStop ? { action: "stop" } : isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
-            : !directory && control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
+            : !directory && control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard!, startGuard);
+        const result = await (isStop ? this.serializeCodexStop(JSON.stringify([aid, message.peerId, message.threadId ?? ""]), executeControl) : executeControl());
         await guard();
         if (isStop) notifyStopped?.();
         const notice = recoverGoal ? "原目标仍在运行，正在恢复本话题的正文回传；本条未作为新任务提交。\n\n" : createdTitle ? `已新建 Codex 终端：${createdTitle}\n\n` : "";

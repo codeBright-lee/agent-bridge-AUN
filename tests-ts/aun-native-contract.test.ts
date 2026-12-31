@@ -581,7 +581,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { inputAttachment?: { data: Uint8Array; contentType: string }; interaction?: import("../src-ts/agent-interaction").AgentInteraction; interactionResponse?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { inputAttachment?: { data: Uint8Array; contentType: string }; interaction?: import("../src-ts/agent-interaction").AgentInteraction; interactionResponse?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; signal?: AbortSignal; resolveError?: () => { code: string; message: string } | undefined; fileDelivery?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; pluginId?: string; pluginStatus?: (id: string) => string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: (params: Record<string, unknown>, signal: AbortSignal) => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const notified: Array<Record<string, any>> = [];
@@ -671,7 +671,7 @@ async function fixture(options: { inputAttachment?: { data: Uint8Array; contentT
     }
     if (path === "agent/task/run" || path === "agent/session/run") {
       if (path === "agent/session/run") selected = String(params.sessionId);
-      await options.beforeRun?.();
+      await options.beforeRun?.(params, invocation.signal);
       await options.runStream?.(invocation.onMessage);
       return { sessionId: selected, text: options.runText ?? `原生回复：${String(params.task)}`, ...(options.interaction ? { interaction: { ...options.interaction, sessionId: selected } } : {}), ...(options.runAttachments ? { attachments: options.runAttachments } : {}) };
     }
@@ -1198,7 +1198,7 @@ test("App 的 stop 优先中断当前话题并取消待发消息，保留其它�
     const topic = (await f.options(await f.token())).data[0].value;
     work.push(f.raw({ type: "text", text: "长任务", thread_id: topic }, { message_id: "original-stop-request" }));
     await running.promise;
-    work.push(f.raw({ type: "text", text: "停止前的排队消息", thread_id: topic }));
+    work.push(f.raw({ type: "text", text: "停止前的排队消息", input_mode: "follow_up", thread_id: topic }));
     for (let i = 0; i < 100 && !f.notified.some(item => item.params.status === "queued"); i++) await new Promise(resolve => setTimeout(resolve, 5));
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -1216,6 +1216,100 @@ test("App 的 stop 优先中断当前话题并取消待发消息，保留其它�
     assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).at(-1)?.params.task, "原话题继续");
     assert.deepEqual(f.ingressCalls, []);
   } finally { release.resolve(); await Promise.allSettled(work); await f.close(); }
+});
+
+for (const projected of [true, false]) test(`Codex ${projected ? "已有" : "新建"}话题新消息默认立即打断旧任务，在同一原生线程继续`, async () => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new", "agent/session/run"],
+    beforeRun: async params => { if (params.task === "未完成旧任务") { entered.resolve(); await release.promise; } },
+    beforeAbilityStart: async path => { if (path === "agent/session/stop") release.resolve(); },
+  });
+  let first: Promise<void> | undefined;
+  try {
+    const topic = projected ? (await f.options(await f.token())).data[0].value : `thread-${randomUUID()}`;
+    first = f.raw({ type: "text", text: "未完成旧任务", thread_id: topic });
+    await entered.promise;
+    const original = f.abilityCalls.find(call => call.path === "agent/session/run")?.params.sessionId;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([f.raw({ type: "text", text: "立即插入的新指令", thread_id: topic, ...(projected ? {} : { input_mode: "interrupt" }) }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("新消息仍在等待旧任务自然完成")), 1500); })]);
+    } finally { clearTimeout(timer); }
+    await first;
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/stop").map(call => call.params), [{ sessionId: original }]);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/run").at(-1)?.params.sessionId, original);
+    assert.ok(f.sent.some(item => item.payload.text === "原生回复：立即插入的新指令"));
+    assert.ok(!f.sent.some(item => item.payload.text === "原生回复：未完成旧任务"));
+    assert.ok(!f.notified.some(item => item.params.status === "queued"));
+  } finally { release.resolve(); await first; await f.close(); }
+});
+
+test("Codex 明确 follow_up 时仍排队，默认打断不影响其它话题", async () => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"], beforeRun: async params => {
+    if (params.task === "排队前任务") { entered.resolve(); await release.promise; }
+  } });
+  const work: Promise<void>[] = [];
+  try {
+    const [one, two] = (await f.options(await f.token())).data;
+    work.push(f.raw({ type: "text", text: "排队前任务", thread_id: one.value })); await entered.promise;
+    work.push(f.raw({ type: "text", text: "明确排队", input_mode: "follow_up", thread_id: one.value }));
+    await f.raw({ type: "text", text: "另一话题立即处理", thread_id: two.value });
+    assert.ok(!f.abilityCalls.some(call => call.path === "agent/session/stop"));
+    assert.ok(!f.abilityCalls.some(call => call.params.task === "明确排队"));
+    release.resolve(); await Promise.all(work);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/run").at(-1)?.params.task, "明确排队");
+  } finally { release.resolve(); await Promise.allSettled(work); await f.close(); }
+});
+
+test("App 明确立即插入也能停止重载前的原生任务，不依赖本机排队记录", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"] });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "重载后立即插入", input_mode: "interrupt", thread_id: topic });
+    const actions = f.abilityCalls.filter(call => ["agent/session/stop", "agent/session/run"].includes(call.path));
+    assert.deepEqual(actions.map(call => call.path), ["agent/session/stop", "agent/session/run"]);
+    assert.ok(actions.every(call => call.params.sessionId === "native-a"));
+  } finally { await f.close(); }
+});
+
+test("Codex 立即插入遇到停止结果未知时不投递新消息，也不重试中断", async () => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"], beforeRun: async () => { entered.resolve(); await release.promise; },
+    beforeAbilityStart: async path => { if (path === "agent/session/stop") throw new Error("停止状态未知，等待原任务回执"); },
+  });
+  let first: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    first = f.raw({ type: "text", text: "旧任务", thread_id: topic }); await entered.promise;
+    await f.raw({ type: "text", text: "不得投递新指令", thread_id: topic });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/stop").length, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/run").length, 1);
+    assert.ok(f.sent.some(item => item.payload.reply_state === "failed" && /立即插入未确认/.test(item.payload.text)));
+  } finally { release.resolve(); await first; await f.close(); }
+});
+
+test("Codex 手动停止与立即插入共用停止顺序，迟到停止不能中断后来的任务", async () => {
+  const entered = deferred(), stopped = deferred(), releaseStop = deferred(), releaseRun = deferred();
+  let stopCalls = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"], beforeRun: async params => {
+    if (params.task === "原任务") { entered.resolve(); await releaseRun.promise; }
+  }, beforeAbilityStart: async path => { if (path === "agent/session/stop") {
+    if (++stopCalls === 1) { stopped.resolve(); await releaseStop.promise; }
+    releaseRun.resolve();
+  } } });
+  const work: Promise<void>[] = [];
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    work.push(f.raw({ type: "text", text: "原任务", thread_id: topic })); await entered.promise;
+    work.push(f.raw({ type: "text", text: "/stop", thread_id: topic })); await stopped.promise;
+    work.push(f.raw({ type: "text", text: "立即插入", thread_id: topic }));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(stopCalls, 1, "前一个停止未完成时不能再次发中断");
+    assert.ok(!f.abilityCalls.some(call => call.params.task === "立即插入"));
+    releaseStop.resolve(); await Promise.all(work);
+    assert.equal(f.abilityCalls.filter(call => call.path.endsWith("/run")).at(-1)?.params.task, "立即插入");
+  } finally { releaseStop.resolve(); releaseRun.resolve(); await Promise.allSettled(work); await f.close(); }
 });
 
 test("Codex 会话命令由 AUN 处理或明确拒绝，不作为模型输入", async () => {

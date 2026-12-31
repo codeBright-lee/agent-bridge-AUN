@@ -63,9 +63,10 @@ async function waitFor(check, description, timeout = 120000) {
   }
   throw new Error(`等待${description}超时`);
 }
-async function textMessage(text, topic, wait = true) {
+async function textMessage(text, topic, wait = true, inputMode) {
   const id = randomUUID();
-  const sent = await ownerClient.call('message.send', { to: self, payload: { type: 'text', text, thread_id: topic, request_id: id }, encrypt: true, ttl: 180 });
+  const sent = await ownerClient.call('message.send', { to: self, payload: { type: 'text', text, thread_id: topic, request_id: id,
+    ...(inputMode ? { input_mode: inputMode } : {}) }, encrypt: true, ttl: 180 });
   assert.ok(['accepted', 'sent', 'delivered', 'duplicate'].includes(sent.status), '文本投递未确认');
   if (!wait) return id;
   const reply = await waitFor(() => textReplies.find(item => item.payload.request_id === id
@@ -176,7 +177,7 @@ async function textMessage(text, topic, wait = true) {
   await textMessage('请用系统终端执行一次 30 秒等待，不读取或修改文件，等待结束后回复等待完成。', topicId, false);
   await waitFor(async () => (await codex.client.request('thread/read', { threadId: sessionId, includeTurns: false })).thread.status.type === 'active', '独立任务进入原生运行状态');
   const queuedMarker = `QUEUED_${randomUUID()}`;
-  await textMessage(`停止前排队消息：${queuedMarker}`, topicId, false);
+  await textMessage(`停止前排队消息：${queuedMarker}`, topicId, false, 'follow_up');
   await waitFor(() => aun.threads.runtime.count(topic) >= 2, '停止前消息实际进入当前话题队列');
   const stopped = await textMessage('/stop', topicId);
   assert.match(stopped, /已停止/);
@@ -194,6 +195,29 @@ async function textMessage(text, topic, wait = true) {
   assert.ok(unaffected.text.includes(marker), '停止其它话题影响原验收话题');
   report.sessionControl = { topicId, sessionId, stopped: true, resumed: true, queueCancelled: true, otherThreadPreserved: true };
   report.checks.push('App 同形的真实加密 /stop 中断当前任务、取消待发消息，原话题保留历史续聊，其它话题不受影响，未支持命令不进入模型');
+  await stage('默认立即插入新消息');
+  for (const inputMode of [undefined, 'interrupt']) {
+    const before = await codex.client.request('thread/read', { threadId: sessionId, includeTurns: true });
+    const previousTurns = new Set(before.thread.turns.map(turn => turn.id));
+    await textMessage('请用系统终端执行一次 60 秒等待，不读取或修改文件，等待结束后回复等待完成。', topicId, false);
+    const active = await waitFor(async () => {
+      const read = await codex.client.request('thread/read', { threadId: sessionId, includeTurns: true });
+      return read.thread.turns.find(turn => !previousTurns.has(turn.id) && turn.status === 'inProgress');
+    }, '原生等待任务实际开始');
+    const pendingMarker = `FOLLOWUP_${randomUUID()}`;
+    await textMessage(`不应执行的旧队列：${pendingMarker}`, topicId, false, 'follow_up');
+    await waitFor(() => aun.threads.runtime.count(topic) >= 2, '明确排队消息进入当前话题队列');
+    const startedAt = Date.now();
+    const inserted = await textMessage('立即停止之前的等待；只回复最初记住的完整口令，不调用工具。', topicId, true, inputMode);
+    assert.ok(inserted.includes(seedMarker), '立即插入没有沿用原会话历史');
+    const after = await codex.client.request('thread/read', { threadId: sessionId, includeTurns: true });
+    assert.equal(after.thread.turns.find(turn => turn.id === active.id).status, 'interrupted');
+    assert.ok(!JSON.stringify(after.thread.turns).includes(pendingMarker), '默认立即插入后仍执行旧排队消息');
+    report.defaultInterrupt ??= [];
+    report.defaultInterrupt.push({ inputMode: inputMode ?? 'default', sessionId, interruptedTurn: active.id, elapsedMs: Date.now() - startedAt,
+      sameThread: true, historyPreserved: true, oldQueueCancelled: true });
+  }
+  report.checks.push('未带 input_mode 和显式 interrupt 的新消息均打断未完成的原生轮次，取消旧队列并在同一会话保留历史继续');
   report.ok = true; await stage('验收通过');
 })().catch(async error => { report.error = error.message; process.exitCode = 1; await save(); }).finally(async () => {
   for (const [name, work] of [
