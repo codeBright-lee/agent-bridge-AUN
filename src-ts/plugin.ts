@@ -145,6 +145,8 @@ export interface PluginContext {
   readonly managementSession?: (request: IncomingMessage) => import("./plugin-http-auth").ManagementSession | undefined;
   /** AUN 专用：仅读取当前 Provider AID 已绑定 Agent 的契约，不返回 handler。 */
   readonly listPluginAbilities?: (id: string, providerAid?: string) => Promise<PluginAbilityDefinition[]>;
+  /** AUN 专用：同一异步调用链内保存 manager 名单，保留授权来源上下文。 */
+  readonly saveAunManagementPeers?: (aid: string, expectedRevision: string, peers: string[]) => Promise<{ action: "hot" | "reload" | "restart"; restartRequired: boolean }>;
   /** 仅宿主已实现可信上下文与整链取消时声明。 */
   readonly aunCollaborationVersion?: 1;
   /** 仅 AUN 通道可为认证入站请求签发上下文，不能由业务参数声明身份。 */
@@ -181,6 +183,8 @@ export interface Plugin {
   readonly aunManagement?: AunManagement;
   /** 宿主管理入口专用：核验 AUN AID 的新鲜 Owner 共识；无法确认时返回空字符串。 */
   readonly resolveAunOwner?: (aid: string, viaAid?: string) => Promise<string>;
+  /** 宿主先登记 manager 手工授权来源，再在联系人串行区内保存配置。 */
+  readonly updateAunManagementPeers?: <T>(aid: string, expectedRevision: string, peers: string[], apply: () => Promise<T>) => Promise<T>;
   readonly readAunFile?: AunFsReader;
   /** 供宿主绑定认证调用身份后使用，不直接注入其他插件上下文。 */
   readonly uploadAbilityAttachments?: (providerAid: string, callerAid: string, items: readonly AgentAttachment[]) => Promise<Array<Record<string, unknown>>>;

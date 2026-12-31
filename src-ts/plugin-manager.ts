@@ -673,6 +673,21 @@ export class PluginManager {
         managementActor,
         managementSession,
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, this.taskSignal(cancellation.signal, abilityContext.signal)),
+        ...(id === "aun" ? { saveAunManagementPeers: async (aid: string, expectedRevision: string, peers: string[]) => {
+          const checkActive = () => {
+            cancellation.signal.throwIfAborted();
+            if (loaded.instance !== instance || loaded.cancellation !== cancellation || loaded.record.status !== "ready") throw new AgentError("AUN 通道实例已失效，不能保存管理授权名单");
+          };
+          checkActive();
+          const [managerConfig, aunConfig] = await Promise.all([this.config("manager"), this.config("aun")]);
+          checkActive();
+          const bindings = aunConfig.bindings;
+          if (!AID_PATTERN.test(aid) || managerConfig.aid && managerConfig.aid !== aid || !bindings || typeof bindings !== "object" || Array.isArray(bindings) || (bindings as Record<string, unknown>)[aid] !== "manager")
+            throw Object.assign(new AgentError("管理身份关联已变化，请重新读取后再保存"), { statusCode: 409 });
+          const result = await this.saveConfigIfCurrent("manager", expectedRevision, { allowedPeers: peers });
+          checkActive();
+          return result;
+        } } : {}),
         ...(id === "aun" ? { aunCollaborationVersion: 1 as const, issueAunExecutionContext: (targetId: string, input: AunExecutionInput) => {
           cancellation.signal.throwIfAborted();
           if (loaded.instance !== instance || loaded.cancellation !== cancellation || loaded.record.status !== "ready") throw new AgentError("AUN 通道实例已失效，不能签发执行上下文");
@@ -1093,10 +1108,36 @@ export class PluginManager {
   private async enqueueConfigSave(id: string, config: Record<string, unknown>, expectedRevision?: string): Promise<ConfigSaveResult> {
     if (this.desktopRestarts.has(id)) throw new AgentError("桌面正在重启，请稍后保存配置");
     if (this.dataMigration) throw new AgentError("后台正在迁移目录，请稍后重试");
-    const pending = (this.configWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.writeConfig(id, config, expectedRevision));
-    this.configWrites.set(id, pending);
-    try { return await pending; }
-    finally { if (this.configWrites.get(id) === pending) this.configWrites.delete(id); }
+    const apply = async (revision = expectedRevision): Promise<ConfigSaveResult> => {
+      const pending = (this.configWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.writeConfig(id, config, revision));
+      this.configWrites.set(id, pending);
+      try { return await pending; }
+      finally { if (this.configWrites.get(id) === pending) this.configWrites.delete(id); }
+    };
+    if (id === "manager" && config && typeof config === "object" && !Array.isArray(config) && Object.hasOwn(config, "allowedPeers") && this.plugins.has("aun")) {
+      const previous = await this.config(id), revision = configRevision(previous);
+      if (expectedRevision !== undefined && revision !== expectedRevision) throw Object.assign(new AgentError("插件配置已变更，请重新读取后再保存"), { statusCode: 409 });
+      const aunConfig = await this.config("aun");
+      const bindings = aunConfig.bindings && typeof aunConfig.bindings === "object" && !Array.isArray(aunConfig.bindings)
+        ? Object.entries(aunConfig.bindings).filter(([aid, pluginId]) => pluginId === "manager" && AID_PATTERN.test(aid)).map(([aid]) => aid) : [];
+      const aid = previous.aid || (bindings.length === 1 ? bindings[0] : undefined);
+      if (typeof aid === "string" && bindings.includes(aid)) {
+        const loaded = this.plugins.get(id)!;
+        await this.validateConfig(loaded.record, { ...previous, ...config });
+        const peers = config.allowedPeers;
+        if (!Array.isArray(peers) || !peers.every(peer => typeof peer === "string" && AID_PATTERN.test(peer))) throw new AgentError("manager 的 allowedPeers 配置无效");
+        const peersChanged = configRevision({ peers }) !== configRevision({ peers: previous.allowedPeers === undefined ? [] : previous.allowedPeers });
+        if (!peersChanged && Object.keys(config).length > 1) return apply(revision);
+        if (Object.keys(config).some(key => key !== "allowedPeers" && configRevision({ value: config[key] }) !== configRevision({ value: previous[key] })))
+          throw Object.assign(new AgentError("请先单独保存管理授权名单，再修改其他 manager 配置"), { statusCode: 409 });
+        const aun = this.plugins.get("aun"), instance = aun?.instance;
+        if (aun?.record.type !== "channel" || aun.record.status !== "ready" || !instance?.updateAunManagementPeers)
+          throw Object.assign(new AgentError("AUN 管理授权来源服务未就绪，请启动或升级 AUN 插件后重试"), { statusCode: 409 });
+        // 联系人锁先于配置写锁，内部来源写入才能重入此入口。
+        return instance.updateAunManagementPeers(aid, revision, [...peers], () => apply(revision));
+      }
+    }
+    return apply();
   }
   private async writeConfig(id: string, config: Record<string, unknown>, expectedRevision?: string): Promise<ConfigSaveResult> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
