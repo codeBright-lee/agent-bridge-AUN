@@ -16,6 +16,15 @@ async function fixture(options: { desktopPlugin?: string; externalOwner?: boolea
     managerConfig: { aid: manager, allowedPeers: ["manual.agentid.cn"], allowedAgents: ["qwenwork"] }, revision: 0,
     controls: [] as Array<{ path: string; method: string; body?: any }>, patchError: 0, patchAction: "reload", configHook: undefined as (() => void) | undefined,
     disconnectResult: false, reconnectOwner: undefined as string | undefined, resultAttempts: [] as string[] };
+  const saveManager = async (revision: string, peers: string[]) => {
+    const body = { _expectedRevision: revision, _changes: { allowedPeers: peers } };
+    state.controls.push({ path: "/api/plugins/manager/config", method: "PATCH", body });
+    if (state.patchError) throw Object.assign(new Error("配置保存暂未完成"), { statusCode: state.patchError });
+    if (revision !== String(state.revision)) throw Object.assign(new Error("配置已变化"), { statusCode: 409 });
+    state.managerConfig = { ...state.managerConfig, allowedPeers: [...peers] }; state.revision++;
+    await writeFile(join(root, "manager-config.json"), JSON.stringify(state.managerConfig));
+    return { action: state.patchAction as "hot" | "reload" | "restart", restartRequired: state.patchAction === "restart" };
+  };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input)).pathname, method = init?.method ?? "GET";
@@ -71,6 +80,7 @@ async function fixture(options: { desktopPlugin?: string; externalOwner?: boolea
   const activate = () => plugin.activate({ dataDir: root, config: { created_aids: stored, identities: stored, bindings: { [aid]: options.desktopPlugin ?? "qwen", [second]: "doubao", [manager]: "manager" },
     binding_times: { [aid]: "关联一", [second]: "关联一" }, allow_from: options.allowFrom ?? "" },
     runtime: { controlUrl: "http://127.0.0.1:26107" },
+    saveAunManagementPeers: (target, revision, peers) => plugin.updateAunManagementPeers(target, revision, peers, () => saveManager(revision, peers)),
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }), managementActor: () => state.actor as any,
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
   await activate();
@@ -176,7 +186,7 @@ test("Bridge 自己作为 Owner 时，好友邀请显示为待办，明确决定
       assert.ok(bridge, "好友列表必须包含 Bridge 自身");
       assert.equal(bridge.ownerAid, manager); assert.equal(bridge.canApprove, true);
       const request = bridge.requests[0]; assert.equal(request.state, "pending"); assert.equal(request.peer, peer);
-      assert.deepEqual(bridge.allowedAids, []); assert.equal(f.state.sent.length, 0, "待办已在本机，不向自己转交或提前答复申请人");
+      assert.deepEqual(bridge.allowedAids, []); assert.equal(f.state.sent.filter(item => ["friend.request.v1", "friend.invite.result.v1"].includes(item.payload.type)).length, 0, "待办已在本机，不向自己转交或提前答复申请人");
       assert.deepEqual(f.state.chats, []);
       const decision = await f.command([action, request.id, "--self", manager, "--owner", manager, "--revision", request.revision]);
       assert.equal(decision.body.data.state, action === "approve" ? "approved" : "rejected", decision.body.message);

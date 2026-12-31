@@ -59,7 +59,9 @@ import { AunNativeTopics, NativeTaskNotStartedError, hasUnstartedDoubaoReceipt, 
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
-import { AunFriends, FriendError, type FriendBinding } from "./friends";
+import { AunFriends, FriendError, type FriendBinding, type ContactAction, type ContactOwnerAuthorization, type AutoRejectContext } from "./friends";
+import { ContactOwnerPolicies, ContactOwnerPolicyError, type ContactPolicyIntent, type ContactTargetSnapshot, type ContactRestriction } from "./contact-owner-policies";
+import { FriendManagementGrants, type FriendManagementSnapshot } from "./friend-management-grants";
 import { AunGroupInvites } from "./group-invites";
 import { AunGroupCursors } from "./group-cursors";
 import { parseAunGroupMessage, aunGroupConversationKey, aunGroupLogFields, aunGroupMentionDecision } from "./group-messages";
@@ -185,7 +187,7 @@ const cliCommands = [
   { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "aba aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
   { name: "desktop-owner", summary: "为桌面管理员提交首次用户归属或自身 Owner 转移", usage: "aba aun desktop-owner <已连接管理员 AID> --owner <用户 Owner AID> [--json]" },
-  { name: "friends", summary: "查看白名单、邀请及处理好友申请", usage: "aba aun friends list [--self <Agent AID>] | invite <目标 AID> --self <Agent AID> [--note <介绍>] | status <邀请ID> --self <Agent AID> | approve|reject <申请ID> --self <Agent AID> [--json]" },
+  { name: "friends", summary: "查看联系人、黑名单、邀请与处理好友申请", usage: "aba aun friends list [--self <Agent AID>] | invite <目标 AID> --self <Agent AID> [--note <介绍>] | status <邀请ID> --self <Agent AID> | approve|reject <申请ID> --self <Agent AID> | remove|block|unblock <对方 AID> --self <自身 AID> --owner <Owner AID> --relation-version <关系版本> --association <关联> --revision <策略版本> [--json]" },
   { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "aba aun repair-old-aids [--json]" },
   { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["aba fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "aba aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
@@ -301,6 +303,11 @@ export class AunPlugin implements Plugin {
   private acceptingMessages = false;
   private menu?: AunMenu;
   private friends?: AunFriends;
+  private contactOwnerPolicies?: ContactOwnerPolicies;
+  private friendManagement?: FriendManagementGrants;
+  private readonly contactWrites = new Map<string, Promise<unknown>>();
+  private readonly contactConnections = new WeakMap<AunConnection, string>();
+  private readonly managementConfigWrite = new AsyncLocalStorage<boolean>();
   private friendsTimer?: ReturnType<typeof setInterval>;
   private readonly agentMdMenu = new AgentMdMenu();
   private readonly bridgeAgentMd = new Map<string, { status: "ready" | "pending"; message?: string }>();
@@ -1343,6 +1350,19 @@ export class AunPlugin implements Plugin {
       },
       log: (message, fields) => context.logger.info(message, fields),
       internalPeerOwner: (aid, peer) => this.resolveAunOwner(peer, aid),
+      internalPeers: () => Object.keys(this.bindings),
+      contactChange: async (aid, peer, ownerAid, target, action, revision, guard) => {
+        await guard();
+        const binding = await this.friendBinding(aid);
+        if (binding.ownerAid !== ownerAid || binding.association !== target) throw new FriendError("CONTACT_CONFLICT", "联系人 Owner 或关联已变化");
+        if (!this.friends) throw new FriendError("FRIEND_UNAVAILABLE", "联系人服务尚未就绪");
+        const result = await this.friends.changeContact(aid, peer, action, { ownerAid, relationVersion: binding.relationVersion, association: target, expectedAccessRevision: revision });
+        await guard();
+        if (result.phase !== "completed") throw new FriendError("CONTACT_MANAGEMENT_UNCONFIRMED", "关系已限制，管理撤权仍待确认，请查询原联系人操作");
+        return this.menu!.friendSnapshot(aid, ownerAid, target);
+      },
+      contactQuery: (aid, ownerAid, request, authorized) => this.contactMenuQuery(aid, ownerAid, request, authorized),
+      contactAction: (aid, ownerAid, request, authorized) => this.contactMenuAction(aid, ownerAid, request, authorized),
       owner: async aid => {
         try { return await this.threadOwner(aid); }
         catch (error) {
@@ -1364,10 +1384,45 @@ export class AunPlugin implements Plugin {
       },
     });
     await this.menu.load();
+    this.friendManagement = new FriendManagementGrants(context.dataDir, {
+      snapshot: binding => this.friendManagementSnapshot(binding),
+      generation: (binding, peer) => this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association).contactGeneration[peer] ?? 0,
+      patch: (binding, revision, peers, guard) => this.patchFriendManagement(binding, revision, peers, guard),
+    });
+    await this.friendManagement.load();
+    this.contactOwnerPolicies = new ContactOwnerPolicies(context.dataDir, {
+      binding: aid => this.friendBinding(aid),
+      connection: aid => this.contactConnection(aid),
+      send: (from, to, payload, params, guard) => this.sendFriendControl(from, to, payload, params, guard),
+      queryTarget: (binding, peer, operationId, guard) => this.contactTargetSnapshot(binding, peer, operationId, guard),
+      applyTarget: (binding, intent, guard) => this.applyOwnerContactTarget(binding, intent, guard),
+      ownerSources: (binding, peer) => this.contactOwnerSources(binding, peer),
+    });
+    await this.contactOwnerPolicies.load();
     this.friends = new AunFriends(context.dataDir, {
       agents: () => Object.entries(this.bindings).map(([aid, pluginId]) => ({ aid, pluginId })),
       binding: aid => this.friendBinding(aid), peerOwner: (peer, viaAid) => this.resolveAunOwner(peer, viaAid), menu: this.menu,
-      grantManagement: (binding, peer, guard) => this.grantFriendManagement(binding, peer, guard),
+      runContact: (aid, run) => this.runContact(aid, run),
+      grantManagement: (binding, peer, guard, source) => {
+        if (!source || !this.friendManagement) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "好友管理授权来源尚未就绪");
+        return this.friendManagement.grant(binding, peer, guard, source);
+      },
+      revokeManagement: (binding, peer, generation, guard) => {
+        if (!this.friendManagement) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "管理授权来源账本尚未就绪");
+        return this.friendManagement.revoke(binding, peer, generation, guard);
+      },
+      authorizeOwnerContact: (binding, peer, action, authorization, guard) => this.authorizeOwnerContact(binding, peer, action, authorization, guard),
+      contactApplied: async (binding, peer, _action, operationId, guard, authorization) => {
+        if (authorization) return;
+        const snapshot = this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association);
+        if (!this.contactOwnerPolicies) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "Owner 联系人授权账本尚未就绪");
+        const sources = this.menu!.contactRestrictions(binding.aid, binding.ownerAid, peer);
+        const inherited = this.contactOwnerPolicies.currentPolicy(binding, peer)?.restrictions.filter(value => ["owner_directory", "channel_rule"].includes(value.restriction_source)) ?? [];
+        for (const source of inherited) if (!sources.some(value => value.restriction_source === source.restriction_source)) sources.push(source);
+        await this.contactOwnerPolicies.recordAppliedWithinContact(binding, peer, !!sources.length, snapshot.contactGeneration[peer] ?? 0,
+          sources, guard, { accessRevision: snapshot.accessRevision, operationId });
+      },
+      autoReject: (binding, input, guard) => this.autoRejectFriend(binding, input, guard),
       verifyResult: async (target, viaAid, responder, relationVersion) => {
         const connection = this.clients.get(viaAid), store = this.store;
         if (!connection || !store) return false;
@@ -1376,12 +1431,7 @@ export class AunPlugin implements Plugin {
         if (snapshot.type === "human") return responder === target && relationVersion === undefined && snapshot.ownership.status === "not_applicable";
         return snapshot.ownership.status === "consensus" && snapshot.ownership.lock === "locked" && snapshot.ownership.owner_aid === responder && snapshot.ownership.relation_version === relationVersion;
       },
-      send: (from, to, payload, params, guard) => {
-        const sending: Record<string, unknown> = { ...params, to, payload };
-        return this.callAunWithRecovery(from, sending, async () => {
-          await guard(); sending.message_id = `friend-${randomUUID()}`;
-        });
-      },
+      send: (from, to, payload, params, guard) => this.sendFriendControl(from, to, payload, params, guard),
       log: (message, fields) => context.logger.info(message, fields),
     });
     await this.friends.load();
@@ -1405,8 +1455,8 @@ export class AunPlugin implements Plugin {
         if (target === "manager" && this.clients.has(aid)) await this.ensureBridgeAgentMd(aid);
       }
     }
-    void this.friends.flush().catch(error => context.logger.warn("好友待办恢复失败", { error: safeError(error) }));
-    this.friendsTimer = setInterval(() => { void this.friends?.flush().catch(error => context.logger.warn("好友待办恢复失败", { error: safeError(error) })); }, 30_000);
+    void this.flushContacts();
+    this.friendsTimer = setInterval(() => { void this.flushContacts(); }, 30_000);
     this.friendsTimer.unref?.();
     if (this.ownedProfiles) {
       try { await this.retryOwnedProfiles(); }
@@ -1772,7 +1822,7 @@ export class AunPlugin implements Plugin {
     const raw = payload && typeof payload === "object" ? payload as Record<string, any> : undefined;
     if (!replyOnly && typeof raw?.payload?.type === "string" && raw.payload.type.startsWith("friend.")) {
       if (!this.friends || !this.acceptingMessages) return Promise.reject(new FriendError("FRIEND_STOPPED", "好友收件服务尚未就绪"));
-      return this.friends.capture(aid, raw).then(() => undefined);
+      return this.captureFriendControl(aid, raw);
     }
     // SDK 串行等待事件回调；任务由现有入站账本排空，不能占住 SDK 的消息分发队列。
     void this.onMessage(payload, aid, replyOnly).catch(error => this.context?.logger.warn("AUN 入站消息处理失败", { aid, stage: "处理已接收消息", error: safeError(errorDetails(error)) }));
@@ -1801,7 +1851,11 @@ export class AunPlugin implements Plugin {
       const fields = { aid, state: event?.state ?? "unknown", ...(event?.error ? { error: safeError(event.error) } : {}), stage: "AUN 连接状态" };
       if (event?.state === "connection_failed" || event?.state === "closed") this.context?.logger.warn("AUN SDK 连接状态改变", fields);
       else this.context?.logger.info("AUN SDK 连接状态改变", fields);
-      if (event?.state !== "ready") connection.groupReady = false;
+      if (event?.state !== "ready") {
+        connection.groupReady = false;
+        this.contactConnections.delete(connection);
+        this.contactOwnerPolicies?.invalidate(aid);
+      }
       if (event?.state === "ready") {
         if (connection.recoveryTimer) clearTimeout(connection.recoveryTimer);
         connection.recoveryTimer = undefined;
@@ -1936,6 +1990,8 @@ export class AunPlugin implements Plugin {
     await this.replyDeliveryTask;
     await this.friends?.close();
     this.friends = undefined;
+    await this.contactOwnerPolicies?.close();
+    this.contactOwnerPolicies = undefined;
     if (this.codexSyncRecovery) await this.codexSyncRecovery;
     await Promise.allSettled([...this.codexGoalWatches.values()].map(watch => watch.done));
     this.codexGoalWatches.clear();
@@ -1958,6 +2014,9 @@ export class AunPlugin implements Plugin {
     await Promise.allSettled(this.toolDeliveries);
     await this.ccMirrorPoll.catch(() => undefined);
     await this.bridgeBindingWrites.catch(() => undefined);
+    await Promise.allSettled(this.contactWrites.values());
+    this.contactWrites.clear();
+    this.friendManagement = undefined;
     await Promise.allSettled(this.pendingMessages.values());
     this.menu = undefined;
     this.threads = undefined;
@@ -3060,11 +3119,210 @@ export class AunPlugin implements Plugin {
     return { aid, pluginId, ownerAid, relationVersion: snapshot.relation_version!, association, canApprove };
   }
 
+  readonly updateAunManagementPeers = async <T>(aid: string, expectedRevision: string, peers: string[], apply: () => Promise<T>): Promise<T> => {
+    if (this.managementConfigWrite.getStore()) return apply();
+    if (!this.friendManagement || !this.acceptingMessages) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "管理授权来源账本尚未就绪，未修改 manager 名单");
+    const binding = await this.friendBinding(aid);
+    return this.runContact(aid, async () => {
+      const guard = async () => {
+        const latest = await this.friendBinding(aid);
+        if (latest.ownerAid !== binding.ownerAid || latest.relationVersion !== binding.relationVersion || latest.association !== binding.association) throw new FriendError("CONTACT_MANAGEMENT_INVALIDATED", "手工管理授权期间 Owner 或关联已变化");
+      };
+      return this.friendManagement!.updateManual(binding, expectedRevision, peers, guard, () => this.managementConfigWrite.run(true, apply));
+    });
+  };
+
+  private runContact<T>(aid: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.contactWrites.get(aid) ?? Promise.resolve();
+    const operation = previous.catch(() => undefined).then(() => this.bindingWrite(run));
+    this.contactWrites.set(aid, operation);
+    void operation.finally(() => { if (this.contactWrites.get(aid) === operation) this.contactWrites.delete(aid); }).catch(() => undefined);
+    return operation;
+  }
+
+  private contactConnection(aid: string): string {
+    const connection = this.clients.get(aid);
+    if (!connection || !this.acceptingMessages || connection.client.state !== undefined && connection.client.state !== "ready") return "";
+    let token = this.contactConnections.get(connection);
+    if (!token) { token = randomUUID(); this.contactConnections.set(connection, token); }
+    return token;
+  }
+
+  private sendFriendControl(from: string, to: string, payload: Record<string, unknown>, params: Record<string, unknown>, guard: () => Promise<void>): Promise<unknown> {
+    const sending: Record<string, unknown> = { ...params, to, payload };
+    return this.callAunWithRecovery(from, sending, async () => {
+      await guard();
+      sending.message_id = typeof params.message_id === "string" && params.message_id.startsWith("friend-auto-") ? params.message_id : `friend-${randomUUID()}`;
+    });
+  }
+
+  private async captureFriendControl(aid: string, raw: Record<string, any>): Promise<void> {
+    if (await this.contactOwnerPolicies?.capture(aid, raw)) {
+      void this.contactOwnerPolicies?.flush().catch(error => this.context?.logger.warn("联系人 Owner 静默回执仍待投递", { aid, error: safeError(error) }));
+      return;
+    }
+    await this.friends!.capture(aid, raw);
+  }
+
+  private async flushContacts(): Promise<void> {
+    if (!this.acceptingMessages) return;
+    try {
+      for (const aid of Object.keys(this.bindings)) {
+        try {
+          const binding = await this.friendBinding(aid);
+          await this.runContact(aid, async () => {
+            const guard = async () => {
+              const latest = await this.friendBinding(aid);
+              if (latest.ownerAid !== binding.ownerAid || latest.relationVersion !== binding.relationVersion || latest.association !== binding.association) throw new FriendError("CONTACT_CONFLICT", "联系人恢复期间归属或关联已变化");
+            };
+            await this.friendManagement?.recover(binding, guard);
+            if (binding.canApprove) {
+              const snapshot = this.menu!.friendSnapshot(aid, binding.ownerAid, binding.association);
+              for (const peer of snapshot.deniedAids) if (!this.contactOwnerPolicies?.currentPolicy(binding, peer)) {
+                await this.contactOwnerPolicies?.recordAppliedWithinContact(binding, peer, true, snapshot.contactGeneration[peer] ?? 0,
+                  this.menu!.contactRestrictions(binding.aid, binding.ownerAid, peer), guard, { accessRevision: snapshot.accessRevision });
+              }
+            }
+          });
+          if (this.contactOwnerPolicies && !this.contactOwnerPolicies.supported(binding)) await this.contactOwnerPolicies.discover(binding, async () => {});
+        } catch (error) { this.context?.logger.warn("联系人身份恢复仍待核验", { aid, error: safeError(error) }); }
+      }
+      await this.contactOwnerPolicies?.recover();
+      await this.contactOwnerPolicies?.flush();
+      await this.friends?.flush();
+    } catch (error) { this.context?.logger.warn("联系人恢复尚未完成", { error: safeError(error) }); }
+  }
+
+  private async friendManagementSnapshot(binding: FriendBinding): Promise<FriendManagementSnapshot> {
+    const snapshot = await this.bridgeSnapshot(binding.aid);
+    if (snapshot.ownerAid !== binding.ownerAid || JSON.stringify(["manager", snapshot.association]) !== binding.association) throw new FriendError("CONTACT_MANAGEMENT_INVALIDATED", "Bridge 管理授权的 Owner 或关联已变化");
+    return { ...snapshot, allowedAgents: snapshot.allowedAgents ?? [], association: binding.association, ready: this.context?.pluginStatus("manager") === "ready" };
+  }
+
+  private async patchFriendManagement(binding: FriendBinding, revision: string, peers: string[], guard: () => void | Promise<void>): Promise<FriendManagementSnapshot> {
+    await guard();
+    const context = this.context;
+    if (!context?.saveAunManagementPeers) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "后台尚未提供同链管理授权条件写入端口");
+    const saved = await this.managementConfigWrite.run(true, () => context.saveAunManagementPeers!(binding.aid, revision, peers));
+    if (saved.restartRequired === true || saved.action === "restart") throw new FriendError("CONTACT_MANAGEMENT_UNCONFIRMED", "管理名单已保存，manager 重启仍待确认");
+    if (saved.action === "hot") { await guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
+    await guard();
+    return this.friendManagementSnapshot(binding);
+  }
+
+  private async contactOwnerSources(binding: FriendBinding, peer: string): Promise<ContactRestriction[]> {
+    const owner = this.clients.get(binding.ownerAid);
+    if (!binding.canApprove || !owner?.client.storage) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "本机没有真实 Owner 名录读取权限");
+    const snapshot = await readOwnerDirectorySnapshot(owner.client.storage, binding.ownerAid);
+    const result: ContactRestriction[] = [];
+    if (snapshot.directory.blocked_aids.some((value: { target_type: string; target_id: string }) => value.target_type === "aid" && value.target_id === peer)) {
+      result.push({ restriction_source: "owner_directory", source_revision: String(snapshot.version) });
+    }
+    const allowFrom = typeof this.config.allow_from === "string" ? this.config.allow_from : "";
+    const rules = allowFrom.split(",").map(value => value.trim()).filter(Boolean);
+    if (rules.length && !rules.includes("*") && !rules.includes(peer)) result.push({ restriction_source: "channel_rule", source_revision: createHash("sha256").update(allowFrom).digest("hex") });
+    return result;
+  }
+
+  private async autoRejectFriend(binding: FriendBinding, input: AutoRejectContext, guard: () => Promise<void>) {
+    if (!this.contactOwnerPolicies) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "Owner 静默拒绝服务尚未就绪");
+    if (binding.canApprove) await this.runContact(binding.aid, async () => {
+      await guard();
+      const peer = input.invite.applicant_aid, snapshot = this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association);
+      let sources = this.menu!.contactRestrictions(binding.aid, binding.ownerAid, peer);
+      if (input.policySource === "owner_directory" || input.policySource === "channel_rule") {
+        const inherited = await this.contactOwnerSources(binding, peer);
+        sources = [...sources.filter(value => !["owner_directory", "channel_rule"].includes(value.restriction_source)), ...inherited];
+      }
+      if (!sources.length || (snapshot.contactGeneration[peer] ?? 0) !== input.policyGeneration) return;
+      await this.contactOwnerPolicies!.recordAppliedWithinContact(binding, peer, true, input.policyGeneration, sources, guard, { accessRevision: snapshot.accessRevision });
+    });
+    return this.contactOwnerPolicies.remoteAutoReject(binding, input, guard);
+  }
+
+  private async authorizeOwnerContact(binding: FriendBinding, peer: string, action: ContactAction, authorization: ContactOwnerAuthorization, guard: () => Promise<void>): Promise<void> {
+    await guard();
+    const record = this.contactOwnerPolicies?.currentPolicy(binding, peer), intent = record?.intent;
+    if (!record || record.authority !== "mirror" || !intent || record.operationId !== authorization.operationId || record.policyRevision !== authorization.policyRevision
+      || intent.action !== `contact_${action}` || intent.expectedContactGeneration !== authorization.expectedContactGeneration
+      || intent.restriction_source !== authorization.restrictionSource || JSON.stringify(intent.restrictions) !== JSON.stringify(authorization.restrictions)) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "联系人操作缺少当前真实 Owner 已登记的原同步意图");
+  }
+
+  private async contactTargetSnapshot(binding: FriendBinding, peer: string, operationId: string | undefined, guard: () => Promise<void>): Promise<ContactTargetSnapshot> {
+    await guard();
+    const current = await this.friendBinding(binding.aid);
+    if (current.ownerAid !== binding.ownerAid || current.relationVersion !== binding.relationVersion || current.association !== binding.association) throw new FriendError("CONTACT_CONFLICT", "联系人查询期间归属或关联已变化");
+    const snapshot = this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association);
+    const record = this.contactOwnerPolicies?.currentPolicy(binding, peer);
+    const operation = operationId && (await this.friends!.list(binding.aid)).agents[0]?.contactOperations?.find(row => row.operationId === operationId && row.peerAid === peer && row.phase === "completed");
+    const access = await this.menu!.bindingAccess(binding.aid, peer), latest = await this.friendBinding(binding.aid);
+    if (latest.ownerAid !== binding.ownerAid || latest.relationVersion !== binding.relationVersion || latest.association !== binding.association
+      || this.menu!.friendSnapshot(binding.aid, binding.ownerAid, binding.association).accessRevision !== snapshot.accessRevision) throw new FriendError("CONTACT_CONFLICT", "联系人回读期间策略、归属或关联已变化，请刷新原操作");
+    await guard();
+    return { aid: binding.aid, peerAid: peer, ownerAid: binding.ownerAid, relationVersion: binding.relationVersion, association: binding.association,
+      accessRevision: snapshot.accessRevision, contactGeneration: snapshot.contactGeneration[peer] ?? 0, blocked: access.blocked,
+      ...(operation && operation.policyRevision !== undefined ? { operationId: operation.operationId, policyRevision: operation.policyRevision }
+        : record?.phase === "applied" && (!operationId || record.operationId === operationId) ? { operationId: record.operationId, policyRevision: record.policyRevision } : {}) };
+  }
+
+  private async applyOwnerContactTarget(binding: FriendBinding, intent: ContactPolicyIntent, guard: () => Promise<void>): Promise<ContactTargetSnapshot> {
+    await guard();
+
+    const action = intent.action.slice("contact_".length) as ContactAction;
+    const result = await this.friends!.applyOwnerContact(binding.aid, intent.applicant_aid, action,
+      { ownerAid: binding.ownerAid, relationVersion: binding.relationVersion, association: binding.association, expectedAccessRevision: intent.expectedAccessRevision },
+      { operationId: intent.operation_id, policyRevision: intent.policy_revision, expectedContactGeneration: intent.expectedContactGeneration, restrictions: intent.restrictions, restrictionSource: intent.restriction_source });
+    if (result.phase !== "completed") throw new ContactOwnerPolicyError("CONTACT_POLICY_UNCONFIRMED", "联系人限制已保存，原操作的管理撤权仍待回读确认");
+    return this.contactTargetSnapshot(binding, intent.applicant_aid, intent.operation_id, guard);
+  }
+
+  private async contactMenuQuery(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<ContactTargetSnapshot> {
+    const args = request.args;
+    if (!args || Object.keys(args).some(key => !["self", "view", "peerAid", "operation_id"].includes(key)) || args.self !== aid || args.view !== "contact"
+      || typeof args.peerAid !== "string" || !aidPattern.test(args.peerAid) || args.operation_id !== undefined && (typeof args.operation_id !== "string" || !/^[A-Za-z0-9_.:-]{1,512}$/.test(args.operation_id))) throw new FriendError("CONTACT_ARGUMENT_INVALID", "联系人单项查询参数无效");
+    const binding = await this.friendBinding(aid);
+    const guard = async () => { if (!authorized() || binding.ownerAid !== ownerAid) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "联系人 Owner 管理会话已失效"); };
+    return this.contactTargetSnapshot(binding, args.peerAid, args.operation_id, guard);
+  }
+
+  private async contactMenuAction(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<ContactTargetSnapshot> {
+    const args = request.args, fields = ["self", "action", "operation_id", "policy_revision", "target_agent_aid", "applicant_aid", "owner_aid", "relation_version", "association", "expectedAccessRevision", "expectedContactGeneration", "restriction_source", "source_revision", "restrictions"];
+    const validText = (value: unknown, maximum: number) => typeof value === "string" && !!value.trim() && value.length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
+    const sources = ["manual", "legacy_local", "owner_directory", "channel_rule"];
+    if (!args || Object.keys(args).some(key => !fields.includes(key)) || args.self !== aid || args.target_agent_aid !== aid || args.owner_aid !== ownerAid
+      || !["contact_block", "contact_unblock", "contact_remove"].includes(args.action) || !aidPattern.test(args.applicant_aid ?? "")
+      || !/^[A-Za-z0-9_.:-]{1,512}$/.test(args.operation_id ?? "") || !Number.isSafeInteger(args.policy_revision) || args.policy_revision < 1
+      || !Number.isSafeInteger(args.relation_version) || args.relation_version < 1 || !validText(args.association, 4096)
+      || !validText(args.expectedAccessRevision, 256) || !Number.isSafeInteger(args.expectedContactGeneration) || args.expectedContactGeneration < 0
+      || !sources.includes(args.restriction_source) || args.source_revision !== undefined && !/^[A-Za-z0-9_.:-]{1,512}$/.test(args.source_revision)
+      || !Array.isArray(args.restrictions) || args.restrictions.length > sources.length || args.restrictions.some((value: any) => !value || typeof value !== "object" || Array.isArray(value)
+        || Object.keys(value).some(key => !["restriction_source", "source_revision"].includes(key)) || !sources.includes(value.restriction_source)
+        || value.source_revision !== undefined && (typeof value.source_revision !== "string" || !/^[A-Za-z0-9_.:-]{1,512}$/.test(value.source_revision)))
+      || new Set(args.restrictions.map((value: any) => value.restriction_source)).size !== args.restrictions.length) throw new FriendError("CONTACT_ARGUMENT_INVALID", "联系人 Owner 同步意图的字段、范围或版本无效");
+    const binding = await this.friendBinding(aid);
+    const guard = async () => {
+      if (!authorized() || binding.ownerAid !== ownerAid || binding.relationVersion !== args.relation_version || binding.association !== args.association) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "联系人 Owner 管理会话、归属或关联已失效");
+    };
+    await guard();
+    if (!this.contactOwnerPolicies) throw new FriendError("CONTACT_OWNER_SYNC_REQUIRED", "Owner 联系人同步服务尚未就绪");
+    const { self: _self, ...intent } = args;
+    await this.contactOwnerPolicies.applyOwnerIntent(binding, ownerAid, intent as ContactPolicyIntent, guard);
+    return this.contactTargetSnapshot(binding, args.applicant_aid, args.operation_id, guard);
+  }
+
   private async friendsCommand(args: string[]): Promise<{ message: string; data: unknown }> {
     if (!this.friends) throw new AunCommandError("好友待办服务尚未就绪", 503, { code: "FRIEND_UNAVAILABLE" });
     try {
       if (args.length === 1 && args[0] === "list") return { message: "已读取各 Agent 好友白名单与待办", data: await this.friends.list() };
       if (args.length === 3 && args[0] === "list" && args[1] === "--self" && aidPattern.test(args[2])) return { message: "已读取目标 Agent 好友白名单与待办", data: await this.friends.list(args[2]) };
+      if (args.length === 12 && ["remove", "block", "unblock"].includes(args[0]) && aidPattern.test(args[1]) && args[2] === "--self" && aidPattern.test(args[3])
+        && args[4] === "--owner" && aidPattern.test(args[5]) && args[6] === "--relation-version" && /^[1-9]\d*$/.test(args[7]) && Number.isSafeInteger(Number(args[7]))
+        && args[8] === "--association" && !!args[9].trim() && args[9].length <= 4096 && !/[\u0000-\u001f\u007f]/.test(args[9])
+        && args[10] === "--revision" && !!args[11].trim() && args[11].length <= 256 && !/[\u0000-\u001f\u007f]/.test(args[11])) {
+        const data = await this.friends.changeContact(args[3], args[1], args[0] as ContactAction,
+          { ownerAid: args[5], relationVersion: Number(args[7]), association: args[9], expectedAccessRevision: args[11] });
+        return { message: data.phase === "completed" ? args[0] === "remove" ? "联系人已删除" : args[0] === "block" ? "联系人已加入黑名单" : "联系人已移出黑名单，不会自动恢复好友" : "关系已限制，管理撤权仍待确认，请查询原操作", data };
+      }
       if ([4, 6].includes(args.length) && args[0] === "invite" && aidPattern.test(args[1]) && args[2] === "--self" && aidPattern.test(args[3])
         && (args.length === 4 || args[4] === "--note" && args[5].trim())) {
         const data = await this.friends.invite(args[3], args[1], args.length === 6 ? args[5] : undefined);
@@ -3077,7 +3335,7 @@ export class AunPlugin implements Plugin {
         const data = await this.friends.decide(args[3], args[1], args[0] as "approve" | "reject", args.length === 8 ? { ownerAid: args[5], revision: args[7] } : undefined);
         return { message: data.state === "approved" ? "该 Agent 好友白名单已保存并回读确认" : "该 Agent 好友申请已拒绝", data };
       }
-      throw new FriendError("FRIEND_ARGUMENT_INVALID", "用法：aba aun friends list [--self <Agent AID>]；invite <目标 AID> --self <Agent AID> [--note <介绍>]；status <邀请ID> --self <Agent AID>；approve|reject <申请ID> --self <Agent AID>");
+      throw new FriendError("FRIEND_ARGUMENT_INVALID", "用法：aba aun friends list [--self <Agent AID>]；invite <目标 AID> --self <Agent AID> [--note <介绍>]；status <邀请ID> --self <Agent AID>；approve|reject <申请ID> --self <Agent AID>；remove|block|unblock <对方 AID> --self <自身 AID> --owner <Owner AID> --relation-version <关系版本> --association <关联> --revision <策略版本>");
     } catch (error) { throw new AunCommandError(safeError(error), 409, { code: error instanceof FriendError ? error.code : "FRIEND_FAILED" }); }
   }
 
@@ -3313,7 +3571,7 @@ export class AunPlugin implements Plugin {
       const snapshot = await this.bridgeSnapshot(record.bridgeAid);
       const access = await this.menu!.bindingAccess(record.bridgeAid, record.callerAid!);
       const sameOwner = record.callerAid === snapshot.ownerAid || await this.resolveAunOwner(record.callerAid!, record.bridgeAid) === snapshot.ownerAid;
-      valid = this.sameBridge(record, snapshot) && (snapshot.allowedPeers.includes(record.callerAid!) || sameOwner) && access.allowed && !access.blocked;
+      valid = this.sameBridge(record, snapshot) && (sameOwner || snapshot.allowedPeers.includes(record.callerAid!) && !!this.friendManagement && await this.friendManagement.allows(await this.friendBinding(record.bridgeAid), record.callerAid!)) && access.allowed && !access.blocked;
     } catch { /* 无法确认当前准入时使绑定失效，保留既有手工授权。 */ }
     return valid ? record : this.bindingStore().invalidate(record.invitationId);
   }
@@ -3322,34 +3580,6 @@ export class AunPlugin implements Plugin {
     const operation = this.bridgeBindingWrites.catch(() => undefined).then(run);
     this.bridgeBindingWrites = operation;
     return operation;
-  }
-
-  private async grantFriendManagement(binding: FriendBinding, peer: string, guard: () => Promise<void>): Promise<void> {
-    if (binding.pluginId !== "manager") return;
-    try {
-      await this.bindingWrite(async () => {
-        await guard();
-        const snapshot = await this.bridgeSnapshot(binding.aid);
-        if (snapshot.ownerAid !== binding.ownerAid || JSON.stringify(["manager", snapshot.association]) !== binding.association) throw new FriendError("FRIEND_OWNERSHIP_CHANGED", "Bridge 好友批准期间 Owner 或关联已变化");
-        await guard();
-        if (!snapshot.allowedPeers.includes(peer)) {
-          const saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", {
-            _expectedRevision: snapshot.revision, _changes: { allowedPeers: [...snapshot.allowedPeers, peer] },
-          });
-          if (saved.restartRequired === true || saved.action === "restart") throw new FriendError("FRIEND_MANAGER_UNCONFIRMED", "Bridge 管理名单已保存，但 manager 重启尚未确认");
-          if (saved.action === "hot") { await guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
-        }
-        const verified = await this.bridgeSnapshot(binding.aid), access = await this.menu!.bindingAccess(binding.aid, peer);
-        await guard();
-        if (!this.sameBridge(snapshot, verified) || JSON.stringify(snapshot.allowedAgents) !== JSON.stringify(verified.allowedAgents)
-          || !verified.allowedPeers.includes(peer) || !access.explicit || access.blocked || access.ownerAid !== binding.ownerAid
-          || access.target !== binding.association || this.context?.pluginStatus("manager") !== "ready") throw new FriendError("FRIEND_MANAGER_UNCONFIRMED", "Bridge 好友管理准入保存后回读未确认");
-        this.context?.logger.info("AUN Bridge 好友管理准入已保存并回读确认", { aid: binding.aid, peer });
-      });
-    } catch (error) {
-      this.context?.logger.warn("AUN Bridge 好友管理准入未确认，保留原决定等待恢复", { aid: binding.aid, peer, error: safeError(error) });
-      throw error;
-    }
   }
 
   private async approveBinding(record: BridgeBindingRecord, guard: () => void): Promise<BridgeBindingRecord> {
@@ -3380,18 +3610,10 @@ export class AunPlugin implements Plugin {
         guard();
         const latestSameOwner = peer === latest.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === latest.ownerAid;
         if (latestSameOwner !== sameOwner) throw new AunCommandError("调用者归属在授权期间变化，请重新确认", 409);
-        if (!latest.allowedPeers.includes(peer) && !latestSameOwner) {
-          let saved: Record<string, unknown>;
-          peerAttempted = true;
-          try {
-            saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", { _expectedRevision: latest.revision, _changes: { allowedPeers: [...latest.allowedPeers, peer] } });
-          } catch (error) {
-            if ((error as { statusCode?: number }).statusCode === 409) await updateSources({ addedPeer: false });
-            throw error;
-          }
-          if (saved.restartRequired === true || saved.action === "restart") throw new AunCommandError("manager 仍需重启，授权尚未确认", 409);
-          if (saved.action === "hot") { guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
-        } else await updateSources({ addedPeer: false });
+        if (!this.friendManagement || !applying.bindingId) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "正式绑定缺少可登记的管理授权来源");
+        peerAttempted = true;
+        const friendBinding = await this.friendBinding(applying.bridgeAid);
+        await this.friendManagement.recordSource(friendBinding, peer, "binding", applying.bindingId, guard);
         const verified = await this.bridgeSnapshot(applying.bridgeAid), contact = await this.menu!.bindingAccess(applying.bridgeAid, peer);
         guard();
         if (!this.sameBridge(applying, verified) || JSON.stringify(verified.allowedAgents) !== JSON.stringify(record.allowedAgents)
@@ -3463,15 +3685,8 @@ export class AunPlugin implements Plugin {
           guard();
           if (!this.sameBridge(revoked, snapshot)) throw new AunCommandError("绑定已撤销，Owner 或关联变化使旧白名单不能自动清理", 409);
           const peer = revoked.callerAid!;
-          if (revoked.addedPeer && snapshot.allowedPeers.includes(peer)) {
-            const peers = snapshot.allowedPeers.filter(value => value !== peer);
-            guard();
-            const saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", { _expectedRevision: snapshot.revision, _changes: { allowedPeers: peers } });
-            if (saved.restartRequired === true || saved.action === "restart") throw new AunCommandError("绑定已撤销，manager 配置仍需重启", 409);
-            if (saved.action === "hot") { guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
-            const verified = await this.controlPayload("/api/plugins/manager/config");
-            if (!Array.isArray(verified.allowedPeers) || verified.allowedPeers.includes(peer)) throw new AunCommandError("绑定已撤销，manager 白名单清理未确认", 502);
-          }
+          if (!this.friendManagement || !revoked.bindingId) throw new FriendError("CONTACT_MANAGEMENT_UNAVAILABLE", "正式绑定的管理授权来源尚未就绪");
+          await this.friendManagement.invalidate(await this.friendBinding(revoked.bridgeAid), peer, "binding", revoked.bindingId, guard);
           guard();
           if (revoked.addedContact) await this.menu!.removeBindingAccess(revoked.bridgeAid, peer, revoked.ownerAid, JSON.stringify(["manager", revoked.association]), guard);
         }, guard);
@@ -3484,7 +3699,10 @@ export class AunPlugin implements Plugin {
         : "邀请已拒绝";
       return { message, data: { ...result, ...(verb === "unbind" ? { managerStopped } : {}), ...(cleanupInstruction ? { cleanupInstruction } : {}) } };
     };
-    return ["create", "approve", "reject", "revoke", "unbind"].includes(verb) ? this.bindingWrite(run) : run();
+    if (!["create", "approve", "reject", "revoke", "unbind"].includes(verb)) return run();
+    const selected = verb === "create" ? values[values.indexOf("--self") + 1] : (await this.bindingStore().get(values[0]))?.bridgeAid;
+    if (!selected || !aidPattern.test(selected)) throw new AunCommandError("无法核验绑定操作的 Bridge 身份", 409);
+    return this.runContact(selected, run);
   }
 
   private async notifyBinding(record: BridgeBindingRecord): Promise<void> {
@@ -3955,7 +4173,7 @@ export class AunPlugin implements Plugin {
       };
       let record: BridgeBindingRecord;
       if (verb === "bind" && values.length === 3) {
-        record = await this.bindingWrite(async () => {
+        record = await this.runContact(aid, async () => {
           guard();
           let requested = await store.request({ bridgeAid: aid, callerAid: message.peerId, invitationId: values[0], token: values[1] });
           requested = await this.currentBinding(requested);
@@ -3991,6 +4209,11 @@ export class AunPlugin implements Plugin {
   private async bridgeDispatchAllowed(aid: string, peer: string, raw?: Record<string, unknown>): Promise<boolean> {
     try {
       const store = this.bindingStore();
+      const binding = await this.friendBinding(aid);
+      const access = await this.menu!.bindingAccess(aid, peer);
+      if (access.blocked || !access.allowed) return false;
+      const sameOwnerIdentity = peer === binding.ownerAid || await this.resolveAunOwner(peer, aid) === binding.ownerAid;
+      if (!sameOwnerIdentity && (!this.friendManagement || !await this.friendManagement.allows(binding, peer))) return false;
       const managed = await store.isManagedPeer(peer);
       if (!managed && !(await store.list(aid)).some(record => record.callerAid === peer)) return true;
       if (raw && !this.directThreadMessage(raw, aid, peer)) return false;
@@ -4001,7 +4224,6 @@ export class AunPlugin implements Plugin {
         for (const record of records) if (record.bridgeAid === aid && record.state === "bound") await store.invalidate(record.invitationId);
         return false;
       }
-      const access = await this.menu!.bindingAccess(aid, peer);
       const sameOwner = peer === snapshot.ownerAid || await this.resolveAunOwner(peer, aid) === snapshot.ownerAid;
       if (sameOwner) return access.allowed && !access.blocked;
       return (await store.gate({ ...snapshot, callerAid: peer, peerAllowed: snapshot.allowedPeers.includes(peer) || sameOwner, contactAllowed: access.allowed && !access.blocked })).allowed;
