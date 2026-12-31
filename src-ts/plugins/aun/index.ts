@@ -237,7 +237,7 @@ export class AunPlugin implements Plugin {
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
   private readonly clients = new Map<string, AunConnection>();
-  private readonly activeNativeRequests = new Map<string, { requestId: string; guard: () => Promise<void>; stopped: () => void }>();
+  private readonly activeNativeRequests = new Map<string, { requestId: string; guard: () => Promise<void>; controlStop: () => void; stopped: () => void }>();
   private readonly ownerClients = new Map<string, AunConnection>();
   private ownerStore?: InstanceType<AunSdk["AIDStore"]>;
   private ownedProfiles?: OwnedProfileSync;
@@ -4042,6 +4042,7 @@ export class AunPlugin implements Plugin {
       && !message.attachmentError && message.text.length <= 20_000;
     if (!interrupt) return { lease: threads.runtime.begin(topic), before: this.codexInputStops.get(sourceKey) };
     const active = this.activeNativeRequests.get(JSON.stringify([aid, message.peerId, topic.threadId]));
+    active?.controlStop();
     threads.runtime.interrupt(topic);
     const lease = threads.runtime.begin(topic), association = this.bindingTimes[aid] ?? "";
     const mapping = (record: ThreadRecord) => JSON.stringify([record.nativeTask, record.nativeProjection, record.agentSessionId, record.nativeAssociation]);
@@ -4127,12 +4128,12 @@ export class AunPlugin implements Plugin {
           stage = "恢复原生任务";
           if (current.nativeTask.state !== "ready" || !current.nativeTask.sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题创建或首轮执行状态未知，未重复创建或发送；请在桌面核对后新建话题");
           if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(current, false);
-          result = await output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, signal, guard, startGuard, output.onMessage, attachments));
+          result = await output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, output.nativeSignal, guard, startGuard, output.onMessage, attachments));
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
           let created: NativeTaskResult;
-          try { created = await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments, async sessionId => {
+          try { created = await nativeTopics.create(nativeContext, taskText, output.nativeSignal, guard, startGuard, output.onMessage, attachments, async sessionId => {
             output.selected(sessionId);
             if (agentPlugin === "codex-tunnel") {
               const nativeTask = { agentPlugin, association, state: "ready" as const, sessionId };
@@ -4207,7 +4208,14 @@ export class AunPlugin implements Plugin {
 
   private nativeTaskOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, signal: AbortSignal, guard: () => Promise<void>) {
     const requestKey = JSON.stringify([aid, message.peerId, topic.threadId]);
+    const cancellation = this.bindings[aid] === "codex-tunnel" ? new AbortController() : undefined;
+    let controlledStop = false;
+    // 显式停止接管原生中断；话题取消只撤销回传和排队，避免两个中断竞争同一轮次。
+    const abortNative = () => { if (!controlledStop) cancellation?.abort(signal.reason); };
+    if (signal.aborted) abortNative();
+    else if (cancellation) signal.addEventListener("abort", abortNative, { once: true });
     const active = { requestId: message.requestId ?? "", guard,
+      controlStop: () => { controlledStop = true; },
       stopped: () => this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "completed", "当前话题任务已停止") };
     this.activeNativeRequests.set(requestKey, active);
     let sessionId = topic.nativeTask?.sessionId ?? topic.agentSessionId;
@@ -4237,6 +4245,7 @@ export class AunPlugin implements Plugin {
       if (failure) throw failure;
     };
     return {
+      nativeSignal: cancellation ? this.context?.signal ? AbortSignal.any([cancellation.signal, this.context.signal]) : cancellation.signal : signal,
       selected: (id: string) => { sessionId = id; },
       onMessage: async (text: string, options?: Parameters<NonNullable<AgentRequest["onMessage"]>>[1]) => {
         signal.throwIfAborted();
@@ -4277,6 +4286,7 @@ export class AunPlugin implements Plugin {
         }
       },
       close: async () => {
+        signal.removeEventListener("abort", abortNative);
         if (this.activeNativeRequests.get(requestKey) === active) this.activeNativeRequests.delete(requestKey);
         stopped = true; clearTimer(); await delivery;
       },
@@ -4436,7 +4446,7 @@ export class AunPlugin implements Plugin {
       try {
         stage = "恢复及执行原生任务";
         if (agentPlugin === "codex-tunnel") await this.ensureCodexSync(topic, false);
-        const result = await output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
+        const result = await output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, output.nativeSignal, guard, startGuard, output.onMessage, attachments));
         stage = "AUN 回复投递";
         await guard();
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
@@ -4768,7 +4778,9 @@ export class AunPlugin implements Plugin {
       if (!sessionId && topic.nativeTask) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新 Codex 终端的创建状态未知，未重复创建；请核对话题目录后新建话题");
       if (!validSource) throw new AunThreadError("INVALID_STATE", `当前话题的 ${agent} 关联已变化，请刷新话题目录`);
       if (isStop) {
-        notifyStopped = this.activeNativeRequests.get(JSON.stringify([aid, message.peerId, topic.threadId]))?.stopped;
+        const active = this.activeNativeRequests.get(JSON.stringify([aid, message.peerId, topic.threadId]));
+        notifyStopped = active?.stopped;
+        active?.controlStop();
         threads.runtime.interrupt(topic);
       }
       lease = threads.runtime.begin(topic);

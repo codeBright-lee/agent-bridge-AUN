@@ -8,7 +8,7 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { AgentRequest } from "../src-ts/agent";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
 import { receiveAunMessage } from "./aun-test-helpers";
-import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
+import { mainTopicId, type ThreadRecord } from "../src-ts/plugins/aun/thread-types";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
@@ -1190,8 +1190,12 @@ test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owne
 test("App 的 stop 优先中断当前话题并取消待发消息，保留其它话题和后续续聊", async () => {
   const running = deferred(), release = deferred();
   let block = true;
-  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async () => {
+  let nativeSignal: AbortSignal | undefined;
+  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async (_params, signal) => {
+    nativeSignal = signal;
     if (block) { running.resolve(); await release.promise; }
+  }, beforeAbilityStart: async path => {
+    if (path === "agent/session/stop") assert.equal(nativeSignal?.aborted, false, "显式停止前不能由取消信号重复中断原生轮次");
   } });
   const work: Promise<void>[] = [];
   try {
@@ -1220,9 +1224,13 @@ test("App 的 stop 优先中断当前话题并取消待发消息，保留其它�
 
 for (const projected of [true, false]) test(`Codex ${projected ? "已有" : "新建"}话题新消息默认立即打断旧任务，在同一原生线程继续`, async () => {
   const entered = deferred(), release = deferred();
+  let nativeSignal: AbortSignal | undefined;
   const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new", "agent/session/run"],
-    beforeRun: async params => { if (params.task === "未完成旧任务") { entered.resolve(); await release.promise; } },
-    beforeAbilityStart: async path => { if (path === "agent/session/stop") release.resolve(); },
+    beforeRun: async (params, signal) => { if (params.task === "未完成旧任务") { nativeSignal = signal; entered.resolve(); await release.promise; } },
+    beforeAbilityStart: async path => { if (path === "agent/session/stop") {
+      assert.equal(nativeSignal?.aborted, false, "立即插入必须只经停止能力中断原生轮次");
+      release.resolve();
+    } },
   });
   let first: Promise<void> | undefined;
   try {
@@ -1275,7 +1283,8 @@ test("App 明确立即插入也能停止重载前的原生任务，不依赖本�
 
 test("Codex 立即插入遇到停止结果未知时不投递新消息，也不重试中断", async () => {
   const entered = deferred(), release = deferred();
-  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"], beforeRun: async () => { entered.resolve(); await release.promise; },
+  let nativeSignal: AbortSignal | undefined;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/session/run"], beforeRun: async (_params, signal) => { nativeSignal = signal; entered.resolve(); await release.promise; },
     beforeAbilityStart: async path => { if (path === "agent/session/stop") throw new Error("停止状态未知，等待原任务回执"); },
   });
   let first: Promise<void> | undefined;
@@ -1285,8 +1294,24 @@ test("Codex 立即插入遇到停止结果未知时不投递新消息，也不�
     await f.raw({ type: "text", text: "不得投递新指令", thread_id: topic });
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/stop").length, 1);
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/run").length, 1);
+    assert.equal(nativeSignal?.aborted, false, "停止状态未知时不能再经取消信号重发中断");
     assert.ok(f.sent.some(item => item.payload.reply_state === "failed" && /立即插入未确认/.test(item.payload.text)));
   } finally { release.resolve(); await first; await f.close(); }
+});
+
+test("Codex 没有显式停止接管时，话题取消仍传递给原生执行", async () => {
+  const entered = deferred(), release = deferred();
+  let nativeSignal: AbortSignal | undefined;
+  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async (_params, signal) => { nativeSignal = signal; entered.resolve(); await release.promise; } });
+  let task: Promise<void> | undefined;
+  try {
+    const topicId = (await f.options(await f.token())).data[0].value;
+    task = f.raw({ type: "text", text: "等待取消", thread_id: topicId }); await entered.promise;
+    const threads = (f.plugin as any).threads;
+    threads.runtime.interrupt((await threads.store.read()).records.find((record: ThreadRecord) => record.threadId === topicId));
+    assert.equal(nativeSignal?.aborted, true);
+    assert.ok(!f.abilityCalls.some(call => call.path === "agent/session/stop"));
+  } finally { release.resolve(); await task; await f.close(); }
 });
 
 test("Codex 手动停止与立即插入共用停止顺序，迟到停止不能中断后来的任务", async () => {

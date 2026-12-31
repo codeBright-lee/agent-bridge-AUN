@@ -1,0 +1,31 @@
+{
+  "sourceCommit": "1c4265f13a4604e52b536194ed995ed855b6e84b",
+  "host": "246",
+  "mocked": false,
+  "ok": false,
+  "stage": "读取真实模型目录",
+  "checks": [],
+  "cleanup": [
+    {
+      "name": "AUN 隔离连接",
+      "ok": true
+    },
+    {
+      "name": "测试终端",
+      "ok": true
+    },
+    {
+      "name": "Codex 隔离连接",
+      "ok": true
+    },
+    {
+      "name": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "name": "在线配置完整性",
+      "ok": true
+    }
+  ],
+  "error": "CODEX_RPC_TIMEOUT：请求 modelProvider/list 超时；若已投递则状态未知，不会自动重发"
+}
