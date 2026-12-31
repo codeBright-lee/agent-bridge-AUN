@@ -1,0 +1,86 @@
+{
+  "sourceBranch": "main",
+  "sourceCommit": "73a470feae9ba01ffa219c579dced785266d44e2",
+  "implementationCommit": "1c4265f13a4604e52b536194ed995ed855b6e84b",
+  "previousVersion": "1.0.117",
+  "name": "agent-bridge-auncore",
+  "version": "1.0.118",
+  "latest": "1.0.118",
+  "integrity": "sha512-bgazliC0DtgzNJ6IbMcjAa2sQ+nJUhv/b86V89hkQwRb/dSWQPd5xgjRDsIEpclEAwPYzx8hZuMy8ObBxObLnw==",
+  "shasum": "c3dd9d5e56eb9298b9bb7125ce78122f2bbc5369",
+  "tarballSha256": "b0c8fbc70404b480f5fbc1920842f276527c6f0cdc3132c224d39fc5b837fb30",
+  "bytesMatchCandidate": true,
+  "registryInstall": {
+    "name": "agent-bridge-auncore",
+    "version": "1.0.118",
+    "loaded": true,
+    "schemaParsed": true,
+    "filesMatchCandidate": 64,
+    "lockIntegrity": "sha512-bgazliC0DtgzNJ6IbMcjAa2sQ+nJUhv/b86V89hkQwRb/dSWQPd5xgjRDsIEpclEAwPYzx8hZuMy8ObBxObLnw=="
+  },
+  "behavior": [
+    "同一 Codex 话题未带 input_mode 的新消息默认停止旧任务并取消待发消息，确认停止后沿用原生会话处理新指令",
+    "显式 interrupt 采用相同流程，follow_up 保留排队；/stop 只停止并保留终端和历史",
+    "手动停止与自动插入串行，显式停止接管原生中断，避免话题取消重复停止同一轮次",
+    "停止结果未知时返回失败说明，不投递新任务或自动重发停止"
+  ],
+  "validation": {
+    "focused": {
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0
+    },
+    "fullTest": {
+      "command": "TMPDIR=/tmp taskset -c 0-3 npm test",
+      "tests": 4289,
+      "pass": 4237,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 52,
+      "skipReason": "既有 Windows、PowerShell 等平台条件，无新增跳过"
+    },
+    "buildPackages": "通过",
+    "preflight": "通过，含 npm pack --dry-run",
+    "candidateInstall": "64 个包文件与构建提交一致，清单、入口、schema 和 SDK 版本匹配",
+    "host246": "最终候选真实加密菜单、切换、停止、两种插入与历史续聊全部通过，清理全部通过",
+    "host239": "同一候选真实验收通过，发布后 registry 包真实闭环复测通过",
+    "registryTarball": "下载字节、SHA512 和 SHA256 与双机候选一致",
+    "diffCheck": "通过"
+  },
+  "deployment": {
+    "oldVersion": "1.0.117",
+    "version": "1.0.118",
+    "daemonPid": 3603286,
+    "daemonRestarted": false,
+    "filesMatchRegistry": 64,
+    "topicsBefore": 112,
+    "messagesBefore": 25180,
+    "topicsAfter": 112,
+    "messagesAfter": 25180,
+    "nativeMappingsPreserved": true,
+    "allOriginalMessagesPreserved": true,
+    "configAndBindingsPreserved": true,
+    "backup": "/home/lihui/.local/share/agent-bridge/verification/aun-immediate-118-20261231"
+  },
+  "deploymentMethod": "57 条原生绑定只读确认空闲并保留归档后，通过公开卸载、安装、启动接口更新同名 AUN 包；健康失败时自动恢复原117包和配置",
+  "connections": {
+    "codex-tunnel239.agentid.cn": "ready",
+    "cc-tunnel239.agentid.cn": "ready"
+  },
+  "codexTunnelVersion": "1.0.11",
+  "temporaryTask246": "验收退出码0，临时任务已删除",
+  "evidence": [
+    "docs/validation/2026-12-31-aun-immediate-interrupt-validation.json",
+    "docs/validation/2026-12-31-aun-immediate-interrupt-246.json",
+    "docs/validation/2026-12-31-aun-immediate-interrupt-239.json",
+    "docs/validation/2026-12-31-aun-immediate-interrupt-registry-239.json",
+    "docs/validation/2026-12-31-aun-immediate-interrupt-239-online.json"
+  ],
+  "limitations": [
+    "未实点 ACP-APP 界面，按 App 同形的真实加密协议验收",
+    "246仅部署隔离候选做真机闭环，未更新该机在线插件",
+    "原有归档绑定会阻止标准升级等待流程，本次保留数据重装，未解除归档或删除绑定"
+  ],
+  "publishResult": "npm latest 1.0.118 已核验，registry 安装和真实协议复测通过，239在线更新及历史完整性核验通过",
+  "releaseTag": "agent-bridge-auncore@1.0.118"
+}

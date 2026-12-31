@@ -1,0 +1,58 @@
+{
+  "host": "239",
+  "sourceCommit": "73a470feae9ba01ffa219c579dced785266d44e2",
+  "oldVersion": "1.0.117",
+  "version": "1.0.118",
+  "steps": [
+    "经公开接口卸载旧包并保留配置、身份和会话库",
+    "新包及两条身份连接全部 ready，逐文件和原历史核验通过"
+  ],
+  "backup": "/home/lihui/.local/share/agent-bridge/verification/aun-immediate-118-20261231",
+  "daemonPid": 3603286,
+  "nativeIdleConfirmed": true,
+  "health": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "t3code-molianvm.agentid.cn",
+      "connected": true,
+      "connectionStates": {
+        "codex-tunnel239.agentid.cn": "ready",
+        "cc-tunnel239.agentid.cn": "ready"
+      },
+      "ownerConnectionStates": {},
+      "pendingBindings": {},
+      "aids": [
+        "codex-tunnel239.agentid.cn",
+        "cc-tunnel239.agentid.cn"
+      ],
+      "identities": [
+        "cc-tunnel239.agentid.cn",
+        "codex-tunnel239.agentid.cn",
+        "t3code-molianvm.agentid.cn"
+      ],
+      "bindings": {
+        "codex-tunnel239.agentid.cn": "codex-tunnel",
+        "cc-tunnel239.agentid.cn": "cc-tunnel"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0,
+      "bridgeAgentMd": {},
+      "bridgeBindings": "ready",
+      "identityStorePath": "/home/lihui/.agent-bridge/aun",
+      "identityStoreSource": "config"
+    }
+  },
+  "daemonRestarted": false,
+  "filesMatchRegistry": 64,
+  "topicsBefore": 112,
+  "messagesBefore": 25180,
+  "topicsAfter": 112,
+  "messagesAfter": 25180,
+  "nativeMappingsPreserved": true,
+  "allOriginalMessagesPreserved": true,
+  "configAndBindingsPreserved": true,
+  "path": "/home/lihui/.local/share/agent-bridge/codex-state/npm/agent-bridge-auncore/node_modules/agent-bridge-auncore",
+  "ok": true
+}
