@@ -129,6 +129,32 @@ test("AUN 联系人策略：Owner同步不能清除其他来源，上级镜像�
   } finally { await f.close(); }
 });
 
+test("AUN 联系人策略：同步收件不读取名录，异步核验返回实际命中的屏蔽来源", async () => {
+  const f = await fixture();
+  try {
+    let reads = 0;
+    const directory = f.port.directory;
+    f.port.directory = async () => { reads++; return directory(); };
+    assert.equal(f.menu.contactCapturePolicy(self, peer)?.blocked, false);
+    assert.equal(f.menu.contactCapturePolicy(self, peer)?.source, "manual"); assert.equal(reads, 0);
+    assert.equal((await f.menu.bindingAccess(self, peer)).blockSource, undefined);
+    f.directory.blocked_aids.push({ target_type: "aid", target_id: peer });
+    const capture = f.menu.contactCapturePolicy(self, peer);
+    assert.equal(capture?.blocked, false);
+    const blocked = await f.menu.bindingAccess(self, peer);
+    assert.equal(blocked.blocked, true); assert.equal(blocked.blockSource, "owner_directory");
+    assert.equal(f.menu.contactCapturePolicy(self, peer)?.ready, false);
+    assert.deepEqual(f.menu.contactRestrictions(self, owner, peer), []);
+    f.directory.blocked_aids = [];
+    f.setRules(owner);
+    assert.equal((await f.menu.bindingAccess(self, peer)).blockSource, "channel_rule");
+    assert.equal(f.menu.contactCapturePolicy(self, peer)?.blocked, true);
+    await writeFile(f.path, JSON.stringify({ schemaVersion: 1, records: {}, requests: [] })); await f.menu.load();
+    assert.equal(f.menu.contactCapturePolicy(self, peer), undefined);
+    assert.equal((await f.menu.bindingAccess(self, peer)).blockSource, "channel_rule");
+  } finally { await f.close(); }
+});
+
 test("AUN 联系人策略：缺少新增字段保持旧好友，非法删除状态和代次拒绝加载", async () => {
   const f = await fixture();
   try {

@@ -86,7 +86,8 @@ for (const source of ["allow_from", "deniedAids", "directory"] as const) test(`A
     if (source === "allow_from") f.setAllowFrom(owner);
     if (source === "directory") f.directory.blocked_aids.push({ target_type: "aid", target_id: denied });
     const original = await f.read();
-    assert.deepEqual(await f.menu.bindingAccess(self, denied), { ownerAid: owner, target, allowed: false, explicit: false, blocked: true });
+    assert.deepEqual(await f.menu.bindingAccess(self, denied), { ownerAid: owner, target, allowed: false, explicit: false, blocked: true,
+      blockSource: source === "allow_from" ? "channel_rule" : source === "deniedAids" ? "manual" : "owner_directory" });
     await assert.rejects(f.menu.grantBindingAccess(self, denied, owner, target), /禁止|屏蔽/);
     assert.deepEqual(await f.read(), original);
   } finally { await f.close(); }

@@ -201,25 +201,35 @@ export class AunMenu {
     }
   }
 
-  private async isBlocked(aid: string, ownerAid: string, peer: string): Promise<boolean> {
-    if (!allowedFrom(peer, this.port.allowFrom()) || this.contactRestrictions(aid, ownerAid, peer).length) return true;
+  private async blockSource(aid: string, ownerAid: string, peer: string): Promise<"manual" | "owner_directory" | "channel_rule" | undefined> {
+    const restrictions = this.contactRestrictions(aid, ownerAid, peer);
+    if (restrictions.some(value => value.restriction_source === "manual" || value.restriction_source === "legacy_local")) return "manual";
+    if (restrictions.some(value => value.restriction_source === "owner_directory")) return "owner_directory";
+    if (restrictions.some(value => value.restriction_source === "channel_rule")) return "channel_rule";
     try {
       const directory = await this.port.directory(aid, ownerAid);
-      return directory.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer);
-    } catch { return false; }
+      if (directory.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer)) return "owner_directory";
+    } catch { /* 名录不可读时仍按本机通道规则核验。 */ }
+    return allowedFrom(peer, this.port.allowFrom()) ? undefined : "channel_rule";
+  }
+
+  private async isBlocked(aid: string, ownerAid: string, peer: string): Promise<boolean> {
+    return !!await this.blockSource(aid, ownerAid, peer);
   }
 
   async bindingAccess(aid: string, peer: string): Promise<{
     ownerAid: string; target: string; allowed: boolean; explicit: boolean; blocked: boolean;
+    blockSource?: "manual" | "owner_directory" | "channel_rule";
   }> {
     if (!resourceValid("allowedAids", [aid, peer])) throw new MenuError("INVALID_ARGUMENT", "绑定身份或 Peer AID 无效");
     const target = this.port.target(aid), ownerAid = await this.port.owner(aid), current = this.records[aid];
     if (!target || !resourceValid("allowedAids", [ownerAid])) throw new MenuError("NOT_ALLOWED", "需要当前身份的已确认 Owner 与 Agent 关联");
-    const blocked = await this.isBlocked(aid, ownerAid, peer);
+    const blockSource = await this.blockSource(aid, ownerAid, peer), blocked = !!blockSource;
     const allowed = !blocked && await this.allowsChat(aid, peer);
     if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取期间 Owner 或 Agent 关联已变更");
     if (this.records[aid] !== current) throw new MenuError("CONFLICT", "联系人准入策略已变更，请重新读取后操作");
-    return { ownerAid, target, allowed, explicit: current?.ownerAid === ownerAid && this.snapshot(aid, ownerAid).policy.allowedAids.includes(peer), blocked };
+    return { ownerAid, target, allowed, explicit: current?.ownerAid === ownerAid && this.snapshot(aid, ownerAid).policy.allowedAids.includes(peer), blocked,
+      ...(blockSource ? { blockSource } : {}) };
   }
 
   async grantBindingAccess(aid: string, peer: string, ownerAid: string, target: string, guard?: () => void | Promise<void>): Promise<{ added: boolean }> {
@@ -278,7 +288,8 @@ export class AunMenu {
     const channelBlocked = !allowedFrom(peer, this.port.allowFrom());
     const restrictions = this.contactRestrictions(aid, current.ownerAid, peer);
     const source = restrictions.some(value => value.restriction_source === "manual" || value.restriction_source === "legacy_local") ? "manual"
-      : restrictions.some(value => value.restriction_source === "owner_directory") ? "owner_directory" : "channel_rule";
+      : restrictions.some(value => value.restriction_source === "owner_directory") ? "owner_directory"
+        : channelBlocked || restrictions.some(value => value.restriction_source === "channel_rule") ? "channel_rule" : "manual";
     return { ownerAid: current.ownerAid, target, blocked: channelBlocked || !!restrictions.length,
       contactGeneration: this.contactGeneration(aid, current.ownerAid, peer), source, ready: false };
   }
